@@ -1,0 +1,47 @@
+name: seL4 tutorials
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tutorial:
+    name: ${{ matrix.tutorial }} (${{ matrix.plat }})
+    runs-on: ubuntu-latest
+    # Official seL4 build image: cross toolchains, CMake/Ninja, QEMU, repo,
+    # Python dependencies and the capDL tool. QEMU runs without KVM.
+    container: trustworthysystems/camkes:latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        tutorial: [capabilities, ipc]
+        plat: [pc99]
+    env:
+      SEL4_NATIVE: "1"
+      SEL4_PLAT: ${{ matrix.plat }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Cache seL4 source objects
+        uses: actions/cache@v5
+        with:
+          path: workspace/.repo
+          key: repo-${{ hashFiles('sel4/tutorials-manifest.xml') }}
+
+      - name: Fetch pinned seL4 sources
+        run: scripts/sel4.sh fetch
+
+      - name: Official solution builds and runs in QEMU
+        run: scripts/sel4.sh test-solution ${{ matrix.tutorial }}
+
+      - name: My solution in tutorials/${{ matrix.tutorial }}
+        run: scripts/sel4.sh check ${{ matrix.tutorial }} --fresh

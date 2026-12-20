@@ -1,0 +1,10 @@
+{
+  "name": "seL4 tutorials",
+  "image": "trustworthysystems/camkes:latest",
+  "runArgs": ["--platform=linux/amd64"],
+  "containerEnv": {
+    "SEL4_NATIVE": "1"
+  },
+  "remoteUser": "root",
+  "postCreateCommand": "scripts/sel4.sh fetch"
+}

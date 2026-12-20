@@ -1,0 +1,287 @@
+#!/usr/bin/env bash
+#
+# Entry point for building and running the seL4 tutorials.
+#
+# On a host machine every command is re-run inside the official seL4 build
+# container (trustworthysystems/camkes). Inside that container, in CI or in a
+# dev container, set SEL4_NATIVE=1 and the commands run directly.
+#
+# Usage: scripts/sel4.sh <command> [arguments]   (see `usage` below)
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+: "${SEL4_IMAGE:=trustworthysystems/camkes:latest}"
+: "${SEL4_PLAT:=pc99}"
+SEL4_WORKSPACE="$REPO_ROOT/workspace"
+MANIFEST_URL="https://github.com/seL4/sel4-tutorials-manifest.git"
+MANIFEST_FILE="$REPO_ROOT/sel4/tutorials-manifest.xml"
+MANIFEST_NAME="agentic-seL4.xml"
+OVERLAY_ROOT="$REPO_ROOT/tutorials"
+
+usage() {
+    cat <<EOF
+Usage: scripts/sel4.sh <command> [arguments]
+
+Commands:
+  shell                     Open a shell in the seL4 build container
+  fetch                     Download the pinned seL4 sources into workspace/
+  init <tut> [--solution]   Generate a fresh copy of a tutorial in workspace/
+  build <tut>               Copy your sources from tutorials/<tut>/ and build
+  simulate <tut>            Build, then boot the image in QEMU (quit: Ctrl-a x)
+  check <tut> [--start] [--fresh]
+                            Build, boot in QEMU and match the expected output.
+                            --fresh: regenerate the tutorial first, and check
+                            the starting state if tutorials/<tut>/ is empty
+  test-solution <tut>       Run the upstream test of the official solution
+  clean [<tut>]             Remove generated tutorial and build directories
+
+Environment:
+  SEL4_PLAT    Target platform: pc99 (default) or zynq7000
+  SEL4_IMAGE   Build container image (default: $SEL4_IMAGE)
+  SEL4_NATIVE  Set to 1 to run directly instead of inside Docker
+EOF
+}
+
+log() { printf '==> %s\n' "$*" >&2; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+# ---------------------------------------------------------------------------
+# Container handling
+# ---------------------------------------------------------------------------
+
+run_in_docker() {
+    command -v docker >/dev/null || die "docker not found; install Docker or set SEL4_NATIVE=1"
+    local tty=()
+    if [ -t 0 ] && [ -t 1 ]; then tty=(-it); fi
+    # The images are amd64 only. On Apple Silicon this runs under emulation.
+    exec docker run --rm ${tty[@]+"${tty[@]}"} \
+        --platform linux/amd64 \
+        --hostname sel4 \
+        -v "$REPO_ROOT:/host" -w /host \
+        -e SEL4_NATIVE=1 -e SEL4_PLAT \
+        "$SEL4_IMAGE" bash /host/scripts/sel4.sh "$@"
+}
+
+# The image's install scripts put PATH (for `repo`) and STACK_ROOT (for the
+# capDL tool) in /root/.bashrc. Load the exports without sourcing the whole
+# file, which may expect an interactive shell.
+load_image_env() {
+    local rc
+    for rc in /root/.bashrc /etc/bash.bashrc; do
+        if [ -r "$rc" ]; then
+            eval "$(grep -E '^export ' "$rc" || true)"
+        fi
+    done
+    # repo refuses to run without a git identity.
+    git config --global user.name >/dev/null 2>&1 || git config --global user.name "agentic-seL4"
+    git config --global user.email >/dev/null 2>&1 || git config --global user.email "agentic-sel4@localhost"
+    git config --global color.ui >/dev/null 2>&1 || git config --global color.ui false
+}
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+require_fetched() {
+    [ -x "$SEL4_WORKSPACE/init" ] || die "seL4 sources missing; run 'scripts/sel4.sh fetch' first"
+}
+
+require_tut() {
+    [ -n "${1:-}" ] || die "missing tutorial name (e.g. capabilities, ipc)"
+    case "$1" in
+        */* | .* ) die "invalid tutorial name: $1" ;;
+    esac
+}
+
+tut_dir() { echo "$SEL4_WORKSPACE/$1"; }
+build_dir() { echo "$SEL4_WORKSPACE/$1_build"; }
+overlay_dir() { echo "$OVERLAY_ROOT/$1"; }
+
+# Files we treat as "your work": C sources and headers, ignoring hidden
+# directories. Paths are printed relative to the directory given.
+list_sources() {
+    (cd "$1" && find . -path '*/.*' -prune -o -type f \( -name '*.c' -o -name '*.h' \) -print | sed 's|^\./||' | sort)
+}
+
+has_overlay() {
+    local dir
+    dir="$(overlay_dir "$1")"
+    [ -d "$dir" ] && [ -n "$(list_sources "$dir")" ]
+}
+
+# Copy your sources from tutorials/<tut>/ over the generated tutorial.
+# Unchanged files are left alone so ninja does not rebuild them.
+sync_overlay() {
+    local tut="$1" src dst f
+    src="$(overlay_dir "$tut")"
+    dst="$(tut_dir "$tut")"
+    has_overlay "$tut" || return 0
+    while IFS= read -r f; do
+        mkdir -p "$dst/$(dirname "$f")"
+        if ! cmp -s "$src/$f" "$dst/$f"; then
+            log "using tutorials/$tut/$f"
+            cp "$src/$f" "$dst/$f"
+        fi
+    done < <(list_sources "$src")
+}
+
+# Copy the generated starting sources into tutorials/<tut>/ so they can be
+# edited and committed. Never overwrites existing work.
+seed_overlay() {
+    local tut="$1" src dst f
+    src="$(tut_dir "$tut")"
+    dst="$(overlay_dir "$tut")"
+    has_overlay "$tut" && return 0
+    while IFS= read -r f; do
+        mkdir -p "$dst/$(dirname "$f")"
+        cp "$src/$f" "$dst/$f"
+        log "created tutorials/$tut/$f (edit this file)"
+    done < <(list_sources "$src")
+}
+
+ensure_init() {
+    [ -d "$(build_dir "$1")" ] || cmd_init "$1"
+}
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+
+cmd_shell() {
+    cd "$REPO_ROOT"
+    exec bash
+}
+
+cmd_fetch() {
+    mkdir -p "$SEL4_WORKSPACE"
+    cd "$SEL4_WORKSPACE"
+    if [ ! -d .repo/manifests ]; then
+        log "initialising repo workspace"
+        repo init --depth=1 -u "$MANIFEST_URL" -b master -m default.xml
+    fi
+    # Use the vendored, pinned manifest from this repository.
+    cp "$MANIFEST_FILE" ".repo/manifests/$MANIFEST_NAME"
+    repo init --depth=1 -m "$MANIFEST_NAME"
+    log "syncing sources (this takes a few minutes the first time)"
+    repo sync -c --no-tags -j "$(nproc)"
+}
+
+cmd_init() {
+    local tut="${1:-}" solution=()
+    require_tut "$tut"
+    shift
+    for arg in "$@"; do
+        case "$arg" in
+            --solution) solution=(--solution) ;;
+            *) die "unknown option: $arg" ;;
+        esac
+    done
+    require_fetched
+    cd "$SEL4_WORKSPACE"
+    rm -rf "$(tut_dir "$tut")" "$(build_dir "$tut")"
+    log "generating $tut for $SEL4_PLAT${solution:+ (solution)}"
+    ./init --tut "$tut" --plat "$SEL4_PLAT" "${solution[@]}"
+    if [ ${#solution[@]} -eq 0 ]; then
+        seed_overlay "$tut"
+    else
+        log "workspace/$tut holds the official solution; tutorials/$tut/ is unchanged"
+    fi
+}
+
+cmd_build() {
+    local tut="${1:-}"
+    require_tut "$tut"
+    require_fetched
+    ensure_init "$tut"
+    sync_overlay "$tut"
+    ninja -C "$(build_dir "$tut")"
+}
+
+cmd_simulate() {
+    cmd_build "$1"
+    cd "$(build_dir "$1")"
+    exec ./simulate
+}
+
+cmd_check() {
+    local tut="${1:-}" start=() fresh=0
+    require_tut "$tut"
+    shift
+    for arg in "$@"; do
+        case "$arg" in
+            --start) start=(--start) ;;
+            --fresh) fresh=1 ;;
+            *) die "unknown option: $arg" ;;
+        esac
+    done
+    if [ "$fresh" = 1 ] && ! has_overlay "$tut"; then
+        # Nothing of yours to judge yet: confirm the starting state instead.
+        log "no sources in tutorials/$tut/ yet; checking the starting state"
+        if [ -n "${GITHUB_ACTIONS:-}" ]; then
+            echo "::notice title=$tut::No work in tutorials/$tut/ yet, checked the starting state instead"
+        fi
+        start=(--start)
+    fi
+    if [ "$fresh" = 1 ]; then
+        # In CI always start from a clean generated copy.
+        require_fetched
+        cmd_init "$tut"
+    fi
+    cmd_build "$tut"
+    cd "$(build_dir "$tut")"
+    ./check "${start[@]}"
+}
+
+cmd_test_solution() {
+    local tut="${1:-}" log_file status
+    require_tut "$tut"
+    require_fetched
+    cd "$SEL4_WORKSPACE"
+    log_file="$(mktemp)"
+    set +e
+    python3 projects/sel4-tutorials/test.py --app="$tut" --config="$SEL4_PLAT" 2>&1 | tee "$log_file"
+    status=${PIPESTATUS[0]}
+    set -e
+    # test.py reports simulation failures in its output but still exits 0.
+    if [ "$status" -ne 0 ] || grep -q "<failure" "$log_file"; then
+        rm -f "$log_file"
+        die "upstream solution test failed for $tut on $SEL4_PLAT"
+    fi
+    rm -f "$log_file"
+    log "upstream solution test passed for $tut on $SEL4_PLAT"
+}
+
+cmd_clean() {
+    if [ -n "${1:-}" ]; then
+        require_tut "$1"
+        rm -rf "$(tut_dir "$1")" "$(build_dir "$1")"
+    else
+        # Keep the downloaded sources, remove everything generated.
+        find "$SEL4_WORKSPACE" -mindepth 1 -maxdepth 1 \
+            -name '*_build' -exec rm -rf {} +
+        for d in "$SEL4_WORKSPACE"/*/; do
+            [ -f "$d/.tute_config" ] && rm -rf "$d"
+        done
+    fi
+    return 0
+}
+
+main() {
+    local cmd="${1:-help}"
+    case "$cmd" in
+        help | -h | --help) usage; return 0 ;;
+        shell | fetch | init | build | simulate | check | test-solution | clean) ;;
+        *) usage >&2; die "unknown command: $cmd" ;;
+    esac
+
+    if [ "${SEL4_NATIVE:-0}" != 1 ]; then
+        run_in_docker "$@"
+    fi
+    load_image_env
+    shift
+    "cmd_${cmd//-/_}" "$@"
+}
+
+main "$@"
