@@ -44,4 +44,4 @@ jobs:
         run: scripts/sel4.sh test-solution ${{ matrix.tutorial }}
 
       - name: My solution in tutorials/${{ matrix.tutorial }}
-        run: scripts/sel4.sh check ${{ matrix.tutorial }} --if-present
+        run: scripts/sel4.sh check ${{ matrix.tutorial }} --fresh

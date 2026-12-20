@@ -30,8 +30,10 @@ Commands:
   init <tut> [--solution]   Generate a fresh copy of a tutorial in workspace/
   build <tut>               Copy your sources from tutorials/<tut>/ and build
   simulate <tut>            Build, then boot the image in QEMU (quit: Ctrl-a x)
-  check <tut> [--start] [--if-present]
-                            Build, boot in QEMU and match the expected output
+  check <tut> [--start] [--fresh]
+                            Build, boot in QEMU and match the expected output.
+                            --fresh: regenerate the tutorial first, and check
+                            the starting state if tutorials/<tut>/ is empty
   test-solution <tut>       Run the upstream test of the official solution
   clean [<tut>]             Remove generated tutorial and build directories
 
@@ -204,24 +206,25 @@ cmd_simulate() {
 }
 
 cmd_check() {
-    local tut="${1:-}" start=() if_present=0
+    local tut="${1:-}" start=() fresh=0
     require_tut "$tut"
     shift
     for arg in "$@"; do
         case "$arg" in
             --start) start=(--start) ;;
-            --if-present) if_present=1 ;;
+            --fresh) fresh=1 ;;
             *) die "unknown option: $arg" ;;
         esac
     done
-    if [ "$if_present" = 1 ] && ! has_overlay "$tut"; then
-        log "no sources in tutorials/$tut/ yet; skipping"
+    if [ "$fresh" = 1 ] && ! has_overlay "$tut"; then
+        # Nothing of yours to judge yet: confirm the starting state instead.
+        log "no sources in tutorials/$tut/ yet; checking the starting state"
         if [ -n "${GITHUB_ACTIONS:-}" ]; then
-            echo "::notice title=$tut::No work in tutorials/$tut/ yet, check skipped"
+            echo "::notice title=$tut::No work in tutorials/$tut/ yet, checked the starting state instead"
         fi
-        return 0
+        start=(--start)
     fi
-    if [ "$if_present" = 1 ]; then
+    if [ "$fresh" = 1 ]; then
         # In CI always start from a clean generated copy.
         require_fetched
         cmd_init "$tut"

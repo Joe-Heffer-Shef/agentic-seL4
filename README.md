@@ -10,7 +10,7 @@ Everything runs inside the official seL4 build image, `trustworthysystems/camkes
 
 There are three ways to use it. See [docs/running-sel4.md](docs/running-sel4.md) for the reasoning.
 
-* **GitHub Actions** (`.github/workflows/sel4-tutorials.yml`) runs on every push. For each tutorial it builds and boots the official solution, then builds and boots your own solution from `tutorials/<name>/` if you have started one.
+* **GitHub Actions** (`.github/workflows/sel4-tutorials.yml`) runs on every push. For each tutorial it builds and boots the official solution, then builds and boots your own solution from `tutorials/<name>/` (or the starting code, if you have not started yet).
 * **Docker on your machine**: `make` targets wrap `docker run` for you.
 * **Dev container or GitHub Codespaces**: `.devcontainer/` uses the same image.
 
