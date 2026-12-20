@@ -4,7 +4,7 @@ on:
   push:
     paths:
       - "scripts/**"
-      - "sel4/tutorials-manifest.xml"
+      - "sel4/tutorials-manifest.*"
       - "Makefile"
       - "**/*.md"
       - ".markdownlint-cli2.yaml"
@@ -12,7 +12,7 @@ on:
   pull_request:
     paths:
       - "scripts/**"
-      - "sel4/tutorials-manifest.xml"
+      - "sel4/tutorials-manifest.*"
       - "Makefile"
       - "**/*.md"
       - ".markdownlint-cli2.yaml"
@@ -62,8 +62,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - name: Install xmllint
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxml2-utils
       - name: Manifest is well-formed XML
-        run: python3 -c "import xml.dom.minidom as m; m.parse('sel4/tutorials-manifest.xml')"
+        run: xmllint --noout sel4/tutorials-manifest.xml
+      - name: Manifest matches schema (all projects pinned to a commit)
+        run: xmllint --noout --relaxng sel4/tutorials-manifest.rng sel4/tutorials-manifest.xml
       - name: Makefile help target runs
         run: make help
 
