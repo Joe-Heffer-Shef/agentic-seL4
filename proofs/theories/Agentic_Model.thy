@@ -45,6 +45,8 @@ record obj_state =
   o_mapped    :: "pd_id set"
   o_queue     :: "(badge \<times> pd_id \<times> string) list"
   o_inflight  :: "(badge \<times> pd_id \<times> string) list"
+  o_base      :: label    (* label when empty; writes raise o_label *)
+  o_contents  :: string
 
 record pd_state =
   p_name    :: pd_id
@@ -56,6 +58,18 @@ record monitor_state =
   m_pds       :: "pd_id \<rightharpoonup> pd_state"
   m_caps      :: "cap_id \<rightharpoonup> cap"
   m_originals :: "obj_id \<rightharpoonup> cap_id"
+
+section \<open>Capability derivation\<close>
+
+(* descends s cid root: cid reaches root by following parent links through
+   live capabilities only. *)
+inductive descends :: "monitor_state \<Rightarrow> cap_id \<Rightarrow> cap_id \<Rightarrow> bool"
+  for s :: monitor_state where
+  descends_refl:
+    "m_caps s cid = Some c \<Longrightarrow> descends s cid cid"
+| descends_step:
+    "\<lbrakk> m_caps s cid = Some c; c_parent c = Some pid; descends s pid root \<rbrakk>
+     \<Longrightarrow> descends s cid root"
 
 section \<open>Flow admissibility\<close>
 

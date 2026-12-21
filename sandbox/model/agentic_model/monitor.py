@@ -150,8 +150,8 @@ class Monitor:
         o, rights = self._object(obj), self._rights(rights)
         if o.kind in ("tool", "sanitiser"):
             raise Denied(f"{obj} is an endpoint: use mint so the client has a badge")
-        pd = self.add_pd(holder)
-        if "write" in rights and not o.admits(pd.taint):
+        pd = self._domain(holder)
+        if rights & {"write", "call"} and not o.admits(pd.taint):
             raise Denied(f"{holder} is tainted with {_fmt(pd.taint)}; {obj} does not admit it")
         cap = self._new_cap(holder, obj, rights, None, self.originals[obj])
         if o.kind == "buffer" and rights & {"read", "write"}:
@@ -171,7 +171,7 @@ class Monitor:
         if o.kind != "tool":
             raise Denied(f"{obj} is not an endpoint: use grant")
         self._check_badge(obj, badge)
-        pd = self.add_pd(holder)
+        pd = self._domain(holder)
         if rights & {"write", "call"} and not o.admits(pd.taint):
             raise Denied(f"{holder} is tainted with {_fmt(pd.taint)}; {obj} does not admit it")
         return self._new_cap(holder, obj, rights, badge, self.originals[obj])
@@ -180,6 +180,8 @@ class Monitor:
         """Reduce the rights of a capability while its holder keeps running."""
         self._require_monitor(requester, "narrow")
         cap, rights = self._cap(cap_id), self._rights(rights, allow_empty=True)
+        if cap.holder == MONITOR:
+            raise Denied("the monitor's original capabilities are not narrowed")
         if not rights <= cap.rights:
             raise Denied("narrow cannot add rights")
         removed = cap.rights - rights
@@ -207,6 +209,7 @@ class Monitor:
         """Join labels into a protection domain's taint and cut off any
         outbound access the new taint no longer permits."""
         self._require_monitor(requester, "taint")
+        self._domain(pd)
         self._taint(pd, frozenset(labels))
         return self.pds[pd].taint
 
@@ -218,7 +221,7 @@ class Monitor:
         if o.kind != "sanitiser":
             raise Denied(f"{sanitiser} is not a sanitiser")
         self._check_badge(sanitiser, badge)
-        self.add_pd(holder)
+        self._domain(holder)
         return self._new_cap(holder, sanitiser, frozenset({"call"}), badge, self.originals[sanitiser])
 
     # ------------------------------------------------------------------
@@ -273,7 +276,7 @@ class Monitor:
             raise Denied(f"{via_obj.name} does not lead to {to}")
         self._check_flow(holder, via_obj)
         target_obj = self.objects[cap.obj]
-        recipient = self.add_pd(to)
+        recipient = self._domain(to)
         if cap.rights & {"write", "call"} and not target_obj.admits(recipient.taint):
             raise Denied(f"{to} is tainted with {_fmt(recipient.taint)}; {target_obj.name} does not admit it")
         new_cap = self._new_cap(to, cap.obj, cap.rights, cap.badge, cap_id)
@@ -296,12 +299,15 @@ class Monitor:
     def reply(self, tool: str) -> int:
         """The server completes every in-flight call."""
         o = self._object(tool)
-        done = len(o.inflight)
-        for _, caller, data in o.inflight:
+        done = 0
+        # Tainting a caller can cut it off, which aborts its other in-flight
+        # calls, so take calls off the list one at a time.
+        while o.inflight:
+            _, caller, data = o.inflight.pop(0)
             o.received.append(data)
+            done += 1
             if caller in self.pds:
                 self._taint(caller, o.label)
-        o.inflight.clear()
         return done
 
     # ------------------------------------------------------------------
@@ -446,6 +452,13 @@ class Monitor:
         if requester != MONITOR:
             raise Denied(f"{requester} has no capability to the monitor's {op} interface")
 
+    def _domain(self, name: str) -> ProtectionDomain:
+        """The named protection domain, created if new. The monitor is not one:
+        tainting it would cut it off from its own original capabilities."""
+        if name == MONITOR:
+            raise Denied("the monitor is not a protection domain it can manage")
+        return self.add_pd(name)
+
     def _object(self, name: str) -> Obj:
         if name not in self.objects:
             raise Denied(f"no object {name!r}")
@@ -458,7 +471,7 @@ class Monitor:
 
     def _held(self, holder: str, cap_id) -> Capability:
         cap = self.caps.get(cap_id)
-        if cap is None or cap.holder != holder:
+        if holder == MONITOR or cap is None or cap.holder != holder:
             raise Denied(f"capability {cap_id} is not in {holder}'s CSpace")
         return cap
 
