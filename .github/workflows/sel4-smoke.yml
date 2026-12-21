@@ -8,12 +8,20 @@ on:
     paths:
       - "scripts/**"
       - "sel4/**"
+      - "sandbox/CMakeLists.txt"
+      - "sandbox/settings.cmake"
+      - "sandbox/harness/**"
+      - "sandbox/monitor/**"
       - "Makefile"
       - ".github/workflows/sel4-smoke.yml"
   pull_request:
     paths:
       - "scripts/**"
       - "sel4/**"
+      - "sandbox/CMakeLists.txt"
+      - "sandbox/settings.cmake"
+      - "sandbox/harness/**"
+      - "sandbox/monitor/**"
       - "Makefile"
       - ".github/workflows/sel4-smoke.yml"
   workflow_dispatch:
@@ -77,6 +85,10 @@ jobs:
       # expected output. Confirms the toolchain, sources and scripts work.
       - name: Official capabilities solution builds and boots
         run: scripts/sel4.sh check capabilities --solution
+
+      # Grant, revoke and shared-buffer clean-up on the real kernel.
+      - name: Capability monitor passes its checks
+        run: scripts/sel4.sh check-monitor
 
       - name: ccache statistics
         if: always()

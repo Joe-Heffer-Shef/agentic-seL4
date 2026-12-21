@@ -20,7 +20,7 @@ The seL4 project publishes Docker images with all of this from [seL4-CAmkES-L4v-
 | Docker on your own machine | Chosen for interactive work. Same image, same scripts. |
 | Dev container / GitHub Codespaces | Supported through `.devcontainer/`. Useful on Apple Silicon, where the amd64-only image runs slowly under emulation. |
 | Installing the toolchain natively | Possible on Debian or Ubuntu, but it means reproducing the Docker image by hand, including a Haskell build of the capDL tool. Not worth it at this stage. |
-| Claude Code cloud sessions | Not usable for building or booting in their current configuration: there is no Docker daemon, no QEMU and no package registry access. Code can be written there and tested by pushing to GitHub Actions. |
+| Claude Code cloud sessions | Usable since December 2026 where the environment has Docker and can reach Docker Hub and GitHub: start `dockerd`, then use the same image. In other configurations, push and let GitHub Actions build. |
 | Real hardware | Out of scope for now. The `zynq7000` and `pc99` targets both simulate in QEMU. |
 
 ## How the pieces fit
@@ -29,6 +29,8 @@ The seL4 project publishes Docker images with all of this from [seL4-CAmkES-L4v-
 2. `scripts/sel4.sh init <tut>` calls the tutorials’ own `init` script, which writes `workspace/<tut>/` (sources) and `workspace/<tut>_build/` (CMake build directory, `simulate` and `check` scripts). On the first run the generated C files are copied to `tutorials/<tut>/`.
 3. `build`, `simulate` and `check` copy any changed C files from `tutorials/<tut>/` into `workspace/<tut>/` and run Ninja. `check` boots the image in QEMU and waits for the tutorial’s completion text, failing on a timeout or a known failure message.
 4. `test-solution` runs upstream `test.py`, which builds and boots the official solution for every task in the tutorial. CI runs only a smoke test: `check capabilities --solution`, which builds and boots one official solution.
+
+5. `check-monitor` builds `sandbox/`, which is a CMake project of its own rather than a tutorial, in `workspace/sandbox_build/` against the same pinned sources. It boots the image and uses `check_run.py` to look for the harness's closing line and for any `not ok`.
 
 ## Pinning the image
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Boot a built seL4 tutorial in QEMU and decide whether it passed.
+# Boot a built seL4 image in QEMU and decide whether it passed.
 #
 # This replaces the `check` script that sel4-tutorials generates in each build
 # directory. That script has two gaps that let broken programs pass:
@@ -22,7 +22,10 @@
 # capabilities tutorial probes for empty slots on purpose). Nor is a fault at
 # address 0, which is how ipc's client threads end; see is_thread_exit.
 #
-# Usage: check_run.py <build-dir> [--start] [--timeout S] [--settle S]
+# The capability monitor's image has no generated `check`; --expect gives its
+# completion text instead.
+#
+# Usage: check_run.py <build-dir> [--start | --expect REGEX] [--timeout S] [--settle S]
 # Exit status 0 means pass; anything else is a failure.
 
 import argparse
@@ -42,6 +45,7 @@ FAULT = "unhandled fault in a thread"
 FATAL = [
     (r"\[Cond failed:", "ZF_LOGF_IF condition failed"),
     (r"(?m)^[ \t]*[A-Za-z_]\w*@[\w./-]+\.c:\d+ ", "ZF_LOG message from user code"),
+    (r"(?m)^not ok .*\n", "a check failed"),
     (r"Assertion failed|assert(?:ion)? failed", "assertion failed"),
     (r"seL4 failed assertion", "kernel assertion failed"),
     (r"seL4 called fail", "kernel called fail()"),
@@ -168,9 +172,12 @@ def report(ok, message, tut):
     return 1
 
 
-def run(build_dir, start, timeout, settle):
-    finish_text, start_text = completion_texts(os.path.join(build_dir, "check"))
-    completion = start_text if start else finish_text
+def run(build_dir, start, timeout, settle, expect=None):
+    if expect is not None:
+        completion = expect
+    else:
+        finish_text, start_text = completion_texts(os.path.join(build_dir, "check"))
+        completion = start_text if start else finish_text
     # As upstream: each line is a regular expression, matched in order, and
     # the last must be followed by a newline.
     patterns = [line for line in completion.split("\n")] + ["\n"]
@@ -228,10 +235,12 @@ def main():
     parser.add_argument("--settle", type=float,
                         default=float(os.environ.get("SEL4_CHECK_SETTLE", "5")),
                         help="seconds to keep reading after the finish text (default 5)")
+    parser.add_argument("--expect", metavar="REGEX",
+                        help="completion text to use instead of the generated check script's")
     args = parser.parse_args()
-    if not os.path.isfile(os.path.join(args.build_dir, "check")):
+    if args.expect is None and not os.path.isfile(os.path.join(args.build_dir, "check")):
         sys.exit(f"error: no generated check script in {args.build_dir}")
-    return run(args.build_dir, args.start, args.timeout, args.settle)
+    return run(args.build_dir, args.start, args.timeout, args.settle, args.expect)
 
 
 if __name__ == "__main__":

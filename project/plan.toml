@@ -11,7 +11,7 @@
 
 [project]
 name = "Agentic-seL4"
-updated = "2026-12-20"
+updated = "2026-12-21"
 
 [[strand]]
 id = "sandbox"
@@ -104,7 +104,7 @@ title = "Runtime tainting, revocation and sanitised declassification work end to
 objectives = ["O2", "O3"]
 metrics = ["F1", "F3", "P1"]
 status = "in-progress"
-note = "Specified and tested in the reference model; no seL4 implementation yet."
+note = "Specified and tested in the reference model. On seL4, grant and revoke work for memory buffers in QEMU, with buffer clean-up; endpoints, queues and in-flight calls are still to do."
 
 [[criterion]]
 id = "S3"
@@ -351,7 +351,7 @@ name = "grant"
 summary = "Give a protection domain a capability to a buffer or store"
 design = "done"
 model = "done"
-sel4 = "planned"
+sel4 = "in-progress"
 proof = "planned"
 
 [[operation]]
@@ -375,7 +375,7 @@ name = "revoke"
 summary = "Withdraw a capability and its descendants, and clean up shared state"
 design = "done"
 model = "done"
-sel4 = "planned"
+sel4 = "in-progress"
 proof = "planned"
 
 [[operation]]

@@ -27,7 +27,7 @@ These need Python 3.11 or later and nothing else: no Docker, Isabelle or seL4 so
 
 Everything runs inside the official seL4 build image, `trustworthysystems/camkes` (cross-compilers, CMake, Ninja, QEMU, `repo`, capDL tool). Sources are fetched from a pinned manifest into `workspace/`, which is not committed. The manifest is vendored from upstream under its own BSD-2-Clause header; the rest of the repository is under the licence in `LICENSE`. See [docs/running-sel4.md](docs/running-sel4.md) for the reasoning.
 
-* **GitHub Actions** (`sel4-smoke.yml`) runs a smoke test on pull requests, and on pushes to `main`, that touch the scripts, manifest, `Makefile` or the workflow itself. It can also be started by hand. It fetches the pinned sources, then builds the official `capabilities` solution and boots it in QEMU. Compiler output is cached with ccache between runs. It does not check your solutions in `tutorials/`; run `make check TUT=<name>` locally for that.
+* **GitHub Actions** (`sel4-smoke.yml`) runs a smoke test on pull requests, and on pushes to `main`, that touch the scripts, manifest, `Makefile`, seL4 monitor or the workflow itself. It can also be started by hand. It fetches the pinned sources, then builds the official `capabilities` solution and the [capability monitor](sandbox/) and boots each in QEMU. Compiler output is cached with ccache between runs. It does not check your solutions in `tutorials/`; run `make check TUT=<name>` locally for that.
 * **Docker locally**: `make` targets wrap `docker run`.
 * **Dev container or Codespaces**: `.devcontainer/` uses the same image.
 
@@ -47,6 +47,7 @@ Other targets:
 * `make check-solution TUT=ipc` runs the strict check against the official solution.
 * `make solution TUT=ipc` puts the official solution in `workspace/ipc/`. Your copy is not touched.
 * `make test-solution TUT=ipc` runs the upstream test of the official solution.
+* `make check-monitor` builds the capability monitor in `sandbox/`, boots it in QEMU and checks grant and revoke.
 * `make shell` opens a shell in the build container.
 * `make test` runs the quick checks listed under [Project framework](#project-framework), including that the Makefile and `sel4.sh` offer the same commands.
 
@@ -62,7 +63,7 @@ Other targets:
 | `scripts/test.sh` | Fast checks of the scripts, reference model, scenarios and progress report |
 | `scripts/progress.py` | Validates the register and writes the progress report |
 | `project/plan.toml` | Register of objectives, success criteria, metrics and the status of planned work |
-| `sandbox/` | Reference model of the capability monitor, and the monitor’s C interface |
+| `sandbox/` | Capability monitor: reference model, C interface, and the seL4 implementation with its test system |
 | `evaluation/` | Agent-escape scenarios and their runner |
 | `benchmarks/` | Performance measurements (P1, P2); empty so far |
 | `proofs/` | Formal proving strand: Isabelle/HOL starter theories, provenance records and static auditor |

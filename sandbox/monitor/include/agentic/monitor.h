@@ -11,7 +11,8 @@
  * agentic_model.OPERATIONS; scripts/test.sh checks this and compiles the
  * header with -Wall -Werror.
  *
- * Status: draft. No implementation exists yet.
+ * Status: draft. sandbox/monitor/src implements GRANT and REVOKE for memory
+ * buffers; every other label is answered with AGENTIC_BAD_REQUEST.
  */
 
 #ifndef AGENTIC_MONITOR_H
@@ -21,7 +22,7 @@
 
 /* Request labels. */
 typedef enum agentic_op {
-    AGENTIC_OP_GRANT = 1,      /* holder, object, rights           -> slot  */
+    AGENTIC_OP_GRANT = 1,      /* holder, object, rights    -> slot, address */
     AGENTIC_OP_MINT = 2,       /* holder, object, rights, badge    -> slot  */
     AGENTIC_OP_NARROW = 3,     /* holder, slot, rights                      */
     AGENTIC_OP_REVOKE = 4,     /* holder, slot                              */
@@ -38,7 +39,12 @@ typedef enum agentic_right {
     AGENTIC_RIGHT_GRANT = 1u << 3,
 } agentic_right_t;
 
-/* Reply status, returned in the first message register. */
+/* Reply status, returned in the first message register. Results follow it in
+ * the order given beside each operation.
+ *
+ * A slot is a number the monitor chooses for a capability it has issued. It is
+ * never reused, so a stale slot cannot name a later grant. The address is where
+ * a granted buffer is mapped in the holder's address space. */
 typedef enum agentic_status {
     AGENTIC_OK = 0,
     AGENTIC_DENIED = 1,         /* policy refused the request               */
@@ -47,6 +53,9 @@ typedef enum agentic_status {
     AGENTIC_BAD_RIGHTS = 4,     /* unknown bits, or narrow adding rights     */
     AGENTIC_BADGE_IN_USE = 5,
     AGENTIC_CLEANUP_FAILED = 6, /* revocation could not restore a clean state */
+    AGENTIC_NO_SUCH_HOLDER = 7,
+    AGENTIC_NO_RESOURCES = 8,   /* the monitor's tables are full              */
+    AGENTIC_BAD_REQUEST = 9,    /* operation not implemented, or arguments missing */
 } agentic_status_t;
 
 /* A label set: one bit per confidentiality category. Join is bitwise OR. */
