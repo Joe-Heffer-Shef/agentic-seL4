@@ -17,6 +17,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `project/plan.toml` | Single machine-readable register of objectives, criteria, metrics, operations, and theorems |
 | `docs/project/progress.md` | Generated progress report (**do not edit by hand**; run `make progress`) |
 | `docs/spec/` | Living design specs (`sandbox.md`, `proofs.md`) updated alongside code |
+| `docs/literature/` | Literature search prompts, search reports and paper summaries, with templates |
 | `sandbox/model/` | Executable Python reference model (`agentic_model`) and unit tests |
 | `sandbox/monitor/include/agentic/monitor.h` | C11 supervisor–monitor control interface |
 | `evaluation/` | Agent-escape TOML scenarios (`scenarios/`) and runner (`run_scenarios.py`) |
