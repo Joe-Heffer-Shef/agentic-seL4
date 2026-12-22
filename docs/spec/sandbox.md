@@ -1,6 +1,6 @@
 # Sandbox specification
 
-The design of the secure sandbox as it currently stands. The reference model in [`sandbox/model`](../../sandbox/model) implements this specification, and the seL4 implementation will follow it. Challenge and objective identifiers refer to [objectives.md](../project/objectives.md). See [README.md](README.md) for how specifications are changed.
+The design of the secure sandbox as it currently stands. The reference model in [`sandbox/model`](../../sandbox/model) implements this specification, and the seL4 implementation in [`sandbox/monitor`](../../sandbox/monitor) follows it as far as it goes (see [Implementation status](#implementation-status)). Challenge and objective identifiers refer to [objectives.md](../project/objectives.md). See [README.md](README.md) for how specifications are changed.
 
 ## Platform (C1)
 
@@ -44,30 +44,44 @@ If the language model runs on a remote service, every prompt sent to it carries 
 
 ## State the monitor keeps
 
-* The capability derivation tree for every capability it has issued. Each agent capability is derived from an intermediate copy the monitor holds per grant, so that revoking the intermediate removes the agent’s capability and every copy made from it.
+* The capability derivation tree for every capability it has issued. Each endpoint capability is derived from a badged copy the monitor holds per grant, so that revoking that copy removes the agent’s capability and every copy made from it. Buffers cannot work this way; see [Buffers are mapped, not handed over](#buffers-are-mapped-not-handed-over).
 * A label (set of confidentiality categories) for each protection domain: its taint.
 * A label and a clearance for each object. Data labelled L may flow into an object with clearance C only if L ⊆ C. External services have empty clearance; internal objects admit everything unless configured otherwise; sanitisers admit everything because they are trusted to declassify.
 * For each shared buffer, which domains have it mapped. For each tool endpoint, the badge of each client.
 
 ## Operations
 
-| Operation | Effect | seL4 mechanism (to be confirmed in implementation) |
+| Operation | Effect | seL4 mechanism (to be confirmed in implementation unless marked) |
 | --- | --- | --- |
-| `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Refused if the holder’s taint would make a write unsafe. | `seL4_CNode_Copy` from the monitor’s intermediate copy into the holder’s CSpace, with the rights mask; for buffers, the frame is mapped into the holder’s VSpace |
+| `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Refused if the holder’s taint would make a write unsafe. | `seL4_CNode_Copy` of the original frame capability into a slot of the monitor’s own CSpace, with the rights mask, then `seL4_X86_Page_Map` into the holder’s VSpace (implemented) |
 | `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. Refused if the holder’s taint is not admitted by the tool. | `seL4_CNode_Mint` |
 | `narrow(slot, rights)` | Removes rights from a capability while the holder runs. Never adds rights. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | Mint a reduced copy from the monitor’s intermediate, revoke and delete the old slot, move the new copy into place |
-| `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
+| `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below (implemented for buffers) |
 | `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint is revoked. There is no operation that lowers a taint. | Monitor state plus `revoke` |
 | `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint |
 
 Tool servers also report labels: when a tool replies with labelled data (a credential store, an inbox), the server tells the monitor, which taints the caller. Memory is labelled at grant time; tool data at reply time.
+
+### Buffers are mapped, not handed over
+
+seL4 records a copy of a frame capability as a child of the *original*, whichever capability it was copied from. Revoking an intermediate copy therefore removes nothing, and revoking the original removes every client’s access at once. Endpoint capabilities behave differently: a badged copy is a parent in its own right, so revoking it removes the copies made from it and leaves the original. `sandbox/harness/probe.c` checks both rules on the running kernel.
+
+So that one client of a buffer can be revoked without disturbing the others, a domain receives only a mapping. The frame capability behind it stays in the monitor’s CSpace, one per grant, and deleting it unmaps the buffer. A domain has nothing to copy or pass on.
+
+The cost is that a domain cannot delegate access to memory itself: the `copy` and `transfer` steps of the reference model have no seL4 counterpart for buffers and stores, and passing a buffer on takes a request to the monitor. The alternative is to put frame capabilities in the holder’s CSpace, revoke the original each time, and re-grant every client that should keep access. That allows delegation, but it interrupts every client of the buffer and makes revocation time depend on how many there are.
+
+### Labels on the running system
+
+The reference model raises a buffer’s label when a tainted domain writes to it, and a reader’s taint when it reads. The monitor sees neither, so it assumes both happen: a grant with `read` taints the holder with the buffer’s label, a grant with `write` adds the holder’s taint to the buffer’s label, and this repeats over all live grants until nothing changes. The result can only be more restrictive than the model. Labels settle before the new buffer is mapped, so outbound access is gone before the data arrives.
+
+Two smaller differences follow from the hardware. x86 has no write-only mappings, so a grant with `write` must also have `read`. The `call` and `grant` rights mean nothing for memory and are refused.
 
 ## Revocation clean-up protocol (C2)
 
 `seL4_CNode_Revoke` empties slots and nothing else. The monitor runs the following sequence for every revocation, narrowing and taint-triggered cut-off:
 
 1. **Suspend** every thread of every domain that holds an affected capability (`seL4_TCB_Suspend`), so that nothing races the clean-up.
-2. **Revoke and delete** the capabilities in the monitor’s intermediate slot. Deleting a frame capability that is mapped also unmaps it.
+2. **Revoke and delete** the capabilities in the monitor’s slot for the grant. Deleting a frame capability that is mapped also unmaps it.
 3. **Wipe buffers.** Shared buffers are allocated per client, so once no client has one mapped the monitor zeroes it and resets its label before it can be reused (RC-001).
 4. **Drain queues.** The monitor tells each affected tool server to drop queued messages carrying the revoked badge, and waits for acknowledgement (RC-002).
 5. **Abort in-flight calls.** The server abandons calls from the revoked badge without replying, so a call started before revocation cannot complete after it (RC-003, RC-004).
@@ -96,7 +110,18 @@ I2 to I6 are proved in Isabelle/HOL for an abstract version of the model ([proof
 
 I8 holds in the model only up to the sanitiser’s rules and the policy’s clearances (EXF-003, EXF-004). That gap is C4, and the guarantee is stated with it.
 
+## Implementation status
+
+`sandbox/monitor` implements `grant` and `revoke` for memory buffers on x86-64, with clean-up steps 1, 2, 3 and 6. `make check-monitor` boots it in QEMU with a supervisor, three clients and a file server, each in its own address space and CSpace, and checks the steps of RC-001, revocation of one client among several, taint propagation and revocation of a client that is writing at the time.
+
+Not implemented: `mint`, `narrow`, `taint` and `declassify` as requests; tool endpoints, and so steps 4 and 5; buffers larger than a page; domains with more than one thread. The other scenarios need these. The scenario runner cannot drive the seL4 system yet, so the RC-001 steps are written out in `sandbox/harness/supervisor.c`.
+
+The image uses a debug build of the kernel, which is not a verified configuration, and a single core, so suspending the holder before clean-up is not put to the test by a true race.
+
 ## Open questions
+
+* Should domains be able to delegate access to memory? The implementation says no, for the reasons in [Buffers are mapped, not handed over](#buffers-are-mapped-not-handed-over).
+* Should a tool server that shares a buffer be suspended, or asked to let go, while the buffer is wiped? It keeps its mapping and is trusted not to write old data back.
 
 * Does the current Microkit release, or its roadmap, support dynamic capability management that would change the platform choice above?
 * How should the seL4 mechanisms in the operations table be confirmed against the reference manual, particularly for `narrow` (reduced copy, then revoke and move) and for reply objects under the MCS kernel?

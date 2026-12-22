@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Entry point for building and running the seL4 tutorials.
+# Entry point for building and running the seL4 tutorials and the sandbox.
 #
 # On a host machine every command is re-run inside the official seL4 build
 # container (trustworthysystems/camkes). Inside that container, in CI or in a
@@ -39,6 +39,8 @@ Commands:
                             if tutorials/<tut>/ holds no sources (used by CI)
                             --solution: check the official solution
   test-solution <tut>       Run the upstream test of the official solution
+  check-monitor             Build the capability monitor and its test system
+                            (sandbox/), boot them in QEMU and check the result
   clean [<tut>]             Remove generated tutorial and build directories
 
 Environment:
@@ -313,6 +315,23 @@ cmd_test_solution() {
     log "upstream solution test passed for $tut on $SEL4_PLAT"
 }
 
+# The sandbox is not a tutorial: it has its own CMake project, which uses the
+# same pinned sources. Always x86-64, whatever SEL4_PLAT says.
+cmd_check_monitor() {
+    no_more_args "$@"
+    [ -f "$SEL4_WORKSPACE/kernel/gcc.cmake" ] || die "seL4 sources missing; run: make fetch"
+    local dir="$SEL4_WORKSPACE/sandbox_build"
+    if [ ! -f "$dir/build.ninja" ]; then
+        rm -rf "$dir"
+        mkdir -p "$dir"
+        (cd "$dir" && cmake -G Ninja -DCMAKE_TOOLCHAIN_FILE=../kernel/gcc.cmake \
+            -C "$REPO_ROOT/sandbox/settings.cmake" "$REPO_ROOT/sandbox")
+    fi
+    ninja -C "$dir"
+    python3 "$REPO_ROOT/scripts/check_run.py" "$dir" --settle 1 \
+        --expect 'Monitor checks passed: [0-9]+'
+}
+
 cmd_clean() {
     if [ $# -gt 1 ]; then die "unexpected argument: $2"; fi
     if [ -n "${1:-}" ]; then
@@ -337,7 +356,7 @@ main() {
     local cmd="${1:-help}"
     case "$cmd" in
         help | -h | --help) usage; return 0 ;;
-        shell | fetch | init | build | simulate | check | test-solution | clean) ;;
+        shell | fetch | init | build | simulate | check | test-solution | check-monitor | clean) ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac
 

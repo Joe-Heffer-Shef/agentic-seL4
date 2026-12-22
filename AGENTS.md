@@ -19,6 +19,8 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `docs/spec/` | Living design specs (`sandbox.md`, `proofs.md`) updated alongside code |
 | `sandbox/model/` | Executable Python reference model (`agentic_model`) and unit tests |
 | `sandbox/monitor/include/agentic/monitor.h` | C11 supervisor–monitor control interface |
+| `sandbox/monitor/src/` | seL4 implementation of the monitor and its boot code (trusted: counts towards metric P3) |
+| `sandbox/harness/` | Test system booted by `make check-monitor` |
 | `evaluation/` | Agent-escape TOML scenarios (`scenarios/`) and runner (`run_scenarios.py`) |
 | `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
 | `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness |
@@ -38,12 +40,13 @@ make progress      # regenerate docs/project/progress.md from project/plan.toml
 python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock
 ```
 
-seL4 tutorial targets run inside the `trustworthysystems/camkes` Docker container (unless `SEL4_NATIVE=1`):
+seL4 targets run inside the `trustworthysystems/camkes` Docker container (unless `SEL4_NATIVE=1`):
 
 ```sh
 make fetch                    # download pinned seL4 sources into workspace/
 make init TUT=capabilities    # generate tutorial and copy src/main.c into tutorials/
 make check TUT=capabilities   # build, boot in QEMU, and verify expected output
+make check-monitor            # build the seL4 capability monitor, boot it in QEMU, and run its checks
 ```
 
 ## Invariants enforced by CI and `make test`

@@ -7,7 +7,21 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `model/agentic_model/` | Executable reference model of the capability monitor: the six operations, the derivation tree, taint, and the revocation clean-up protocol | Working |
 | `model/tests/` | Unit tests for the model | Working |
 | `monitor/include/agentic/monitor.h` | Control interface between the supervisor and the monitor | Draft |
-| `monitor/` (sources) | seL4 implementation of the monitor | Not started; platform in [docs/spec/sandbox.md](../docs/spec/sandbox.md#platform-c1) |
+| `monitor/src/monitor.c` | seL4 implementation of the monitor | `grant` and `revoke` for memory buffers |
+| `monitor/src/boot.c` | Trusted start-up code: creates protection domains and loads their programs | Working on x86-64 |
+| `harness/` | Test system that boots the monitor with a supervisor, clients and a file server, and checks what they can do | Working |
+| `CMakeLists.txt`, `settings.cmake` | Build of the bootable image | Working |
+
+## The seL4 monitor
+
+```sh
+make fetch           # once: download the pinned seL4 sources
+make check-monitor   # build, boot in QEMU and check the output
+```
+
+This needs Docker, like the tutorials. The output is one `ok` or `not ok` line for each check, then a total. [Implementation status](../docs/spec/sandbox.md#implementation-status) lists what is covered and what is not.
+
+`harness/main.c` is the system description: which domains and buffers exist, and what each domain starts with. `harness/supervisor.c` holds the checks. Everything under `monitor/` counts towards the trusted computing base (metric P3), so test code stays out of it.
 
 ## The reference model
 

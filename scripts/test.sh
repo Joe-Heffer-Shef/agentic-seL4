@@ -42,6 +42,8 @@ expect "extra clean argument is rejected" 1 "$SEL4" clean capabilities extra
 expect "invalid clean name is rejected" 1 "$SEL4" clean ../evil
 expect "conflicting check options are rejected" 1 "$SEL4" check capabilities --start --fresh
 expect "check --solution without sources fails cleanly" 1 "$SEL4" check capabilities --solution
+expect "check-monitor without sources fails cleanly" 1 "$SEL4" check-monitor
+expect "extra check-monitor argument is rejected" 1 "$SEL4" check-monitor extra
 expect "check --fresh with no work in tutorials/ is skipped" 0 "$SEL4" check no-such-tutorial --fresh
 
 # check_run.py against fake build directories: each `simulate` prints canned
@@ -74,6 +76,8 @@ fake_build fault "The CNode is 4096 bytes in size\nCaught cap fault in send phas
 # As the official ipc solution ends: a thread returns from its entry function.
 fake_build thread_exit "The CNode is 4096 bytes in size\nSuspending current thread\nCaught cap fault in send phase at address 0\nwhile trying to handle:\nvm fault on data at address 0 with status 0x4\nin thread 0xffffff80083ab400 \"tcb_client_1\" at address 0\nWith stack:\n0x41cee8: 0x4076cd\n"
 fake_build silent "Booting\n"
+fake_build harness_pass "ok 1 - a\n${KMSG}ok 2 - b\nMonitor checks passed: 2\n"
+fake_build harness_fail "ok 1 - a\nnot ok 2 - b\nMonitor checks passed: 2\n"
 
 run_fake() { python3 "$CHECK" "$FAKE/$1_build" --timeout 3 --settle 1 "${@:2}"; }
 expect "check passes expected output with kernel debug messages" 0 run_fake pass
@@ -83,6 +87,8 @@ expect "check fails on ZF_LOGF_IF" 1 run_fake cond
 expect "check fails on an unhandled fault" 1 run_fake fault
 expect "check allows a thread returning to address 0" 0 run_fake thread_exit
 expect "check fails when the expected output never appears" 1 run_fake silent
+expect "check --expect passes when every check is ok" 0 run_fake harness_pass --expect 'checks passed: [0-9]+'
+expect "check --expect fails on a failed check" 1 run_fake harness_fail --expect 'checks passed: [0-9]+'
 expect "check --start accepts the failing starting state" 0 run_fake cond --start
 
 # Errors must come from die(), not from bash itself (e.g. "unbound variable").
