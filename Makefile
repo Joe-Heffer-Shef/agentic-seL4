@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs clean
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution check-monitor test scenarios evaluate progress audit-proofs check-proofs clean
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs clean"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution check-monitor test scenarios evaluate progress audit-proofs check-proofs clean"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -41,6 +41,10 @@ check-solution:
 
 test-solution:
 	@$(SEL4) test-solution $(TUT)
+
+# Boot the capability monitor (sandbox/) in QEMU and check grant and revoke.
+check-monitor:
+	@$(SEL4) check-monitor
 
 # Fast checks of the scripts, the reference model, the scenario suite and the
 # progress report; needs neither Docker nor seL4 sources.
