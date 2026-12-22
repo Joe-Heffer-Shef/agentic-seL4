@@ -264,5 +264,50 @@ class TransferAndInvariants(unittest.TestCase):
         m.assert_invariants()
 
 
+class MonitorIsNotADomain(unittest.TestCase):
+    """Refusals that the Isabelle proofs of I2, I4 and I5 rely on."""
+
+    def test_original_capabilities_cannot_be_narrowed(self):
+        m = system()
+        with self.assertRaises(Denied):
+            m.narrow(m.originals["shm"], {"read"})
+        m.grant("agent", "shm", {"read", "write"})
+        m.assert_invariants()
+
+    def test_monitor_cannot_be_tainted_or_hold_grants(self):
+        m = system()
+        for attempt in (
+            lambda: m.taint("monitor", {"credentials"}),
+            lambda: m.grant("monitor", "secrets", {"read"}),
+            lambda: m.mint("monitor", "web", {"call"}, badge=1),
+            lambda: m.declassify("monitor", "redact", badge=1),
+            lambda: m.read("monitor", m.originals["secrets"]),
+        ):
+            with self.assertRaises(Denied):
+                attempt()
+        self.assertIn(m.originals["web"], m.caps)
+        m.grant("agent", "notes", {"read"})
+        m.assert_invariants()
+
+    def test_grant_of_call_respects_clearance(self):
+        m = system()
+        m.add_object(Obj("public", "buffer", clearance=frozenset()))
+        m.taint("agent", {"credentials"})
+        with self.assertRaises(Denied):
+            m.grant("agent", "public", {"call"})
+        m.assert_invariants()
+
+    def test_reply_taints_every_caller(self):
+        m = system()
+        m.add_object(Obj("inbox", "tool", server="mail", label=frozenset({"private"}),
+                         clearance=frozenset()))
+        for badge, pd in enumerate(("a", "b"), start=1):
+            m.call(pd, m.mint(pd, "inbox", {"call"}, badge=badge), "fetch", hold=True)
+        self.assertEqual(m.reply("inbox"), 2)
+        for pd in ("a", "b"):
+            self.assertTrue(m.check("tainted", pd=pd, labels={"private"}))
+        m.assert_invariants()
+
+
 if __name__ == "__main__":
     unittest.main()

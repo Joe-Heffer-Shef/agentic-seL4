@@ -1,0 +1,5 @@
+theorem = "taint_monotonic"
+model = "claude-opus-5-6"
+prompt = "Formalise the monitor's transitions from sandbox/model/agentic_model/monitor.py and prove the planned invariants without axioms or sorry. Every transition satisfies inv_taint_monotonic, with a non-vacuity witness."
+tool_version = "Claude Code session with Isabelle2025-2 batch builds (proofs/prover not used)"
+date = 2026-12-21

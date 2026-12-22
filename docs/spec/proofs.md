@@ -4,13 +4,32 @@ The design of Strand 2 (formal proving work) as it currently stands. It accompan
 
 ## Relationship to the reference model
 
-The executable reference model in [`sandbox/model`](../../sandbox/model) specifies the monitor’s state and operations. The Isabelle/HOL draft skeleton in [`proofs/theories/`](../../proofs/theories/) mirrors that structure:
+The executable reference model in [`sandbox/model`](../../sandbox/model) specifies the monitor’s state and operations. The Isabelle/HOL session in [`proofs/theories/`](../../proofs/theories/) mirrors that structure:
 
-* `Agentic_Model.thy` defines the abstract datatypes (`right`, `obj_kind`), state records (`cap`, `obj_state`, `pd_state`, `monitor_state`), and `admits`.
-* `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
-* Once transitions are formalised in Isabelle, the scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) can cross-check the abstract specification against both the Python reference model and the seL4 implementation.
+* `Agentic_Model.thy` defines the abstract datatypes (`right`, `obj_kind`), state records (`cap`, `obj_state`, `pd_state`, `monitor_state`), capability descent (`descends`) and `admits`.
+* `Agentic_Operations.thy` defines the transitions: `monitor_step` for the six monitor operations and `domain_step` for what domains and tool servers do with the capabilities they hold. A request the reference model refuses is not a transition. The file header lists where the two models differ.
+* `Agentic_Invariants.thy` defines predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants) and proves `THM-02` to `THM-06`.
+* The scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) is not yet run against the Isabelle transitions, so their agreement with the Python model rests on review.
 
 The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
+
+## What is proved
+
+A state is *reachable* if some sequence of `monitor_step` and `domain_step` transitions leads to it from an `initial` state, in which the monitor holds one original capability to each object and nobody else holds anything.
+
+| Theorem | Statement |
+| --- | --- |
+| `cdt_revocability` (`THM-02`) | I2 holds in every reachable state |
+| `badge_uniqueness` (`THM-03`) | I3 holds in every reachable state |
+| `rights_monotonic` (`THM-04`) | I4 holds in every reachable state |
+| `flow_admissibility` (`THM-05`) | I5 holds in every reachable state, so a taint takes away outbound access within the same transition |
+| `taint_monotonic` (`THM-06`) | I6 holds across every transition, and across any run (`taint_monotonic_run`) |
+
+The I5 predicate says nothing about a capability whose object or holder the monitor does not know, and the I4 predicate nothing about one whose parent is missing. `reachable_wf_state` proves that no reachable state contains such a capability.
+
+Both witnesses use one run: an agent holds `write` on notes that admit credentials and `call` on a web tool that admits nothing. Tainting it with credentials removes the `call` and leaves the `write`.
+
+These are safety properties of the abstract model. They do not say that information cannot leak (`THM-08` to `THM-10`), that clean-up is complete (`THM-07`), or that the seL4 monitor behaves like the model (`THM-11`). `cspace_confinement` (`THM-01`) is not attempted: a domain transition requires the domain to hold the capability it uses, so the theorem would follow from the definition. It becomes a real obligation at the refinement step.
 
 ## Dynamic policy model (C5)
 

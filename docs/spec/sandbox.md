@@ -106,6 +106,8 @@ These are what the monitor must maintain whatever the supervisor requests. They 
 | I7 | After a revocation completes, the clean-up properties hold for every affected domain. | RC-001 to RC-004, EXF-005 |
 | I8 | Labelled data reaches an external service only through a sanitiser. | every attack scenario (leak oracle) |
 
+I2 to I6 are proved in Isabelle/HOL for an abstract version of the model ([proofs.md](proofs.md#what-is-proved)). The proofs rely on two refusals. The monitor does not narrow or revoke its own original capabilities, because a later grant would then carry more rights than its parent or have no parent at all. It also does not accept itself as the subject of an operation: tainting the monitor would cut it off from the originals. A grant of `call`, like one of `write`, is refused if the holder’s taint is not admitted by the object.
+
 I8 holds in the model only up to the sanitiser’s rules and the policy’s clearances (EXF-003, EXF-004). That gap is C4, and the guarantee is stated with it.
 
 ## Implementation status

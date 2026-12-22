@@ -7,11 +7,12 @@ Strand 2: the Isabelle/HOL proofs that the sandbox enforces its policy, and the 
 | Path | Contents | Status |
 | --- | --- | --- |
 | `theories/ROOT` | Isabelle session definition (`Agentic_seL4`) | Checked by `Isabelle2025-2` |
-| `theories/Agentic_Model.thy` | Datatypes, state records and `admits` mirroring [`sandbox/model`](../sandbox/model) | Checked by `Isabelle2025-2` |
-| `theories/Agentic_Invariants.thy` | Pure predicates for invariants I2 to I6 | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Model.thy` | Datatypes, state records, capability descent and `admits` mirroring [`sandbox/model`](../sandbox/model) | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Operations.thy` | Transitions for the monitor operations and domain actions | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Invariants.thy` | Predicates for invariants I2 to I6 and their proofs (`THM-02` to `THM-06`) | Checked by `Isabelle2025-2` |
 | `docker/` | Containerised headless `isabelle server` worker pool with pre-built heaps | Working |
 | `../hpc/stanage/` | Reproducible Slurm + Apptainer workflows for University of Sheffield Stanage HPC (heap builds, CPU/GPU prover pools) | Working |
-| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | Format documented; no proofs yet |
+| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | Records for `THM-02` to `THM-06` |
 | `prover/` | Proof orchestrator, BM25 retrieval, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses and provenance | Working |
 | `tests/` | Unit tests for `audit.py` and `prover/` | Working |
