@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs clean
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate community progress audit-proofs check-proofs clean
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs clean"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate community progress audit-proofs check-proofs clean"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -54,6 +54,10 @@ scenarios:
 # Multi-backend safeguarding scorecard, coverage audit and policy gates.
 evaluate:
 	@python3 evaluation/evaluate.py --all-backends --check-gates --strict-expect
+
+# Validate every scenario in community/submissions/.
+community:
+	@python3 community/submit.py check
 
 # Regenerate docs/project/progress.md from project/plan.toml.
 progress:

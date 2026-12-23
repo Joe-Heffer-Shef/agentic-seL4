@@ -10,6 +10,10 @@ Agentic-seL4 extends seL4 so that AI agents can be given capabilities and permis
 * an [agent-escape scenario suite](evaluation/) covering prompt injection, data exfiltration, tool misuse, privilege escalation and revocation clean-up;
 * tooling for the official [seL4 tutorials](https://github.com/seL4/sel4-tutorials), starting with **capabilities** and **IPC**, built and booted in QEMU.
 
+## Contribute
+
+Anyone can submit an attack for the sandbox to resist, or an everyday task it should allow, and AI agents are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for a prompt to give your agent and the steps for writing a scenario by hand.
+
 ## Project framework
 
 ```sh
@@ -64,6 +68,7 @@ Other targets:
 | `project/plan.toml` | Register of objectives, success criteria, metrics and the status of planned work |
 | `sandbox/` | Reference model of the capability monitor, and the monitor’s C interface |
 | `evaluation/` | Agent-escape scenarios and their runner |
+| `community/` | Scenarios submitted by the public, their validator and a guide for contributing AI agents |
 | `benchmarks/` | Performance measurements (P1, P2); empty so far |
 | `proofs/` | Formal proving strand: Isabelle/HOL starter theories, provenance records and static auditor |
 | `hpc/` | Snakemake HPC orchestration workflow, profiles and Stanage Slurm + Apptainer scripts |
