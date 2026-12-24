@@ -51,6 +51,18 @@ For the research literature behind the design, see [Related work](related-work.m
 | Launch a reproducible sweep on Stanage HPC | [HPC workflows](../hpc/README.md) and [Stanage scripts](../hpc/stanage/README.md) |
 | Look up seL4, Isabelle/HOL, AFP or benchmark references | [External resources](resources.md) |
 
+## Building the documentation site
+
+The repository’s Markdown guides are published to GitHub Pages with [MkDocs Material](https://squidfunk.github.io/mkdocs-material/). To preview or build the site locally:
+
+```sh
+pip install -r docs-site/requirements.txt
+make docs-serve   # stage Markdown, rewrite links and serve with live reload
+make docs         # validate and build strictly into site/
+```
+
+Without installing MkDocs, `make test` still verifies all staged sources, rewritten links, `#anchors` and `mkdocs.yml` navigation coverage via [`scripts/build_docs.py`](../scripts/build_docs.py).
+
 ## Repository conventions
 
 * **Living specifications**: files under [`docs/spec/`](spec/README.md) describe the system as it is now and are updated in the same pull request as the code, model or scenarios they affect.

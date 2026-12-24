@@ -2,7 +2,7 @@
 
 A sandbox for exploring safeguarded AI agents in environments based on the [seL4 microkernel](https://sel4.systems/).
 
-Agentic-seL4 extends seL4 so that AI agents can be given capabilities and permissions that are both secure and formally verified. The work has two strands: the **secure sandbox** that contains agents and enforces their permissions at run time, and the **formal proving work** in [Isabelle/HOL](https://isabelle.in.tum.de/). This repository holds:
+Agentic-seL4 extends seL4 so that AI agents can be given capabilities and permissions that are both secure and formally verified. It is a collaboration between the Universities of Surrey, Sheffield and Melbourne funded through [ARIA’s Safeguarded AI programme](https://www.aria.org.uk/programme-safeguarded-ai/) ([University of Surrey announcement](https://www.surrey.ac.uk/news/surrey-leads-ps32m-project-collaboration-sheffield-and-melbourne-develop-provably-secure-sandbox-ai), [ARIA introduction video](https://www.youtube.com/watch?v=D-W5iO245EQ)). The work has two strands: the **secure sandbox** that contains agents and enforces their permissions at run time, and the **formal proving work** in [Isabelle/HOL](https://isabelle.in.tum.de/). This repository holds:
 
 * the project framework: [objectives and success criteria](docs/project/objectives.md), [progress metrics](docs/project/metrics.md) and a generated [progress report](docs/project/progress.md), all driven by the register in [`project/plan.toml`](project/plan.toml);
 * the [sandbox specification](docs/spec/sandbox.md) and an executable [reference model](sandbox/) of the capability monitor;
@@ -12,7 +12,7 @@ Agentic-seL4 extends seL4 so that AI agents can be given capabilities and permis
 
 ## Documentation and learning path
 
-New to the project? Follow the progressive path from simple to complex in the [documentation hub](docs/README.md):
+New to the project? Read the [documentation site](https://joe-heffer.github.io/agentic-seL4/) on GitHub Pages, or follow the progressive path from simple to complex in the [documentation hub](docs/README.md):
 
 ```mermaid
 flowchart LR
@@ -89,7 +89,9 @@ Other targets:
 | `docs/spec/` | Specifications of the sandbox design, changed alongside the code |
 | `docs/related-work.md` | Research the design builds on, with references |
 | `docs/` | [Documentation hub](docs/README.md): getting started, concepts, running seL4, capabilities and external resources |
-| `.github/workflows/` | seL4 smoke test, linting and framework tests, Dependabot auto-merge |
+| `docs-site/`, `mkdocs.yml` | GitHub Pages documentation site configuration, landing page, assets and MkDocs hook |
+| `scripts/build_docs.py` | Stages Markdown, rewrites relative links, validates anchors/nav and runs MkDocs |
+| `.github/workflows/` | seL4 smoke test, linting and framework tests, documentation site deployment, Dependabot auto-merge |
 | `workspace/` | Downloaded sources and build output (git-ignored) |
 
 ## Notes

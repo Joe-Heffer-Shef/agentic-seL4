@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs check-skeleton agents clean
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs check-skeleton agents docs docs-serve clean
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs check-skeleton agents clean"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs check-skeleton agents docs docs-serve clean"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -74,6 +74,14 @@ check-skeleton:
 # What the agents working on this project are doing (agentlog/README.md).
 agents:
 	@python3 -m agentlog status
+
+# Build the GitHub Pages documentation site strictly (needs docs-site/requirements.txt).
+docs:
+	@python3 scripts/build_docs.py build --strict
+
+# Serve the documentation site locally with live reload.
+docs-serve:
+	@python3 scripts/build_docs.py serve
 
 clean:
 	@$(SEL4) clean
