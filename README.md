@@ -12,7 +12,7 @@ Agentic-seL4 extends seL4 so that AI agents can be given capabilities and permis
 
 ## Documentation and learning path
 
-New to the project? Follow the progressive path from simple to complex in the [documentation hub](docs/README.md):
+New to the project? Read the [documentation site](https://joe-heffer.github.io/agentic-seL4/) on GitHub Pages, or follow the progressive path from simple to complex in the [documentation hub](docs/README.md):
 
 ```mermaid
 flowchart LR
@@ -89,7 +89,9 @@ Other targets:
 | `docs/spec/` | Specifications of the sandbox design, changed alongside the code |
 | `docs/related-work.md` | Research the design builds on, with references |
 | `docs/` | [Documentation hub](docs/README.md): getting started, concepts, running seL4, capabilities and external resources |
-| `.github/workflows/` | seL4 smoke test, linting and framework tests, Dependabot auto-merge |
+| `docs-site/`, `mkdocs.yml` | GitHub Pages documentation site configuration, landing page, assets and MkDocs hook |
+| `scripts/build_docs.py` | Stages Markdown, rewrites relative links, validates anchors/nav and runs MkDocs |
+| `.github/workflows/` | seL4 smoke test, linting and framework tests, documentation site deployment, Dependabot auto-merge |
 | `workspace/` | Downloaded sources and build output (git-ignored) |
 
 ## Notes
