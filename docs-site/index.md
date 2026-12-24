@@ -24,6 +24,44 @@ hide:
   </div>
 </div>
 
+## About the project
+
+<div class="agentic-spotlight">
+  <div>
+    <div class="agentic-video">
+      <iframe
+        src="https://www.youtube-nocookie.com/embed/D-W5iO245EQ"
+        title="Safeguarded AI formal methods sprint team: Sheffield, Surrey + Melbourne introduce Agentic-seL4"
+        loading="lazy"
+        referrerpolicy="strict-origin-when-cross-origin"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+        allowfullscreen></iframe>
+    </div>
+    <p class="agentic-video-caption">
+      <strong>Safeguarded AI formal methods sprint team:</strong> Sheffield, Surrey and Melbourne introduce Agentic-seL4 (ARIA, December 2026).
+      <a href="https://www.youtube.com/watch?v=D-W5iO245EQ">Watch on YouTube</a>.
+    </p>
+  </div>
+  <div class="agentic-spotlight__card">
+    <h3>Research collaboration</h3>
+    <p>
+      Agentic-seL4 brings together researchers from the <strong>University of Surrey</strong>,
+      <strong>University of Sheffield</strong> and <strong>University of Melbourne</strong>,
+      led by Professor Brijesh Dongol (Surrey’s Centre for Cyber Security; Director of VeTSS).
+    </p>
+    <p>
+      The project is funded by a <strong>£3.2 million+ grant</strong> through the TA2 Cybersecurity
+      track of <a href="https://www.aria.org.uk/programme-safeguarded-ai/">ARIA’s Safeguarded AI programme</a>,
+      led by Programme Director Nora Ammann.
+    </p>
+    <ul>
+      <li><a href="https://www.surrey.ac.uk/news/surrey-leads-ps32m-project-collaboration-sheffield-and-melbourne-develop-provably-secure-sandbox-ai">University of Surrey press release</a> (15 October 2026)</li>
+      <li><a href="https://www.youtube.com/watch?v=D-W5iO245EQ">ARIA introduction video on YouTube</a> (December 2026)</li>
+      <li><a href="https://www.aria.org.uk/programme-safeguarded-ai/">ARIA Safeguarded AI programme</a></li>
+    </ul>
+  </div>
+</div>
+
 ## Progressive learning path
 
 New to the repository? Start with the Python-only checks, learn the capability model in plain English, and then dive into either strand.
