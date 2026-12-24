@@ -1,6 +1,7 @@
 site_name: agentic-seL4
-site_description: A sandbox for exploring safeguarded AI agents on the seL4 microkernel.
+site_description: Unofficial personal preparation for the Agentic-seL4 research project. Not the project’s website.
 site_url: https://joe-heffer.github.io/agentic-seL4/
+copyright: Unofficial personal site by Joe Heffer. Not the Agentic-seL4 project’s website.
 
 repo_name: Joe-Heffer/agentic-seL4
 repo_url: https://github.com/Joe-Heffer/agentic-seL4
@@ -15,6 +16,7 @@ hooks:
 
 theme:
   name: material
+  custom_dir: docs-site/overrides
   language: en
   logo: assets/logo.svg
   favicon: assets/favicon.svg

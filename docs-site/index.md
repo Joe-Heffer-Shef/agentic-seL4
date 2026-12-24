@@ -9,13 +9,17 @@ hide:
   <div class="agentic-hero__eyebrow">
     <span class="agentic-pill">Strand 1 · Secure sandbox</span>
     <span class="agentic-pill">Strand 2 · Isabelle/HOL proofs</span>
-    <span class="agentic-pill">ARIA Safeguarded AI</span>
+    <span class="agentic-pill">Unofficial preparation repository</span>
   </div>
   <h1>agentic-seL4</h1>
   <p class="agentic-hero__lead">
     A sandbox for exploring safeguarded AI agents on the <strong>seL4 microkernel</strong>.
     Even if indirect prompt injection compromises an agent, dynamic capabilities, monotonic
     tainting, revocation clean-up and machine-checked Isabelle/HOL proofs bound what it can do.
+  </p>
+  <p class="agentic-hero__lead">
+    <strong>This is not the research project’s website.</strong> I am a collaborator who has not yet
+    started work on the project. This site and its repository are my own preparation for it.
   </p>
   <div class="agentic-hero__actions">
     <a class="md-button md-button--primary" href="docs/getting-started/">Get started</a>
@@ -24,7 +28,9 @@ hide:
   </div>
 </div>
 
-## About the project
+## About the research project
+
+This section describes the project I am preparing to join, based on the public announcements linked below.
 
 <div class="agentic-spotlight">
   <div>
@@ -88,7 +94,7 @@ New to the repository? Start with the Python-only checks, learn the capability m
 
     ---
 
-    Authoritative capability monitor specification (`I1`–`I8`), Python reference model, C11 control interface and agent-escape suite.
+    Draft capability monitor specification (`I1`–`I8`), Python reference model, C11 control interface and agent-escape suite.
 
     [:octicons-arrow-right-24: Sandbox spec](docs/spec/sandbox.md) · [Model](sandbox/index.md) · [Evaluation](evaluation/index.md)
 
@@ -100,7 +106,7 @@ New to the repository? Start with the Python-only checks, learn the capability m
 
     [:octicons-arrow-right-24: Proof spec](docs/spec/proofs.md) · [Proofs](proofs/index.md) · [Prover](proofs/prover/index.md)
 
-* **Project &amp; live progress**
+* **Plan &amp; progress**
 
     ---
 
