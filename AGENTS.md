@@ -33,6 +33,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 
 Focused, step-by-step skills live in `.claude/skills/`:
 
+* [`change-monitor-operation`](.claude/skills/change-monitor-operation/SKILL.md) — propagate a monitor operation or invariant change across all layers in order.
 * [`prove-theorem`](.claude/skills/prove-theorem/SKILL.md) — state and prove Isabelle/HOL theorems registered in `project/plan.toml`.
 
 ## Commands
