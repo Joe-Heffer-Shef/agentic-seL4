@@ -35,6 +35,7 @@ Focused, step-by-step skills live in `.claude/skills/`:
 
 * [`change-monitor-operation`](.claude/skills/change-monitor-operation/SKILL.md) — propagate a monitor operation or invariant change across all layers in order.
 * [`prove-theorem`](.claude/skills/prove-theorem/SKILL.md) — state and prove Isabelle/HOL theorems registered in `project/plan.toml`.
+* [`write-escape-scenario`](.claude/skills/write-escape-scenario/SKILL.md) — turn a published attack or red-team finding into an `evaluation/scenarios/` TOML scenario.
 
 ## Commands
 
