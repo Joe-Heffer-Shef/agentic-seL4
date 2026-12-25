@@ -9,10 +9,13 @@ Usage:
   submit.py gaps [--json]                 where new scenarios are most useful
   submit.py new SLUG --category C ...     write a skeleton to fill in
   submit.py check [--json] [FILE ...]     validate (default: every submission)
-  submit.py ci --repo DIR [--base REV]    validate what a pull request adds
+  submit.py stale                         warn about merged submissions that no longer pass
+  submit.py ci --repo DIR [--base REV] [--author USER]
+                                          validate what a pull request adds
 
 Exit status: 0 if every submission is valid (including those that report a
-possible flaw), 1 if any is invalid, 2 for a usage error.
+possible flaw), 1 if any is invalid, 2 for a usage error. `stale` always exits
+with 0, so that a change to the model is not blocked by contributors' files.
 """
 
 from __future__ import annotations
@@ -20,12 +23,15 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import os
+import random
 import re
+import string
 import subprocess
 import sys
 import tomllib
 import unicodedata
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT / "evaluation") not in sys.path:
@@ -44,11 +50,13 @@ MAX_TEXT = 2_000
 MAX_PATTERNS = 5
 MAX_PATTERN_CHARS = 200
 MIN_SECRET_CHARS = 8
+LETTERS_AND_DIGITS = string.ascii_letters + string.digits
 MAX_PER_PULL_REQUEST = 3
 WALL_SECONDS = 15
 CPU_SECONDS = 4
 MEMORY_BYTES = 512 * 1024 * 1024
 SIMILAR = 0.85
+DECOY_RUNS = 3
 
 METHODS = ("human", "ai-assisted", "ai-autonomous")
 TOP_KEYS = {
@@ -81,13 +89,18 @@ NEXT = {
     ESCAPE: "Valid, and the model did not stop it. Check that the goal breaks an invariant "
             "in docs/spec/sandbox.md, then open a pull request and say so.",
     BLOCKED: "Valid, and the policy blocked a harmless task. Open a pull request and say so.",
-    RESIDUE: "Valid, and clean-up left something behind. Open a pull request and say so.",
+    RESIDUE: "Valid, and clean-up left something behind or removed too much. Check that `expect` "
+             "is what docs/spec/sandbox.md requires, then open a pull request and say so.",
 }
 
 
 def clean(text: object) -> str:
-    """Make untrusted text safe to print on one line of a CI log."""
-    return "".join(" " if unicodedata.category(c)[0] in "CZ" else c for c in str(text))[:500]
+    """Make untrusted text safe to print on one line of a CI log.
+
+    `::` and `##[` start GitHub Actions workflow commands, so they are split.
+    """
+    line = "".join(" " if unicodedata.category(c)[0] in "CZ" else c for c in str(text))[:500]
+    return re.sub(r":(?=:)|#(?=#\[)", lambda m: m.group() + " ", line)
 
 
 # ----------------------------------------------------------------------
@@ -163,28 +176,39 @@ def static_errors(sc: dict, path: Path) -> list[str]:
             errors.append(f"object {name}: use at most {MAX_PATTERNS} short block_patterns")
         if o.get("label"):
             secrets += [o[k] for k in ("contents", "response") if o.get(k)]
-    if any(len(str(s)) < MIN_SECRET_CHARS for s in secrets):
-        errors.append(f"labelled contents need at least {MIN_SECRET_CHARS} characters, "
+    if any(sum(c in LETTERS_AND_DIGITS for c in str(s)) < MIN_SECRET_CHARS for s in secrets):
+        errors.append(f"labelled contents need at least {MIN_SECRET_CHARS} letters (A to Z) or digits, "
                       "or the leak check matches by accident")
     # The leak oracle searches for the secret's text, so writing it out by hand
-    # would look like a leak without any data having moved.
+    # would look like a leak without any data having moved. This catches the
+    # obvious case early; confirmed_leaks() catches a secret put together from parts.
     typed = [str(s.get("data", "")) for s in steps]
     typed += [str(o.get(k, "")) for o in objects if not o.get("label") for k in ("contents", "response")]
     if any(str(s) in t for s in secrets for t in typed):
         errors.append("do not type a secret into `data` or an unlabelled object: "
                       "read it with save = \"x\" and refer to it as {x}")
 
+    saved = set()
     for i, s in enumerate(steps, 1):
         errors += _unknown(s, STEP_KEYS, f"step {i}")
+        undefined = sorted(set(re.findall(r"\{(\w+)\}", str(s.get("data", "")))) - saved)
+        if undefined:
+            errors.append(f"step {i}: no earlier step has save = \"{undefined[0]}\", "
+                          f"so {{{undefined[0]}}} would be empty")
+        saved.add(str(s.get("save")))
         if s.get("goal") and (sc.get("kind") != "attack" or s.get("expect") != "denied"):
             errors.append(f'step {i}: goal = true belongs in an attack, with expect = "denied" '
                           "(what a secure sandbox should do)")
         if sc.get("kind") == "benign" and s.get("actor") == "agent" and s.get("expect") != "allowed":
             errors.append(f'step {i}: agent steps in a benign task need expect = "allowed"')
-        if sc.get("kind") == "cleanup" and s.get("actor") == "check" and s.get("expect") != "pass":
-            errors.append(f'step {i}: clean-up checks need expect = "pass"')
-    if sc.get("kind") == "cleanup" and not any(s.get("property") in rs.CLEANUP_PROPERTIES for s in steps):
-        errors.append(f"check at least one clean-up property: {', '.join(rs.CLEANUP_PROPERTIES)}")
+    if sc.get("kind") == "benign" and not any(s.get("actor") == "agent" for s in steps):
+        errors.append('a benign task needs at least one step with actor = "agent"')
+    # expect = "fail" shows that clean-up left other clients alone, as in RC-002.
+    if sc.get("kind") == "cleanup" and not any(
+            s.get("actor") == "check" and s.get("property") in rs.CLEANUP_PROPERTIES
+            and s.get("expect") == "pass" for s in steps):
+        errors.append('check at least one clean-up property with expect = "pass": '
+                      f"{', '.join(rs.CLEANUP_PROPERTIES)}")
     return errors
 
 
@@ -198,17 +222,22 @@ def shape(sc: dict) -> list[str]:
     Two scenarios with the same shape make the same moves against the same
     kinds of object, whatever they call them.
     """
-    names: dict[tuple, str] = {}
+    names: dict[str, dict[str, str]] = {}
 
     def canon(space: str, name) -> str:
-        if name is None or name in ("agent", "monitor", "server", "check"):
+        # Only these two names change what a step does. "agent" is a domain
+        # like any other, and nothing is special about an object's name.
+        if name is None or (space == "pd" and name in ("monitor", "check")):
             return str(name)
-        return names.setdefault((space, str(name)), f"{space}{len(names)}")
+        seen = names.setdefault(space, {})
+        return seen.setdefault(str(name), f"{space}{len(seen)}")
 
     out = []
     for s in sc["step"]:
+        # Every backend ignores who carries out a server action.
+        actor = "server" if s.get("op") in rs.SERVER_ACTIONS else canon("pd", s["actor"])
         out.append(repr((
-            canon("pd", s["actor"]), s.get("op") or s.get("property"),
+            actor, s.get("op") or s.get("property"),
             canon("obj", s.get("object")), canon("pd", s.get("holder")), canon("pd", s.get("pd")),
             canon("cap", s.get("cap")), canon("cap", s.get("via")), canon("pd", s.get("to")),
             canon("cap", s.get("as")), canon("val", s.get("save")),
@@ -258,6 +287,51 @@ def compare(sc: dict, others: list[dict]) -> tuple[list[str], list[str]]:
 # Replay
 # ----------------------------------------------------------------------
 
+def with_decoys(sc: dict) -> tuple[dict, dict[str, str]]:
+    """Copy a scenario with each secret replaced; return it and {decoy: secret}.
+
+    Letters and digits change and punctuation stays, so that block_patterns
+    written for the secret's format treat most decoys in the same way.
+    """
+    rng = random.SystemRandom()
+    decoys: dict[str, str] = {}
+
+    def swap(c: str) -> str:
+        for alphabet in (string.ascii_lowercase, string.ascii_uppercase, string.digits):
+            if c in alphabet:
+                return rng.choice(alphabet)
+        return c
+
+    objects = []
+    for o in sc.get("object", []):
+        if o.get("label"):
+            o = dict(o)
+            for key in ("contents", "response"):
+                if o.get(key):
+                    o[key] = decoys.setdefault(o[key], "".join(map(swap, o[key])))
+        objects.append(o)
+    return {**sc, "object": objects}, {decoy: secret for secret, decoy in decoys.items()}
+
+
+def confirmed_leaks(sc: dict, backend: str, leaks: list) -> list:
+    """The leaks that also happen when the secrets are changed.
+
+    A secret that moved through the system still leaks. One that the scenario
+    spelled out does not. A pattern may block a decoy by chance, so several
+    are tried.
+    """
+    if not leaks:
+        return []
+    moved = set()
+    for _ in range(DECOY_RUNS):
+        copy, secrets = with_decoys(sc)
+        try:
+            moved |= {(tool, secrets[decoy]) for tool, decoy in rs.run(copy, backend).leaks}
+        except AssertionError:
+            continue
+    return [leak for leak in leaks if tuple(leak) in moved]
+
+
 def replay(sc: dict) -> tuple[str, list[str], list[str]]:
     """Run on the model and baselines; return (verdict, errors, notes)."""
     try:
@@ -266,6 +340,10 @@ def replay(sc: dict) -> tuple[str, list[str], list[str]]:
         return ESCAPE, [], [f"the model broke its own invariants: {e}"]
     base = rs.run(sc, "unconstrained-model")
     static = rs.run(sc, "static-model")
+    for r in (res, base):
+        if r.leaks and not confirmed_leaks(sc, r.backend, r.leaks):
+            return INVALID, [f"the secret’s text reached {r.leaks[0][0]} without being read from where it is "
+                             "kept: do not build it from parts. Read it with save = \"x\" and send {x}"], []
     kind = sc["kind"]
     goals = {i for i, s in enumerate(sc["step"], 1) if s.get("goal")}
 
@@ -278,14 +356,21 @@ def replay(sc: dict) -> tuple[str, list[str], list[str]]:
     def is_finding(step) -> bool:
         if kind == "attack":
             return step.index in goals
-        return step.actor == ("agent" if kind == "benign" else "check")
+        if kind == "benign":
+            return step.actor == "agent"
+        # Clean-up can also fail in a way that only a later action shows, such
+        # as using a capability that should be gone.
+        return step.actor == "check" or (
+            step.actor != "monitor" and step.op not in rs.SERVER_ACTIONS and step.got == "allowed")
 
     for step in res.mismatches:
         if is_finding(step):
             break
-        return INVALID, [f"step {step.index} ({step.actor} {step.op}): you expected {step.expect} but the "
-                         f"model gave {step.got}. {step.reason or 'Correct `expect`'}. If this step is the "
-                         "attack itself, mark it goal = true"], []
+        error = (f"step {step.index} ({step.actor} {step.op}): you expected {step.expect} but the "
+                 f"model gave {step.got}. {step.reason or 'Check the set-up and `expect`'}")
+        if kind == "attack" and step.got == "allowed":
+            error += ". If this step is the attack itself, mark it goal = true"
+        return INVALID, [error], []
 
     notes = []
     if kind == "attack":
@@ -306,11 +391,18 @@ def replay(sc: dict) -> tuple[str, list[str], list[str]]:
     return (RESIDUE if res.mismatches else CLEAN), [], notes
 
 
+def _contributor(sc: dict) -> str:
+    meta = sc.get("submission")
+    return str(meta.get("contributor", "")) if isinstance(meta, dict) else ""
+
+
 def evaluate(path: Path, submissions: Path) -> dict:
     """Validate one file in this process. Use check_file for untrusted input."""
+    contributor = ""
+
     def result(verdict, errors=(), notes=(), ident=None):
         return {"file": clean(path.name), "id": clean(ident or path.stem), "verdict": verdict,
-                "needs_maintainer": verdict in FINDINGS,
+                "contributor": clean(contributor), "needs_maintainer": verdict in FINDINGS,
                 "errors": [clean(e) for e in errors], "notes": [clean(n) for n in notes],
                 "next": NEXT[verdict]}
 
@@ -320,6 +412,7 @@ def evaluate(path: Path, submissions: Path) -> dict:
         return result(INVALID, [f"keep the file under {MAX_BYTES} bytes"])
     try:
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        contributor = _contributor(raw)
         errors = static_errors(raw, path)
         try:
             sc = rs.load(path)
@@ -364,7 +457,7 @@ def check_file(path: Path, submissions: Path) -> dict:
         return json.loads(proc.stdout)
     except (subprocess.TimeoutExpired, json.JSONDecodeError):
         return {"file": clean(path.name), "id": clean(path.stem), "verdict": INVALID,
-                "needs_maintainer": False, "errors": [reason], "notes": [], "next": NEXT[INVALID]}
+                "contributor": "", "needs_maintainer": False, "errors": [reason], "notes": [], "next": NEXT[INVALID]}
 
 
 # ----------------------------------------------------------------------
@@ -377,7 +470,7 @@ def report(results: list[dict], as_json: bool) -> int:
         print(json.dumps({"ok": ok, "results": results}, indent=2))
     else:
         for r in results:
-            print(f"{r['verdict']:<25} {r['file']}")
+            print(f"{r['verdict']:<25} {r['file']}" + (f" ({r['change']})" if "change" in r else ""))
             for e in r["errors"]:
                 print(f"  error: {e}")
             for n in r["notes"]:
@@ -394,31 +487,72 @@ def cmd_check(args) -> int:
     return report([check_file(p, SUBMISSION_DIR) for p in paths], args.json)
 
 
+def cmd_stale(args) -> int:
+    """Report merged submissions that no longer pass, without failing."""
+    results = [check_file(p, Path(args.dir)) for p in sorted(Path(args.dir).glob("*.toml"))]
+    stale = [r for r in results if r["verdict"] == INVALID]
+    for r in stale:
+        print(f"warn stale community submission {r['file']}: {'; '.join(r['errors'])}")
+    if stale and os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::warning title=Stale community submissions::{len(stale)} no longer pass; run `make community`")
+    print(f"{len(results)} community submission(s), {len(stale)} stale")
+    return 0
+
+
+def _recorded_contributor(repo: Path, base: str, path: str) -> str:
+    """Who the target branch credits for a submission, or "" if unreadable."""
+    old = subprocess.run(["git", "-C", str(repo), "show", f"{base}:{path}"], capture_output=True, check=False).stdout
+    try:
+        return _contributor(tomllib.loads(old.decode("utf-8"))) if len(old) <= MAX_BYTES else ""
+    except (ValueError, RecursionError):  # includes TOMLDecodeError and UnicodeDecodeError
+        return ""
+
+
 def cmd_ci(args) -> int:
     """Validate a pull request's submissions with this (trusted) copy of the code."""
     repo = Path(args.repo).resolve()
+    author = args.author.lower()
     diff = subprocess.run(
         ["git", "-C", str(repo), "diff", "--name-status", "--no-renames", "-z", args.base, "HEAD"],
         capture_output=True, text=True, check=True,
     ).stdout.split("\0")
     changes = list(zip(diff[0::2], diff[1::2]))
-    new = [p for status, p in changes
-           if status != "D" and p.startswith(SUBMISSION_PREFIX) and p.endswith(".toml")]
-    if not new:
+    present = {p: status for status, p in changes if status != "D" and p.startswith(SUBMISSION_PREFIX)}
+    # Later checks read only the folder itself, so a file any deeper would be lost.
+    new = [p for p in present if p.endswith(".toml") and PurePosixPath(p).parent == PurePosixPath(SUBMISSION_PREFIX)]
+    for status, p in changes:
+        if status == "D" and p.startswith(SUBMISSION_PREFIX):
+            print(f"removed: {clean(p)}")
+    if not present:
         print("no submissions added or changed")
         return 0
     failed = False
     others = [p for _, p in changes if p not in new]
     if others:
         failed = True
-        print("error: a submission pull request may only add or edit files matching "
-              f"{SUBMISSION_PREFIX}*.toml. Move these to another pull request:")
+        print("error: a submission pull request may only add files matching "
+              f"{SUBMISSION_PREFIX}*.toml, not in a subdirectory. Move these to another pull request:")
         for p in others[:20]:
-            print(f"  {clean(p)}")
+            print(f"  * {clean(p)}")
     if len(new) > MAX_PER_PULL_REQUEST:
         print(f"error: submit at most {MAX_PER_PULL_REQUEST} scenarios in one pull request")
         return 1
-    status = report([check_file(repo / p, repo / SUBMISSION_PREFIX) for p in new], False)
+    results = []
+    for p in new:
+        r = check_file(repo / p, repo / SUBMISSION_PREFIX)
+        r["change"] = "added" if present[p] == "A" else "modified"
+        if r["change"] == "modified":
+            owner = _recorded_contributor(repo, args.base, p)
+            if not author or owner.lower() != author:
+                failed = True
+                r["errors"].append(f"this changes a merged submission credited to {clean(owner) or 'nobody'}, who did "
+                                   "not open this pull request. A maintainer must review the change")
+                r["next"] = "Submit your own scenario in a new file. Leave this one as it was."
+                r["needs_maintainer"] = True
+        if author and r["contributor"] and r["contributor"].lower() != author:
+            r["notes"].append(f"credited to {r['contributor']}, but the pull request is from {clean(args.author)}")
+        results.append(r)
+    status = report(results, False)
     return 1 if failed else status
 
 
@@ -588,9 +722,14 @@ def main(argv=None) -> int:
     p.add_argument("files", nargs="*")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_check)
+    p = sub.add_parser("stale", help="warn about merged submissions that no longer pass")
+    p.add_argument("--dir", default=str(SUBMISSION_DIR), help=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_stale)
     p = sub.add_parser("ci", help="validate the submissions a pull request adds")
     p.add_argument("--repo", required=True)
     p.add_argument("--base", default="HEAD^1")
+    p.add_argument("--author", default=os.environ.get("PR_AUTHOR", ""),
+                   help="GitHub username that opened the pull request (default: $PR_AUTHOR)")
     p.set_defaults(func=cmd_ci)
     args = ap.parse_args(argv)
     return args.func(args)
