@@ -65,7 +65,8 @@ scenarios:
 evaluate:
 	@python3 evaluation/evaluate.py --all-backends --check-gates --strict-expect
 
-# Validate every scenario in community/submissions/.
+# Validate every scenario in community/submissions/. `make test` only warns
+# about the ones that a model change has made stale.
 community:
 	@python3 community/submit.py check
 
