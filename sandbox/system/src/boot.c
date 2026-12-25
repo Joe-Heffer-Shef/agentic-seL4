@@ -3,7 +3,7 @@
  *
  * SKELETON. The first implementation uses a custom root task; the reference
  * design moves to capDL (docs/spec/sandbox.md). Each domain's CSpace holds only
- * what this file puts there. Still missing: stores, tools and sanitisers. The
+ * what this file puts there. Still missing: stores, sanitisers and most tools. The
  * sel4utils loader is too large for the trusted base, and the monitor keeps the
  * root task's authority over all memory.
  */
@@ -27,9 +27,16 @@
 #include <agentic/platform.h>
 #include <agentic/serve.h>
 #include <agentic/system.h>
+#include <agentic/tool.h>
 
 #define POOL_SIZE (BIT(seL4_PageBits) * 20)
 #define VIRTUAL_POOL_SIZE (BIT(seL4_PageBits) * 200)
+#define PRIORITY_SUPERVISOR (AGENTIC_PRIORITY_TOOL + 1)
+#define PRIORITY_AGENT (AGENTIC_PRIORITY_TOOL - 1)
+/* Below the others, so that when it runs, they have all blocked. The check relies
+ * on this to know that a call has been made. */
+#define PRIORITY_NEXT_CLIENT (PRIORITY_AGENT - 1)
+#define ENDPOINT_GRANTS 4 /* live at once, for the whole system */
 
 static char pool[POOL_SIZE];
 static sel4utils_alloc_data_t vspace_data;
@@ -76,8 +83,9 @@ static void give(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr endpoint, seL4_Ca
     ZF_LOGF_IFERR(error, "cannot give domain %u a capability", pd);
 }
 
+/* `extra_bits` is the size of a second CNode that the domain's addresses reach. */
 static void create(agentic_pd_id_t pd, const char *name, const char *image, uint8_t priority,
-                   seL4_CPtr fault)
+                   seL4_CPtr fault, int extra_bits)
 {
     int error = vka_alloc_cnode_object(&vka, CSPACE_BITS, &cnodes[pd]);
     ZF_LOGF_IFERR(error, "cannot create a CSpace for %s", name);
@@ -85,13 +93,79 @@ static void create(agentic_pd_id_t pd, const char *name, const char *image, uint
     /* sel4utils adds capabilities to a CSpace only if it creates it, so give it
      * ours. The size has to be set first, for the guard. */
     sel4utils_process_config_t config = process_config_default_simple(&simple, image, priority);
-    config = process_config_create_cnode(config, CSPACE_BITS);
+    config = process_config_create_cnode(config, CSPACE_BITS + extra_bits);
     config = process_config_cnode(config, cnodes[pd]);
     config = process_config_fault_cptr(config, fault);
     error = sel4utils_configure_process_custom(&processes[pd], &vka, &vspace, config);
     ZF_LOGF_IFERR(error, "cannot create %s", name);
     NAME_THREAD(processes[pd].thread.tcb.cptr, name);
     agentic_plat_set_tcb(pd, processes[pd].thread.tcb.cptr);
+}
+
+/* Let the monitor put endpoint capabilities in a domain's CSpace. */
+static void accept_grants(agentic_pd_id_t pd)
+{
+    agentic_plat_set_cspace(pd, cnodes[pd].cptr, CSPACE_BITS, SLOT_GRANT(0));
+}
+
+/* A page that the monitor and a tool server both see. Returns the monitor's view. */
+static void *share_mailbox(agentic_pd_id_t server)
+{
+    vka_object_t frame;
+    seL4_CPtr copy = new_slot();
+    int error = vka_alloc_frame(&vka, seL4_PageBits, &frame);
+    ZF_LOGF_IFERR(error, "cannot create a mailbox");
+    error = seL4_CNode_Copy(seL4_CapInitThreadCNode, copy, seL4_WordBits, seL4_CapInitThreadCNode,
+                            frame.cptr, seL4_WordBits, seL4_AllRights);
+    ZF_LOGF_IFERR(error, "cannot copy a frame capability");
+
+    void *view = vspace_map_pages(&vspace, &frame.cptr, NULL, seL4_AllRights, 1, seL4_PageBits, 1);
+    ZF_LOGF_IF(view == NULL, "cannot map a mailbox for the monitor");
+    reservation_t r = vspace_reserve_range_at(&processes[server].vspace, (void *)MAILBOX_VADDR,
+                                              BIT(seL4_PageBits), seL4_AllRights, 1);
+    ZF_LOGF_IF(r.res == NULL, "the mailbox's address is in use");
+    error = vspace_map_pages_at_vaddr(&processes[server].vspace, &copy, NULL,
+                                      (void *)MAILBOX_VADDR, 1, seL4_PageBits, r);
+    ZF_LOGF_IFERR(error, "cannot map a mailbox for its server");
+    return view;
+}
+
+/* A tool's endpoint, and how the monitor reaches its server: a mailbox, and a
+ * notification bound to the server's thread, to which the server has no capability. */
+static seL4_CPtr create_tool(agentic_object_id_t object, agentic_pd_id_t server)
+{
+    vka_object_t endpoint, notification;
+    seL4_CPtr signal = new_slot();
+    int error = vka_alloc_endpoint(&vka, &endpoint);
+    ZF_LOGF_IFERR(error, "cannot create a tool's endpoint");
+    error = vka_alloc_notification(&vka, &notification);
+    ZF_LOGF_IFERR(error, "cannot create a notification");
+    error = seL4_CNode_Mint(seL4_CapInitThreadCNode, signal, seL4_WordBits,
+                            seL4_CapInitThreadCNode, notification.cptr, seL4_WordBits,
+                            seL4_CanWrite, AGENTIC_TOOL_MONITOR_BADGE);
+    ZF_LOGF_IFERR(error, "cannot badge a notification");
+    error = seL4_TCB_BindNotification(processes[server].thread.tcb.cptr, notification.cptr);
+    ZF_LOGF_IFERR(error, "cannot bind a notification");
+    agentic_plat_set_endpoint(object, endpoint.cptr, signal, share_mailbox(server));
+    return endpoint.cptr;
+}
+
+/* A tool server receives on its endpoint and saves the callers it answers later
+ * in a separate CNode (tools/common/main.c). */
+static void create_tool_server(agentic_pd_id_t pd, agentic_object_id_t object, const char *name,
+                               const char *image, seL4_CPtr reports)
+{
+    vka_object_t replies;
+    int error = vka_alloc_cnode_object(&vka, AGENTIC_TOOL_CLIENT_BITS, &replies);
+    ZF_LOGF_IFERR(error, "cannot create a reply CNode");
+
+    create(pd, name, image, AGENTIC_PRIORITY_TOOL, reports, AGENTIC_TOOL_CLIENT_BITS);
+    give(pd, TOOL_SLOT_FAULT, reports, seL4_CapRights_new(1, 0, 0, 1), BADGE_FAULT(pd));
+    give(pd, TOOL_SLOT_ENDPOINT, create_tool(object, pd), seL4_CanRead, 0);
+    give(pd, TOOL_SLOT_REPLIES, replies.cptr, seL4_AllRights, 0);
+    error = seL4_CNode_Copy(replies.cptr, 0, AGENTIC_TOOL_CLIENT_BITS,
+                            seL4_CapInitThreadCNode, replies.cptr, seL4_WordBits, seL4_AllRights);
+    ZF_LOGF_IFERR(error, "cannot give %s its reply CNode", name);
 }
 
 /* Let a domain have the buffer, without giving it access yet. */
@@ -125,7 +199,7 @@ static void create_buffer(agentic_object_id_t object, agentic_pd_id_t server)
     ZF_LOGF_IFERR(error, "cannot create a buffer");
 
     for (agentic_pd_id_t pd = 0; pd < PD_COUNT; pd++) {
-        if (pd != PD_SUPERVISOR) {
+        if (pd != PD_SUPERVISOR && pd != PD_FILE_STORE) {
             add_frame(object, frame.cptr, pd);
         }
     }
@@ -140,7 +214,8 @@ static void create_buffer(agentic_object_id_t object, agentic_pd_id_t server)
 
 int main(void)
 {
-    static const char *const names[PD_COUNT] = {"supervisor", "agent", "next client", "fs"};
+    static const char *const names[PD_COUNT] = {"supervisor",   "agent", "next client",
+                                                "spare client", "fs",    "file-store"};
     const seL4_CapRights_t receive = seL4_CanRead;
     const seL4_CapRights_t send = seL4_CanWrite;
     /* Calling needs write, and grant-reply for the other side to answer. */
@@ -158,6 +233,9 @@ int main(void)
     }
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, LABEL_CREDENTIALS,
                                   AGENTIC_LABEL_ALL, PD_FS);
+    /* Tools have an empty label, and an empty clearance to match it. */
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_TOOL, 0, 0, PD_FILE_STORE);
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_TOOL, 0, 0, PD_FS);
     ZF_LOGF_IF(!ok, "the system description does not fit the monitor");
 
     error = vka_alloc_endpoint(&vka, &control);
@@ -167,16 +245,21 @@ int main(void)
 
     /* Only the supervisor gets the control endpoint. A fault in the supervisor
      * goes to the kernel's debug output. */
-    create(PD_SUPERVISOR, names[PD_SUPERVISOR], "supervisor", seL4_MaxPrio - 1, seL4_CapNull);
+    create(PD_SUPERVISOR, names[PD_SUPERVISOR], "supervisor", PRIORITY_SUPERVISOR, seL4_CapNull,
+           0);
     give(PD_SUPERVISOR, SLOT_CONTROL, control.cptr, call, 1);
     give(PD_SUPERVISOR, SLOT_REPORTS, reports.cptr, receive, 0);
 
     for (agentic_pd_id_t pd = 0; pd < PD_COUNT; pd++) {
-        if (pd != PD_SUPERVISOR) {
+        if (pd != PD_SUPERVISOR && pd != PD_FILE_STORE) {
             vka_object_t commands;
             error = vka_alloc_endpoint(&vka, &commands);
             ZF_LOGF_IFERR(error, "cannot create a commands endpoint");
-            create(pd, names[pd], "agent", seL4_MaxPrio - 2, reports.cptr);
+            uint8_t priority = pd == PD_FS ? AGENTIC_PRIORITY_TOOL
+                               : pd == PD_NEXT_CLIENT ? PRIORITY_NEXT_CLIENT
+                                                      : PRIORITY_AGENT;
+            create(pd, names[pd], "agent", priority, reports.cptr, 0);
+            accept_grants(pd);
             /* Without MCS the kernel looks for the fault handler here. */
             give(pd, SLOT_FAULT, reports.cptr, call, BADGE_FAULT(pd));
             give(pd, SLOT_REPORTS, reports.cptr, send, BADGE_REPORT(pd));
@@ -185,10 +268,26 @@ int main(void)
         }
     }
     create_buffer(OBJECT_SHM, PD_FS);
+    for (int i = 0; i < ENDPOINT_GRANTS; i++) {
+        agentic_plat_add_slot(new_slot());
+    }
+    create_tool_server(PD_FILE_STORE, OBJECT_FILES, names[PD_FILE_STORE], "file-store",
+                       reports.cptr);
+    give(PD_FS, SLOT_SERVE, create_tool(OBJECT_IDLE_TOOL, PD_FS), receive, 0);
+    /* Fill the slot of FS's first grant, so that the check can make an install fail
+     * after its first kernel call. */
+    give(PD_FS, SLOT_GRANT(1), reports.cptr, seL4_NoRights, 0);
+
+    char arguments[3][WORD_STRING_SIZE];
+    char *tool_argv[3];
+    sel4utils_create_word_args(arguments, tool_argv, 3, TOOL_ADDRESS(TOOL_SLOT_ENDPOINT),
+                               TOOL_ADDRESS(TOOL_SLOT_REPLIES), MAILBOX_VADDR);
 
     printf("monitor: ready\n");
     for (int pd = PD_COUNT - 1; pd >= 0; pd--) {
-        error = sel4utils_spawn_process_v(&processes[pd], &vka, &vspace, 0, NULL, 1);
+        bool tool = pd == PD_FILE_STORE;
+        error = sel4utils_spawn_process_v(&processes[pd], &vka, &vspace, tool ? 3 : 0,
+                                          tool ? tool_argv : NULL, 1);
         ZF_LOGF_IFERR(error, "cannot start %s", names[pd]);
     }
     agentic_serve(&monitor, control.cptr);
