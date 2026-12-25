@@ -169,6 +169,13 @@ CI (`.github/workflows/lint.yml`) runs `shellcheck`, `actionlint`, `scripts/test
 * **Shell:** Must pass `shellcheck --severity=warning scripts/*.sh`.
 * **Prose:** Match the repository's British English spelling (`behaviour`, `clean-up`, `sanitised`, `summarise`).
 
+## Commit and PR attribution
+
+When commits or pull requests are assisted by Gemini Neon in Google Antigravity:
+
+* Add a `Co-Authored-By` trailer at the end of the commit message: `Co-Authored-By: Gemini Neon <noreply@google.com>` (optionally noting the thinking level, e.g. `Gemini Neon (High)`).
+* Include a footer line in the PR description: `*Assisted by Google Antigravity (Gemini Neon).*`
+
 ## Before finishing a task
 
 * Run `make test` and confirm every check passes.
