@@ -28,6 +28,7 @@ States:
 | Part | Where | State | Still needed | Issue |
 | --- | --- | --- | --- | --- |
 | Scenarios, scoring and gates | [`evaluation/`](../../evaluation/README.md) | Works | | |
+| Community submissions | [`community/`](../../community/README.md) | Partial | A trial on GitHub, then the first submissions | |
 | `sel4-qemu` backend | `evaluation/implementations.py` | Stub | A way to send steps to the image, and a scripted agent | [#64](https://github.com/Joe-Heffer/agentic-seL4/issues/64) |
 | Container, gVisor and microVM baselines | [`evaluation/baselines/`](../../evaluation/baselines/README.md) | Stub | Agreed configurations and scoring | [#69](https://github.com/Joe-Heffer/agentic-seL4/issues/69) |
 | Performance (P1, P2) | [`benchmarks/sandbox/`](../../benchmarks/README.md) | Partial | The programs that measure, and hardware | [#70](https://github.com/Joe-Heffer/agentic-seL4/issues/70) |

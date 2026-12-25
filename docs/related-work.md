@@ -23,6 +23,8 @@ The research that this project’s design builds on or resembles, and what the p
 | Treating prompt injection as successful | Indirect prompt injection, Greshake et al. [11] | The whole agent domain is assumed compromised |
 | Information-flow control for agents | CaMeL [12] and Fides [13] | Those systems track flows in the layer around the model. This project confines the whole agent with kernel-enforced capabilities, at the coarser grain of a protection domain |
 | Agent-escape scenarios | AgentDojo [14] and InjecAgent [15], credited per scenario in `inspired_by` | Scenarios test containment after compromise, not whether an injection succeeds |
+| Attacks contributed by the public | Public prompt-hacking and agent red-teaming competitions: HackAPrompt [31] and Zou et al. [32] | Contributors write scenarios for a model of the sandbox, not prompts for a language model. Each is replayed automatically, then reviewed by people |
+| Confirming a leak by replaying a scenario with its secrets replaced | TightLip [33], which runs a copy of a process on scrubbed data and compares the outputs | Used to reject submissions that only spell out a secret, not to stop leaks. A leak counts if the replacement text leaks too |
 
 ## Formal proving
 
@@ -70,6 +72,9 @@ The research that this project’s design builds on or resembles, and what the p
 28. L. Zhang, S. Lu and N. Duan. Selene: pioneering automated proof in software verification. 2024. [arXiv:2401.07663](https://arxiv.org/abs/2401.07663)
 29. A. Askarov and A. Sabelfeld. Gradual release: unifying declassification, encryption and key release policies. *IEEE Symposium on Security and Privacy*, 2007. [doi:10.1109/SP.2007.22](https://doi.org/10.1109/SP.2007.22)
 30. P. Derrin et al. Running the manual. *ACM SIGPLAN Workshop on Haskell*, 2006. [doi:10.1145/1159842.1159850](https://doi.org/10.1145/1159842.1159850)
+31. S. Schulhoff et al. Ignore this title and HackAPrompt: exposing systemic vulnerabilities of LLMs through a global scale prompt hacking competition. 2023. [arXiv:2311.16119](https://arxiv.org/abs/2311.16119)
+32. A. Zou et al. Security challenges in AI agent deployment: insights from a large scale public competition. 2025. [arXiv:2507.20526](https://arxiv.org/abs/2507.20526)
+33. A. R. Yumerefendi, B. Mickle and L. P. Cox. TightLip: keeping applications from spilling the beans. *NSDI*, 2007. [USENIX](https://www.usenix.org/conference/nsdi-07/tightlip-keeping-applications-spilling-beans)
 
 ## Adding an entry
 
