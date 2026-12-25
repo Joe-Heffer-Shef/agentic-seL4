@@ -22,11 +22,14 @@ from datetime import date
 from pathlib import Path
 
 from .failure_taxonomy import FailureCategory, classify_failure
-from .isabelle_backend import IsabelleBackend
-from .llm_backend import LLMBackend, LLMResponse
+from .isabelle_backend import CheckResult, IsabelleBackend, IsabelleUnavailable
+from .llm_backend import LLMBackend, LLMCallError, LLMResponse
 from .retrieval import PremiseIndex
 
-TOOL_VERSION = "0.1.0"
+TOOL_VERSION = "0.2.0"
+
+# The session that holds the project's theories.
+PROJECT_SESSION = "Agentic_seL4"
 
 _PROOFS_DIR = Path(__file__).resolve().parent.parent
 _ROOT = _PROOFS_DIR.parent
@@ -213,11 +216,25 @@ def format_retry_diagnostics(
     return "\n\n".join(blocks)
 
 
+def snippet_theory_name(obligation: Obligation) -> str:
+    """Name of the theory that holds an attempt.
+
+    Without a ``theory_prefix`` the attempt imports the obligation's theory, so it
+    needs a name of its own.
+    """
+    if obligation.theory_prefix.strip():
+        return obligation.theory
+    return "Attempt_" + re.sub(r"\W", "_", obligation.id)
+
+
 def assemble_theory(obligation: Obligation, proof_text: str) -> str:
     """Build a self-contained Isabelle theory snippet for verification & auditing."""
     prefix = obligation.theory_prefix.strip()
     if not prefix:
-        prefix = f"theory {obligation.theory}\n  imports Main\nbegin"
+        prefix = (
+            f"theory {snippet_theory_name(obligation)}\n"
+            f"  imports {PROJECT_SESSION}.{obligation.theory}\nbegin"
+        )
     body = proof_text.strip()
     return f"{prefix}\n\n{obligation.statement.strip()}\n  {body}\n\nend\n"
 
@@ -459,7 +476,7 @@ class RunStore:
                 "prompt_hash, tactic_fingerprint, ok, failure_category, errors_json, "
                 "nitpick_counterexample, llm_elapsed_s, check_elapsed_s, prompt_tokens, "
                 "completion_tokens, cost_usd, used_retrieval, retrieved_json, "
-                "subgoals_json, sledgehammer_hints_json "
+                "subgoals_json, sledgehammer_hints_json, proof_text "
                 "FROM attempts WHERE run_id = ? ORDER BY obligation_id, attempt_index",
                 (run_id,),
             )
@@ -489,6 +506,7 @@ class RunStore:
                     "retrieved_premises": json.loads(r[18]),
                     "subgoals": json.loads(r[19]),
                     "sledgehammer_hints": json.loads(r[20]),
+                    "proof_text": r[21],
                 }
                 f.write(json.dumps(payload) + "\n")
         return len(rows)
@@ -590,13 +608,18 @@ class Orchestrator:
                 sketch_hint=sketch_hint,
                 feedback=feedback,
             )
-            resp = llm_backend.generate(
-                role=role,
-                strategy=strategy,
-                prompt=prompt,
-                temperature=temperature,
-                seed=attempt_index,
-            )
+            call_error: str | None = None
+            try:
+                resp = llm_backend.generate(
+                    role=role,
+                    strategy=strategy,
+                    prompt=prompt,
+                    temperature=temperature,
+                    seed=attempt_index,
+                )
+            except LLMCallError as exc:
+                resp, call_error = exc.response, str(exc)
+            theory_name = snippet_theory_name(obligation)
             theory_src = assemble_theory(obligation, resp.text)
             check_kwargs: dict[str, object] = {
                 "timeout_s": self.config.budget.check_timeout_s,
@@ -605,16 +628,17 @@ class Orchestrator:
                 check_kwargs["run_nitpick"] = run_nitpick
                 check_kwargs["run_sledgehammer"] = run_sledgehammer
                 check_kwargs["tool_timeout_s"] = self.config.budget.tool_timeout_s
-            check = self.isabelle.check_snippet(
-                obligation.theory,
-                theory_src,
-                **check_kwargs,
-            )
+            if call_error is not None:
+                check = CheckResult(ok=False, errors=[call_error])
+            else:
+                check = self.isabelle.check_snippet(theory_name, theory_src, **check_kwargs)
+                if check.backend_error:
+                    raise IsabelleUnavailable("; ".join(check.errors))
 
             audit_errors: list[str] = []
             if check.ok:
                 audit_errors = _audit_theory_source(
-                    obligation.theory, _audited_source(obligation, resp.text, theory_src)
+                    theory_name, _audited_source(obligation, resp.text, theory_src)
                 )
 
             if allow_sketch_sorry:
@@ -629,7 +653,7 @@ class Orchestrator:
                         else []
                     )
                 )
-                sketch_ok = nitpick_clean and not has_fatal
+                sketch_ok = nitpick_clean and not has_fatal and call_error is None
                 ok = check.ok and not audit_errors
                 errors = list(check.errors) + list(audit_errors)
                 category = None if ok else classify_failure(
