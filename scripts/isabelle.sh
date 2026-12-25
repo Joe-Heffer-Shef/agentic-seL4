@@ -24,6 +24,7 @@ Commands:
   build       Build and check the ${ISABELLE_SESSION} Isabelle/HOL session (quick_and_dirty=false)
   skeleton    Check the proof skeleton (${ISABELLE_SESSION}_Skeleton), where sorry is allowed
   crosscheck  Run the scenarios on the exported semantics and compare with the reference model
+  planted     Plant each error in proofs/planted_errors.toml and check that a proof fails
   help        Show this help message
 
 Environment:
@@ -33,6 +34,19 @@ Environment:
   ISABELLE_SESSION    Isabelle session name (default: ${ISABELLE_SESSION})
 EOF
 }
+
+# Prints the dependencies that Agentic_Checks.thy exports for each theorem, for
+# proofs/statements.py to compare. Runs wherever the session was built.
+# Arguments: isabelle binary, theories directory, session.
+# shellcheck disable=SC2016 # expanded by the inner shell
+LIST_DEPENDENCIES='
+set -euo pipefail
+out="$(mktemp -d)"
+trap "rm -rf \"$out\"" EXIT
+"$1" export -n -d "$2" -o quick_and_dirty=false -O "$out" -x "*:statements/*" "$3" >/dev/null
+find "$out" -type f -path "*/statements/*" | sort | while read -r file; do
+    sed "s|^|statement-check: $(basename "$file") |" "$file"
+done'
 
 # Usage: run_build SESSION [isabelle build option ...]
 # Options may refer to the repository as @ROOT@.
@@ -48,6 +62,9 @@ run_build() {
             die "isabelle binary not found on PATH (unset ISABELLE_NATIVE to use Docker)"
         fi
         isabelle build -v "${@//@ROOT@/$ROOT}" "$session"
+        if [ -n "${AFTER_BUILD:-}" ]; then
+            bash -c "$AFTER_BUILD" _ isabelle "$ROOT/proofs/theories" "$session"
+        fi
     else
         if ! command -v docker >/dev/null 2>&1; then
             die "docker not found on PATH (install Docker or set ISABELLE_NATIVE=1)"
@@ -57,8 +74,15 @@ run_build() {
             mkdir -p "$ISABELLE_CACHE_DIR"
             docker_args+=(-v "$ISABELLE_CACHE_DIR:/home/isabelle/.isabelle")
         fi
-        docker run "${docker_args[@]}" "$ISABELLE_IMAGE" \
-            -c '/home/isabelle/Isabelle/bin/isabelle build -v "$@"' \
+        # The build is not kept without a cache, so AFTER_BUILD runs in the same container.
+        # shellcheck disable=SC2016 # expanded by the shell in the container
+        docker run -e AFTER_BUILD="${AFTER_BUILD:-}" -e SESSION="$session" \
+            "${docker_args[@]}" "$ISABELLE_IMAGE" \
+            -c 'isabelle=/home/isabelle/Isabelle/bin/isabelle
+                "$isabelle" build -v "$@" || exit
+                if [ -n "$AFTER_BUILD" ]; then
+                    exec /bin/bash -c "$AFTER_BUILD" _ "$isabelle" /work/proofs/theories "$SESSION"
+                fi' \
             _ "${@//@ROOT@//work}" "$session"
     fi
 
@@ -71,7 +95,14 @@ cmd_build() {
     if [ "$#" -ne 0 ]; then
         die "unexpected argument(s) for build: $*"
     fi
-    run_build "$ISABELLE_SESSION" -D "@ROOT@/proofs/theories" -o quick_and_dirty=false
+    local log
+    log="$(mktemp)"
+    # shellcheck disable=SC2064 # expand now: log is local
+    trap "rm -f '$log'" EXIT
+    AFTER_BUILD="$LIST_DEPENDENCIES" \
+        run_build "$ISABELLE_SESSION" -D "@ROOT@/proofs/theories" -o quick_and_dirty=false |
+        tee "$log" | grep -v '^statement-check: '
+    python3 "$ROOT/proofs/statements.py" --confirm "$log"
 }
 
 cmd_skeleton() {
@@ -82,6 +113,44 @@ cmd_skeleton() {
         -D "@ROOT@/proofs/theories/skeleton"
     printf 'skeleton: %s sorry placeholder(s) remain, so nothing in it counts as proved\n' \
         "$(python3 "$ROOT/proofs/audit.py" --json | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["sorries"]))')"
+}
+
+# Every session but the baseline is expected to fail, so the build's exit status
+# is ignored and planted.py decides from the log. No cache is used: a cached
+# session would not appear in the log. One thread per session makes Isabelle stop
+# at the first broken proof, so the lemma that catches an error is always the same.
+cmd_planted() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for planted: $*"
+    fi
+
+    local dir
+    dir="$(mktemp -d)"
+    # shellcheck disable=SC2064 # expand now: dir is local
+    trap "rm -rf '$dir'" EXIT
+    python3 "$ROOT/proofs/planted.py" prepare "$dir/theories"
+    chmod -R a+rX "$dir"
+
+    printf 'isabelle: building the planted errors (about three minutes on four cores)\n'
+    if [ "${ISABELLE_NATIVE:-0}" = "1" ]; then
+        command -v isabelle >/dev/null 2>&1 ||
+            die "isabelle binary not found on PATH (unset ISABELLE_NATIVE to use Docker)"
+        isabelle build -f -j 4 -o threads=1 -o quick_and_dirty=false -D "$dir/theories" \
+            >"$dir/build.log" 2>&1 || true
+    else
+        command -v docker >/dev/null 2>&1 ||
+            die "docker not found on PATH (install Docker or set ISABELLE_NATIVE=1)"
+        docker run --rm --entrypoint /home/isabelle/Isabelle/bin/isabelle \
+            -v "$dir/theories:/planted:ro" "$ISABELLE_IMAGE" \
+            build -j 4 -o threads=1 -o quick_and_dirty=false -D /planted \
+            >"$dir/build.log" 2>&1 || true
+    fi
+
+    if ! python3 "$ROOT/proofs/planted.py" judge "$dir/theories" "$dir/build.log"; then
+        printf '\nLast lines of the build log:\n' >&2
+        tail -n 40 "$dir/build.log" >&2
+        return 1
+    fi
 }
 
 CROSSCHECK_TMP=""
@@ -156,6 +225,9 @@ main() {
             ;;
         skeleton)
             cmd_skeleton "$@"
+            ;;
+        planted)
+            cmd_planted "$@"
             ;;
         help | -h | --help)
             usage
