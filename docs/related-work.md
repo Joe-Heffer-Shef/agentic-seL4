@@ -44,6 +44,7 @@ The research that this project’s design builds on or resembles, and what the p
 | AI-assisted proof generation | Whole-proof generation and repair in Baldur [26]; proof sketches in Draft, Sketch, and Prove [27] | Every accepted proof also passes the project’s auditor and has a provenance record |
 | Planted errors that a proof must catch | Mutation analysis for Coq [33]; the draft standard of a Lean quantum topology library [34] requires tests that reject deliberately wrong definitions | A short, hand-picked list, applied to the theories and the Python model, with the lemma or test that must fail named for each |
 | Restating proved theorems and checking their axioms | The quantum topology library [34] has a check file per result that compares the proof with its statement and prints its axioms | Isabelle’s `Thm_Deps.all_oracles` fails the build. A text snapshot also covers the definitions |
+| Rejecting code that can bypass the proof checker | `lean4checker` [44], now part of Lean, replays a compiled module and ensures that the kernel accepts every declaration | Isabelle has no such replay step here, so the audit rejects ML in the source before the build. This is weaker, as it trusts Isabelle and a source scanner |
 | A counterexample for each hypothesis | No specific source identified yet for the rule. Detecting vacuous passes is studied in model checking [35] | Required for every proved theorem. Isabelle checks that each counterexample denies the theorem without that hypothesis |
 | Benchmarks from seL4 proofs (planned, AI2) | Selene [28] | To be decided with the benchmark |
 
@@ -96,6 +97,7 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 41. R. Spencer et al. The Flask security architecture: system support for diverse security policies. *USENIX Security*, 1999; DTIC report, 2006. [doi:10.21236/ada443108](https://doi.org/10.21236/ada443108)
 42. L. Sha. Using simplicity to control complexity. *IEEE Software*, 2001. [doi:10.1109/ms.2001.936213](https://doi.org/10.1109/ms.2001.936213)
 43. S. Mohan et al. S3A: secure system Simplex architecture for enhanced security of cyber-physical systems. 2012. [arXiv:1202.5722](https://arxiv.org/abs/1202.5722)
+44. leanprover. lean4checker. 2023. [Repository](https://github.com/leanprover/lean4checker)
 
 <!-- references:end -->
 
