@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it using the metadata in this file.
+type: software
+title: agentic-seL4
+abstract: >-
+  A sandbox for exploring safeguarded AI agents in environments based on the
+  seL4 microkernel.
+authors:
+  - given-names: Joe S. T.
+    family-names: Heffer
+    orcid: "https://orcid.org/0000-0001-8733-1117"
+    affiliation: The University of Sheffield
+repository-code: "https://github.com/Joe-Heffer-Shef/agentic-seL4"
+license: MIT
+keywords:
+  - seL4
+  - agentic AI
+  - AI sandbox
+  - formal verification
+  - Isabelle/HOL
