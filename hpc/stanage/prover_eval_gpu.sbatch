@@ -98,9 +98,22 @@ if [ -n "$VLLM_EXTRA_ARGS" ]; then
     VLLM_ARGS+=("${extra_tokens[@]}")
 fi
 
+# Other users of the node can reach its loopback ports, so the server asks for a key. It is
+# passed in the environment, because they can also read command lines.
+LLM_API_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export LLM_API_KEY
+# A directory of Python packages that replace those in the image, such as the torchcodec that
+# stanage-llm installs for the CUDA 12.9 builds of vLLM.
+VLLM_OVERLAY_DIR="${VLLM_OVERLAY_DIR:-}"
+OVERLAY_ARGS=()
+if [ -n "$VLLM_OVERLAY_DIR" ]; then
+    OVERLAY_ARGS=(--bind "${VLLM_OVERLAY_DIR}:/overlay:ro" --env "PYTHONPATH=/overlay")
+fi
+
 printf 'step starting offline vLLM server for %s on 127.0.0.1:%s\n' "$LLM_MODEL" "$VLLM_PORT"
-apptainer exec \
+APPTAINERENV_VLLM_API_KEY="$LLM_API_KEY" apptainer exec \
     --nv \
+    "${OVERLAY_ARGS[@]}" \
     --containall \
     --cleanenv \
     --cwd /tmp \
@@ -156,7 +169,7 @@ printf 'ok   all %s Isabelle worker(s) ready\n' "$NUM_WORKERS"
 printf 'step waiting for vLLM health endpoint\n'
 vllm_deadline="$(( $(date +%s) + VLLM_WAIT_S ))"
 until python3 -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=2)' \
-    "http://127.0.0.1:${VLLM_PORT}/v1/models" >/dev/null 2>&1; do
+    "http://127.0.0.1:${VLLM_PORT}/health" >/dev/null 2>&1; do
     if ! kill -0 "$VLLM_PID" 2>/dev/null; then
         stanage_die "vLLM exited before becoming ready; inspect ${OUT_DIR}/vllm.log"
     fi
@@ -179,7 +192,7 @@ printf 'ok   vLLM ready on 127.0.0.1:%s\n' "$VLLM_PORT"
         --container-scratch-dir /scratch \
         --llm-base-url "http://127.0.0.1:${VLLM_PORT}/v1" \
         --llm-model "$LLM_MODEL" \
-        --llm-api-key-env "" \
+        --llm-api-key-env LLM_API_KEY \
         --output "$OUT_DIR" \
         "${eval_args[@]}"
 )
