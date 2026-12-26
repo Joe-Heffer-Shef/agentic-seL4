@@ -56,6 +56,8 @@ expect "path-like tutorial name is rejected" 1 "$SEL4" build ../evil
 expect "hidden tutorial name is rejected" 1 "$SEL4" build .hidden
 expect "missing tutorial name is rejected" 1 "$SEL4" build
 expect "build without sources fails cleanly" 1 "$SEL4" build capabilities
+expect "unknown kernel is rejected" 1 env SEL4_KERNEL=release "$SEL4" sandbox-build
+expect "verified kernel needs bcm2711" 1 env SEL4_KERNEL=verified SEL4_PLAT=pc99 "$SEL4" sandbox-build
 expect "unknown init option is rejected" 1 "$SEL4" init capabilities --bogus
 expect "unknown check option is rejected" 1 "$SEL4" check capabilities --bogus
 expect "simulate without a tutorial name fails cleanly" 1 "$SEL4" simulate

@@ -6,8 +6,12 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # AGENTIC_PLATFORM is pc99 (x86-64, the first implementation) or bcm2711 (AArch64 on a
-# Raspberry Pi 4, the reference design in docs/spec/sandbox.md). Both are debug kernels
-# without MCS, so no seL4 integrity or confidentiality proof covers either.
+# Raspberry Pi 4, the reference design in docs/spec/sandbox.md). Neither has MCS.
+#
+# AGENTIC_KERNEL is debug or verified. A debug kernel prints and has debug system calls, so
+# no seL4 integrity or confidentiality proof covers it. The verified kernel is for bcm2711
+# only, and takes every setting but the size of the memory from seL4's own configuration
+# file. scripts/sel4.sh sandbox-check compares the binary with a build from that file.
 
 include_guard(GLOBAL)
 
@@ -27,14 +31,25 @@ list(
 include(application_settings)
 
 set(AGENTIC_PLATFORM "pc99" CACHE STRING "pc99 or bcm2711")
+set(AGENTIC_KERNEL "debug" CACHE STRING "debug or verified")
+if(NOT AGENTIC_KERNEL MATCHES "^(debug|verified)$")
+  message(FATAL_ERROR "AGENTIC_KERNEL must be debug or verified")
+endif()
+if(AGENTIC_KERNEL STREQUAL "verified" AND NOT AGENTIC_PLATFORM STREQUAL "bcm2711")
+  message(FATAL_ERROR "the verified kernel needs AGENTIC_PLATFORM=bcm2711")
+endif()
 if(AGENTIC_PLATFORM STREQUAL "pc99")
   set(KernelArch "x86" CACHE STRING "" FORCE)
   set(KernelPlatform "pc99" CACHE STRING "" FORCE)
   set(KernelSel4Arch "x86_64" CACHE STRING "" FORCE)
 elseif(AGENTIC_PLATFORM STREQUAL "bcm2711")
-  # The board and hypervisor setting of configs/AARCH64_bcm2711_verified.cmake, with
-  # the 2 GB of memory that QEMU's raspi4b has.
+  # The 2 GB of memory that QEMU's raspi4b has. seL4's default is 8 GB.
   set(RPI4_MEMORY "2048" CACHE STRING "" FORCE)
+  if(AGENTIC_KERNEL STREQUAL "verified")
+    # First, because it does not replace a setting that is there already.
+    include(${SEL4_WORKSPACE}/kernel/configs/AARCH64_bcm2711_verified.cmake)
+  endif()
+  # The board and hypervisor setting of that file, for the debug kernel too.
   set(KernelArch "arm" CACHE STRING "" FORCE)
   set(KernelPlatform "bcm2711" CACHE STRING "" FORCE)
   set(KernelSel4Arch "aarch64" CACHE STRING "" FORCE)
@@ -45,10 +60,14 @@ else()
 endif()
 include(${SEL4_WORKSPACE}/kernel/configs/seL4Config.cmake)
 
-set(KernelRootCNodeSizeBits 16 CACHE STRING "")
-set(KernelNumDomains 1 CACHE STRING "" FORCE)
-set(LibSel4PlatSupportUseDebugPutChar true CACHE BOOL "" FORCE)
 set(LibSel4MuslcSysDebugHalt FALSE CACHE BOOL "" FORCE)
-
-ApplyCommonReleaseVerificationSettings(FALSE FALSE)
+if(AGENTIC_KERNEL STREQUAL "verified")
+  # The programs print through src/console.c instead.
+  set(LibSel4PlatSupportUseDebugPutChar false CACHE BOOL "" FORCE)
+  ApplyCommonReleaseVerificationSettings(TRUE TRUE)
+else()
+  set(KernelNumDomains 1 CACHE STRING "" FORCE)
+  set(LibSel4PlatSupportUseDebugPutChar true CACHE BOOL "" FORCE)
+  ApplyCommonReleaseVerificationSettings(FALSE FALSE)
+endif()
 ApplyCommonSimulationSettings(${KernelSel4Arch})

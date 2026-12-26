@@ -33,8 +33,14 @@ function(use_warnings target)
   endforeach()
 endfunction()
 
+# A kernel that does not print has no debug output, so every program needs this.
+set(CONSOLE "")
+if(AGENTIC_KERNEL STREQUAL "verified")
+  set(CONSOLE ${CMAKE_CURRENT_SOURCE_DIR}/src/console.c)
+endif()
+
 function(add_process name)
-  add_executable(${name} ${ARGN})
+  add_executable(${name} ${ARGN} ${CONSOLE})
   target_include_directories(${name} PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
                                              ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(${name} ${PROCESS_LIBS})
@@ -101,13 +107,18 @@ include(cpio)
 MakeCPIO(archive.o "${images}")
 
 add_executable(
-  monitor archive.o ${BOOT} src/loader.c ${SANDBOX}/monitor/src/core.c ${SANDBOX}/monitor/src/serve.c
+  monitor archive.o ${BOOT} ${CONSOLE} src/loader.c ${SANDBOX}/monitor/src/core.c ${SANDBOX}/monitor/src/serve.c
           ${SANDBOX}/monitor/src/platform_sel4.c)
 target_include_directories(monitor PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
                                            ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set(MONITOR_LIBS sel4 muslc utils sel4muslcsys sel4platsupport sel4utils sel4debug sel4allocman)
 target_link_libraries(monitor ${MONITOR_LIBS})
 use_warnings(monitor ${MONITOR_LIBS})
+if(AGENTIC_PLATFORM STREQUAL "bcm2711")
+  set(PADDING ${CMAKE_CURRENT_SOURCE_DIR}/pad_bcm2711.ld)
+  target_link_options(monitor PRIVATE -Wl,-T,${PADDING})
+  set_property(TARGET monitor APPEND PROPERTY LINK_DEPENDS ${PADDING})
+endif()
 
 include(rootserver)
 DeclareRootserver(monitor)

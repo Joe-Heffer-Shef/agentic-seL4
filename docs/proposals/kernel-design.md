@@ -1,6 +1,6 @@
 # Proposals for the open kernel questions (#62)
 
-**Status: all questions were decided by 2026-12-25.** Questions 1 to 3, 5 and 6 were accepted, with options 2 and 1 for question 7. Questions 4, 8, 9 and 10 were settled as recommended, and question 13 with a limit on processor time until a timer is needed (#68). Questions 11, 12 and 14 were settled last, after more evidence was collected. Joe asked for these to be decided from existing practice, research literature and sensible assumptions. The board in question 2 changed on 2026-12-26 from ZynqMP to a Raspberry Pi 4, for the reasons in the [hardware proposal](performance-hardware.md). The design that resulted is in the [sandbox specification](../spec/sandbox.md), which also lists [what is still open](../spec/sandbox.md#open-questions). Question 10 is decided and not implemented. This document keeps the evidence for the answers to [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62).
+**Status: questions 1 to 14 were decided by 2026-12-25. [Question 15](#15-badges-that-select-a-buffer) is open.** Questions 1 to 3, 5 and 6 were accepted, with options 2 and 1 for question 7. Questions 4, 8, 9 and 10 were settled as recommended, and question 13 with a limit on processor time until a timer is needed (#68). Questions 11, 12 and 14 were settled last, after more evidence was collected. Joe asked for these to be decided from existing practice, research literature and sensible assumptions. The board in question 2 changed on 2026-12-26 from ZynqMP to a Raspberry Pi 4, for the reasons in the [hardware proposal](performance-hardware.md). The design that resulted is in the [sandbox specification](../spec/sandbox.md), which also lists [what is still open](../spec/sandbox.md#open-questions). Question 10 is decided and not implemented. This document keeps the evidence for the answers to [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62).
 
 The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buffer, revoke it, show that access is gone and the buffer is wiped, as in RC-001).
 
@@ -22,6 +22,7 @@ The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buff
 | 12 | [Remote inference](#12-remote-inference-for-tainted-agents) | Refuse by default. A deployment may give a provider a clearance for named labels | High for the default |
 | 13 | [Bounding drain and abort waits](#13-bounding-the-wait-for-drain-and-abort) | Do not block the monitor on `seL4_Call`; bind a timer notification before #66 | High on the kernel behaviour, medium on the mechanism |
 | 14 | [Reply objects on MCS](#14-reply-objects-on-an-mcs-kernel) | Not used now. In a port, tool servers have their own scheduling contexts | High on the behaviour, medium on the choice |
+| 15 | [Badges that select a buffer](#15-badges-that-select-a-buffer) | **Open.** Tell the monitor which badges select which buffer, and check them in `mint` and `declassify` | Medium |
 
 ## Evidence used
 
@@ -400,6 +401,36 @@ Treat `call` on an endpoint as including `write`, so that clean-up always drains
 
 **Effect on the model and theorems.** None. The model has no scheduling contexts.
 
+## 15. Badges that select a buffer
+
+**Question.** The monitor accepts a badge that selects someone else’s buffer. Should it refuse one, and how would it know?
+
+**Evidence.**
+
+* A tool finds a client’s buffer from the top two bits of the badge (`client_buffer` in `sandbox/tools/common/dispatch.c`). The supervisor chooses the badge, and the monitor checks only that it is new (`use_badge` in `core.c`).
+* A supervisor that makes a mistake, or is compromised, can therefore let one client read and write another’s buffer through the tool. The capabilities all look correct, so no invariant is broken.
+* The label still applies to whoever reads the buffer itself. A `reply` that depends on the wrong buffer is covered by the tool’s label only.
+* The monitor already cuts a client off from a server when it loses a buffer there. It cannot help when the badge was wrong from the start, or is minted after the loss.
+
+**Options.**
+
+| Option | Closes the gap | Changes | Cost |
+| --- | --- | --- | --- |
+| A. The monitor is told, at boot, which badges select which buffer. `mint` and `declassify` refuse a badge unless the holder has its buffer mapped | Yes, against a compromised supervisor too | Model, `core.c`, the refinement proof, the loader | One table and one test in each of two operations. The grant has to come before the mint |
+| B. The monitor chooses the badge from the buffer that the holder has | Yes | The interface of both operations, and all that A changes. Every scenario that names a badge | The largest change. The supervisor needs the badge in the reply |
+| C. The same test as A, in `platform_sel4.c` | Yes, on seL4 only | The platform code and the loader | `core.c` and its proof stay. The rule is in code that no proof covers, and neither the model nor the host tests see it |
+| D. A supervisor library that grants and mints together | Mistakes only | The supervisor | Small. A compromised supervisor need not use it |
+| E. One server for each client | No. A second client can still be given a capability to that server | The system description | A domain for each pair of client and tool |
+
+**Recommendation.** A. The supervisor is meant to be trusted for availability only, which rules out D on its own, and a rule that matters for confidentiality belongs in the code that the proofs are about.
+
+* **The rule.** The loader gives each buffer the range of badges that selects it. If a badge is in the range of a buffer of that server, the holder must have that buffer mapped. A badge outside every range is accepted, since the tool finds no buffer for it.
+* **The proofs.** The rule only refuses more, so the model’s states stay among those that the invariants already cover. The confidentiality proof has to show that a refusal depends on nothing but the holder’s own mappings. The refinement proof gets one more branch in two functions. I have not tried either.
+* **A later gain.** The monitor would know which buffer a badge needs, so a client that loses one buffer could keep the endpoints that select another. That is a separate change.
+* **When.** After the work under way on `core.c` for `THM-11`, so that the two do not change the same proof at once. D can be done at any time and helps to avoid mistakes until then.
+
+**Confidence.** High that A closes the gap in the C code as it is. Medium on the cost of the proofs.
+
 ## Existing text that the evidence contradicts
 
 The specification, notes and model comment below have been corrected to match the accepted decisions.
@@ -412,7 +443,7 @@ The specification, notes and model comment below have been corrected to match th
 
 ## Not confirmed
 
-* **Verified kernels.** Every run used a debug kernel. I built the verified ZynqMP kernel and did not boot a system on it, because the image prints through the debug interface.
+* **Verified kernels.** Every run of the experiments used a debug kernel. The sandbox and its scenarios have since run on the verified Raspberry Pi 4 configuration in QEMU ([what differs](../running-sel4.md#on-the-verified-configuration), 2026-12-26). The experiments have not.
 * **The proofs.** I read which sessions l4v tests and did not run them. I did not read the verified-configurations page of the seL4 documentation.
 * **AutoCorres on AArch64.** It may work. The test script only shows that it is not tested.
 * **capDL.** I did not build a system with it.
