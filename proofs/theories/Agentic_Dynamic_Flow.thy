@@ -5,7 +5,7 @@
  *)
 
 theory Agentic_Dynamic_Flow
-  imports Agentic_Invariants
+  imports Agentic_Invariants Agentic_Unwinding
 begin
 
 section \<open>State\<close>
@@ -301,66 +301,55 @@ lemma low_equiv_refl: "low_equiv L s s"
 lemma low_equiv_trans: "low_equiv L s t \<Longrightarrow> low_equiv L t u \<Longrightarrow> low_equiv L s u"
   by (simp add: low_equiv_def)
 
+text \<open>
+  Two changes to equivalent states give equivalent states if they agree on each domain
+  and object that the observer sees, and on whether the others stay hidden.
+\<close>
+
+lemma low_equiv_stepI:
+  assumes eq: "low_equiv L s t" and label: "f_label s' = f_label t'"
+    and low: "\<And>q. \<lbrakk> f_taint s q \<subseteq> L; f_taint t q = f_taint s q; f_auth t q = f_auth s q;
+      f_seen t q = f_seen s q \<rbrakk> \<Longrightarrow> dom_view L s' q = dom_view L t' q"
+    and high: "\<And>q. \<lbrakk> \<not> f_taint s q \<subseteq> L; \<not> f_taint t q \<subseteq> L \<rbrakk>
+      \<Longrightarrow> dom_view L s' q = dom_view L t' q"
+    and data: "\<And>y. (f_label s y \<subseteq> L \<Longrightarrow> f_data t y = f_data s y) \<Longrightarrow> obj_view L s' y = obj_view L t' y"
+  shows "low_equiv L s' t'"
+proof (rule low_equivI)
+  show "dom_view L s' q = dom_view L t' q" for q
+    by (cases rule: low_cases[OF eq, of q]) (fact low, fact high)
+  show "obj_view L s' y = obj_view L t' y" for y
+    by (rule data) (rule low_data[OF eq])
+qed (fact label)
+
+lemmas low_simps = view_defs see_def raise_taint_def
+
 lemma low_equiv_see:
   assumes "low_equiv L s t"
   shows "low_equiv L (see p x s) (see p x t)"
-proof (rule low_equivI)
-  show "dom_view L (see p x s) q = dom_view L (see p x t) q" for q
-    by (cases rule: low_cases[OF assms, of q]) (auto simp: dom_view_def see_def)
-  show "obj_view L (see p x s) y = obj_view L (see p x t) y" for y
-    using low_label[OF assms] low_data[OF assms, of y]
-    by (auto simp: obj_view_def see_def)
-qed (simp add: low_label[OF assms])
+  by (rule low_equiv_stepI[OF assms]) (auto simp: low_label[OF assms] low_simps)
 
 lemma low_equiv_raise:
   assumes "low_equiv L s t"
   shows "low_equiv L (raise_taint clr p l s) (raise_taint clr p l t)"
-proof (rule low_equivI)
-  show "dom_view L (raise_taint clr p l s) q = dom_view L (raise_taint clr p l t) q" for q
-    by (cases rule: low_cases[OF assms, of q])
-      (auto simp: dom_view_def raise_taint_def cong: if_cong)
-  show "obj_view L (raise_taint clr p l s) y = obj_view L (raise_taint clr p l t) y" for y
-    using low_label[OF assms] low_data[OF assms, of y]
-    by (auto simp: obj_view_def raise_taint_def)
-qed (simp add: low_label[OF assms])
+  by (rule low_equiv_stepI[OF assms]) (auto simp: low_label[OF assms] low_simps cong: if_cong)
 
 lemma low_equiv_auth:
   assumes "low_equiv L s t"
   shows "low_equiv L (s\<lparr>f_auth := (f_auth s)(p := (f_auth s p)(x := g (f_auth s p x)))\<rparr>)
                      (t\<lparr>f_auth := (f_auth t)(p := (f_auth t p)(x := g (f_auth t p x)))\<rparr>)"
-    (is "low_equiv L ?s ?t")
-proof (rule low_equivI)
-  show "dom_view L ?s q = dom_view L ?t q" for q
-    by (cases rule: low_cases[OF assms, of q]) (auto simp: dom_view_def)
-  show "obj_view L ?s y = obj_view L ?t y" for y
-    using low_label[OF assms] low_data[OF assms, of y]
-    by (auto simp: obj_view_def)
-qed (simp add: low_label[OF assms])
+  by (rule low_equiv_stepI[OF assms]) (auto simp: low_label[OF assms] low_simps)
 
 lemma low_equiv_data:
   assumes "low_equiv L s t" and "f_label s x \<subseteq> L \<Longrightarrow> d = d'"
   shows "low_equiv L (s\<lparr>f_data := (f_data s)(x := d)\<rparr>) (t\<lparr>f_data := (f_data t)(x := d')\<rparr>)"
-    (is "low_equiv L ?s ?t")
-proof (rule low_equivI)
-  show "dom_view L ?s q = dom_view L ?t q" for q
-    by (cases rule: low_cases[OF assms(1), of q]) (auto simp: dom_view_def)
-  show "obj_view L ?s y = obj_view L ?t y" for y
-    using low_label[OF assms(1)] low_data[OF assms(1), of y] assms(2)
-    by (auto simp: obj_view_def)
-qed (simp add: low_label[OF assms(1)])
+  by (rule low_equiv_stepI[OF assms(1)])
+    (use assms(2) in \<open>auto simp: low_label[OF assms(1)] low_simps\<close>)
 
 lemma low_equiv_relabel:
   assumes "low_equiv L s t"
   shows "low_equiv L (s\<lparr>f_label := (f_label s)(x := f_label s x \<union> l)\<rparr>)
                      (t\<lparr>f_label := (f_label t)(x := f_label t x \<union> l)\<rparr>)"
-    (is "low_equiv L ?s ?t")
-proof (rule low_equivI)
-  show "dom_view L ?s q = dom_view L ?t q" for q
-    by (cases rule: low_cases[OF assms, of q]) (auto simp: dom_view_def)
-  show "obj_view L ?s y = obj_view L ?t y" for y
-    using low_label[OF assms] low_data[OF assms, of y]
-    by (auto simp: obj_view_def)
-qed (simp add: low_label[OF assms])
+  by (rule low_equiv_stepI[OF assms]) (auto simp: low_label[OF assms] low_simps)
 
 section \<open>Unwinding\<close>
 
@@ -465,14 +454,7 @@ text \<open>Two runs may show a domain different data if it ends above L in both
 lemma low_equiv_learn:
   assumes eq: "low_equiv L s t" and l: "\<not> l \<subseteq> L"
   shows "low_equiv L (raise_taint clr p l (see p a s)) (raise_taint clr p l (see p b t))"
-    (is "low_equiv L ?s ?t")
-proof (rule low_equivI)
-  show "dom_view L ?s q = dom_view L ?t q" for q
-    by (cases rule: low_cases[OF eq, of q]) (use l in \<open>auto simp: dom_view_def raise_taint_def see_def\<close>)
-  show "obj_view L ?s y = obj_view L ?t y" for y
-    using low_label[OF eq] low_data[OF eq, of y]
-    by (auto simp: obj_view_def raise_taint_def see_def)
-qed (simp add: low_label[OF eq])
+  by (rule low_equiv_stepI[OF eq]) (use l in \<open>auto simp: low_label[OF eq] low_simps\<close>)
 
 lemma low_action:
   assumes eq: "low_equiv L s t" and low: "f_taint s p \<subseteq> L"
@@ -573,16 +555,13 @@ text \<open>
 theorem dynamic_permission_noninterference:
   assumes "tight clr (f_label s)" "flow_ok clr s" "flow_ok clr t" "low_equiv L s t"
   shows "low_equiv L (run clr prog es s) (run clr prog es t)"
-  using assms unfolding run_def
-proof (induction es arbitrary: s t)
-  case (Cons e es)
-  have "low_equiv L (step clr prog e s) (step clr prog e t)"
-    using Cons.prems by (simp add: step_consistent)
-  moreover have "tight clr (f_label (step clr prog e s))"
-    using Cons.prems by (simp add: label_step)
-  ultimately show ?case
-    using Cons.IH Cons.prems by (simp add: flow_ok_step)
-qed simp
+proof -
+  interpret unwinding "step clr prog" "\<lambda>s. tight clr (f_label s) \<and> flow_ok clr s" "low_equiv L" "\<lambda>_ _. ()"
+    by unfold_locales (auto simp: label_step flow_ok_step intro: step_consistent)
+  show ?thesis
+    unfolding run_def using assms
+    by (intro related_run) (simp_all add: low_label[OF assms(4)] outputs_const)
+qed
 
 text \<open>At boot no domain has rights, taint or observations. All rights come later.\<close>
 
@@ -733,9 +712,9 @@ qed (simp_all add: s_def t_def w_defs)
 section \<open>The configuration condition is needed\<close>
 
 text \<open>
-  The buffer starts unlabelled and admits every label. The high agent writes to it only if the secret is 1. That raises the label,
-  so the low agent is tainted by its read and loses the network. The network learns
-  the secret from whether the low agent's message arrives.
+  The buffer starts unlabelled and admits every label. The high agent writes to it only if
+  the secret is 1. That raises the label, so the low agent is tainted by its read and loses
+  the network. The network learns the secret from whether the low agent's message arrives.
 \<close>
 
 definition leak_clr :: clearances where
@@ -764,5 +743,63 @@ theorem label_upgrade_leaks:
   unfolding s_def t_def
   by (simp add: flow_ok_boot, simp add: low_equiv_def view_defs fun_eq_iff boot_def w_data_def w_label_def)
     (simp_all add: w_defs leak_clr_def leak_agents_def leak_events_def)
+
+section \<open>The other hypotheses are needed\<close>
+
+text \<open>
+  Each lemma drops one hypothesis of \<open>dynamic_permission_noninterference\<close>, keeps
+  the others, and shows a run that the observer can tell apart. Here a domain
+  already tainted with a secret still holds call on the network, which
+  \<open>flow_ok\<close> forbids. The second form covers the same hypothesis on the other state.
+\<close>
+
+definition stale_state :: "right set \<Rightarrow> flow_state" where
+  "stale_state R \<equiv> (boot w_label (w_data ''0''))
+    \<lparr>f_taint := \<lambda>_. {''cred''}, f_auth := \<lambda>_ x. if x = ''net'' then R else {}\<rparr>"
+
+definition stale_agent :: "pd_id \<Rightarrow> strategy" where
+  "stale_agent p h l r \<equiv> Call_Obj ''net'' ''hello''"
+
+lemma flow_ok_needed:
+  fixes s t
+  defines "s \<equiv> stale_state {Call}" and "t \<equiv> stale_state {}"
+  shows
+    "tight w_clr (f_label s) \<and> \<not> flow_ok w_clr s \<and> flow_ok w_clr t \<and> low_equiv {} s t"
+    "\<not> low_equiv {} (run w_clr stale_agent [Run ''agent''] s) (run w_clr stale_agent [Run ''agent''] t)"
+    "tight w_clr (f_label t) \<and> flow_ok w_clr t \<and> \<not> flow_ok w_clr s \<and> low_equiv {} t s"
+    "\<not> low_equiv {} (run w_clr stale_agent [Run ''agent''] t) (run w_clr stale_agent [Run ''agent''] s)"
+proof -
+  have ok: "tight w_clr (f_label s)" "tight w_clr (f_label t)" "flow_ok w_clr t"
+    by (simp_all add: s_def t_def stale_state_def tight_def flow_ok_def outbound_def boot_def w_clr_def)
+  have "outbound (f_auth s ''agent'' ''net'')" "\<not> clears (w_clr ''net'') (f_taint s ''agent'')"
+    by (simp_all add: s_def stale_state_def outbound_def clears_def w_clr_def w_label_def)
+  then have bad: "\<not> flow_ok w_clr s"
+    unfolding flow_ok_def by blast
+  have eq: "low_equiv {} s t" "low_equiv {} t s"
+    by (simp_all add: s_def t_def stale_state_def low_equiv_def view_defs fun_eq_iff boot_def)
+  show "tight w_clr (f_label s) \<and> \<not> flow_ok w_clr s \<and> flow_ok w_clr t \<and> low_equiv {} s t"
+    "tight w_clr (f_label t) \<and> flow_ok w_clr t \<and> \<not> flow_ok w_clr s \<and> low_equiv {} t s"
+    using ok bad eq by simp_all
+  let ?s = "run w_clr stale_agent [Run ''agent''] s" and ?t = "run w_clr stale_agent [Run ''agent''] t"
+  have "f_label ?s ''net'' = {}" "f_label ?t ''net'' = {}" "f_data ?s ''net'' \<noteq> f_data ?t ''net''"
+    by (simp_all add: s_def t_def stale_state_def stale_agent_def w_defs)
+  then show "\<not> low_equiv {} ?s ?t" "\<not> low_equiv {} ?t ?s"
+    using low_data[of "{}" ?s ?t "''net''"] low_data[of "{}" ?t ?s "''net''"] by auto
+qed
+
+text \<open>Without \<open>low_equiv\<close> the observer can tell the systems apart before anything runs.\<close>
+
+lemma low_equiv_needed:
+  fixes s t
+  defines "s \<equiv> boot w_label (\<lambda>_. [''0''])" and "t \<equiv> boot w_label (\<lambda>_. [''1''])"
+  shows
+    "tight w_clr (f_label s) \<and> flow_ok w_clr s \<and> flow_ok w_clr t"
+    "\<not> low_equiv {} (run w_clr w_agent [] s) (run w_clr w_agent [] t)"
+proof -
+  show "tight w_clr (f_label s) \<and> flow_ok w_clr s \<and> flow_ok w_clr t"
+    by (simp add: s_def t_def flow_ok_boot) (simp add: tight_def boot_def w_clr_def)
+  show "\<not> low_equiv {} (run w_clr w_agent [] s) (run w_clr w_agent [] t)"
+    using low_data[of "{}" s t "''net''"] by (auto simp: s_def t_def run_def boot_def w_label_def)
+qed
 
 end

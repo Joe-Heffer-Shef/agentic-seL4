@@ -19,6 +19,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | 1 | [Project overview](../README.md) | What `agentic-seL4` is, its two strands and repository layout | Everyone | None |
 | 1 | [Getting started](getting-started.md) | Progressive quick start from Python-only checks to seL4, Isabelle and HPC | New contributors | Python 3.11+ for tier 1 |
+| 1 | [Primer videos](../videos/README.md) | The main ideas in six short videos, with their scripts | Everyone | None |
 | 2 | [Core concepts](concepts.md) | Threat model, capabilities, monotonic taint, revocation clean-up and how invariants become proofs | Readers new to seL4 or formal methods | Stage 1 |
 | 2 | [Capabilities and the CDT](capabilities-and-cdt.md) | How `seL4_CNode_*` calls shape the capability derivation tree (CDT) and enable revocation | Developers starting the seL4 tutorials | [Core concepts](concepts.md) |
 | 3 | [Sandbox specification](spec/sandbox.md) | Authoritative design of the capability monitor, six operations, clean-up protocol and invariants `I1`–`I8` | Sandbox engineers and reviewers | Stage 2 |
@@ -38,11 +39,15 @@ For the research literature behind the design, see [Related work](related-work.m
 
 | I want to… | Start here |
 | --- | --- |
-| See what is built, what is a stub and what is missing | [Roadmap](project/roadmap.md) |
+| See what is planned, in progress and blocked | [GitHub project](https://github.com/users/Joe-Heffer/projects/1) |
 | Run all fast checks without Docker or Isabelle | [Getting started — Tier 1](getting-started.md#tier-1-python-only-no-docker-or-isabelle) |
 | Understand why seL4 and dynamic tainting are used | [Core concepts](concepts.md) |
 | Read the research literature behind the design | [Related work](related-work.md) |
 | Run the `capabilities` or `ipc` seL4 tutorial | [Getting started — Tier 2](getting-started.md#tier-2-sel4-tutorials-with-docker-and-qemu) and [Running seL4](running-sel4.md) |
+| Red-team the sandbox, or see what no test covers yet | [Red-teaming proposal](proposals/red-teaming.md) |
+| Run an agent that a language model drives, or see why it is built this way | [The agent image](../sandbox/README.md#the-agent-image) and [Hosting an LLM agent](proposals/agent-hosting.md) |
+| Measure the prover on lemmas its model has not seen | [Held-out benchmark protocol](proposals/holdout-protocol.md) |
+| Choose or set up hardware for performance figures | [Performance hardware proposal](proposals/performance-hardware.md) |
 | Write a new agent-escape scenario | [Agent-escape evaluation](../evaluation/README.md#scenario-format) |
 | Inspect or change the monitor’s C interface | [`sandbox/monitor/include/agentic/monitor.h`](../sandbox/monitor/include/agentic/monitor.h) and [Sandbox specification](spec/sandbox.md) |
 | Check a single Isabelle snippet or search `l4v`/AFP facts | [Formal proving work](../proofs/README.md#checking-one-snippet) and [Searching for facts](../proofs/README.md#searching-for-facts) |

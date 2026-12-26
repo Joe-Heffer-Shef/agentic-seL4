@@ -1,8 +1,19 @@
 session Agentic_seL4 = HOL +
   description "Agentic-seL4 capability monitor model and invariants (checked with Isabelle2025-2)."
-  options [timeout = 300]
+  options [timeout = 600]
   theories
     Agentic_Model
     Agentic_Semantics
     Agentic_Invariants
+    Agentic_Unwinding
     Agentic_Dynamic_Flow
+    Agentic_Core_Invariant
+    Agentic_Actions
+    Agentic_Preservation
+    Agentic_Flow_System
+    Agentic_Declassification
+    Agentic_Flow_View
+    Agentic_Flow_Bridge
+    Agentic_Confidentiality
+    Agentic_Export
+    Agentic_Checks

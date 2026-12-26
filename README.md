@@ -36,14 +36,16 @@ Anyone can submit an attack for the sandbox to resist, or an everyday task it sh
 
 ```sh
 make test          # scripts, reference model, scenarios, proof auditor and progress report
-make audit-proofs  # check Isabelle theories for axioms, sorries, witnesses and AI provenance
+make audit-proofs  # check Isabelle theories for axioms, sorries, witnesses, changed statements and AI provenance
 make scenarios     # run the agent-escape scenarios against the reference model
 make progress      # regenerate docs/project/progress.md after changing the register or scenarios
 ```
 
-The [roadmap](docs/project/roadmap.md) shows which parts work, which are stubs and what is left.
+The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) has the plan and what is left to do.
 
 These need Python 3.11 or later and nothing else: no Docker, Isabelle or seL4 sources. See [docs/project/README.md](docs/project/README.md) for how objectives, criteria, metrics and the report fit together.
+
+Optional [pre-commit](https://pre-commit.com) hooks run quick file checks, ShellCheck, actionlint and markdownlint on staged files. Set them up with `scripts/setup-env.sh`, which Claude Code cloud sessions and the devcontainer run automatically.
 
 ## seL4 tutorials
 
@@ -51,7 +53,7 @@ These need Python 3.11 or later and nothing else: no Docker, Isabelle or seL4 so
 
 Everything runs inside the official seL4 build image, `trustworthysystems/camkes` (cross-compilers, CMake, Ninja, QEMU, `repo`, capDL tool). Sources are fetched from a pinned manifest into `workspace/`, which is not committed. The manifest is vendored from upstream under its own BSD-2-Clause header; the rest of the repository is under the licence in `LICENSE`. See [docs/running-sel4.md](docs/running-sel4.md) for the reasoning.
 
-* **GitHub Actions** (`sel4-smoke.yml`) runs a smoke test on pull requests, and on pushes to `main`, that touch the scripts, manifest, `Makefile` or the workflow itself. It can also be started by hand. It fetches the pinned sources, then builds the official `capabilities` solution and boots it in QEMU. Compiler output is cached with ccache between runs. It does not check your solutions in `tutorials/`; run `make check TUT=<name>` locally for that.
+* **GitHub Actions** (`sel4-smoke.yml`) runs a smoke test every night, and on pull requests that touch `scripts/sel4.sh`, `scripts/check_run.py`, the manifest, the sandbox image’s sources or the workflow itself. It can also be started by hand. It fetches the pinned sources, then builds the official `capabilities` solution and boots it in QEMU. Compiler output is cached with ccache between runs. It does not check your solutions in `tutorials/`; run `make check TUT=<name>` locally for that.
 * **Docker locally**: `make` targets wrap `docker run`.
 * **Dev container or Codespaces**: `.devcontainer/` uses the same image.
 
@@ -74,7 +76,7 @@ Other targets:
 * `make shell` opens a shell in the build container.
 * `make test` runs the quick checks listed under [Project framework](#project-framework), including that the Makefile and `sel4.sh` offer the same commands.
 
-`scripts/sel4.sh help` lists every command. Set `SEL4_PLAT=zynq7000` for 32-bit Arm instead of x86-64 (`pc99`).
+`scripts/sel4.sh help` lists every command. Set `SEL4_PLAT=zynq7000` for the tutorials on 32-bit Arm instead of x86-64 (`pc99`), or `SEL4_PLAT=bcm2711` for the sandbox on a Raspberry Pi 4 (AArch64).
 
 ## Layout
 
@@ -83,6 +85,7 @@ Other targets:
 | `sel4/tutorials-manifest.xml` | Pinned `repo` manifest for the tutorial sources |
 | `scripts/sel4.sh` | Fetch, generate, build, simulate and check |
 | `scripts/check_run.py` | Boots a built tutorial and decides pass or fail (stricter than upstream’s `check`) |
+| `.pre-commit-config.yaml` | Git pre-commit hooks, installed by `scripts/setup-env.sh` |
 | `scripts/test.sh` | Fast checks of the scripts, reference model, scenarios and progress report |
 | `scripts/progress.py` | Validates the register and writes the progress report |
 | `project/plan.toml` | Register of objectives, success criteria, metrics and the status of planned work |
@@ -97,11 +100,18 @@ Other targets:
 | `docs/project/` | Objectives, metrics and the generated progress report |
 | `docs/spec/` | Specifications of the sandbox design, changed alongside the code |
 | `docs/related-work.md` | Research the design builds on, with references |
+| `docs/references.bib` | Those references in BibTeX |
 | `docs/` | [Documentation hub](docs/README.md): getting started, concepts, running seL4, capabilities and external resources |
 | `docs-site/`, `mkdocs.yml` | GitHub Pages documentation site configuration, landing page, assets and MkDocs hook |
 | `scripts/build_docs.py` | Stages Markdown, rewrites relative links, validates anchors/nav and runs MkDocs |
-| `.github/workflows/` | seL4 smoke test, linting and framework tests, documentation site deployment, Dependabot auto-merge |
+| `.github/workflows/` | CI (`ci.yml`, which calls the linting, Isabelle, seL4, documentation and citation workflows), documentation site deployment, Dependabot auto-merge |
+| `scripts/ci_plan.py` | Decides which parts of CI a change needs |
+| `videos/` | Six short primer videos: narration, drawings and renderer |
 | `workspace/` | Downloaded sources and build output (git-ignored) |
+
+## AI usage
+
+This repository uses AI coding assistants: Anthropic's Claude models (Opus 5.5/5.6 and Sonnet 5.5/5.6 via Claude Code) and Gemini Neon for code, documentation, and formal proving work. See [`proofs/provenance/`](proofs/provenance/) for proof provenance records and [`agentlog/`](agentlog/) for the activity log.
 
 ## Notes
 

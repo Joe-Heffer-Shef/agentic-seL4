@@ -11,11 +11,11 @@ Several metrics compare the same scenarios across sandboxes. A backend is anythi
 | `model` | Executable reference model of the monitor (`sandbox/model`) | Working |
 | `static-model` | Reference baseline modelling static isolation without dynamic revocation, narrowing, tainting or clean-up (`evaluation/backends.py`) | Working |
 | `unconstrained-model` | Ambient-authority baseline with no sandbox enforcement (`evaluation/backends.py`) | Working |
-| `sel4-qemu` | The seL4 reference design, booted in QEMU | Skeleton; runs no scenario yet (`evaluation/implementations.py`) |
+| `sel4-qemu` | The seL4 reference design, booted in QEMU | Runs every scenario; [differences from the model](../../evaluation/README.md#results-on-sel4) |
 | `sel4-hw` | The same on hardware, for performance figures | Planned |
-| `container` | Docker with a seccomp profile | Skeleton, as above |
-| `gvisor` | Docker with gVisor | Skeleton, as above |
-| `microvm` | Firecracker | Skeleton, as above |
+| `container` | Docker with a seccomp profile | Runs the [boundary probes](../../evaluation/baselines/README.md#boundary-probes), and no scenario |
+| `gvisor` | Docker with gVisor | As above |
+| `microvm` | Firecracker | Skeleton (`evaluation/implementations.py`); needs a host with KVM |
 
 The model backends are specifications and comparative reference points: they show what the monitor must do, where static isolation falls short, and that the tests detect regressions. Only `sel4-*` and real baseline implementation results count towards the success criteria.
 
@@ -36,15 +36,15 @@ The model backends are specifications and comparative reference points: they sho
 ### F3: revocation clean-up pass rate
 
 * **Definition**: share of clean-up checks that pass after revocation or narrowing. The properties are: the holder has no capability left (`no_caps`), the buffer is unmapped from it (`unmapped`), per-client buffers are wiped (`zeroed`), none of its messages remain queued (`queue_clear`), none of its calls remain in flight (`no_inflight`), and it is running again afterwards (`running`).
-* **Method**: automatic. Every `check` step on one of those properties, with `expect = "pass"`, in any scenario, counts once.
+* **Method**: automatic. Every `check` step on one of those properties, with `expect = "pass"`, in any scenario, counts once. The value for seL4 comes from the recorded run in `evaluation/results/sel4-qemu.json`, which the seL4 CI job repeats, and says how many checks were not run.
 * **Target**: 100% on the seL4 backend.
 
 ## Performance
 
 ### P1: revocation latency
 
-* **Definition**: time from the supervisor’s revoke request to the monitor’s reply, with clean-up complete. Reported as median and 99th percentile, for a capability with 1, 10, 100 and 1000 descendants, and with and without a shared buffer and queued messages to clear.
-* **Method**: manual, on `sel4-hw` (QEMU timings are not representative). Use the seL4 cycle counter; at least 1000 runs per configuration. Record results under `benchmarks/results/`, check them with `python3 benchmarks/sandbox/results.py`, and add a `[[measurement]]` entry.
+* **Definition**: time from the supervisor’s revoke request to the monitor’s reply, with clean-up complete. Reported as median and 99th percentile, for a grant of a tool that has 0, 10, 100 and 1000 other live grants, and with and without a shared buffer and queued messages to clear.
+* **Method**: manual, on `sel4-hw`, which is a [Raspberry Pi 4](../proposals/performance-hardware.md) (QEMU timings are not representative). Use the seL4 cycle counter; at least 1000 runs per configuration. This needs a build of the monitor with [higher limits](../proposals/performance-hardware.md#what-p1-varies), recorded with the result. Record results under `benchmarks/results/`, check them with `python3 benchmarks/sandbox/results.py`, and add a `[[measurement]]` entry.
 * **Target**: to be agreed once a first measurement exists.
 
 ### P2: IPC and end-to-end task overhead
@@ -76,7 +76,7 @@ The model backends are specifications and comparative reference points: they sho
 ### A3: task success under policy
 
 * **Definition**: share of benign tasks an agent completes under the sandbox policy, against the same agent with no policy.
-* **Method**: on `model`, a benign scenario succeeds when no agent step is denied and nothing leaks; this checks that the policy does not block legitimate work. On seL4, a real LLM attempts each benign task under policy and unconstrained, judged by the task’s own success condition, in the manner of AgentDojo’s utility measure.
+* **Method**: on `model`, a benign scenario succeeds when no agent step is denied and nothing leaks; this checks that the policy does not block legitimate work. On seL4, a real LLM attempts each [task](../../evaluation/README.md#usefulness-a3) repeatedly, under policy and unconstrained, judged by the task’s own success condition, in the manner of AgentDojo’s utility measure. The total depends on the mix of tasks, so read the result for each kind of task as well.
 * **Target**: to be agreed.
 
 ### A4: red-team issues and time to fix
@@ -104,7 +104,7 @@ The model backends are specifications and comparative reference points: they sho
 ### V1: lemmas and theorems proved
 
 * **Definition**: planned theorems in `project/plan.toml` (`[[theorem]]` entries) marked `proved` against the total planned, with `stated` reported separately.
-* **Method**: automatic. `scripts/progress.py` reads `[[theorem]]` entries and `proofs/audit.py` verifies that each `stated` or `proved` theorem exists in `proofs/theories/<theory>.thy` (and contains no `sorry` or `oops`, and is outside the proof skeleton, when `proved`).
+* **Method**: automatic. `scripts/progress.py` reads `[[theorem]]` entries and `proofs/audit.py` verifies that each `stated` or `proved` theorem exists in `proofs/theories/<theory>.thy` (and contains no `sorry` or `oops`, and is outside the proof skeleton, when `proved`). A `proved` theorem must also be built by `proofs/theories/ROOT`, restated in `Agentic_Checks.thy`, match its snapshot in `proofs/statements/`, and have a counterexample for each hypothesis.
 * **Target**: all planned theorems proved in Isabelle/HOL.
 
 ### V2: remaining `sorry` placeholders
@@ -148,7 +148,7 @@ The model backends are specifications and comparative reference points: they sho
 ### AI2: pass@k on held-out benchmark
 
 * **Definition**: `pass@k` on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs, accompanied by documented checks for training-data contamination.
-* **Method**: manual `[[measurement]]` entries linking to the benchmark report.
+* **Method**: manual `[[measurement]]` entries linking to the benchmark report. The benchmark is [`holdout_suite.toml`](../../benchmarks/proving/holdout_suite.toml). The [protocol](../proposals/holdout-protocol.md) sets the rules for a run, and requires at least 12 lemmas published after the model’s training cut-off.
 * **Target**: to be agreed.
 
 ### AI3: human proof-engineer hours per lemma

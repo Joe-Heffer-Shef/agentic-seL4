@@ -47,16 +47,22 @@ DOC_SOURCES: dict[str, str] = {
     "docs/spec/README.md": "docs/spec/index.md",
     "docs/spec/sandbox.md": "docs/spec/sandbox.md",
     "docs/spec/proofs.md": "docs/spec/proofs.md",
+    "docs/proposals/agent-hosting.md": "docs/proposals/agent-hosting.md",
+    "docs/proposals/holdout-protocol.md": "docs/proposals/holdout-protocol.md",
+    "docs/proposals/performance-hardware.md": "docs/proposals/performance-hardware.md",
+    "docs/proposals/kernel-design.md": "docs/proposals/kernel-design.md",
+    "docs/proposals/red-teaming.md": "docs/proposals/red-teaming.md",
+    "experiments/kernel-questions/README.md": "experiments/kernel-questions/index.md",
     "docs/project/README.md": "docs/project/index.md",
     "docs/project/objectives.md": "docs/project/objectives.md",
     "docs/project/metrics.md": "docs/project/metrics.md",
-    "docs/project/roadmap.md": "docs/project/roadmap.md",
     "docs/project/progress.md": "docs/project/progress.md",
     "sandbox/README.md": "sandbox/index.md",
     "evaluation/README.md": "evaluation/index.md",
     "evaluation/baselines/README.md": "evaluation/baselines/index.md",
     "community/README.md": "community/index.md",
     "tutorials/README.md": "tutorials/index.md",
+    "videos/README.md": "videos/index.md",
     "proofs/README.md": "proofs/index.md",
     "proofs/prover/README.md": "proofs/prover/index.md",
     "proofs/provenance/README.md": "proofs/provenance/index.md",
@@ -69,7 +75,7 @@ DOC_SOURCES: dict[str, str] = {
     "benchmarks/README.md": "benchmarks/index.md",
 }
 
-IGNORED_DIRS = {"workspace", ".docs-build", "site", ".git", ".claude", ".github", "__pycache__"}
+IGNORED_DIRS = {"workspace", ".docs-build", "build", "site", ".git", ".claude", ".github", "__pycache__"}
 
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _HEADING_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+[ \t]*)?$")

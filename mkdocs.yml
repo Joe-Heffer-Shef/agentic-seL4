@@ -101,6 +101,7 @@ nav:
       - docs/index.md
       - Project overview: overview.md
       - Getting started: docs/getting-started.md
+      - Primer videos: videos/index.md
       - Core concepts: docs/concepts.md
       - Capabilities and the CDT: docs/capabilities-and-cdt.md
       - Running seL4: docs/running-sel4.md
@@ -110,6 +111,12 @@ nav:
       - Specifications:
           - docs/spec/index.md
           - Sandbox specification: docs/spec/sandbox.md
+          - Kernel design proposals: docs/proposals/kernel-design.md
+          - Hosting an LLM agent: docs/proposals/agent-hosting.md
+          - Red-teaming proposal: docs/proposals/red-teaming.md
+          - Performance hardware proposal: docs/proposals/performance-hardware.md
+          - Held-out benchmark protocol: docs/proposals/holdout-protocol.md
+          - Kernel experiments: experiments/kernel-questions/index.md
       - Agent-escape evaluation: evaluation/index.md
       - Baseline sandboxes: evaluation/baselines/index.md
       - Community submissions: community/index.md
@@ -126,7 +133,7 @@ nav:
   - Project:
       - docs/project/index.md
       - Objectives and criteria: docs/project/objectives.md
-      - Roadmap: docs/project/roadmap.md
+      - Plan (GitHub project): https://github.com/users/Joe-Heffer/projects/1
       - Metrics: docs/project/metrics.md
       - Progress report: docs/project/progress.md
       - Agent activity log: agentlog/index.md

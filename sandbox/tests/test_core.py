@@ -45,6 +45,9 @@ OBJECTS = (
     ("net", "tool", (), (), True),
     ("internal", "tool", (), None, True),
     ("partial", "tool", (), ("credentials",), True),
+    ("inbox", "tool", ("personal",), None, True),
+    ("provider", "tool", ("credentials",), ("credentials",), True),
+    ("closed", "tool", ("credentials",), (), True),  # cut off as soon as it is minted
     ("clean", "sanitiser", (), None, True),
 )
 MAX_BADGE = 40
@@ -79,7 +82,8 @@ def tearDownModule():
 class Pair:
     """The core and the model, set up alike and given the same requests."""
 
-    def __init__(self):
+    def __init__(self, max_badge=MAX_BADGE):
+        self.max_badge = max_badge
         self.model = Monitor()
         lib.fake_reset()
         for pd in PDS:
@@ -144,9 +148,22 @@ class Pair:
             "inflight": self._messages(lib.fake_inflight),
         }
 
+    # The server is left out: it has its buffers mapped from the start.
+    def mapped_access(self):
+        return {(pd, o): lib.fake_access(n, i) for i, pd in enumerate(PDS) if pd != "server"
+                for n, o in enumerate(self.names)}
+
+    def granted_access(self):
+        """What the model's capabilities to buffers allow each domain together."""
+        access = dict.fromkeys(self.mapped_access(), 0)
+        for c in self.model.caps.values():
+            if (c.holder, c.obj) in access and self.model.objects[c.obj].kind == "buffer":
+                access[c.holder, c.obj] |= bits(c.rights & {"read", "write"}, RIGHTS)
+        return access
+
     def _messages(self, count):
         return sorted((o, b) for n, o in enumerate(self.names)
-                      for b in range(1, MAX_BADGE + 1) for _ in range(count(n, b)))
+                      for b in range(1, self.max_badge + 1) for _ in range(count(n, b)))
 
     def model_state(self):
         m = self.model
@@ -220,10 +237,124 @@ class CoreMatchesModel(unittest.TestCase):
                 core, model = pair.request(*request)
                 self.assertEqual(core, model, (seed, history))
                 self.assertEqual(pair.core_state(), pair.model_state(), (seed, history))
+                self.assertEqual(pair.mapped_access(), pair.granted_access(), (seed, history))
+                self.assertEqual(lib.fake_unsafe_waits(), 0, (seed, history))
                 allowed[request[0]] += core[0]
         # Guards against a generator whose requests are all refused.
         for op, count in allowed.items():
             self.assertGreater(count, 50, op)
+
+
+class ManyGrants(unittest.TestCase):
+    """Every slot of every domain is a grant of one tool, and each grant has a message
+    queued and a call in flight. A client on seL4 has one call at a time, so this is
+    more than the kernel would allow."""
+
+    SLOTS = int(re.search(r"AGENTIC_MAX_SLOTS (\d+)u", (MONITOR / "include" / "agentic" / "core.h")
+                          .read_text(encoding="utf-8"))[1])
+
+    def fill(self):
+        pair = Pair(max_badge=self.SLOTS * len(PDS))
+        net = pair.names.index("net")
+        rights = frozenset({"write", "call"})
+        for badge in range(1, pair.max_badge + 1):
+            holder = PDS[badge % len(PDS)]
+            core, model = pair.request("mint", holder, "net", rights, badge)
+            self.assertEqual(core, model)
+            self.assertTrue(core[0])
+            pair.model.objects["net"].queue.append((badge, holder, "message"))
+            pair.model.objects["net"].inflight.append((badge, holder, "call"))
+            lib.fake_queue(net, badge)
+            lib.fake_hold(net, badge)
+        self.assertEqual(pair.core_state(), pair.model_state())
+        return pair
+
+    def test_each_change_touches_its_own_messages_only(self):
+        pair = self.fill()
+        rng = random.Random(66)
+        grants = sorted(pair.core_state()["caps"])
+        rng.shuffle(grants)
+        for holder, slot in grants[:len(grants) // 2]:
+            request = rng.choice((("revoke", holder, slot),
+                                  ("narrow", holder, slot, frozenset({"write"})),
+                                  ("narrow", holder, slot, frozenset())))
+            self.assertEqual(*pair.request(*request), request)
+            self.assertEqual(pair.core_state(), pair.model_state(), request)
+        # One request that cuts off everything that the agent has left.
+        others = [m for m in pair.core_state()["inflight"] if PDS[m[1] % len(PDS)] != "agent"]
+        self.assertEqual(*pair.request("taint", "agent", frozenset({"credentials"})))
+        state = pair.core_state()
+        self.assertEqual(state, pair.model_state())
+        self.assertGreater(len(others), 0)
+        self.assertEqual(state["inflight"], others)
+        for holder, slot in grants:
+            pair.request("revoke", holder, slot)
+        state = pair.core_state()
+        self.assertEqual((state["caps"], state["queued"], state["inflight"]), ({}, [], []))
+        self.assertTrue(all(state["running"].values()))
+        self.assertEqual(lib.fake_unsafe_waits(), 0)
+
+    def test_one_failure_does_not_spare_the_other_grants(self):
+        # Suspend, cut off, ask the server and resume, for each of the agent's grants.
+        for call in (*range(1, 9), 2 * self.SLOTS):
+            pair = self.fill()
+            net = pair.names.index("net")
+            lib.fake_fail_after(call)
+            self.assertEqual(pair.core(OPS["taint"], 0, 1)[0], CLEANUP_FAILED, call)
+            # Calls 1 and 5 suspend the agent. If that fails, nothing can stop it.
+            self.assertEqual(lib.fake_running(0), call in (1, 5), call)
+            self.assertTrue(lib.fake_failed(0), call)
+            kept = [s for s in range(1, self.SLOTS + 1) if lib.fake_rights(0, s)]
+            self.assertLessEqual(len(kept), 1, call)
+            left = [b for b in range(1, pair.max_badge + 1)
+                    if PDS[b % len(PDS)] == "agent" and lib.fake_inflight(net, b)]
+            self.assertLessEqual(len(left), 1, call)
+            for pd in (1, 2):
+                self.assertTrue(lib.fake_running(pd), call)
+
+
+class Suspension(unittest.TestCase):
+    """A suspended domain repeats a call it has in flight, so the core suspends
+    one only when it has to wait for that domain's tool server."""
+
+    def suspends(self, pair, op, *args):
+        before = lib.fake_suspends()
+        self.assertEqual(pair.core(OPS[op], *args)[0], OK)
+        return lib.fake_suspends() - before
+
+    def test_only_when_a_server_must_answer(self):
+        pair = Pair()
+        read, write, call = (1 << RIGHTS.index(r) for r in ("read", "write", "call"))
+        private, internal, clean, net = map(pair.names.index, ("private", "internal", "clean", "net"))
+        self.assertEqual(self.suspends(pair, "mint", 0, internal, write | call, 1), 0)
+        self.assertEqual(self.suspends(pair, "declassify", 0, clean, 1), 0)
+        self.assertEqual(self.suspends(pair, "grant", 0, private, read | write), 0)
+        self.assertEqual(self.suspends(pair, "grant", 1, private, read), 0)  # takes it from 0
+        self.assertEqual(self.suspends(pair, "narrow", 1, 1, 0), 0)
+        self.assertEqual(self.suspends(pair, "revoke", 1, 1), 0)
+        self.assertEqual(self.suspends(pair, "narrow", 0, 1, write), 1)
+        self.assertEqual(self.suspends(pair, "revoke", 0, 1), 1)
+        # A taint that cuts off a tool. PDS[2] has no taint yet.
+        self.assertEqual(self.suspends(pair, "mint", 2, net, call, 1), 0)
+        self.assertEqual(self.suspends(pair, "taint", 2, 1), 1)
+
+    def test_losing_only_call_still_drains(self):
+        # seL4 lets the holder of `call` send, so messages can be queued.
+        pair = Pair()
+        internal = pair.names.index("internal")
+        pair.core(OPS["mint"], 0, internal, 1 << RIGHTS.index("call"), 1)
+        lib.fake_queue(internal, 1)
+        self.assertEqual(pair.core(OPS["revoke"], 0, 1)[0], OK)
+        self.assertEqual(lib.fake_queued(internal, 1), 0)
+
+    def test_a_failed_change_stops_a_domain_that_was_not_suspended(self):
+        for call in (1, 2, 3):  # revoke, unmap, wipe
+            pair = Pair()
+            private = pair.names.index("private")
+            pair.core(OPS["grant"], 0, private, 3)
+            lib.fake_fail_after(call)
+            self.assertEqual(pair.core(OPS["revoke"], 0, 1)[0], CLEANUP_FAILED)
+            self.assertFalse(lib.fake_running(0))
 
 
 class FailureHandling(unittest.TestCase):
@@ -231,8 +362,8 @@ class FailureHandling(unittest.TestCase):
 
     def test_failed_clean_up_leaves_the_holder_suspended(self):
         agent, internal = PDS.index("agent"), [o[0] for o in OBJECTS].index("internal")
-        # suspend, revoke, abort
-        for call in (1, 2, 3):
+        # suspend, revoke, ask the server, resume
+        for call in (1, 2, 3, 4):
             pair = Pair()
             self.assertEqual(pair.core(OPS["mint"], agent, internal, 1 << RIGHTS.index("call"), 1), (OK, 1))
             lib.fake_fail_after(call)
@@ -249,6 +380,28 @@ class FailureHandling(unittest.TestCase):
         internal = pair.names.index("internal")
         self.assertEqual(pair.core(OPS["mint"], 0, internal, 1 << RIGHTS.index("call"), 1), (KERNEL_ERROR, 0))
         self.assertEqual(lib.fake_slots(0), 0)
+
+    def test_every_single_failure_in_a_mint_that_taints_is_reported(self):
+        call = 1 << RIGHTS.index("call")
+        reported = 0
+        for nth in range(1, 20):
+            pair = Pair()
+            pair.core(OPS["mint"], 0, pair.names.index("net"), call, 1)
+            lib.fake_fail_after(nth)
+            status, slot = pair.core(OPS["mint"], 0, pair.names.index("inbox"), call, 1)
+            if status == OK:
+                break
+            reported += 1
+            if nth == 1:  # nothing was issued, so nothing was tainted
+                self.assertEqual((status, slot, lib.fake_taint(0)), (KERNEL_ERROR, 0, 0))
+                self.assertEqual(lib.fake_rights(0, 1), call)
+            else:
+                self.assertEqual((status, slot), (CLEANUP_FAILED, 2))
+                self.assertEqual(lib.fake_taint(0), bits(("personal",), LABELS))
+                # A failure to suspend it is reported, and it is never resumed.
+                self.assertTrue(lib.fake_failed(0))
+        # install, suspend, cut off, ask the server, resume
+        self.assertEqual(reported, 5)
 
     def test_every_single_failure_in_a_grant_is_reported(self):
         reported = 0
@@ -275,6 +428,52 @@ class FailureHandling(unittest.TestCase):
                          (OPS["grant"], (2**32, 0, 1)), (OPS["grant"], (0, 0, 2**32 + 1)),
                          (OPS["revoke"], (0, 2**32 + 1))):
             self.assertEqual(pair.core(op, *args)[0], BAD_REQUEST, (op, args))
+
+
+class LabelledTools(unittest.TestCase):
+    def test_mint_with_call_taints_and_cuts_off(self):
+        pair = Pair()
+        write, call = (1 << RIGHTS.index(r) for r in ("write", "call"))
+        net, inbox = map(pair.names.index, ("net", "inbox"))
+        self.assertEqual(pair.core(OPS["mint"], 0, net, write | call, 1), (OK, 1))
+        lib.fake_queue(net, 1)
+        # A message sent one way gets no reply.
+        self.assertEqual(pair.core(OPS["mint"], 0, inbox, write, 1), (OK, 2))
+        self.assertEqual(lib.fake_taint(0), 0)
+        self.assertEqual(pair.core(OPS["mint"], 0, inbox, call, 2), (OK, 3))
+        self.assertEqual(lib.fake_taint(0), bits(("personal",), LABELS))
+        self.assertEqual([lib.fake_rights(0, s) for s in (1, 2, 3)], [0, write, call])
+        self.assertEqual(lib.fake_queued(net, 1), 0)
+        self.assertTrue(lib.fake_running(0))
+        self.assertEqual(lib.fake_taint(1), 0)
+
+
+class StoreOperations(unittest.TestCase):
+    def test_concurrent_readers_taint_cutoff_and_no_wipe(self):
+        pair = Pair()
+        read, write, call = (1 << RIGHTS.index(r) for r in ("read", "write", "call"))
+        vault = pair.names.index("vault")
+        net = pair.names.index("net")
+        lib.fake_write(vault)
+        self.assertEqual(pair.core(OPS["mint"], 0, net, call, 1), (OK, 1))
+        self.assertEqual(pair.core(OPS["grant"], 0, vault, read | write), (OK, 2))
+        self.assertTrue(lib.fake_taint(0) & bits(("credentials",), LABELS))
+        self.assertEqual(lib.fake_rights(0, 1), 0)  # net cut off
+        # Second concurrent reader does not evict or wipe.
+        self.assertEqual(pair.core(OPS["grant"], 1, vault, read), (OK, 1))
+        self.assertEqual(lib.fake_rights(0, 2), read | write)
+        self.assertTrue(lib.fake_dirty(vault))
+        # Narrowing and taint cut-off reduce rights without wiping.
+        self.assertEqual(pair.core(OPS["taint"], 0, bits(("personal",), LABELS))[0], OK)
+        self.assertEqual(lib.fake_rights(0, 2), read)
+        self.assertEqual(pair.core(OPS["narrow"], 1, 1, 0)[0], OK)
+        self.assertTrue(lib.fake_dirty(vault))
+        # Revoking removes access without wiping.
+        self.assertEqual(pair.core(OPS["revoke"], 0, 2)[0], OK)
+        self.assertEqual(pair.core(OPS["revoke"], 1, 1)[0], OK)
+        self.assertFalse(lib.fake_live(0, 2))
+        self.assertFalse(lib.fake_live(1, 1))
+        self.assertTrue(lib.fake_dirty(vault))
 
 
 if __name__ == "__main__":

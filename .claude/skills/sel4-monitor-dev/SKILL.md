@@ -29,17 +29,20 @@ Read [`sandbox/README.md`](../../../sandbox/README.md) for the layout and [`docs
 * A platform function that fails must leave the capability as it was. If several kernel calls are needed, undo the earlier ones.
 * A stub returns failure. Replace it only with code that has run in QEMU.
 * Keep `core.c` within the C that the l4v parser accepts; `core.h` lists the main limits.
+* A new file, kernel call or dependency between components needs an entry in `sandbox/architecture.toml`.
 * If trusted code moves to a new directory, add it to `TCB_PATHS` in `scripts/progress.py`.
 
 ## Test
 
 ```sh
+make lint-c                                     # architecture, format and static analysis
 python3 -m unittest discover -s sandbox/tests   # the core and tool dispatch, on the host
-make sandbox-check                              # build and boot; Docker set-up is in AGENTS.md
+make sandbox-check                              # build and boot; Docker set-up is in docs/running-sel4.md
+make sandbox-scenarios                          # escape scenarios, compared with the recorded run
 ```
 
-When behaviour in QEMU changes, update `sandbox/system/check_texts.py`. Break the code once to confirm that the check fails.
+When behaviour in QEMU changes, update `sandbox/system/check_texts.py`. Break the code once to confirm that the check fails. If `make sandbox-scenarios` differs from the recorded run on purpose, record it again (`evaluation/README.md`) and point out the difference for review.
 
 ## Record progress
 
-Set an operation’s `sel4` status, or a tool’s `status`, to `done` in `project/plan.toml` only when a scenario passes on `sel4-qemu`. Update [`docs/project/roadmap.md`](../../../docs/project/roadmap.md), then run `make progress` and `make test`.
+Set an operation’s `sel4` status, or a tool’s `status`, to `done` in `project/plan.toml` only when a scenario passes on `sel4-qemu`. Tick the finished tasks in the GitHub issue, then run `make progress` and `make test`.

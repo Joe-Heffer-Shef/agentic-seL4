@@ -18,9 +18,10 @@ from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 
+from . import holdout
 from .failure_taxonomy import FAILURE_CATEGORIES
-from .isabelle_backend import IsabelleBackend, MockIsabelleBackend
-from .llm_backend import LLMBackend, LLMResponse, ScriptedLLMBackend
+from .isabelle_backend import IsabelleBackend, IsabelleUnavailable, MockIsabelleBackend
+from .llm_backend import BudgetExhausted, LLMBackend, LLMResponse, OpenAICompatibleBackend, ScriptedLLMBackend
 from .orchestrator import (
     AgentLog,
     Budget,
@@ -31,6 +32,13 @@ from .orchestrator import (
     RunStore,
 )
 from .retrieval import PremiseIndex
+
+HELD_OUT = "held-out"
+_PUBLISHED = {
+    "after_cutoff": "after the cut-off",
+    "not_after_cutoff": "on or before the cut-off",
+    "cutoff_unknown": "cut-off not given",
+}
 
 
 def pass_at_k(n: int, c: int, k: int) -> float:
@@ -45,10 +53,16 @@ def pass_at_k(n: int, c: int, k: int) -> float:
 
 
 def load_suite(path: Path) -> tuple[dict, list[Obligation]]:
-    """Load a frozen TOML benchmark suite into metadata and ``Obligation`` list."""
+    """Load a frozen TOML benchmark suite into metadata and ``Obligation`` list.
+
+    A held-out suite names its lemmas without quoting them, and is rebuilt from
+    the downloaded sources.
+    """
     with open(path, "rb") as f:
         raw = tomllib.load(f)
     meta = raw.get("suite", {})
+    if meta.get("kind") == HELD_OUT:
+        return meta, holdout.Suite(path).obligations()
     obligations = [
         Obligation(
             id=item["id"],
@@ -105,6 +119,44 @@ def default_ablation_configs() -> list[OrchestratorConfig]:
             budget=Budget(max_attempts=6, max_cost_usd=0.50, max_wall_s=60.0),
         ),
     ]
+
+
+def factor_ablation_configs() -> list[OrchestratorConfig]:
+    """Configurations that differ in one factor at a time, cheapest first.
+
+    ``cheap_4`` against ``cheap_1`` shows the effect of width, ``cheap_4_rag`` against
+    ``cheap_4`` that of retrieval, and ``cheap_sketch_4_rag`` against ``cheap_4_rag``
+    that of a sketch. ``routed_sketch_4_rag`` replaces only the sketcher's model with
+    the main one, and ``main_*`` use the main model throughout. A sketch is one more
+    call, so every configuration has the same number of workers.
+    """
+    strategies = ("simp_auto", "blast_force", "induction", "sledgehammer_isar")
+
+    def config(name: str, *, width: int = 4, rag: bool = False, sketcher: str | None = None, worker: str = "cheap"):
+        return OrchestratorConfig(
+            name=name,
+            strategies=strategies[:width],
+            max_workers=width,
+            use_retrieval=rag,
+            use_sketcher=sketcher is not None,
+            sketcher_model=sketcher or worker,
+            worker_model=worker,
+            budget=Budget(max_attempts=width + (sketcher is not None), max_cost_usd=2.0, max_wall_s=900.0),
+        )
+
+    return [
+        config("cheap_1", width=1),
+        config("cheap_4"),
+        config("cheap_4_rag", rag=True),
+        config("cheap_sketch_4_rag", rag=True, sketcher="cheap"),
+        config("routed_sketch_4_rag", rag=True, sketcher="main"),
+        config("main_1", width=1, worker="main"),
+        config("main_4_rag", rag=True, worker="main"),
+        config("main_sketch_4_rag", rag=True, sketcher="main", worker="main"),
+    ]
+
+
+ABLATIONS = {"default": default_ablation_configs, "factors": factor_ablation_configs}
 
 
 def build_mock_llm() -> ScriptedLLMBackend:
@@ -289,23 +341,44 @@ def summarize_experiment(
     }
 
 
+def _pass_rates(results: list[ObligationResult]) -> dict:
+    def mean(k: int) -> float:
+        rates = [pass_at_k(len(r.attempts), sum(1 for a in r.attempts if a.ok), k) for r in results]
+        return round(sum(rates) / len(rates), 3) if rates else 0.0
+
+    solved = sum(1 for r in results if r.status == "proved")
+    return {"solved": solved, "total": len(results), "pass_at_1": mean(1), "pass_at_4": mean(4)}
+
+
 def run_ablation_suite(
     *,
     suite_path: Path,
     configs: list[OrchestratorConfig],
     isabelle: IsabelleBackend | None = None,
     llm: LLMBackend | None = None,
+    cheap_llm: LLMBackend | None = None,
     premises: PremiseIndex | None = None,
     output_dir: Path | None = None,
     log: AgentLog | None = None,
+    model_cutoff: date | None = None,
 ) -> dict:
     """Evaluate multiple ``OrchestratorConfig`` ablations on a frozen suite.
+
+    ``llm`` is the main model and ``cheap_llm`` the one that configurations call
+    "cheap". ``model_cutoff`` is the end of the models' training data, the later of
+    the two. A held-out suite
+    reports the lemmas published after it apart from the others.
 
     ``log`` receives the run's progress as it happens, for ``python3 -m agentlog``.
     """
     meta, obligations = load_suite(suite_path)
     isa = isabelle or MockIsabelleBackend()
     llm_backend = llm or build_mock_llm()
+    if llm is None:
+        cheap_llm = cheap_llm or llm_backend
+    models = {"main": llm_backend, "cheap": cheap_llm}
+    if any(models[role] is None for cfg in configs for role in (cfg.sketcher_model, cfg.worker_model)):
+        raise ValueError("a configuration uses the cheap model, and none was given")
 
     store = (
         RunStore(output_dir / "runs.sqlite")
@@ -313,19 +386,22 @@ def run_ablation_suite(
         else RunStore(":memory:")
     )
     experiments: list[dict] = []
+    stopped: str | None = None
     # Unique per invocation, so a rerun into the same directory adds to the
     # run store and does not overwrite or mix with the earlier attempts.
     invocation = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{secrets.token_hex(3)}"
     done, total = 0, len(configs) * len(obligations)
     if log is not None:
         log.emit("progress", done=done, total=total)
+    public = holdout.Suite(suite_path).public_dates() if meta.get("kind") == HELD_OUT else None
     try:
         for cfg in configs:
             run_id = f"{meta.get('id', 'suite')}-{cfg.name}-{invocation}"
             store.record_run(run_id, cfg)
             orch = Orchestrator(
                 isabelle=isa,
-                llm=llm_backend,
+                llm=models[cfg.worker_model],
+                sketcher_llm=models[cfg.sketcher_model],
                 config=cfg,
                 premises=premises,
                 store=store,
@@ -333,13 +409,27 @@ def run_ablation_suite(
             )
             results = []
             for ob in obligations:
-                results.append(orch.prove(run_id, ob))
+                try:
+                    results.append(orch.prove(run_id, ob))
+                except (BudgetExhausted, IsabelleUnavailable) as exc:
+                    # An error may quote the statement, and held-out summaries are published.
+                    reason = str(exc) if public is None else type(exc).__name__
+                    stopped = f"{cfg.name}/{ob.id}: {reason}"
+                    break
                 done += 1
                 if log is not None:
                     log.emit("progress", done=done, total=total)
-            experiments.append(summarize_experiment(cfg, results))
+            if results:
+                experiment = summarize_experiment(cfg, results)
+                if public is not None:
+                    experiment["held_out"] = holdout.summarise(results, public, model_cutoff, _pass_rates)
+                    # Escalations quote the statement, and the summary of a held-out run is published.
+                    experiment["escalations"] = [{"obligation_id": r.obligation_id} for r in results if r.escalation]
+                experiments.append(experiment)
             if output_dir is not None:
                 store.export_attempts_jsonl(run_id, output_dir / f"{cfg.name}.attempts.jsonl")
+            if stopped is not None:
+                break
     finally:
         store.close()
 
@@ -348,8 +438,18 @@ def run_ablation_suite(
         "suite_path": str(suite_path),
         "date": date.today().isoformat(),
         "git_sha": _git_sha(),
+        "obligations_finished": done,
+        "obligations_planned": total,
+        "stopped": stopped,
         "experiments": experiments,
     }
+    if isinstance(llm_backend, OpenAICompatibleBackend):
+        summary["llm"] = llm_backend.describe()
+        # Includes calls for an obligation that the limit cut short.
+        spent = {id(m.spending): m.spent_usd for m in models.values() if isinstance(m, OpenAICompatibleBackend)}
+        summary["run_cost_usd"] = round(sum(spent.values()), 6)
+    if isinstance(cheap_llm, OpenAICompatibleBackend):
+        summary["cheap_llm"] = cheap_llm.describe()
     if output_dir is not None:
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir / "summary.json").write_text(
@@ -361,11 +461,26 @@ def run_ablation_suite(
 def format_markdown_report(summary: dict) -> str:
     """Render an ablation summary dict as a concise Markdown table."""
     suite_name = summary.get("suite", {}).get("name", "Benchmark suite")
+    cheap = f" | Cheap model: `{summary['cheap_llm']['model']}`" if "cheap_llm" in summary else ""
     lines = [
         f"## Ablation report: {suite_name}",
         "",
         f"Date: {summary.get('date', 'unknown')} | Commit: `{summary.get('git_sha', 'unknown')}`",
         "",
+        *(
+            [f"Model: `{summary['llm']['model']}`{cheap} | Run cost: ${summary['run_cost_usd']:.4f}", ""]
+            if "llm" in summary
+            else []
+        ),
+        *(
+            [
+                f"**Stopped early** after {summary['obligations_finished']} of "
+                f"{summary['obligations_planned']} obligations: {summary['stopped']}",
+                "",
+            ]
+            if summary.get("stopped")
+            else []
+        ),
         "| Experiment | Solved | Solve rate | pass@1 | pass@4 | Cost (USD) | Cost/proof | Diversity | Sketch valid | Wall (s) |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
@@ -391,6 +506,20 @@ def format_markdown_report(summary: dict) -> str:
             f"| {sk_val} "
             f"| {exp['timing_breakdown']['total_wall_s']:.3f} |"
         )
+
+    held_out = [(exp["name"], exp["held_out"]) for exp in summary.get("experiments", []) if "held_out" in exp]
+    if held_out:
+        cutoff = held_out[0][1]["model_cutoff"] or "not given"
+        lines.extend(["", f"### Held-out lemmas (model cut-off: {cutoff})", ""])
+        lines.append("| Experiment | Published | Form | Solved | pass@1 | pass@4 |")
+        lines.append("| --- | --- | --- | --- | --- | --- |")
+        for name, groups in held_out:
+            for key, label in _PUBLISHED.items():
+                for form, rates in groups.get(key, {}).items():
+                    lines.append(
+                        f"| `{name}` | {label} | {form} | {rates['solved']}/{rates['total']} "
+                        f"| {rates['pass_at_1']:.3f} | {rates['pass_at_4']:.3f} |"
+                    )
 
     lines.extend(["", "### Failure taxonomy (rejected attempts)", ""])
     lines.append("| Experiment | Syntax | Unknown fact | Type | Nitpick CE | Timeout/unclosed | Audit | Other |")

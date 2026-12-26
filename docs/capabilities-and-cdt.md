@@ -8,15 +8,15 @@ All take a CNode capability to operate on, a slot index and a depth (the number 
 
 | Call | Effect on the destination slot | Effect on the CDT |
 | --- | --- | --- |
-| `seL4_CNode_Copy(dest_root, dest_index, dest_depth, src_root, src_index, src_depth, rights)` | New capability to the same object, rights masked by `rights` | New capability is derived from the source |
+| `seL4_CNode_Copy(dest_root, dest_index, dest_depth, src_root, src_index, src_depth, rights)` | New capability to the same object, rights masked by `rights` | Derived from the source if the source is the original capability, untyped memory, or the capability on which an endpoint or notification badge was first set. A copy of any other copy is its sibling |
 | `seL4_CNode_Mint(…, rights, badge)` | As Copy, and sets a badge on an endpoint or notification capability | Derived from the source |
-| `seL4_CNode_Move` / `Mutate` | Capability moves to the new slot (Mutate can also change the badge) | Position in the tree moves with it |
+| `seL4_CNode_Move` / `Mutate` | Capability moves to the new slot (`Mutate` takes no rights and refuses endpoint capabilities) | Position in the tree moves with it |
 | `seL4_CNode_Delete(root, index, depth)` | Slot becomes empty | Removes that one capability; deleting the last capability to an object destroys the object |
 | `seL4_CNode_Revoke(root, index, depth)` | The named capability stays | Deletes every capability derived from it |
 
 ## Why the CDT matters for agent safeguards
 
-A supervisor that holds the original capability can hand an agent component a derived, rights-reduced and badged capability (via a per-grant intermediate slot the monitor keeps), and later call `Revoke` on the intermediate copy to remove the agent’s access—including any copies the agent made of it—while keeping its own original intact. The badge tells a server which client sent a message. Both properties are enforced by the kernel rather than by the agent’s cooperation.
+A supervisor that holds the original capability can hand an agent component a derived, rights-reduced and badged capability (via a per-grant intermediate slot the monitor keeps), and later call `Revoke` on the intermediate copy to remove the agent’s access—including any copies the agent made of it—while keeping its own original intact. This works for badged endpoint capabilities. Copies of a frame capability are siblings, so for shared buffers the monitor keeps every frame capability and gives the agent only a mapping ([sandbox specification](spec/sandbox.md#state-the-monitor-keeps)). The badge tells a server which client sent a message. Both properties are enforced by the kernel rather than by the agent’s cooperation.
 
 ```mermaid
 flowchart TD
