@@ -46,6 +46,7 @@ The research that this project’s design builds on or resembles, and what the p
 | Extending a one-step argument to whole runs (`Agentic_Unwinding.thy`) | Unwinding theorems, Rushby [17] | A locale over any invariant, equivalence and release function, so one proof serves two models |
 | Information-flow proofs for seL4 | Integrity [18]; non-interference for kernels [19]; information-flow enforcement [20] | Permissions and labels change after boot (`THM-12`) |
 | Carrying confidentiality from the flow system to the semantics (`Agentic_Flow_Bridge.thy`) | Non-interference for kernels [19] and information-flow enforcement [20] carry an abstract result down to the seL4 kernel by refinement | Both sides are abstract models of the monitor and the match is exact. The step to C code is not proved |
+| Proving that the monitor’s C code follows the abstract model (`proofs/refinement/`) | AutoCorres2 [56], which abstracts C code that has been given a meaning in Simpl [57], using the machine words of Word_Lib [58] | Unfinished. The code is the monitor’s policy core, which runs on seL4 and is not part of the kernel |
 | Policies that change at run time | Eggert and van der Meyden [21] | A machine-checked proof about this monitor’s requests. Their definitions of security are not used |
 | The leak through a raised label (`label_upgrade_leaks`) | Austin and Flanagan [22] study the related problem of leaks through dynamically updated labels | The `tight` condition rules out label raises by configuration |
 | Bounds on what a sanitiser releases (`THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | `THM-08` bounds what one step may show by the message released, and `THM-09` bounds a run by the list of them. Not yet connected to the AFP framework |
@@ -126,6 +127,9 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 53. N. Jain et al. LiveCodeBench: holistic and contamination free evaluation of large language models for code. 2024. [arXiv:2403.07974](https://arxiv.org/abs/2403.07974)
 54. I. Mirzadeh et al. GSM-Symbolic: understanding the limitations of mathematical reasoning in large language models. 2024. [arXiv:2410.05229](https://arxiv.org/abs/2410.05229)
 55. A. Lyons, K. McLeod, H. Almatary and G. Heiser. Scheduling-context capabilities: a principled, light-weight operating-system mechanism for managing time. *EuroSys*, 2018. [doi:10.1145/3190508.3190539](https://doi.org/10.1145/3190508.3190539)
+56. M. Brecknell, D. Greenaway, J. Hölzl, F. Immler, G. Klein, R. Kolanski, J. Lim, M. Norrish, N. Schirmer, S. Sickert, T. Sewell, H. Tuch and S. Wimmer. AutoCorres2. *Archive of Formal Proofs*, April 2024; Formal proof development. [https://isa-afp.org/entries/AutoCorres2.html](https://isa-afp.org/entries/AutoCorres2.html)
+57. N. Schirmer. A Sequential Imperative Programming Language Syntax, Semantics, Hoare Logics and Verification Environment. *Archive of Formal Proofs*, February 2008; Formal proof development. [https://isa-afp.org/entries/Simpl.html](https://isa-afp.org/entries/Simpl.html)
+58. J. Beeren, M. Fernandez, X. Gao, G. Klein, R. Kolanski, J. Lim, C. Lewis, D. Matichuk and T. Sewell. Finite Machine Word Library. *Archive of Formal Proofs*, June 2016; Formal proof development. [https://isa-afp.org/entries/Word_Lib.html](https://isa-afp.org/entries/Word_Lib.html)
 
 <!-- references:end -->
 
