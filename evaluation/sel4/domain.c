@@ -136,11 +136,7 @@ int main(void)
         seL4_Word result = 0, status = 0, out = 0;
 
         get_payload(bytes, COMMAND_PAYLOAD, length);
-        if (command == DO_COUNT) {
-            for (seL4_CPtr slot = a; slot <= b; slot++) {
-                result += seL4_DebugCapIdentify((seL4_CPtr)slot) != 0;
-            }
-        } else if (command == DO_COPY) {
+        if (command == DO_COPY) {
             /* Slot 1 is where the seL4 libraries put a process's own CNode. */
             result =
                 seL4_CNode_Copy(1, SLOT_GRANT(0), CSPACE_BITS, 1, a, CSPACE_BITS, seL4_AllRights);

@@ -128,14 +128,15 @@ static seL4_CapRights_t call_rights(void)
     return seL4_CapRights_new(1, 0, 0, 1);
 }
 
-/* Only the supervisor gets the control endpoint. A fault in the supervisor goes to
- * the kernel's debug output. */
+/* Only the supervisor gets the control endpoint. A fault in the supervisor stops
+ * it, and a debug kernel prints the fault. */
 static void load_supervisor(seL4_CPtr control, seL4_CPtr reports)
 {
     agentic_load_domain(PD_SUPERVISOR, names[PD_SUPERVISOR], "supervisor", PRIORITY_SUPERVISOR,
                         seL4_CapNull, 0);
     agentic_load_give(PD_SUPERVISOR, SLOT_CONTROL, control, call_rights(), 1);
     agentic_load_give(PD_SUPERVISOR, SLOT_REPORTS, reports, seL4_CanRead, 0);
+    agentic_load_console(PD_SUPERVISOR);
 }
 
 static uint8_t scripted_priority(agentic_pd_id_t pd)
@@ -165,6 +166,11 @@ static uint32_t load_scripted(seL4_CPtr reports)
         agentic_load_give(pd, SLOT_REPORTS, reports, seL4_CanWrite, BADGE_REPORT(pd));
         agentic_load_give(pd, SLOT_COMMANDS, commands, seL4_CanRead, 0);
         agentic_load_give(PD_SUPERVISOR, SLOT_COMMANDS_TO(pd), commands, seL4_CanWrite, 0);
+        if (pd == PD_AGENT || pd >= PD_CROWD) {
+            /* For the check to count their capabilities. A real supervisor must not have
+             * this, since it would not need the monitor. */
+            agentic_load_give_cspace(PD_SUPERVISOR, SLOT_CSPACE_OF(pd), pd);
+        }
     }
     return scripted;
 }

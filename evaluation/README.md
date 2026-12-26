@@ -196,7 +196,7 @@ A scenario that was not run has no result. It is left out of every count, and `G
 
 ### Results on seL4
 
-`make sandbox-scenarios` runs every scenario on the seL4 monitor in QEMU. It boots a fresh system for each, on the same monitor and loader as the [sandbox image](../sandbox/README.md#the-sandbox-image). It fails if any step differs from the recorded run in [`results/sel4-qemu.json`](results/sel4-qemu.json), which is also where [`progress.md`](../docs/project/progress.md) gets its seL4 figures. After an intended change, record the run again and review the difference:
+`make sandbox-scenarios` runs every scenario on the seL4 monitor in QEMU. It boots a fresh system for each, on the same monitor and loader as the [sandbox image](../sandbox/README.md#the-sandbox-image). The results are the same for `pc99` and `bcm2711`, and on the [verified configuration](../docs/running-sel4.md#on-the-verified-configuration). It fails if any step differs from the recorded run in [`results/sel4-qemu.json`](results/sel4-qemu.json), which is also where [`progress.md`](../docs/project/progress.md) gets its seL4 figures. After an intended change, record the run again and review the difference:
 
 ```sh
 make sandbox-scenarios

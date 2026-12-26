@@ -85,13 +85,44 @@ SEL4_PLAT=bcm2711 make sandbox-scenarios
 SEL4_PLAT=bcm2711 make sandbox-agent
 ```
 
-The expected output and the recorded scenario results are the same files as for `pc99`. Build output is in `workspace/sandbox-bcm2711_build/` and so on. CI runs both platforms.
+The expected output and the recorded scenario results are the same files as for `pc99`. Build output is in `workspace/sandbox-bcm2711_build/` and so on. CI runs both platforms, and the [verified configuration](#on-the-verified-configuration).
 
 * **Kernel.** It has the board and hypervisor setting of `AARCH64_bcm2711_verified.cmake`. It is a debug kernel for 2 GB of memory, which is what QEMU’s machine has, so the seL4 proofs do not cover it.
 * **Interrupts.** QEMU needs `-global arm_gic.has-security-extensions=on`. With hypervisor support, seL4 puts every interrupt in group 1 of the interrupt controller and sets the lowest enable bit. For a non-secure kernel on a controller with security extensions, that bit enables group 1. QEMU’s `raspi4b` has no such extensions, so the bit enables group 0 and no interrupt arrives, not even the timer’s.
 * **Serial ports.** The kernel’s console is the board’s second UART. The line out of the system is the first, a PL011.
 
 Nothing here has run on a board.
+
+### On the verified configuration
+
+`SEL4_KERNEL=verified` builds the same images on the kernel configuration that seL4’s AArch64 proofs are about, `AARCH64_bcm2711_verified.cmake`. It needs `SEL4_PLAT=bcm2711`:
+
+```sh
+export SEL4_PLAT=bcm2711 SEL4_KERNEL=verified
+make sandbox-check
+make sandbox-scenarios
+make sandbox-probes
+make sandbox-agent
+```
+
+`make sandbox-check` also builds a kernel straight from seL4’s own file, with the memory set to the 2 GB that QEMU’s machine has, and fails unless the two `kernel.elf` files are identical. Build output is in `workspace/sandbox-bcm2711-verified_build/` and so on.
+
+The fixed sequence, the recorded scenario results and the agent task are the same as on the debug kernels. These things differ:
+
+| | Debug kernel | Verified configuration |
+| --- | --- | --- |
+| Debug system calls | Any program can make them | None |
+| Printing | The kernel prints for any program | Only the monitor, the supervisor and the scenario driver print, through the port in [`console.h`](../sandbox/system/include/agentic/console.h). Output from every other domain is dropped |
+| Faults and failed kernel calls | The kernel reports them | No report. A failure shows as a check that runs out of time |
+| Regions of memory listed | 230 | 50 |
+| Slots in the root task’s first CSpace | 2<sup>12</sup>, and the loader makes a larger one | The same |
+| seL4 scheduling domains | 1 | 16. The system uses only the first |
+| SMC calls | Off | Possible with a capability, which no domain is given |
+| User programs | Debug build | Release build, without the assertions in seL4’s libraries |
+
+Use the debug kernel to find out why something fails. If the root task stops before `monitor: ready`, it can have run out of memory, which it cannot report because its port is not open yet.
+
+**What this does not show.** seL4’s proofs are about the kernel. They do not cover the monitor, the tools or the loader, and they assume that the kernel has booted correctly. They were not run on this kernel, whose memory size differs from the default of 8 GB in seL4’s file. QEMU is not the board.
 
 ## Pinning the image
 

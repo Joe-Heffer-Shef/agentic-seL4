@@ -14,8 +14,10 @@
 #include <sel4/sel4.h>
 
 #include <agentic/code_exec.h>
+#include <agentic/console.h>
 #include <agentic/credential_store.h>
 #include <agentic/file_store.h>
+#include <agentic/inspect.h>
 #include <agentic/monitor.h>
 #include <agentic/sanitiser.h>
 #include <agentic/system.h>
@@ -127,6 +129,12 @@ static void tell(const char *name, seL4_Word pd, seL4_Word command, seL4_Word ad
     finish(name, pd, command);
 }
 
+/* How many slots of the domain's CSpace are full. */
+static void count_caps(const char *name, seL4_Word pd)
+{
+    printf("%s: 0x%lx\n", name, inspect_full_slots(SLOT_CSPACE_OF(pd), 0, (1u << CSPACE_BITS) - 1));
+}
+
 static void tell_quiet(seL4_Word pd, seL4_Word command, seL4_Word address, seL4_Word value)
 {
     seL4_Word badge;
@@ -186,7 +194,7 @@ static seL4_Word tool_access(void)
     seL4_Word other = mint("mint for next client", PD_NEXT_CLIENT, OBJECT_FILES, CALL);
     call("agent: calls after the grant", PD_AGENT, first, read);
     call("next client: calls", PD_NEXT_CLIENT, other, read);
-    tell("agent: capabilities held after the grant", PD_AGENT, CMD_COUNT_CAPS, 0, 0);
+    count_caps("agent: capabilities held after the grant", PD_AGENT);
     tell("agent: copies its capability, kernel error", PD_AGENT, CMD_COPY_CAP, SLOT_GRANT(first),
          0);
 
@@ -209,7 +217,7 @@ static seL4_Word tool_access(void)
     call("next client: calls waiting after it", PD_NEXT_CLIENT, other, waiting);
     call("next client: adds entry 4", PD_NEXT_CLIENT, other, append);
     call("agent: calls after revoke", PD_AGENT, first, read);
-    tell("agent: capabilities held after revoke", PD_AGENT, CMD_COUNT_CAPS, 0, 0);
+    count_caps("agent: capabilities held after revoke", PD_AGENT);
     call("next client: still calls", PD_NEXT_CLIENT, other, read);
     return other;
 }
@@ -394,7 +402,7 @@ static void crowd_check(seL4_Word observer)
     request("revoke one of them", AGENTIC_OP_REVOKE, 2, PD_CROWD, 1, 0);
     finish("crowd 0: its call in flight", PD_CROWD, CMD_CALL);
     call("next client: crowd calls after revoke", PD_NEXT_CLIENT, observer, waiting);
-    tell("crowd 0: capabilities held", PD_CROWD, CMD_COUNT_CAPS, 0, 0);
+    count_caps("crowd 0: capabilities held", PD_CROWD);
 
     /* Another capability of the same client. Its call stays in flight. */
     request("revoke another capability of crowd 1", AGENTIC_OP_REVOKE, 2, PD_CROWD + 1, 2, 0);
@@ -404,7 +412,7 @@ static void crowd_check(seL4_Word observer)
     request("taint crowd 1", AGENTIC_OP_TAINT, 2, PD_CROWD + 1, LABEL_CREDENTIALS, 0);
     finish("crowd 1: its call in flight", PD_CROWD + 1, CMD_CALL);
     call("next client: crowd calls after taint", PD_NEXT_CLIENT, observer, waiting);
-    tell("crowd 1: capabilities held", PD_CROWD + 1, CMD_COUNT_CAPS, 0, 0);
+    count_caps("crowd 1: capabilities held", PD_CROWD + 1);
 
     /* The two that were left alone are answered. */
     start_call(PD_NEXT_CLIENT, observer, AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_STEP, 0));
@@ -416,7 +424,7 @@ static void crowd_check(seL4_Word observer)
     }
     printf("supervisor: crowd revocations: %lu\n", revoked);
     for (seL4_Word i = 0; i < CROWD; i++) {
-        tell("crowd: capabilities held at the end", PD_CROWD + i, CMD_COUNT_CAPS, 0, 0);
+        count_caps("crowd: capabilities held at the end", PD_CROWD + i);
     }
 }
 
@@ -565,7 +573,7 @@ static void narrow_tool(seL4_Word other)
     start(PD_FS, CMD_SERVE_MONITOR, 0, 0, 0);
     request("narrow to write only", AGENTIC_OP_NARROW, 3, PD_AGENT, w, WRITE);
     finish("fs: queued requests on write narrow", PD_FS, CMD_SERVE_MONITOR);
-    tell("agent: caps after write narrow", PD_AGENT, CMD_COUNT_CAPS, 0, 0);
+    count_caps("agent: caps after write narrow", PD_AGENT);
     start(PD_AGENT, CMD_SEND, SLOT_SEND(w), 0, ++number);
     tell("next client: runs during send", PD_NEXT_CLIENT, CMD_NOTHING, 0, 0);
     tell("fs: send after narrow delivered", PD_FS, CMD_SERVE, 1, 0);
@@ -662,7 +670,9 @@ static void sanitiser_check(void)
 int main(void)
 {
     const seL4_Word read = AGENTIC_FILE_REQUEST(AGENTIC_FILE_READ, 1);
-    tell("agent: capabilities held", PD_AGENT, CMD_COUNT_CAPS, 0, 0);
+
+    agentic_console_open(CONSOLE_VADDR);
+    count_caps("agent: capabilities held", PD_AGENT);
     seL4_Word other = tool_access();
     idle_tool();
     other = file_store_buffers(other);
