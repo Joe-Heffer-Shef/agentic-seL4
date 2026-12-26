@@ -11,13 +11,18 @@ permissions:
 
 jobs:
   smoke:
-    name: Build and boot (${{ matrix.plat }})
+    name: Build and boot (${{ matrix.plat }}${{ matrix.kernel == 'verified' && ', verified kernel' || '' }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         # x86-64, and the reference design's Raspberry Pi 4 (AArch64).
         plat: [pc99, bcm2711]
+        kernel: [debug]
+        # And the Raspberry Pi 4 again, on seL4's verified configuration.
+        include:
+          - plat: bcm2711
+            kernel: verified
     # Official seL4 build image: cross toolchains, CMake/Ninja, QEMU, repo,
     # Python dependencies and the capDL tool. QEMU runs without KVM.
     container: trustworthysystems/camkes:latest
@@ -25,6 +30,7 @@ jobs:
     env:
       SEL4_NATIVE: "1"
       SEL4_PLAT: ${{ matrix.plat }}
+      SEL4_KERNEL: ${{ matrix.kernel }}
       # seL4's CMake files do not enable ccache themselves; CMake picks these
       # up when the build directory is configured. Most of the build is the
       # kernel and libraries, which do not change between runs.
@@ -50,8 +56,8 @@ jobs:
         uses: actions/cache@v6
         with:
           path: workspace/.ccache
-          key: ccache-${{ matrix.plat }}-${{ github.run_id }}
-          restore-keys: ccache-${{ matrix.plat }}-
+          key: ccache-${{ matrix.plat }}-${{ matrix.kernel }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.plat }}-${{ matrix.kernel }}-
 
       - name: Cache seL4 source objects
         uses: actions/cache@v6
@@ -88,7 +94,7 @@ jobs:
 
       # QEMU does not model time, so this tests the images and reports no figure.
       - name: Benchmark images complete a dry run
-        if: matrix.plat == 'bcm2711'
+        if: matrix.kernel == 'verified'
         run: scripts/sel4.sh sandbox-bench
 
       - name: ccache statistics

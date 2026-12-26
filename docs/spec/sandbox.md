@@ -50,10 +50,16 @@ The first implementation starts from a **custom root task**. It supplies the age
 
 | Use | Kernel | Reason |
 | --- | --- | --- |
-| First implementation | x86-64 debug kernel in QEMU, without MCS. The same system also runs on an [AArch64 debug kernel](../running-sel4.md#on-aarch64) in QEMU | It already builds and boots |
+| First implementation | x86-64 debug kernel in QEMU, without MCS. The same system also runs on AArch64 in QEMU, with a [debug kernel](../running-sel4.md#on-aarch64) or the [verified configuration](../running-sel4.md#on-the-verified-configuration) | It already builds and boots |
 | Reference design | AArch64 on a Raspberry Pi 4, without MCS, starting from `AARCH64_bcm2711_verified.cmake` | It has seL4’s integrity and confidentiality proofs, and the board can also run the baselines for P2 |
 
 seL4 has no integrity or confidentiality proof for x86-64, and none was found for MCS kernels. Results from the first implementation therefore cannot rest on those theorems. The evidence for these choices is in the [kernel design proposals](../proposals/kernel-design.md) and the [hardware proposal](../proposals/performance-hardware.md). If the sandbox cannot run on the Raspberry Pi 4, the fallback is ZynqMP (`AARCH64_zynqmp_verified.cmake`), which differs only in the board.
+
+The verified configuration limits what a system may rely on. Each of these holds for the reference design, and the current code follows them:
+
+* **The kernel prints nothing**, and has no debug system calls. A program prints only if the loader gives it a port. A thread that faults without a fault handler stops without a message.
+* **The kernel lists only 50 regions of memory** for the root task, and the rest is lost. On the Raspberry Pi 4 at least 39 of them are devices. How much memory the rest hold depends on where the root task’s image ends, and it can be under 4 MB on any size of board. [`pad_bcm2711.ld`](../../sandbox/system/pad_bcm2711.ld) places the end so that at least 123 MB is left. More would need a different kernel configuration, which the proofs do not cover.
+* **The root task starts with 2<sup>12</sup> capability slots.** That is too few for 17 domains, so the loader first moves to a CSpace of 2<sup>16</sup>.
 
 Performance figures need the kernel option `KernelArmExportPMUUser`, which gives user programs the cycle counter. The verified configuration leaves it off, because it opens a timing channel. It is for measurement only and must be off in a deployment.
 
@@ -370,8 +376,8 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | TLS, the API key and the TCP/IP stack are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware (#68, #70) |
 | No request to an outside service has a time limit inside the system | If the gateway stops, the agent waits until its access is revoked |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
-| The system runs on AArch64 in QEMU only, with a debug kernel in the hypervisor setting of the verified one. The timer takes the processor from a running thread there (`W1` to `W5` in the [experiment](../../experiments/kernel-questions/README.md)) | The verified configuration itself, without debugging, and the board are untested (#70) |
-| The monitor does not connect a badge with a buffer, so a badge that selects someone else’s buffer is accepted ([Local tools](#local-tool-protection-domains)) | The supervisor is meant to be trusted for availability only, and here it can also harm confidentiality. The monitor could choose the badges, or be told the mapping |
+| The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested (#70) |
+| The monitor does not connect a badge with a buffer, so a badge that selects someone else’s buffer is accepted ([Local tools](#local-tool-protection-domains)) | The supervisor is meant to be trusted for availability only, and here it can also harm confidentiality. The [options](../proposals/kernel-design.md#15-badges-that-select-a-buffer) are set out, and none is chosen |
 | No capDL specification has been written | The first implementation keeps the custom root task, which holds more authority than the reference design allows |
 
 ## What the model leaves out

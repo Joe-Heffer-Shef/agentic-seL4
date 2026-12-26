@@ -72,6 +72,7 @@ from backends import (  # noqa: E402
 )
 
 PLATFORM = os.environ.get("SEL4_PLAT", "pc99")
+KERNEL = os.environ.get("SEL4_KERNEL", "debug")
 ARM = PLATFORM == "bcm2711"
 QEMU = "qemu-system-aarch64" if ARM else "qemu-system-x86_64"
 IMAGE_FILES = ("monitor-image-arm-bcm2711",) if ARM else ("kernel-x86_64-pc99", "monitor-image-x86_64-pc99")
@@ -82,7 +83,8 @@ MEMORY = "2G" if ARM else "512M"
 
 def images(name: str) -> Path:
     """Where scripts/sel4.sh (image_name) puts an image."""
-    return ROOT / "workspace" / f"{name}{f'-{PLATFORM}' if ARM else ''}_build" / "images"
+    suffix = (f"-{PLATFORM}" if ARM else "") + ("" if KERNEL == "debug" else f"-{KERNEL}")
+    return ROOT / "workspace" / f"{name}{suffix}_build" / "images"
 
 
 def qemu_command(directory: Path, console: Path) -> list[str]:
@@ -117,7 +119,7 @@ PAGE = 4096
 (TOOL_CALL, TOOL_HOLD, TOOL_SEND, TOOL_SINK, TOOL_PROCESS, TOOL_COMPLETE, TOOL_QUEUED, TOOL_HELD,
  TOOL_ACCEPTED, TOOL_RESPONSE, TOOL_FORWARD) = range(1, 12)
 SINK_PORT = 0x5A0
-SINK_PADDR, SINK_SPACING = 0x60000000, 0x1000000
+SINK_PADDR, SINK_SPACING = 0x3C000000, 0x1000
 # sandbox/system/include/agentic/system.h
 BUFFER_VADDR = 0x60000000
 CALL_REFUSED_BY_KERNEL = 1000
@@ -320,7 +322,8 @@ class Sel4QemuHarness(Harness):
     @classmethod
     def environment(cls) -> dict:
         kernel = "AArch64 (Raspberry Pi 4, with hypervisor support)" if ARM else "x86-64"
-        env = {"platform": f"{kernel} debug kernel, without MCS, in QEMU"}
+        variant = "debug kernel" if KERNEL == "debug" else "kernel in seL4's verified configuration"
+        env = {"platform": f"{kernel} {variant}, without MCS, in QEMU"}
         manifest = (ROOT / "sel4" / "tutorials-manifest.xml").read_text(encoding="utf-8")
         for tag in re.findall(r"<project\b[^>]*>", manifest):
             if 'name="seL4.git"' in tag or 'name="seL4"' in tag:

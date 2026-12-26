@@ -51,7 +51,7 @@ class Output(NamedTuple):
 
 
 def build_dir(name: str) -> Path:
-    return REPO / "workspace" / f"sandbox-bench-{name}-bcm2711_build"
+    return REPO / "workspace" / f"sandbox-bench-{name}-bcm2711-verified_build"
 
 
 # -- What the image prints ---------------------------------------------------
@@ -186,8 +186,8 @@ def describe_build(build: Path) -> tuple[str, str]:
     if "VERIFICATION_BUILD" not in options or options & {"DEBUG_BUILD", "PRINTING"}:
         raise RunFailed("the image has a debug kernel, which must not be measured")
     extra = [name for name in ("EXPORT_PMU_USER", "EXPORT_VCNT_USER") if name in options]
-    return commit, (f"seL4 with the settings of AARCH64_bcm2711_verified.cmake, a larger root CNode, more boot "
-                    f"information and {', '.join(extra)}; "
+    return commit, (f"seL4 with the settings of AARCH64_bcm2711_verified.cmake "
+                    f"and {', '.join(extra)}; "
                     f"monitor limits: {', '.join(limits) or 'the normal ones'}")
 
 

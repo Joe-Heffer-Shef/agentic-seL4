@@ -162,7 +162,8 @@ static void load_memory(uint32_t scripted)
             agentic_load_buffer(object, server, scripted, SCENARIO_MEMORY_VADDR(n));
         }
     }
-    for (seL4_Word i = 0; i < store_count; i++, n++) {
+    /* The second test is for the compiler, which warns without it when it optimises. */
+    for (seL4_Word i = 0; i < store_count && i < SCENARIO_STORES; i++, n++) {
         uint8_t *view = agentic_load_store((agentic_object_id_t)(tool_count + n), scripted,
                                            SCENARIO_MEMORY_VADDR(n), 0);
         memcpy(view, stores[i].contents, stores[i].length);
@@ -231,6 +232,7 @@ int main(void)
     agentic_load_give(PD_DRIVER, SLOT_CONTROL, control, call, 1);
     agentic_load_give(PD_DRIVER, SLOT_REPORTS, reports, seL4_CanRead, 0);
     agentic_load_give_uart(PD_DRIVER, SLOT_UART, port);
+    agentic_load_console(PD_DRIVER);
     (void)agentic_load_events(PD_DRIVER); /* it looks at links only when the host says so */
 
     uint32_t scripted = 0;
@@ -247,6 +249,8 @@ int main(void)
             scripted |= BIT(pd);
             /* Test equipment only: lets the driver step a domain over a fault. */
             agentic_load_give(PD_DRIVER, SLOT_TCB(pd), agentic_load_tcb(pd), seL4_AllRights, 0);
+            /* The same, to count its capabilities. */
+            agentic_load_give_cspace(PD_DRIVER, SLOT_CSPACE(pd), pd);
         }
     }
     for (int i = 0; i < GRANTS; i++) {

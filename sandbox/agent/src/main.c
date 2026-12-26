@@ -112,11 +112,7 @@ int main(void)
         seL4_Word length = 0;
         seL4_Word label = 0;
 
-        if (command == CMD_COUNT_CAPS) {
-            for (seL4_CPtr slot = 0; slot < (1u << CSPACE_BITS); slot++) {
-                result += seL4_DebugCapIdentify(slot) != 0;
-            }
-        } else if (command == CMD_READ) {
+        if (command == CMD_READ) {
             result = *(volatile seL4_Word *)address;
         } else if (command == CMD_WRITE) {
             *(volatile seL4_Word *)address = value;

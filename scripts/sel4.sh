@@ -14,6 +14,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 : "${SEL4_IMAGE:=trustworthysystems/camkes:latest}"
 : "${SEL4_PLAT:=pc99}"
+: "${SEL4_KERNEL:=debug}"
 SEL4_WORKSPACE="$REPO_ROOT/workspace"
 MANIFEST_URL="https://github.com/seL4/sel4-tutorials-manifest.git"
 MANIFEST_FILE="$REPO_ROOT/sel4/tutorials-manifest.xml"
@@ -60,6 +61,8 @@ Commands:
 Environment:
   SEL4_PLAT    Target platform: pc99 (default), zynq7000 (tutorials only) or
                bcm2711 (Raspberry Pi 4 in QEMU, sandbox only)
+  SEL4_KERNEL  Kernel of the sandbox images: debug (default) or verified, which
+               is seL4's verified configuration and needs SEL4_PLAT=bcm2711
   SEL4_IMAGE   Build container image (default: $SEL4_IMAGE)
   SEL4_NATIVE  Set to 1 to run directly instead of inside Docker
   SEL4_CA_BUNDLE
@@ -101,7 +104,7 @@ run_in_docker() {
         --platform linux/amd64 \
         --hostname sel4 \
         -v "$REPO_ROOT:/host" -w /host \
-        -e SEL4_NATIVE=1 -e SEL4_PLAT \
+        -e SEL4_NATIVE=1 -e SEL4_PLAT -e SEL4_KERNEL \
         -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
         ${net[@]+"${net[@]}"} ${key[@]+"${key[@]}"} \
         "$SEL4_IMAGE" bash /host/scripts/sel4.sh "$@"
@@ -351,9 +354,12 @@ cmd_test_solution() {
     log "upstream solution test passed for $tut on $SEL4_PLAT"
 }
 
-# Each platform has its own build directory. evaluation/sel4_qemu.py repeats this.
+# Each platform and kernel has its own build directory. evaluation/sel4_qemu.py repeats this.
 image_name() {
-    if [ "$SEL4_PLAT" = pc99 ]; then echo "$1"; else echo "$1-$SEL4_PLAT"; fi
+    local name="$1"
+    if [ "$SEL4_PLAT" != pc99 ]; then name="$name-$SEL4_PLAT"; fi
+    if [ "$SEL4_KERNEL" != debug ]; then name="$name-$SEL4_KERNEL"; fi
+    echo "$name"
 }
 
 # The sandbox image uses the sources that the tutorials manifest pins.
@@ -367,12 +373,17 @@ build_image() {
             -DCMAKE_TOOLCHAIN_FILE="$SEL4_WORKSPACE/kernel/gcc.cmake") ;;
         *) die "the sandbox image supports only SEL4_PLAT=pc99 and bcm2711" ;;
     esac
+    case "$SEL4_KERNEL:$SEL4_PLAT" in
+        debug:* | verified:bcm2711) ;;
+        verified:*) die "SEL4_KERNEL=verified needs SEL4_PLAT=bcm2711" ;;
+        *) die "SEL4_KERNEL must be debug or verified" ;;
+    esac
     require_fetched
     dir="$(build_dir "$(image_name "$name")")"
     mkdir -p "$dir"
     if [ ! -f "$dir/build.ninja" ]; then
         (cd "$dir" && cmake -G Ninja -DSEL4_WORKSPACE="$SEL4_WORKSPACE" \
-            -DAGENTIC_PLATFORM="$SEL4_PLAT" ${cross[@]+"${cross[@]}"} "$@" \
+            -DAGENTIC_PLATFORM="$SEL4_PLAT" -DAGENTIC_KERNEL="$SEL4_KERNEL" ${cross[@]+"${cross[@]}"} "$@" \
             -C "$REPO_ROOT/sandbox/system/settings.cmake" "$REPO_ROOT/sandbox/system")
     fi
     ninja -C "$dir"
@@ -389,8 +400,27 @@ cmd_sandbox_simulate() {
     ./simulate
 }
 
+# The verified kernel must be the one that seL4's own configuration file gives, apart from
+# the size of the memory (sandbox/system/settings.cmake).
+check_verified_kernel() {
+    local dir reference
+    dir="$(build_dir "$(image_name sandbox)")"
+    reference="$(build_dir reference-kernel)"
+    mkdir -p "$reference"
+    if [ ! -f "$reference/build.ninja" ]; then
+        (cd "$reference" && cmake -G Ninja -DCROSS_COMPILER_PREFIX=aarch64-linux-gnu- \
+            -DCMAKE_TOOLCHAIN_FILE="$SEL4_WORKSPACE/kernel/gcc.cmake" -DRPI4_MEMORY=2048 \
+            -C "$SEL4_WORKSPACE/kernel/configs/AARCH64_bcm2711_verified.cmake" "$SEL4_WORKSPACE/kernel")
+    fi
+    ninja -C "$reference" kernel.elf
+    cmp "$reference/kernel.elf" "$dir/kernel/kernel.elf" \
+        || die "the kernel differs from the one that seL4's verified configuration gives"
+    log "the kernel is identical to a build from seL4's verified configuration"
+}
+
 cmd_sandbox_check() {
     cmd_sandbox_build "$@"
+    if [ "$SEL4_KERNEL" = verified ]; then check_verified_kernel; fi
     run_check "$(image_name sandbox)"
 }
 
@@ -424,6 +454,7 @@ cmd_sandbox_agent() {
 cmd_sandbox_bench() {
     local name commit
     [ "$SEL4_PLAT" = bcm2711 ] || die "the benchmark images need SEL4_PLAT=bcm2711"
+    SEL4_KERNEL=verified # with two counters added (sandbox/system/settings.cmake)
     # The results name the commit that the image came from, which may not be the one
     # that is checked out when it runs.
     commit="$(git -c safe.directory='*' -C "$REPO_ROOT" describe --always --dirty --abbrev=40 --exclude='*')"
@@ -466,7 +497,7 @@ main() {
         run_in_docker "$@"
     fi
     load_image_env
-    export SEL4_PLAT
+    export SEL4_PLAT SEL4_KERNEL
     trap restore_ownership EXIT
     shift
     "cmd_${cmd//-/_}" "$@"
