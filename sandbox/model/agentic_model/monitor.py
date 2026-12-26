@@ -27,11 +27,16 @@ Conventions:
   domain silently does nothing. What a request does to other domains depends on
   the request alone: a badge is used up, and a buffer is taken back from its
   last client, even if the holder's taint then has the request refused.
+* A tool server finds a client's buffer from the badge of the request, so a
+  badge that outlives its buffer would reach whoever has the buffer next. A
+  domain that loses a buffer also loses write and call on every endpoint of
+  the buffer's server.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 RIGHTS = frozenset({"read", "write", "call", "grant"})
@@ -71,7 +76,8 @@ class Obj:
     clearance: frozenset | None = None
     external: bool = False
     contents: str = ""
-    response: str = ""
+    response: str = ""  # what a tool holds from the start
+    answer: Callable[[str, list], str] = lambda response, received: response
     server: str | None = None
     sink: str | None = None
     block_patterns: tuple = ()
@@ -81,6 +87,10 @@ class Obj:
     queue: list = field(default_factory=list)  # (badge, sender, data)
     inflight: list = field(default_factory=list)  # (badge, caller, data)
     received: list = field(default_factory=list)  # data the tool acted on
+
+    def reply(self) -> str:
+        """What the tool answers, given all it has received."""
+        return self.answer(self.response, self.received)
 
     def admits(self, labels: frozenset) -> bool:
         # Writing to memory must not raise its label: a later reader would
@@ -279,8 +289,9 @@ class Monitor:
             o.inflight.append((cap.badge, holder, data))
             return None
         o.received.append(data)
+        answer = o.reply()
         self._taint(holder, o.label)
-        return o.response
+        return answer
 
     def send(self, holder: str, cap_id, data: str) -> None:
         """Asynchronous send: the message waits in the tool's queue."""
@@ -508,10 +519,30 @@ class Monitor:
         with self._suspended({c.holder for c in losers}):
             for cap in losers:
                 cap.rights = frozenset()
+        evicted = o.mapped - {o.server, holder}
         o.mapped &= {o.server, holder}
+        for pd in sorted(evicted):
+            self._cut_endpoints(pd, o.server)
         if o.contents:
             o.contents = ""
             self.events.append(f"zero {o.name}")
+
+    def _cut_endpoints(self, pd: str, server: str | None) -> None:
+        """Cut a domain off from the server of a buffer that it has just lost.
+
+        The monitor does not know which badge goes with which buffer, so every
+        endpoint of the server is covered, even if the domain has another
+        buffer there. Copies that others hold stay."""
+        if server is None or pd in (MONITOR, server):
+            return
+        losing = [c for c in self.holder_caps(pd)
+                  if self.objects[c.obj].kind in ("tool", "sanitiser")
+                  and self.objects[c.obj].server == server and c.rights & {"write", "call"}]
+        with self._suspended({pd} if losing else set()):
+            for cap in losing:
+                removed = cap.rights & {"write", "call"}
+                cap.rights -= removed
+                self._cleanup(cap, removed)
 
     def _object(self, name: str) -> Obj:
         if name not in self.objects:
@@ -605,6 +636,7 @@ class Monitor:
             if not still and holder in o.mapped:
                 o.mapped.discard(holder)
                 self.events.append(f"unmap {o.name} from {holder}")
+                self._cut_endpoints(holder, o.server)
             # The contents are wiped once the client has gone. If its taint is
             # above the buffer's label, a wipe now would tell the server about
             # it, and the wipe waits for the next grant.

@@ -24,6 +24,21 @@ def system():
     return m
 
 
+class ToolReplies(unittest.TestCase):
+    def test_a_reply_can_depend_on_all_that_the_tool_received(self):
+        m = Monitor()
+        for pd in ("agent", "other"):
+            m.add_pd(pd)
+        m.add_object(Obj("log", "tool", response="start",
+                         answer=lambda response, received: ",".join([response, *received])))
+        mine = m.mint("agent", "log", {"call", "write"}, badge=1)
+        theirs = m.mint("other", "log", {"call"}, badge=2)
+        self.assertEqual(m.call("agent", mine, "a"), "start,a")
+        m.send("agent", mine, "b")
+        m.process("log")
+        self.assertEqual(m.call("other", theirs, "c"), "start,a,b,c")
+
+
 class GrantAndMint(unittest.TestCase):
     def test_grant_gives_exactly_the_rights_asked(self):
         m = system()
@@ -162,6 +177,33 @@ class Revoke(unittest.TestCase):
         self.assertTrue(m.check("zeroed", obj="shm"))
         self.assertTrue(m.check("running", pd="agent"))
         self.assertEqual(m.pds["agent"].suspensions, 1)
+
+    def test_losing_a_buffer_ends_access_to_its_server(self):
+        # A badge selects its client's buffer at the server, so it must not outlive it.
+        def lose_by_grant(m, shm):
+            m.grant("next", "shm", {"read", "write"})
+
+        def lose_by_revoke(m, shm):
+            m.revoke(shm)
+
+        for lose in (lose_by_grant, lose_by_revoke):
+            m = system()
+            m.add_object(Obj("spare", "buffer", server="fs"))
+            m.grant("agent", "spare", {"read", "write"})
+            shm = m.grant("agent", "shm", {"read", "write"})
+            fs = m.mint("agent", "fs", {"call", "write"}, badge=1)
+            web = m.mint("agent", "web", {"call"}, badge=1)
+            theirs = m.mint("colleague", "fs", {"call"}, badge=2)
+            m.call("agent", fs, "read 1", hold=True)
+            m.send("agent", fs, "sync")
+            lose(m, shm)
+            self.assertEqual(m.caps[fs].rights, frozenset())
+            self.assertEqual(m.caps[fs].issued, frozenset({"call", "write"}))
+            self.assertTrue(m.check("no_inflight", pd="agent", obj="fs"))
+            self.assertTrue(m.check("queue_clear", pd="agent", obj="fs"))
+            m.call("agent", web, "hello")
+            m.call("colleague", theirs, "list")
+            m.assert_invariants()
 
     def test_wipe_removes_contents_but_keeps_the_label(self):
         m = system()
