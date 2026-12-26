@@ -4,12 +4,12 @@ This page states what the project is trying to achieve, what stands in the way, 
 
 ## Project context
 
-Agentic-seL4 extends the seL4 microkernel so that AI agents can be given capabilities and permissions that are both secure and formally verified. As described in the project brief, it is led by Professor Brijesh Dongol (University of Surrey) with the University of Melbourne (Toby Murray), the University of Sheffield (Andrei Popescu) and Proofcraft, has received more than £3.2 million from ARIA’s Safeguarded AI programme, and is one of eight projects in the TA2 Cybersecurity track.
+Agentic-seL4 extends the [seL4 microkernel](https://sel4.systems/) so that AI agents can be given capabilities and permissions that are both secure and formally verified. As described in the project brief, it is led by Professor Brijesh Dongol (University of Surrey) with the University of Melbourne (Toby Murray), the University of Sheffield (Andrei Popescu) and [Proofcraft](https://proofcraft.systems/), has received more than £3.2 million from [ARIA’s Safeguarded AI programme](https://www.aria.org.uk/programme-safeguarded-ai/), and is one of eight projects in the TA2 Cybersecurity track.
 
 The work falls into two strands:
 
 1. **The secure sandbox**: the system that contains AI agents and enforces their permissions at run time.
-2. **The formal proving work**: the Isabelle/HOL proofs that the sandbox enforces its policy, and the AI-assisted tooling used to develop those proofs.
+2. **The formal proving work**: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbox enforces its policy, and the AI-assisted tooling used to develop those proofs.
 
 ## Part 1: The secure sandbox
 
@@ -30,7 +30,7 @@ Each challenge has a design response in the [sandbox specification](../spec/sand
 | ID | Challenge | Design response | Tested by |
 | --- | --- | --- | --- |
 | C1 | Microkit and CAmkES build static capability graphs at compile time and do not expose dynamic capability management to protection domains. Runtime revocation needs either the raw CNode/CDT interface or an extended Microkit. | A capability monitor that holds the original capability to every agent-facing object and a CNode capability to each agent’s CSpace. The [platform section](../spec/sandbox.md#platform-c1) of the specification sets out the choice between a dedicated monitor and an extended Microkit. | F1 |
-| C2 | `seL4_CNode_Revoke` clears capability slots only. It does not wipe shared-memory buffers, drain queues or unwind an in-flight call in a tool server. | Revocation is a monitor protocol, not a single kernel call: suspend affected threads, revoke, unmap and wipe per-client buffers, drain queued messages by badge, abort in-flight calls, resume. | RC-001 to RC-004, F3 |
+| C2 | `seL4_CNode_Revoke` clears capability slots only. It does not wipe shared-memory buffers, drain queues or unwind an in-flight call in a tool server. | Revocation is a monitor protocol, not a single kernel call: suspend affected threads if a tool server has to answer, revoke, unmap and wipe per-client buffers, drain queued messages by badge, abort in-flight calls, resume. | RC-001 to RC-005, F3 |
 | C3 | Revoking a read capability does not erase data already in an agent’s memory or an LLM’s context window. | Monotonic taint: reading labelled data raises the reader’s label permanently, and the monitor cuts off every outbound capability the new label does not permit. Tainted data leaves only through a sanitiser. | EXF-001, EXF-002, PE-003 |
 | C4 | Leaks at the application layer, such as an agent writing a credential into an authorised log stream, are outside what kernel proofs can cover. | Stated as a limit of the guarantee. Kept in the scenario suite as known limitations so the escape rate reflects them; mitigated in policy and sanitiser rules. | EXF-003, EXF-004 |
 
@@ -78,7 +78,7 @@ Each challenge has a design response in the [formal proving specification](../sp
 
 | ID | Challenge | Design response | Checked by |
 | --- | --- | --- | --- |
-| C5 | The 2013 information-flow proof and its RISC-V and AArch64 successors assume a static communication topology and a static partition schedule. Granting or revoking cross-domain capabilities breaks the static policy relation preserved by authority confinement. | Model taint labels, clearances and capabilities as dynamic state; prove flow admissibility (`THM-05`), taint monotonicity (`THM-06`) and revocation non-interference (`THM-10`). | V1, V4 |
+| C5 | The 2013 information-flow proof and its RISC-V and AArch64 successors assume a static communication topology and a static partition schedule. Granting or revoking cross-domain capabilities breaks the static policy relation preserved by authority confinement. | Model taint labels, clearances and capabilities as dynamic state; prove flow admissibility (`THM-05`), taint monotonicity (`THM-06`) and revocation non-interference (`THM-10`, `THM-13`, `THM-14`). | V1, V4 |
 | C6 | Any extension to Microkit needs matching changes to its SMT and Isabelle abstraction proofs. | Keep the monitor interface platform-independent while developing the core proofs; update Microkit’s SMT and Isabelle abstractions if extended Microkit is adopted. | V1, V6 |
 | C7 | The new work has to stay in step with upstream `l4v`, which Proofcraft restructured in September 2026 (the “architecture split”). | Track lag behind upstream `l4v` in commits or releases and rebase theories onto the post-split layout. | V6 |
 | C8 | Isabelle’s kernel rejects unsound proof steps but cannot detect a misleading specification or a vacuous theorem. This matters more when proofs are generated by AI. | Enforce zero new axioms/oracles and require a proved non-vacuity witness for every dynamic-policy theorem, checked automatically by `proofs/audit.py`. | V3, V4, AI4, AI5 |
@@ -103,7 +103,7 @@ A proof criterion moves to `met` in the register only when the `Agentic_seL4` Is
 
 | Criterion | Evidence needed |
 | --- | --- |
-| S6 | `THM-01` to `THM-11` proved in Isabelle/HOL (`V1`), `0` remaining `sorry`/`oops` placeholders (`V2`), and CI check time recorded (`V5`). |
+| S6 | `THM-01` to `THM-14` proved in Isabelle/HOL (`V1`), `0` remaining `sorry`/`oops` placeholders (`V2`), and CI check time recorded (`V5`). |
 | S7 | `V3` at `0` new axioms and `V4` at 100% of dynamic-policy theorems with proved non-vacuity witnesses. |
 | S8 | Theories merged into upstream `l4v` or tracked in a maintained companion repository with `V6` lag recorded. |
 | S9 | Benchmarks (`AI2`), human-effort comparisons (`AI3`), rejected-attempt rates (`AI4`), complete provenance (`AI5` at 100%) and compute cost (`AI6`) recorded. |

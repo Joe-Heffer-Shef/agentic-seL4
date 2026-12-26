@@ -20,8 +20,8 @@ The seL4 project publishes Docker images with all of this from [seL4-CAmkES-L4v-
 | Docker on your own machine | Chosen for interactive work. Same image, same scripts. |
 | Dev container / GitHub Codespaces | Supported through `.devcontainer/`. Useful on Apple Silicon, where the amd64-only image runs slowly under emulation. |
 | Installing the toolchain natively | Possible on Debian or Ubuntu, but it means reproducing the Docker image by hand, including a Haskell build of the capDL tool. Not worth it at this stage. |
-| Claude Code cloud sessions | Usable since December 2026 where the environment has Docker and can reach Docker Hub and GitHub: start `dockerd`, then use the same image. In other configurations, push and let GitHub Actions build. |
-| Real hardware | Out of scope for now. The `zynq7000` and `pc99` targets both simulate in QEMU. |
+| Claude Code cloud sessions | Supported for building, booting and proof checking, with the same images and scripts. The Docker daemon has to be started in each session; see [Claude Code cloud sessions](#claude-code-cloud-sessions). |
+| Real hardware | Needed only for the performance figures P1 and P2. They will use a [Raspberry Pi 4](proposals/performance-hardware.md), which is not set up yet. The `zynq7000` and `pc99` targets both simulate in QEMU. |
 
 ## How the pieces fit
 
@@ -30,7 +30,68 @@ The seL4 project publishes Docker images with all of this from [seL4-CAmkES-L4v-
 3. `build`, `simulate` and `check` copy any changed C files from `tutorials/<tut>/` into `workspace/<tut>/` and run Ninja. `check` boots the image in QEMU and waits for the tutorial’s completion text, failing on a timeout or a known failure message.
 4. `test-solution` runs upstream `test.py`, which builds and boots the official solution for every task in the tutorial. CI runs only a smoke test: `check capabilities --solution`, which builds and boots one official solution.
 
-5. `check-monitor` builds `sandbox/`, which is a CMake project of its own rather than a tutorial, in `workspace/sandbox_build/` against the same pinned sources. It boots the image and uses `check_run.py` to look for the harness's closing line and for any `not ok`.
+## Claude Code cloud sessions
+
+Docker is installed in cloud sessions but its daemon is not running. An environment’s setup script runs before the session and cannot leave a background process behind, so start the daemon once per session, as root:
+
+```sh
+nohup dockerd >/tmp/dockerd.log 2>&1 &
+timeout 30 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
+```
+
+`make check-proofs` then works as it is. The seL4 targets download sources from inside the container, and the session’s network proxy re-signs TLS with its own certificate authority, so `make fetch` fails with `CERTIFICATE_VERIFY_FAILED` unless the container is given that authority:
+
+```sh
+export SEL4_CA_BUNDLE=/root/.ccr/ca-bundle.crt
+make fetch
+make check-solution TUT=capabilities
+```
+
+When `SEL4_CA_BUNDLE` is set, `scripts/sel4.sh` mounts the file read-only and points Python, git and curl at it. If `HTTPS_PROXY` is also set, the container uses the host’s network, because the proxy listens on the loopback address. TLS verification stays on.
+
+`make check TUT=capabilities` checks your own solution, so it fails until the exercise is solved. Use `check-solution` or `check-start` to test the set-up.
+
+Measured on 2026-12-24 in a session with 4 CPUs and 15 GB of memory:
+
+| Step | Time | Disk |
+| --- | --- | --- |
+| Pull `trustworthysystems/camkes` | 73 s | 9.2 GB |
+| `make fetch` | 9 s | 167 MB |
+| `make check TUT=capabilities` (first build and boot, unsolved exercise) | 14 s | about 50 MB with the row below |
+| `make check-solution TUT=capabilities` (clean build and boot) | 19 s | included above |
+| `make check-proofs`, including pulling `makarius/isabelle` | 74 s | 6.4 GB |
+
+Images and `workspace/` are lost when the session’s container is reclaimed.
+
+The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, which installs `pre-commit`, its Git hook and any missing linters. It also sets `SEL4_CA_BUNDLE`, so the `export` above is only needed where the hook has not run. The Docker daemon still has to be started by hand.
+
+## The sandbox image
+
+`make sandbox-check` builds the project’s own system from [`sandbox/`](../sandbox/README.md#the-sandbox-image) with the same container and pinned sources, boots it in QEMU and checks its output against `sandbox/system/check_texts.py`. `make sandbox-simulate` boots it interactively. Build output is in `workspace/sandbox_build/`.
+
+`make sandbox-scenarios` builds a second image in `workspace/sandbox-scenarios_build/`, with the same monitor, and runs the [escape scenarios](../evaluation/README.md#results-on-sel4) on it. Once built, all of them take about 4 s with 4 CPUs.
+
+`make sandbox-probes` uses the same image to report [what an agent can reach](../evaluation/baselines/README.md#boundary-probes) beyond its grants.
+
+`make sandbox-agent` builds a third image in `workspace/sandbox-agent_build/` and lets a [language model drive the agent](../sandbox/README.md#the-agent-image). With a fixed script as the model it takes about 15 s, including the first build after the sources are fetched. With a hosted model in a cloud session, set `SEL4_CA_BUNDLE` as above, so that the container can reach the proxy.
+
+### On AArch64
+
+`SEL4_PLAT=bcm2711` builds the same three images for the board of the [reference design](spec/sandbox.md#kernel-configuration), a Raspberry Pi 4, and boots them on QEMU’s `raspi4b` machine:
+
+```sh
+SEL4_PLAT=bcm2711 make sandbox-check
+SEL4_PLAT=bcm2711 make sandbox-scenarios
+SEL4_PLAT=bcm2711 make sandbox-agent
+```
+
+The expected output and the recorded scenario results are the same files as for `pc99`. Build output is in `workspace/sandbox-bcm2711_build/` and so on. CI runs both platforms.
+
+* **Kernel.** It has the board and hypervisor setting of `AARCH64_bcm2711_verified.cmake`. It is a debug kernel for 2 GB of memory, which is what QEMU’s machine has, so the seL4 proofs do not cover it.
+* **Interrupts.** QEMU needs `-global arm_gic.has-security-extensions=on`. With hypervisor support, seL4 puts every interrupt in group 1 of the interrupt controller and sets the lowest enable bit. For a non-secure kernel on a controller with security extensions, that bit enables group 1. QEMU’s `raspi4b` has no such extensions, so the bit enables group 0 and no interrupt arrives, not even the timer’s.
+* **Serial ports.** The kernel’s console is the board’s second UART. The line out of the system is the first, a PL011.
+
+Nothing here has run on a board.
 
 ## Pinning the image
 

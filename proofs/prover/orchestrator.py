@@ -15,22 +15,30 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
 from .failure_taxonomy import FailureCategory, classify_failure
-from .isabelle_backend import IsabelleBackend
-from .llm_backend import LLMBackend
+from .isabelle_backend import CheckResult, IsabelleBackend, IsabelleUnavailable
+from .llm_backend import LLMBackend, LLMCallError, LLMResponse
 from .retrieval import PremiseIndex
 
-TOOL_VERSION = "0.1.0"
+TOOL_VERSION = "0.2.0"
+
+# The session that holds the project's theories.
+PROJECT_SESSION = "Agentic_seL4"
 
 _PROOFS_DIR = Path(__file__).resolve().parent.parent
+_ROOT = _PROOFS_DIR.parent
 if str(_PROOFS_DIR) not in sys.path:
     sys.path.insert(0, str(_PROOFS_DIR))
+if str(_ROOT) not in sys.path:
+    sys.path.append(str(_ROOT))
 import audit as proof_audit  # noqa: E402
+from agentlog import AgentLog  # noqa: E402
 
 DEFAULT_STRATEGIES: tuple[str, ...] = (
     "simp_auto",
@@ -39,10 +47,15 @@ DEFAULT_STRATEGIES: tuple[str, ...] = (
     "sledgehammer_isar",
 )
 
+# How much of the theory before a statement to show in a prompt, counted from its end.
+MAX_CONTEXT_CHARS = 8000
+
 _TACTIC_TOKEN_RE = re.compile(
     r"\b(?:simp|auto|blast|force|fastforce|metis|meson|smt|arith|presburger|"
     r"induct|induction|cases|rule|erule|intro|elim|unfold|qed|have|obtain)\b"
 )
+_GOAL_BLOCK_RE = re.compile(r":?\s*\ngoal(?: \(\d+ subgoals?\))?:.*", re.DOTALL)
+_LEADING_GOAL_NUM_RE = re.compile(r"^\s*\d+\.\s*")
 
 
 @dataclass(frozen=True)
@@ -55,6 +68,11 @@ class Obligation:
     theory_prefix: str = ""
     dynamic_policy: bool = False
     witness: str | None = None
+    # The prefix comes from pinned, published sources, which may use ML and imports
+    # that the audit forbids in this project. Only the statement and proof are audited.
+    reviewed_prefix: bool = False
+    # Facts to retrieve from for this obligation, in place of the run's own index.
+    premises: PremiseIndex | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -63,6 +81,7 @@ class Budget:
     max_cost_usd: float = 0.50
     max_wall_s: float = 120.0
     check_timeout_s: float = 30.0
+    tool_timeout_s: int = 10
 
 
 @dataclass(frozen=True)
@@ -73,6 +92,12 @@ class OrchestratorConfig:
     use_retrieval: bool = True
     top_k_premises: int = 6
     use_sketcher: bool = True
+    use_nitpick: bool = True
+    use_sledgehammer: bool = True
+    use_feedback: bool = True
+    # Which of the run's models plays each role: "main" or "cheap".
+    sketcher_model: str = "main"
+    worker_model: str = "main"
     budget: Budget = field(default_factory=Budget)
     tool_version: str = TOOL_VERSION
 
@@ -99,6 +124,8 @@ class AttemptRecord:
     cost_usd: float
     used_retrieval: bool
     retrieved_premises: list[str]
+    subgoals: list[str] = field(default_factory=list)
+    sledgehammer_hints: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -132,13 +159,93 @@ def _prompt_hash(prompt: str) -> str:
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:16]
 
 
+def _truncate(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return text[: max(0, limit - 3)].rstrip() + "..."
+
+
+def format_retry_diagnostics(
+    prior_attempts: Sequence[AttemptRecord],
+    *,
+    max_entries: int = 4,
+) -> str | None:
+    """Format recent failed attempts into deterministic retry-prompt diagnostics.
+
+    The latest counterexample is kept even when newer attempts would push it out.
+    """
+    ordered = sorted((a for a in prior_attempts if not a.ok), key=lambda a: a.attempt_index)
+    failed = ordered[-max_entries:]
+    if not failed:
+        return None
+    refuted = [a for a in ordered if a.nitpick_counterexample]
+    if refuted and refuted[-1] not in failed:
+        failed[0] = refuted[-1]
+
+    blocks: list[str] = []
+    for a in failed:
+        lines = [
+            f"- Attempt {a.attempt_index} ({a.role}, strategy={a.strategy}, "
+            f"failure={a.failure_category or 'unknown'}):"
+        ]
+        snippet = _truncate(" ".join(a.proof_text.strip().split()), 400)
+        if snippet:
+            lines.append(f"  Attempted proof: {snippet}")
+        if a.errors:
+            rendered_errors: list[str] = []
+            # The counterexample has its own entry below.
+            for err in [e for e in a.errors if e != a.nitpick_counterexample][:3]:
+                cleaned = _GOAL_BLOCK_RE.sub("", err).strip() if a.subgoals else err.strip()
+                cleaned = _truncate(cleaned or err.strip(), 300)
+                if cleaned and cleaned not in rendered_errors:
+                    rendered_errors.append(cleaned)
+            if rendered_errors:
+                lines.append("  Errors: " + " | ".join(rendered_errors))
+        if a.subgoals:
+            lines.append("  Remaining subgoals:")
+            for idx, goal in enumerate(a.subgoals[:5], start=1):
+                norm_goal = _truncate(_LEADING_GOAL_NUM_RE.sub("", goal).strip(), 300)
+                lines.append(f"    {idx}. {norm_goal}")
+        if a.nitpick_counterexample:
+            lines.append(
+                "  Nitpick counterexample: "
+                + _truncate(a.nitpick_counterexample.strip(), 500)
+            )
+        if a.sledgehammer_hints:
+            lines.append("  Sledgehammer hints:")
+            for hint in a.sledgehammer_hints[:5]:
+                lines.append(f"    - {hint}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def snippet_theory_name(obligation: Obligation) -> str:
+    """Name of the theory that holds an attempt.
+
+    Without a ``theory_prefix`` the attempt imports the obligation's theory, so it
+    needs a name of its own.
+    """
+    if obligation.theory_prefix.strip():
+        return obligation.theory
+    return "Attempt_" + re.sub(r"\W", "_", obligation.id)
+
+
 def assemble_theory(obligation: Obligation, proof_text: str) -> str:
     """Build a self-contained Isabelle theory snippet for verification & auditing."""
     prefix = obligation.theory_prefix.strip()
     if not prefix:
-        prefix = f"theory {obligation.theory}\n  imports Main\nbegin"
+        prefix = (
+            f"theory {snippet_theory_name(obligation)}\n"
+            f"  imports {PROJECT_SESSION}.{obligation.theory}\nbegin"
+        )
     body = proof_text.strip()
     return f"{prefix}\n\n{obligation.statement.strip()}\n  {body}\n\nend\n"
+
+
+def _audited_source(obligation: Obligation, proof_text: str, theory_src: str) -> str:
+    if not obligation.reviewed_prefix:
+        return theory_src
+    return assemble_theory(replace(obligation, theory_prefix=""), proof_text)
 
 
 def _audit_theory_source(theory_name: str, theory_source: str) -> list[str]:
@@ -247,6 +354,8 @@ class RunStore:
                     used_retrieval INTEGER NOT NULL,
                     retrieved_json TEXT NOT NULL,
                     proof_text TEXT NOT NULL,
+                    subgoals_json TEXT NOT NULL DEFAULT '[]',
+                    sledgehammer_hints_json TEXT NOT NULL DEFAULT '[]',
                     PRIMARY KEY (run_id, obligation_id, attempt_index)
                 );
                 CREATE TABLE IF NOT EXISTS human_interventions (
@@ -260,6 +369,15 @@ class RunStore:
                 );
                 """
             )
+            cols = {
+                row[1]
+                for row in self._conn.execute("PRAGMA table_info(attempts)").fetchall()
+            }
+            for col in ("subgoals_json", "sledgehammer_hints_json"):
+                if col not in cols:
+                    self._conn.execute(
+                        f"ALTER TABLE attempts ADD COLUMN {col} TEXT NOT NULL DEFAULT '[]'"
+                    )
             self._conn.commit()
 
     def record_run(self, run_id: str, config: OrchestratorConfig) -> None:
@@ -274,8 +392,13 @@ class RunStore:
     def record_attempt(self, rec: AttemptRecord) -> None:
         with self._lock:
             self._conn.execute(
-                "INSERT OR REPLACE INTO attempts VALUES "
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO attempts ("
+                "run_id, obligation_id, attempt_index, role, strategy, model, "
+                "prompt_hash, tactic_fingerprint, ok, failure_category, errors_json, "
+                "nitpick_counterexample, llm_elapsed_s, check_elapsed_s, prompt_tokens, "
+                "completion_tokens, cost_usd, used_retrieval, retrieved_json, proof_text, "
+                "subgoals_json, sledgehammer_hints_json"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     rec.run_id,
                     rec.obligation_id,
@@ -297,6 +420,8 @@ class RunStore:
                     1 if rec.used_retrieval else 0,
                     json.dumps(rec.retrieved_premises),
                     rec.proof_text,
+                    json.dumps(rec.subgoals),
+                    json.dumps(rec.sledgehammer_hints),
                 ),
             )
             self._conn.commit()
@@ -353,7 +478,8 @@ class RunStore:
                 "SELECT run_id, obligation_id, attempt_index, role, strategy, model, "
                 "prompt_hash, tactic_fingerprint, ok, failure_category, errors_json, "
                 "nitpick_counterexample, llm_elapsed_s, check_elapsed_s, prompt_tokens, "
-                "completion_tokens, cost_usd, used_retrieval, retrieved_json "
+                "completion_tokens, cost_usd, used_retrieval, retrieved_json, "
+                "subgoals_json, sledgehammer_hints_json, proof_text "
                 "FROM attempts WHERE run_id = ? ORDER BY obligation_id, attempt_index",
                 (run_id,),
             )
@@ -381,6 +507,9 @@ class RunStore:
                     "cost_usd": r[16],
                     "used_retrieval": bool(r[17]),
                     "retrieved_premises": json.loads(r[18]),
+                    "subgoals": json.loads(r[19]),
+                    "sledgehammer_hints": json.loads(r[20]),
+                    "proof_text": r[21],
                 }
                 f.write(json.dumps(payload) + "\n")
         return len(rows)
@@ -402,6 +531,7 @@ class Orchestrator:
         premises: PremiseIndex | None = None,
         store: RunStore | None = None,
         sketcher_llm: LLMBackend | None = None,
+        log: AgentLog | None = None,
     ) -> None:
         self.isabelle = isabelle
         self.llm = llm
@@ -409,6 +539,11 @@ class Orchestrator:
         self.config = config
         self.premises = premises
         self.store = store
+        self.log = log
+
+    def _emit(self, event: str, **fields: object) -> None:
+        if self.log is not None:
+            self.log.emit(event, **fields)
 
     def _build_prompt(
         self,
@@ -418,18 +553,28 @@ class Orchestrator:
         strategy: str,
         retrieved: list[str],
         sketch_hint: str | None = None,
+        feedback: str | None = None,
     ) -> str:
         lines = [
             f"Obligation: {obligation.id} ({obligation.name})",
             f"Theory: {obligation.theory}",
             f"Role: {role}",
             f"Strategy: {strategy}",
-            f"Statement:\n{obligation.statement}",
         ]
+        if context := obligation.theory_prefix.strip():
+            if len(context) > MAX_CONTEXT_CHARS:
+                context = "...\n" + context[-MAX_CONTEXT_CHARS:]
+            lines.append(f"Theory text before the statement:\n{context}")
+        lines.append(f"Statement:\n{obligation.statement}")
         if retrieved:
             lines.append("Relevant premises:\n" + "\n".join(f"- {p}" for p in retrieved))
         if sketch_hint:
             lines.append(f"Sketch context:\n{sketch_hint}")
+        if feedback:
+            lines.append(
+                "Previous attempt diagnostics (use these errors, subgoals, counterexamples "
+                "and Sledgehammer hints to repair the proof):\n" + feedback
+            )
         return "\n\n".join(lines)
 
     def _run_attempt(
@@ -446,98 +591,147 @@ class Orchestrator:
         temperature: float,
         llm_backend: LLMBackend,
         allow_sketch_sorry: bool = False,
+        feedback: str | None = None,
+        run_nitpick: bool = False,
+        run_sledgehammer: bool = False,
     ) -> tuple[AttemptRecord, str, bool]:
         """Run one LLM generation + Isabelle check + audit gate.
 
         Returns ``(record, prompt, nitpick_clean)``.
         """
-        prompt = self._build_prompt(
-            obligation,
-            role=role,
-            strategy=strategy,
-            retrieved=retrieved_lines,
-            sketch_hint=sketch_hint,
-        )
-        resp = llm_backend.generate(
-            role=role,
-            strategy=strategy,
-            prompt=prompt,
-            temperature=temperature,
-            seed=attempt_index,
-        )
-        theory_src = assemble_theory(obligation, resp.text)
-        check = self.isabelle.check_snippet(
-            obligation.theory,
-            theory_src,
-            timeout_s=self.config.budget.check_timeout_s,
-        )
-
-        audit_errors: list[str] = []
-        if check.ok:
-            audit_errors = _audit_theory_source(obligation.theory, theory_src)
-
-        if allow_sketch_sorry:
-            # A sketch is valid if Isabelle parses it and Nitpick finds no
-            # counterexample; `sorry` placeholders are expected at sketch stage.
-            nitpick_clean = check.nitpick_counterexample is None and not check.timed_out
-            has_fatal = any(
-                cat != FailureCategory.AUDIT_FAILURE.value
-                for cat in (
-                    [classify_failure(check.errors, nitpick_counterexample=check.nitpick_counterexample, timed_out=check.timed_out)]
-                    if not check.ok
-                    else []
+        attempt = f"{run_id}/{obligation.id}/{attempt_index}"
+        self._emit("attempt_started", attempt=attempt, role=role, strategy=strategy)
+        resp: LLMResponse | None = None
+        try:
+            prompt = self._build_prompt(
+                obligation,
+                role=role,
+                strategy=strategy,
+                retrieved=retrieved_lines,
+                sketch_hint=sketch_hint,
+                feedback=feedback,
+            )
+            call_error: str | None = None
+            try:
+                resp = llm_backend.generate(
+                    role=role,
+                    strategy=strategy,
+                    prompt=prompt,
+                    temperature=temperature,
+                    seed=attempt_index,
                 )
-            )
-            sketch_ok = nitpick_clean and not has_fatal
-            ok = check.ok and not audit_errors
-            errors = list(check.errors) + list(audit_errors)
-            category = None if ok else classify_failure(
-                check.errors,
-                nitpick_counterexample=check.nitpick_counterexample,
-                timed_out=check.timed_out,
-                audit_errors=audit_errors if audit_errors else None,
-            )
-        else:
-            sketch_ok = False
-            ok = check.ok and not audit_errors
-            errors = list(check.errors) + list(audit_errors)
-            category = None if ok else classify_failure(
-                check.errors,
-                nitpick_counterexample=check.nitpick_counterexample,
-                timed_out=check.timed_out,
-                audit_errors=audit_errors if audit_errors else None,
-            )
+            except LLMCallError as exc:
+                resp, call_error = exc.response, str(exc)
+            theory_name = snippet_theory_name(obligation)
+            theory_src = assemble_theory(obligation, resp.text)
+            check_kwargs: dict[str, object] = {
+                "timeout_s": self.config.budget.check_timeout_s,
+            }
+            if run_nitpick or run_sledgehammer:
+                check_kwargs["run_nitpick"] = run_nitpick
+                check_kwargs["run_sledgehammer"] = run_sledgehammer
+                check_kwargs["tool_timeout_s"] = self.config.budget.tool_timeout_s
+            if call_error is not None:
+                check = CheckResult(ok=False, errors=[call_error])
+            else:
+                check = self.isabelle.check_snippet(theory_name, theory_src, **check_kwargs)
+                if check.backend_error:
+                    raise IsabelleUnavailable("; ".join(check.errors))
 
-        rec = AttemptRecord(
-            run_id=run_id,
-            obligation_id=obligation.id,
-            attempt_index=attempt_index,
-            role=role,
-            strategy=strategy,
-            model=resp.model,
-            prompt_hash=_prompt_hash(prompt),
-            proof_text=resp.text,
-            tactic_fingerprint=tactic_fingerprint(resp.text),
-            ok=ok,
-            failure_category=category,
-            errors=errors,
-            nitpick_counterexample=check.nitpick_counterexample,
-            llm_elapsed_s=resp.elapsed_s,
-            check_elapsed_s=check.elapsed_s,
-            prompt_tokens=resp.prompt_tokens,
-            completion_tokens=resp.completion_tokens,
-            cost_usd=resp.cost_usd,
-            used_retrieval=bool(retrieved_names),
-            retrieved_premises=retrieved_names,
+            audit_errors: list[str] = []
+            if check.ok:
+                audit_errors = _audit_theory_source(
+                    theory_name, _audited_source(obligation, resp.text, theory_src)
+                )
+
+            if allow_sketch_sorry:
+                # A sketch is valid if Isabelle parses it and Nitpick finds no
+                # counterexample; `sorry` placeholders are expected at sketch stage.
+                nitpick_clean = check.nitpick_counterexample is None and not check.timed_out
+                has_fatal = any(
+                    cat != FailureCategory.AUDIT_FAILURE.value
+                    for cat in (
+                        [classify_failure(check.errors, nitpick_counterexample=check.nitpick_counterexample, timed_out=check.timed_out)]
+                        if not check.ok
+                        else []
+                    )
+                )
+                sketch_ok = nitpick_clean and not has_fatal and call_error is None
+                ok = check.ok and not audit_errors
+                errors = list(check.errors) + list(audit_errors)
+                category = None if ok else classify_failure(
+                    check.errors,
+                    nitpick_counterexample=check.nitpick_counterexample,
+                    timed_out=check.timed_out,
+                    audit_errors=audit_errors if audit_errors else None,
+                )
+            else:
+                sketch_ok = False
+                ok = check.ok and not audit_errors
+                errors = list(check.errors) + list(audit_errors)
+                category = None if ok else classify_failure(
+                    check.errors,
+                    nitpick_counterexample=check.nitpick_counterexample,
+                    timed_out=check.timed_out,
+                    audit_errors=audit_errors if audit_errors else None,
+                )
+
+            rec = AttemptRecord(
+                run_id=run_id,
+                obligation_id=obligation.id,
+                attempt_index=attempt_index,
+                role=role,
+                strategy=strategy,
+                model=resp.model,
+                prompt_hash=_prompt_hash(prompt),
+                proof_text=resp.text,
+                tactic_fingerprint=tactic_fingerprint(resp.text),
+                ok=ok,
+                failure_category=category,
+                errors=errors,
+                nitpick_counterexample=check.nitpick_counterexample,
+                llm_elapsed_s=resp.elapsed_s,
+                check_elapsed_s=check.elapsed_s,
+                prompt_tokens=resp.prompt_tokens,
+                completion_tokens=resp.completion_tokens,
+                cost_usd=resp.cost_usd,
+                used_retrieval=bool(retrieved_names),
+                retrieved_premises=retrieved_names,
+                subgoals=list(check.subgoals),
+                sledgehammer_hints=list(check.sledgehammer_hints),
+            )
+            if self.store is not None:
+                self.store.record_attempt(rec)
+        except BaseException as exc:
+            # The model call may already have been paid for, so log its cost.
+            self._emit(
+                "attempt_finished",
+                attempt=attempt,
+                ok=False,
+                failure="exception",
+                error=f"{type(exc).__name__}: {exc}",
+                cost_usd=resp.cost_usd if resp else None,
+                tokens=resp.prompt_tokens + resp.completion_tokens if resp else None,
+            )
+            raise
+        self._emit(
+            "attempt_finished",
+            attempt=attempt,
+            ok=rec.ok,
+            failure=rec.failure_category,
+            error=rec.errors[0] if rec.errors else None,
+            tools_error=check.tools_error,
+            model=rec.model,
+            cost_usd=rec.cost_usd,
+            tokens=rec.prompt_tokens + rec.completion_tokens,
         )
-        if self.store is not None:
-            self.store.record_attempt(rec)
         return rec, prompt, sketch_ok
 
     def prove(self, run_id: str, obligation: Obligation) -> ObligationResult:
         t0 = time.monotonic()
         budget = self.config.budget
         attempts: list[AttemptRecord] = []
+        prior_failed: list[AttemptRecord] = []
         total_cost = 0.0
         next_idx = 0
         sketch_valid: bool | None = None
@@ -549,8 +743,9 @@ class Orchestrator:
 
         retrieved_lines: list[str] = []
         retrieved_names: list[str] = []
-        if self.config.use_retrieval and self.premises is not None:
-            found = self.premises.search(obligation.statement, top_k=self.config.top_k_premises)
+        premises = self.premises if obligation.premises is None else obligation.premises
+        if self.config.use_retrieval and premises is not None:
+            found = premises.search(obligation.statement, top_k=self.config.top_k_premises)
             retrieved_lines = [p.format_prompt_line() for p in found]
             retrieved_names = [p.name for p in found]
 
@@ -571,6 +766,8 @@ class Orchestrator:
                 temperature=0.1,
                 llm_backend=self.sketcher_llm,
                 allow_sketch_sorry=True,
+                run_nitpick=self.config.use_nitpick,
+                run_sledgehammer=False,
             )
             next_idx += 1
             attempts.append(rec)
@@ -587,6 +784,8 @@ class Orchestrator:
                 best_partial = rec.proof_text
                 sorry_count = len(re.findall(r"\bsorry\b", rec.proof_text))
                 subgoals_total = max(1, sorry_count)
+            else:
+                prior_failed.append(rec)
 
         # Parallel worker pool (Best-of-N / strategy fan-out)
         if winning_rec is None:
@@ -608,7 +807,13 @@ class Orchestrator:
                 if (time.monotonic() - t0) >= budget.max_wall_s:
                     break
 
+                wave_feedback = (
+                    format_retry_diagnostics(prior_failed)
+                    if self.config.use_feedback
+                    else None
+                )
                 wave = plan[wave_start : wave_start + wave_size]
+                wave_failed: list[AttemptRecord] = []
                 with ThreadPoolExecutor(max_workers=wave_size) as pool:
                     futures = {
                         pool.submit(
@@ -624,6 +829,9 @@ class Orchestrator:
                             temperature=temp,
                             llm_backend=self.llm,
                             allow_sketch_sorry=False,
+                            feedback=wave_feedback,
+                            run_nitpick=False,
+                            run_sledgehammer=self.config.use_sledgehammer,
                         ): idx
                         for idx, strat, temp in wave
                     }
@@ -631,6 +839,8 @@ class Orchestrator:
                         rec, prompt, _ = fut.result()
                         attempts.append(rec)
                         total_cost += rec.cost_usd
+                        if not rec.ok:
+                            wave_failed.append(rec)
                         if rec.nitpick_counterexample and last_nitpick is None:
                             last_nitpick = rec.nitpick_counterexample
                         if best_partial is None:
@@ -642,6 +852,9 @@ class Orchestrator:
                             winning_rec = rec
                             winning_prompt = prompt
                             subgoals_closed = subgoals_total
+                if wave_failed:
+                    prior_failed.extend(wave_failed)
+                    prior_failed.sort(key=lambda r: r.attempt_index)
 
         attempts.sort(key=lambda r: r.attempt_index)
         wall_s = time.monotonic() - t0
@@ -666,9 +879,16 @@ class Orchestrator:
             )
         else:
             breakdown: dict[str, int] = {}
+            all_hints: list[str] = []
+            remaining_subgoals: list[str] = []
             for a in attempts:
                 if a.failure_category:
                     breakdown[a.failure_category] = breakdown.get(a.failure_category, 0) + 1
+                for hint in a.sledgehammer_hints:
+                    if hint not in all_hints:
+                        all_hints.append(hint)
+                if a.subgoals:
+                    remaining_subgoals = list(a.subgoals)
             escalation = {
                 "obligation_id": obligation.id,
                 "name": obligation.name,
@@ -677,6 +897,8 @@ class Orchestrator:
                 "total_cost_usd": round(total_cost, 6),
                 "failure_breakdown": breakdown,
                 "nitpick_counterexample": last_nitpick,
+                "sledgehammer_hints": all_hints,
+                "remaining_subgoals": remaining_subgoals,
                 "best_partial_sketch": best_partial,
                 "retrieved_premises": retrieved_names,
             }
@@ -700,4 +922,11 @@ class Orchestrator:
 
         if self.store is not None:
             self.store.record_obligation_result(run_id, result)
+        if result.status == "needs_human":
+            self._emit(
+                "needs_human",
+                message=f"{obligation.name} not proved after {len(attempts)} attempt(s)",
+                run_id=run_id,
+                obligation=obligation.id,
+            )
         return result

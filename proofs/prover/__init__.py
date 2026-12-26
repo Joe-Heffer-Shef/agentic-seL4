@@ -1,5 +1,6 @@
 """AI-assisted Isabelle/HOL proof orchestrator and evaluation harness."""
 
+from .check import CheckReport, Snippet, check_proof, load_snippet
 from .evaluate import (
     default_ablation_configs,
     format_markdown_report,
@@ -31,12 +32,18 @@ from .orchestrator import (
     OrchestratorConfig,
     RunStore,
     assemble_theory,
+    format_retry_diagnostics,
     tactic_fingerprint,
     write_provenance,
 )
-from .retrieval import Premise, PremiseIndex
+from .extraction import Premise
+from .retrieval import PremiseIndex
 
 __all__ = [
+    "CheckReport",
+    "Snippet",
+    "check_proof",
+    "load_snippet",
     "AttemptRecord",
     "Budget",
     "CheckResult",
@@ -62,6 +69,7 @@ __all__ = [
     "classify_failure",
     "default_ablation_configs",
     "format_markdown_report",
+    "format_retry_diagnostics",
     "load_suite",
     "pass_at_k",
     "run_ablation_suite",
