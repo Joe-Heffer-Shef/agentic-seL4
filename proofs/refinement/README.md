@@ -26,6 +26,7 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Taint.thy` | `cut_off`, `raise_taint` and `agentic_taint` match `cut_cap`, `do_taint` and `OpTaint`, when every platform call succeeds |
 | `Agentic_C_Witness.thy` | A C state and a reachable abstract state that satisfy the relations, [so that the theorems are not vacuous](#a-state-that-satisfies-the-relations) |
 | `Agentic_C_Revoke_Narrow.thy` | `agentic_revoke` and `agentic_narrow` match `OpRevoke` and `OpNarrow`, when every platform call succeeds |
+| `Agentic_C_Mint.thy` | `agentic_mint` and `agentic_declassify` match `OpMint` and `OpDeclassify`, when every platform call succeeds and the holder has a free slot |
 
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
 
@@ -103,5 +104,26 @@ In the model, `revoke` and `narrow` also delete everything derived from the capa
 * `agentic_revoke'_refines_witness` and `agentic_narrow'_refines_witness` apply the first two to [the witness](#a-state-that-satisfies-the-relations). The client loses its second buffer and is cut off from the tool of the same server.
 
 The C code and the model differ on a request to narrow with a bit that stands for no right, such as 16. `agentic_narrow` refuses it. The model never sees the bit, because `bits_to_rights` drops it, and can accept the request (`narrow_stray_bit`). For words without such bits, `narrow_bad_rights_refused` proves that the model refuses whatever the C code refuses.
+
+## Minting and declassifying
+
+Both operations use up a badge and then issue a capability to a domain. A mint also checks the domain’s taint, and raises it if the capability can call the tool.
+
+* `agentic_declassify'_refines` proves that `agentic_declassify` matches the model’s step for `OpDeclassify`.
+* `agentic_mint'_refines` proves that `agentic_mint` matches the model’s step for `OpMint`, if the tool admits the domain’s taint. This includes any capabilities that the new taint cuts off, which can include the new one.
+* `agentic_mint'_not_admitted` covers a tool that does not admit the domain’s taint. Both sides deny the request, and both have used up the badge.
+* `agentic_declassify'_refused` and `agentic_mint'_refused` say which answer the C code gives to every other bad request, and that nothing changes. `declassify_refused_by_both` and `mint_refused_by_both` list the ones that the model refuses too.
+* `mint_and_declassify_witness` applies the first three to a second reachable state, which has a sanitiser. The mint there cuts the domain off from the tool’s server, so the new capability loses its rights at once.
+
+The C code is stricter than the model in four cases, where the model issues a capability and the C code does not:
+
+| Request | Answer of the C code | Theorem |
+| --- | --- | --- |
+| The badge is above 255 | `AGENTIC_DENIED`, and nothing changes | `badge_limit` |
+| The rights include a bit that stands for no right, such as 18 (write and a stray bit) | `AGENTIC_BAD_RIGHTS`, and nothing changes | `mint_stray_bit_accepted` |
+| The domain does not exist. The model creates it | `AGENTIC_NO_SUCH_OBJECT`, and nothing changes | `missing_domain`, `no_domain_name` |
+| The domain has used all 64 slots | `AGENTIC_NO_SPACE`, but the badge is used up | `agentic_declassify'_no_space`, `agentic_mint'_no_space` |
+
+In the last case the C state matches the model state in which only the badge has been used. In the first three, a mint in the model can also end in a denial, if the tool does not admit the domain’s taint.
 
 Work is tracked in issue #30 and its sub-issues.
