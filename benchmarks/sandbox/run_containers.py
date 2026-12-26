@@ -2,7 +2,7 @@
 """Measure P2's tool call on the container baselines, with Docker.
 
     benchmarks/sandbox/run_containers.py container gvisor \\
-        --hardware "Raspberry Pi 4B 8 GB, 1.5 GHz fixed" [--core 0] [--output DIR]
+        --hardware "Raspberry Pi 4B 1 GB, 1.5 GHz fixed" [--core 0] [--output DIR]
 
 A client and a tool that returns at once (baseline/tool_call.c) each run in a container
 with the hardening of the boundary probes (evaluation/baselines/README.md), on a private

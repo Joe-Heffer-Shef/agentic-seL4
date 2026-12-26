@@ -409,7 +409,7 @@ check_verified_kernel() {
     mkdir -p "$reference"
     if [ ! -f "$reference/build.ninja" ]; then
         (cd "$reference" && cmake -G Ninja -DCROSS_COMPILER_PREFIX=aarch64-linux-gnu- \
-            -DCMAKE_TOOLCHAIN_FILE="$SEL4_WORKSPACE/kernel/gcc.cmake" -DRPI4_MEMORY=2048 \
+            -DCMAKE_TOOLCHAIN_FILE="$SEL4_WORKSPACE/kernel/gcc.cmake" -DRPI4_MEMORY=1024 \
             -C "$SEL4_WORKSPACE/kernel/configs/AARCH64_bcm2711_verified.cmake" "$SEL4_WORKSPACE/kernel")
     fi
     ninja -C "$reference" kernel.elf

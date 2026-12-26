@@ -3,7 +3,7 @@
 
     SEL4_PLAT=bcm2711 make sandbox-bench       # build both, and a dry run of each in QEMU
     benchmarks/sandbox/run_sel4.py revoke --serial /dev/ttyUSB0 \\
-        --hardware "Raspberry Pi 4B 8 GB, 1.5 GHz fixed" [--reset-command CMD]
+        --hardware "Raspberry Pi 4B 1 GB, 1.5 GHz fixed" [--reset-command CMD]
 
 With --serial, a Raspberry Pi 4 runs the image. Loading it is up to the board's boot
 loader. The command, if given, restarts the board once this is listening. Results go to

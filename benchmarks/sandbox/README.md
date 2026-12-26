@@ -28,7 +28,7 @@ This builds two images and boots each in QEMU, which takes a few seconds once th
 
    ```sh
    benchmarks/sandbox/run_sel4.py revoke --serial /dev/ttyUSB0 \
-       --hardware "Raspberry Pi 4B 8 GB, 1.5 GHz fixed"
+       --hardware "Raspberry Pi 4B 1 GB, 1.5 GHz fixed"
    ```
 
 4. Start Linux on the same board, at the same clock speed, for the baselines. gVisor needs [setting up](../../evaluation/baselines/README.md#boundary-probes) first. Use the same text for `--hardware`, since `results.py` compares only runs where it is equal:
@@ -36,7 +36,7 @@ This builds two images and boots each in QEMU, which takes a few seconds once th
    ```sh
    for core in "" "--core 0"; do
        benchmarks/sandbox/run_containers.py container gvisor $core \
-           --hardware "Raspberry Pi 4B 8 GB, 1.5 GHz fixed" --output benchmarks/results
+           --hardware "Raspberry Pi 4B 1 GB, 1.5 GHz fixed" --output benchmarks/results
    done
    ```
 
@@ -44,6 +44,23 @@ This builds two images and boots each in QEMU, which takes a few seconds once th
 6. Run `python3 benchmarks/sandbox/results.py`, commit the files, and add a `[[measurement]]` for each headline figure.
 
 If the image prints nothing, the first serial port may need its pins set. The [hardware proposal](../../docs/proposals/performance-hardware.md#next-steps) lists that as untested.
+
+## Memory
+
+The board has 1 GB, of which its graphics processor keeps 76 MB. Everything that is written so far should fit:
+
+| Test | Memory | How this is known |
+| --- | --- | --- |
+| Either seL4 image, with 1000 grants | 36 MB | Pages used in QEMU, with a kernel built for 1 GB. None is above the board’s memory |
+| Docker with the two containers | About 180 MB | Fall in free memory on an x86-64 machine |
+| Docker with gVisor | About 210 MB | The same |
+| Two microVMs | At most 266 MB | 128 MiB each, and the 5 MiB that Firecracker [allows itself](https://github.com/firecracker-microvm/firecracker/blob/main/SPECIFICATION.md) for each |
+
+That leaves Linux at least 680 MB. None of the baselines has been run on a machine with 1 GB.
+
+* Use Ubuntu Server without a desktop, and compile nothing large on the board.
+* Stop Docker before the Firecracker test (`sudo systemctl stop docker docker.socket containerd`), and run one test at a time.
+* Switch swap off (`sudo swapoff -a`). A test that does not fit then fails, and is not just slow.
 
 ## Firecracker
 
@@ -61,7 +78,7 @@ If the image prints nothing, the first serial port may need its pins set. The [h
    ```sh
    for core in "" "--core 0"; do
        benchmarks/sandbox/run_microvm.py --firecracker FILE --kernel FILE $core \
-           --hardware "Raspberry Pi 4B 8 GB, 1.5 GHz fixed" --output benchmarks/results
+           --hardware "Raspberry Pi 4B 1 GB, 1.5 GHz fixed" --output benchmarks/results
    done
    ```
 
@@ -89,7 +106,7 @@ Each benchmark has 100 runs to warm up, and then 1000 that count. Cases alternat
 
 ## What to know when reading results
 
-* **The kernel** has the settings of `AARCH64_bcm2711_verified.cmake` with two differences, which let programs read the cycle counter and the timer. Its memory is set to 2 GB, as in the [other images](../../docs/running-sel4.md#on-the-verified-configuration). It is therefore not the verified kernel, and neither counter may be switched on in a deployment.
+* **The kernel** has the settings of `AARCH64_bcm2711_verified.cmake` with two differences, which let programs read the cycle counter and the timer. Its memory is set to 1 GB, as in the [other images](../../docs/running-sel4.md#on-the-verified-configuration). It is therefore not the verified kernel, and neither counter may be switched on in a deployment.
 * **The monitor for `revoke` has higher limits**, which 1000 grants need. The build copies the normal sources and replaces five constants (`raise_limit` in [`CMakeLists.txt`](../../sandbox/system/CMakeLists.txt)). The monitor’s sources do not change, and each result records the values. `tool-call` uses the normal limits, because the tool runtime searches its whole table of clients on every call.
 * **The state is reset between runs.** The monitor never reuses a badge or a slot number, and its loops run over every slot that a domain has had. Without a reset, each run would be slower than the one before. [`boot.c`](sel4/boot.c) answers one more request that forgets a client’s revoked grants. This adds one comparison to every request that is timed.
 * **Timer interrupts are left in.** seL4 has one every 2 ms, so some samples include one.

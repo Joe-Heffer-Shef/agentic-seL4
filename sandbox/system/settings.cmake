@@ -46,8 +46,8 @@ if(AGENTIC_PLATFORM STREQUAL "pc99")
   set(KernelPlatform "pc99" CACHE STRING "" FORCE)
   set(KernelSel4Arch "x86_64" CACHE STRING "" FORCE)
 elseif(AGENTIC_PLATFORM STREQUAL "bcm2711")
-  # The 2 GB of memory that QEMU's raspi4b has. seL4's default is 8 GB.
-  set(RPI4_MEMORY "2048" CACHE STRING "" FORCE)
+  # The 1 GB of the smallest board. The image runs on larger ones too, and leaves the rest.
+  set(RPI4_MEMORY "1024" CACHE STRING "" FORCE)
   if(AGENTIC_KERNEL STREQUAL "verified")
     # First, because it does not replace a setting that is there already.
     include(${SEL4_WORKSPACE}/kernel/configs/AARCH64_bcm2711_verified.cmake)
