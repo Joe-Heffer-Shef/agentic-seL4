@@ -4,7 +4,8 @@ type: software
 title: agentic-seL4
 abstract: >-
   A sandbox for exploring safeguarded AI agents in environments based on the
-  seL4 microkernel.
+  seL4 microkernel. This is the author's own preparation work, not the
+  official repository of the Agentic-seL4 research project.
 authors:
   - given-names: Joe S. T.
     family-names: Heffer
