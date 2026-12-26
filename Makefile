@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-refinement check-planted statements agents docs docs-serve clean check-citations references
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-refinement check-planted statements agents docs docs-serve clean check-citations references
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-refinement check-planted statements agents docs docs-serve clean references check-citations"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-refinement check-planted statements agents docs docs-serve clean references check-citations"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -74,6 +74,11 @@ sandbox-agent:
 # (benchmarks/sandbox/README.md). Needs SEL4_PLAT=bcm2711.
 sandbox-bench:
 	@$(SEL4) sandbox-bench $(ARGS)
+
+# Every capability and shared page in the sandbox and agent images, from the kernel,
+# compared with evaluation/results/capabilities/. Record again with ARGS=--record.
+sandbox-capabilities:
+	@$(SEL4) sandbox-capabilities $(ARGS)
 
 # Fast checks of the scripts, the reference model, the scenario suite and the
 # progress report; needs neither Docker nor seL4 sources.

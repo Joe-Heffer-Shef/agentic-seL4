@@ -1,8 +1,11 @@
 /*
  * Loader: creates protection domains, tool endpoints, buffers and stores for a root task.
  * The sandbox image (boot.c) and the scenario image (evaluation/sel4/boot.c) share
- * it. Each domain's CSpace holds only what agentic_load_give puts there.
+ * it. Each domain's CSpace holds only what agentic_load_give puts there, and the
+ * monitor's only what keep() names.
  */
+
+#include <stdio.h>
 
 #include <allocman/bootstrap.h>
 #include <allocman/vka.h>
@@ -23,12 +26,14 @@
 #include <agentic/loader.h>
 #include <agentic/platform.h>
 #include <agentic/serve.h>
+#include <agentic/snapshot.h>
 #include <agentic/system.h>
 #include <agentic/tool.h>
 #include <agentic/uart.h>
 
 #define POOL_SIZE (BIT(seL4_PageBits) * 64)
 #define ROOT_CSPACE_BITS 16
+#define MONITOR_CSPACE_BITS 12
 #define FREE_MEMORY_MIN BIT(26) /* the domains of any image need much less */
 #define VIRTUAL_POOL_SIZE (BIT(seL4_PageBits) * 512)
 
@@ -51,6 +56,18 @@ static struct {
 
 /* What wakes a tool server or the network domain. */
 static seL4_CPtr notifications[AGENTIC_MAX_PDS];
+
+/* The CSpace that the monitor will have, and what each of its slots is to hold: a slot
+ * of the root task's CSpace, or 0 for none. */
+static vka_object_t monitor_cnode;
+static seL4_CPtr kept[BIT(MONITOR_CSPACE_BITS)];
+static seL4_CPtr next_kept = seL4_CapInitThreadCNode + 1;
+
+/* The monitor's capabilities to each domain's thread, CSpace and address space. */
+static seL4_CPtr kept_vspaces[AGENTIC_MAX_PDS];
+
+/* Buffers that agentic_load_finish maps for their servers, as only the monitor can. */
+static bool server_mappings[AGENTIC_MAX_OBJECTS][AGENTIC_MAX_PDS];
 
 static void open_console(void);
 
@@ -162,7 +179,26 @@ void agentic_load_init(void)
     reservation_t r = vspace_reserve_range(&vspace, VIRTUAL_POOL_SIZE, seL4_AllRights, 1, &vaddr);
     ZF_LOGF_IF(r.res == NULL, "cannot reserve memory for the allocator");
     bootstrap_configure_virtual_pool(allocman, vaddr, VIRTUAL_POOL_SIZE, simple_get_pd(&simple));
+    error = vka_alloc_cnode_object(&vka, MONITOR_CSPACE_BITS, &monitor_cnode);
+    ZF_LOGF_IFERR(error, "cannot create the monitor's CSpace");
     open_console();
+}
+
+/* The monitor needs this capability. Returns the slot that it will have there, which is
+ * the number to give to the monitor's platform code. The capability moves only in
+ * agentic_load_finish, so the root task goes on using its own number for it. */
+static seL4_CPtr keep(seL4_CPtr cap)
+{
+    ZF_LOGF_IF(next_kept >= BIT(MONITOR_CSPACE_BITS), "the monitor has too many capabilities");
+    kept[next_kept] = cap;
+    return next_kept++;
+}
+
+void agentic_load_grant_slots(unsigned count)
+{
+    for (unsigned i = 0; i < count; i++) {
+        agentic_plat_add_slot(keep(seL4_CapNull));
+    }
 }
 
 seL4_CPtr agentic_load_slot(void)
@@ -197,13 +233,16 @@ void agentic_load_domain(agentic_pd_id_t pd, const char *name, const char *image
     error = sel4utils_configure_process_custom(&processes[pd], &vka, &vspace, config);
     ZF_LOGF_IFERR(error, "cannot create %s", name);
     NAME_THREAD(processes[pd].thread.tcb.cptr, name);
-    agentic_plat_set_tcb(pd, processes[pd].thread.tcb.cptr);
+    agentic_plat_set_tcb(pd, keep(processes[pd].thread.tcb.cptr));
+    kept_vspaces[pd] = keep(processes[pd].pd.cptr);
+    agentic_snapshot_domain(name, processes[pd].thread.tcb.cptr, cnodes[pd].cptr,
+                            processes[pd].pd.cptr);
 }
 
 /* Let the monitor put endpoint capabilities in a domain's CSpace. */
 void agentic_load_accept_grants(agentic_pd_id_t pd)
 {
-    agentic_plat_set_cspace(pd, cnodes[pd].cptr, CSPACE_BITS, SLOT_GRANT(0));
+    agentic_plat_set_cspace(pd, keep(cnodes[pd].cptr), CSPACE_BITS, SLOT_GRANT(0));
 }
 
 static seL4_CPtr new_frame(void)
@@ -287,7 +326,7 @@ seL4_CPtr agentic_load_tool(agentic_object_id_t object, agentic_pd_id_t server)
     error = seL4_TCB_BindNotification(processes[server].thread.tcb.cptr, notification.cptr);
     ZF_LOGF_IFERR(error, "cannot bind a notification");
     notifications[server] = notification.cptr;
-    agentic_plat_set_endpoint(object, endpoint.cptr, signal, share_mailbox(server));
+    agentic_plat_set_endpoint(object, keep(endpoint.cptr), keep(signal), share_mailbox(server));
     return endpoint.cptr;
 }
 
@@ -330,7 +369,7 @@ static void add_frame(agentic_object_id_t object, seL4_CPtr original, agentic_pd
     ZF_LOGF_IFERR(error, "cannot create page tables for a frame");
     error = agentic_arch_unmap(frame);
     ZF_LOGF_IFERR(error, "cannot unmap a frame");
-    agentic_plat_set_frame(object, pd, frame, vspace_root, vaddr);
+    agentic_plat_set_frame(object, pd, keep(frame), kept_vspaces[pd], vaddr);
 }
 
 static seL4_CPtr shared_frame(agentic_object_id_t object, uint32_t domains, seL4_Word vaddr)
@@ -349,10 +388,7 @@ void agentic_load_buffer(agentic_object_id_t object, agentic_pd_id_t server, uin
 {
     seL4_CPtr frame = shared_frame(object, domains, vaddr);
     agentic_plat_set_buffer(object, map_for_monitor(frame));
-
-    /* The core takes the server's mapping as given (agentic_add_object). */
-    bool ok = agentic_plat_map(server, object, AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE);
-    ZF_LOGF_IF(!ok, "cannot map a buffer for its server");
+    server_mappings[object][server] = true;
 }
 
 void agentic_load_tool_buffer(agentic_object_id_t object, agentic_pd_id_t server, uint32_t domains,
@@ -534,4 +570,76 @@ void agentic_load_start(agentic_pd_id_t pd, bool tool)
     int error = sel4utils_spawn_process_v(&processes[pd], &vka, &vspace, tool ? TOOL_ARGUMENTS : 0,
                                           tool ? argv : NULL, 1);
     ZF_LOGF_IFERR(error, "cannot start domain %u", pd);
+}
+
+/* How many slots of the monitor's CSpace are full. Copying from slot 0, which is empty,
+ * never does anything, and the kernel looks at the destination first. */
+static seL4_Word count_monitor_slots(void)
+{
+    seL4_Word full = 0;
+
+    for (seL4_CPtr slot = 1; slot < BIT(MONITOR_CSPACE_BITS); slot++) {
+        seL4_Error error =
+            seL4_CNode_Copy(seL4_CapInitThreadCNode, slot, seL4_WordBits, seL4_CapInitThreadCNode,
+                            seL4_CapNull, seL4_WordBits, seL4_NoRights);
+        ZF_LOGF_IF(error != seL4_DeleteFirst && error != seL4_FailedLookup,
+                   "cannot look at slot %lu", (unsigned long)slot);
+        full += error == seL4_DeleteFirst;
+    }
+    return full;
+}
+
+/* The core takes a server's mapping of its buffer as given (agentic_add_object). */
+static void map_for_servers(void)
+{
+    for (agentic_object_id_t object = 0; object < AGENTIC_MAX_OBJECTS; object++) {
+        for (agentic_pd_id_t pd = 0; pd < AGENTIC_MAX_PDS; pd++) {
+            bool ok = !server_mappings[object][pd]
+                      || agentic_plat_map(pd, object, AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE);
+            ZF_LOGF_IF(!ok, "cannot map a buffer for its server");
+        }
+    }
+}
+
+/* Nothing is deleted, because deleting a capability to a page or a page table unmaps it.
+ * The root task's CNode stays, with the only capabilities to itself among its contents,
+ * so once the thread has left it no thread can reach it again. */
+seL4_CPtr agentic_load_finish(seL4_CPtr control)
+{
+    const seL4_CPtr cnode = monitor_cnode.cptr;
+    const seL4_Word guard = seL4_CNode_CapData_new(0, seL4_WordBits - MONITOR_CSPACE_BITS).words[0];
+    const seL4_CPtr receive = keep(seL4_CapNull);
+    seL4_Word expected = 3; /* the thread, the CNode and the control endpoint */
+
+    agentic_snapshot_domains();
+    /* The monitor only receives there. */
+    int error = seL4_CNode_Mint(cnode, receive, MONITOR_CSPACE_BITS, seL4_CapInitThreadCNode,
+                                control, seL4_WordBits, seL4_CanRead, 0);
+    ZF_LOGF_IFERR(error, "cannot give the monitor its endpoint");
+    for (seL4_CPtr slot = 1; slot < next_kept; slot++) {
+        if (kept[slot] != seL4_CapNull) {
+            error = seL4_CNode_Move(cnode, slot, MONITOR_CSPACE_BITS, seL4_CapInitThreadCNode,
+                                    kept[slot], seL4_WordBits);
+            ZF_LOGF_IFERR(error, "cannot move a capability to the monitor");
+            expected++;
+        }
+    }
+    error =
+        seL4_CNode_Copy(cnode, seL4_CapInitThreadTCB, MONITOR_CSPACE_BITS, seL4_CapInitThreadCNode,
+                        seL4_CapInitThreadTCB, seL4_WordBits, seL4_AllRights);
+    ZF_LOGF_IFERR(error, "cannot give the monitor its thread");
+    error = seL4_CNode_Mint(cnode, seL4_CapInitThreadCNode, MONITOR_CSPACE_BITS,
+                            seL4_CapInitThreadCNode, cnode, seL4_WordBits, seL4_AllRights, guard);
+    ZF_LOGF_IFERR(error, "cannot give the monitor its CNode");
+    error = seL4_TCB_SetSpace(seL4_CapInitThreadTCB, seL4_CapNull, cnode, guard,
+                              seL4_CapInitThreadVSpace, 0);
+    ZF_LOGF_IFERR(error, "cannot change the CSpace");
+
+    seL4_Word held = count_monitor_slots();
+    ZF_LOGF_IF(held != expected, "the monitor holds %lu capabilities, not %lu", (unsigned long)held,
+               (unsigned long)expected);
+    agentic_snapshot_self(BIT(MONITOR_CSPACE_BITS));
+    map_for_servers();
+    printf("monitor: capabilities held: 0x%lx\n", (unsigned long)held);
+    return receive;
 }

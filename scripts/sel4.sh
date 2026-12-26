@@ -56,6 +56,10 @@ Commands:
   sandbox-bench [args]      Build the benchmark images and dry-run them in QEMU, whose
                             timings mean nothing. Needs SEL4_PLAT=bcm2711.
                             See benchmarks/sandbox/README.md
+  sandbox-capabilities [--record]
+                            List every capability and shared page in the sandbox and
+                            agent images, and compare the lists with the recorded ones.
+                            See evaluation/capabilities.py
   clean [<tut>]             Remove generated tutorial and build directories
 
 Environment:
@@ -465,6 +469,17 @@ cmd_sandbox_bench() {
     python3 "$REPO_ROOT/benchmarks/sandbox/run_sel4.py" "$@"
 }
 
+# The kernel's own list for AArch64 stops at one of its assertions, so this is for pc99.
+# The loader's code is the same on both.
+cmd_sandbox_capabilities() {
+    if [ "$SEL4_PLAT:$SEL4_KERNEL" != pc99:debug ]; then
+        die "sandbox-capabilities needs SEL4_PLAT=pc99 and SEL4_KERNEL=debug"
+    fi
+    build_image snapshot-sandbox -DAGENTIC_SNAPSHOT=ON
+    build_image snapshot-agent -DAGENTIC_SNAPSHOT=ON -DAGENTIC_AGENT=ON
+    python3 "$REPO_ROOT/evaluation/capabilities.py" "$@"
+}
+
 cmd_clean() {
     if [ $# -gt 1 ]; then die "unexpected argument: $2"; fi
     if [ -n "${1:-}" ]; then
@@ -489,7 +504,7 @@ main() {
     local cmd="${1:-help}"
     case "$cmd" in
         help | -h | --help) usage; return 0 ;;
-        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-probes | sandbox-agent | sandbox-bench | clean) ;;
+        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-probes | sandbox-agent | sandbox-bench | sandbox-capabilities | clean) ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac
 

@@ -107,9 +107,7 @@ int main(void)
     load_agent(TASK_PD_AGENT, "agent", PRIORITY_AGENT, reports);
     agentic_load_accept_grants(TASK_PD_AGENT);
     load_agent(TASK_PD_PROBE, "probe", PRIORITY_AGENT - 1, reports);
-    for (int i = 0; i < ENDPOINT_SLOTS; i++) {
-        agentic_plat_add_slot(agentic_load_slot());
-    }
+    agentic_load_grant_slots(ENDPOINT_SLOTS);
 
     agentic_load_tool_server(TASK_PD_INFERENCE, TASK_INFERENCE, "llm-inference", "llm-inference",
                              reports);
@@ -134,10 +132,11 @@ int main(void)
     agentic_load_link(TASK_PD_WEB, TASK_PD_NETWORK, AGENTIC_LINK_WEB);
     agentic_load_link(TASK_PD_EMAIL, TASK_PD_NETWORK, AGENTIC_LINK_EMAIL);
 
-    printf("monitor: ready\n");
     for (int pd = TASK_PD_COUNT - 1; pd >= 0; pd--) {
         agentic_load_start((agentic_pd_id_t)pd, pd >= TASK_PD_INFERENCE && pd <= TASK_PD_SANITISER);
     }
+    control = agentic_load_finish(control);
+    printf("monitor: ready\n");
     agentic_serve(&monitor, control);
     return 0;
 }

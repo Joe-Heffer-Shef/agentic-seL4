@@ -77,6 +77,8 @@ The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, wh
 
 `SEL4_PLAT=bcm2711 make sandbox-bench` builds the two [benchmark images](../benchmarks/sandbox/README.md) and runs them in QEMU, to test them. The timings mean nothing there.
 
+`make sandbox-capabilities` builds the sandbox and agent images once more, so that they print [who holds what](../evaluation/README.md#who-holds-what) instead of starting, and compares the result with the record.
+
 ### On AArch64
 
 `SEL4_PLAT=bcm2711` builds the same three images for the board of the [reference design](spec/sandbox.md#kernel-configuration), a Raspberry Pi 4, and boots them on QEMU’s `raspi4b` machine:

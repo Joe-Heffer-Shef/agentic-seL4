@@ -13,9 +13,11 @@
 #   * shared buffer RC-001 sequence.
 # Status 1 is AGENTIC_DENIED, 4 AGENTIC_BAD_RIGHTS, 6 AGENTIC_CLEANUP_FAILED,
 # 7 AGENTIC_KERNEL_ERROR and 9 AGENTIC_BAD_REQUEST. Kernel error 2 is
-# seL4_InvalidCapability. The agent's three capabilities at the start are its
+# seL4_InvalidCapability. The monitor's capabilities are listed by kind in
+# evaluation/results/capabilities/sandbox.txt. The agent's three capabilities at the start are its
 # commands, its reports and its fault handler.
-finish_completion_text = """monitor: ready
+finish_completion_text = """monitor: capabilities held: 0xa6
+monitor: ready
 agent: capabilities held: 0x3
 agent: calls before the grant: no such capability, kernel error 2
 supervisor: mint with the grant right: status 7, value 0
