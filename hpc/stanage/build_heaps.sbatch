@@ -71,6 +71,7 @@ THREADS="${SLURM_CPUS_PER_TASK:-4}"
 BUILD_START="$(date +%s)"
 
 # 2. Build Agentic_seL4 heap into fastdata with quick_and_dirty=false.
+# Apptainer ignores --env HOME, and its own home directory is a small tmpfs, so `env` sets it inside.
 # Bind a writable per-job ~/.isabelle in node-local $TMPDIR and persist only heaps/.
 printf 'step building Agentic_seL4 with %s thread(s)\n' "$THREADS"
 apptainer exec \
@@ -81,10 +82,9 @@ apptainer exec \
     --bind "${JOB_TMP}/isabelle_home:/home/isabelle/.isabelle" \
     --bind "${STANAGE_HEAPS_DIR}:/home/isabelle/.isabelle/heaps" \
     --bind "${JOB_TMP}/tmp:/tmp" \
-    --env "HOME=/home/isabelle" \
     --env "ISABELLE_HOME_USER=/home/isabelle/.isabelle" \
     "$ISABELLE_SIF" \
-    /home/isabelle/Isabelle/bin/isabelle build -b -v \
+    env HOME=/home/isabelle /home/isabelle/Isabelle/bin/isabelle build -b -v \
     -D /work/proofs/theories \
     -o quick_and_dirty=false \
     -o "threads=${THREADS}" \
@@ -103,10 +103,9 @@ if [ "${BUILD_AFP:-0}" = "1" ]; then
         --bind "${JOB_TMP}/isabelle_home:/home/isabelle/.isabelle" \
         --bind "${STANAGE_HEAPS_DIR}:/home/isabelle/.isabelle/heaps" \
         --bind "${JOB_TMP}/tmp:/tmp" \
-        --env "HOME=/home/isabelle" \
         --env "ISABELLE_HOME_USER=/home/isabelle/.isabelle" \
         "$ISABELLE_SIF" \
-        /home/isabelle/Isabelle/bin/isabelle build -b -v \
+        env HOME=/home/isabelle /home/isabelle/Isabelle/bin/isabelle build -b -v \
         -d /opt/agentic-sel4/afp/thys \
         -o quick_and_dirty=false \
         -o "threads=${THREADS}" \
@@ -127,11 +126,10 @@ if [ "${BUILD_LIB:-0}" = "1" ]; then
         --bind "${JOB_TMP}/isabelle_home:/home/isabelle/.isabelle" \
         --bind "${STANAGE_HEAPS_DIR}:/home/isabelle/.isabelle/heaps" \
         --bind "${JOB_TMP}/tmp:/tmp" \
-        --env "HOME=/home/isabelle" \
         --env "ISABELLE_HOME_USER=/home/isabelle/.isabelle" \
         --env "L4V_ARCH=AARCH64" \
         "$ISABELLE_SIF" \
-        /home/isabelle/Isabelle/bin/isabelle build -b -v \
+        env HOME=/home/isabelle /home/isabelle/Isabelle/bin/isabelle build -b -v \
         -d /opt/agentic-sel4/l4v \
         -o quick_and_dirty=false \
         -o "threads=${THREADS}" \

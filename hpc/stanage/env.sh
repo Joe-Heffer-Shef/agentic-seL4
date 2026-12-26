@@ -138,7 +138,6 @@ stanage_isabelle_worker() {
             --cleanenv \
             --cwd /tmp \
             "${binds[@]}" \
-            --env "HOME=/home/isabelle" \
             --env "ISABELLE_HOME_USER=/home/isabelle/.isabelle" \
             --env "ISABELLE_SERVER_NAME=worker-${index}" \
             --env "ISABELLE_LISTEN_HOST=127.0.0.1" \
@@ -148,7 +147,7 @@ stanage_isabelle_worker() {
             --env "ISABELLE_INFO_FILE=/info/worker-${index}.json" \
             --env "L4V_ARCH=AARCH64" \
             "$ISABELLE_SIF" \
-            /usr/local/bin/entrypoint.sh >> "$log" 2>&1 &
+            env HOME=/home/isabelle /usr/local/bin/entrypoint.sh >> "$log" 2>&1 &
         child="$!"
         wait "$child" || true
         printf 'note: Isabelle worker %s exited, starting it again\n' "$index" >> "$log"
