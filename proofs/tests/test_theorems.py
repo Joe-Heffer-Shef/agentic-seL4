@@ -68,6 +68,9 @@ class NoModelTests(unittest.TestCase):
         self.assertEqual(self._ask('Statement:\nlemma x: assumes "A" shows "A"', "auto"), "using assms by auto")
         hinted = 'Statement:\nlemma x: "True"\n\nPrevious attempt diagnostics:\n  Sledgehammer hints:\n    - by (metis a)\n    - by simp\n'
         self.assertEqual([self._ask(hinted, t) for t in AUTOMATION_TACTICS[:3]], ["by (metis a)", "by simp", "by (metis a)"])
+        # A suggestion for the first of several goals leaves the others to the strategy's tactic.
+        several = 'Statement:\nlemma x: assumes "A" shows "A" and "A"\n\nPrevious attempt diagnostics:\n  Sledgehammer hints:\n    - apply (metis a)\n'
+        self.assertEqual(self._ask(several, "auto"), "using assms apply (metis a) using assms by auto")
 
     def test_replay_answers_with_the_recorded_proof(self):
         checked = []

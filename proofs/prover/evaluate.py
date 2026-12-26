@@ -193,6 +193,9 @@ def build_automation_backend() -> ScriptedLLMBackend:
         if hints:
             text = hints[place % len(hints)]
             text = using + (text if re.match(r"(by|using|apply|proof|unfolding)\b", text) else f"by {text}")
+            # Sledgehammer suggests ``apply`` when more goals follow the one that it proved.
+            if re.search(r"\bapply\b", text):
+                text += f" {using}by {strategy}"
         else:
             text = f"{using}by {strategy}"
         return LLMResponse(text=text, model=AUTOMATION_MODEL)
