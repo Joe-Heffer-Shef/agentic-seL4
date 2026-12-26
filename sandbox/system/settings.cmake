@@ -8,6 +8,9 @@
 # AGENTIC_PLATFORM is pc99 (x86-64, the first implementation) or bcm2711 (AArch64 on a
 # Raspberry Pi 4, the reference design in docs/spec/sandbox.md). Both are debug kernels
 # without MCS, so no seL4 integrity or confidentiality proof covers either.
+#
+# AGENTIC_BENCHMARK selects a benchmark image (benchmarks/sandbox/README.md), which has
+# the verified configuration instead, with the counters added.
 
 include_guard(GLOBAL)
 
@@ -46,9 +49,22 @@ endif()
 include(${SEL4_WORKSPACE}/kernel/configs/seL4Config.cmake)
 
 set(KernelRootCNodeSizeBits 16 CACHE STRING "")
-set(KernelNumDomains 1 CACHE STRING "" FORCE)
 set(LibSel4PlatSupportUseDebugPutChar true CACHE BOOL "" FORCE)
 set(LibSel4MuslcSysDebugHalt FALSE CACHE BOOL "" FORCE)
 
-ApplyCommonReleaseVerificationSettings(FALSE FALSE)
+set(AGENTIC_BENCHMARK "" CACHE STRING "empty, revoke or tool-call")
+if(AGENTIC_BENCHMARK STREQUAL "")
+  set(KernelNumDomains 1 CACHE STRING "" FORCE)
+  ApplyCommonReleaseVerificationSettings(FALSE FALSE)
+elseif(AGENTIC_PLATFORM STREQUAL "bcm2711")
+  # As configs/include/AARCH64_verified_include.cmake, where that differs from the defaults.
+  set(KernelNumDomains 16 CACHE STRING "" FORCE)
+  ApplyCommonReleaseVerificationSettings(TRUE TRUE)
+  # The verified configuration has neither of these. They let user programs read the
+  # cycle counter and the timer, which is a timing channel.
+  set(KernelArmExportPMUUser ON CACHE BOOL "" FORCE)
+  set(KernelArmExportVCNTUser ON CACHE BOOL "" FORCE)
+else()
+  message(FATAL_ERROR "the benchmark images support only AGENTIC_PLATFORM=bcm2711")
+endif()
 ApplyCommonSimulationSettings(${KernelSel4Arch})

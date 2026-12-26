@@ -33,6 +33,39 @@ function(use_warnings target)
   endforeach()
 endfunction()
 
+# The benchmark image for P1 needs a monitor with higher limits. Its sources are the
+# normal ones with these constants replaced, so that nothing here can change the monitor
+# of the other images. limits.txt lists them for the results.
+set(MONITOR_PLATFORM ${SANDBOX}/monitor/src/platform_sel4.c)
+set(LIMITS ${CMAKE_BINARY_DIR}/limits)
+file(REMOVE_RECURSE ${LIMITS})
+file(WRITE ${LIMITS}/limits.txt "")
+function(raise_limit source copy name value)
+  if(EXISTS ${LIMITS}/${copy})
+    file(READ ${LIMITS}/${copy} text)
+  else()
+    file(READ ${SANDBOX}/${source} text)
+  endif()
+  string(REGEX MATCHALL "#define ${name} [0-9]+" found "${text}")
+  list(LENGTH found count)
+  if(NOT count EQUAL 1)
+    message(FATAL_ERROR "${source} defines ${name} ${count} times, not once")
+  endif()
+  string(REPLACE "${found}" "#define ${name} ${value}" text "${text}")
+  file(WRITE ${LIMITS}/${copy} "${text}")
+  file(APPEND ${LIMITS}/limits.txt "${name}=${value}\n")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SANDBOX}/${source})
+endfunction()
+if(AGENTIC_BENCHMARK STREQUAL "revoke")
+  raise_limit(monitor/include/agentic/core.h include/agentic/core.h AGENTIC_MAX_SLOTS 256)
+  raise_limit(monitor/include/agentic/core.h include/agentic/core.h AGENTIC_MAX_BADGE 1023)
+  raise_limit(tools/include/agentic/tool.h include/agentic/tool.h AGENTIC_TOOL_CLIENT_BITS 10)
+  raise_limit(system/include/agentic/system.h include/agentic/system.h CSPACE_BITS 10)
+  raise_limit(monitor/src/platform_sel4.c platform_sel4.c MAX_FREE_SLOTS 1024)
+  set(MONITOR_PLATFORM ${LIMITS}/platform_sel4.c)
+  include_directories(${LIMITS}/include) # searched before the originals
+endif()
+
 function(add_process name)
   add_executable(${name} ${ARGN})
   target_include_directories(${name} PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
@@ -56,7 +89,26 @@ function(add_networked_processes)
   endforeach()
 endfunction()
 
-if(AGENTIC_AGENT)
+if(AGENTIC_BENCHMARK)
+  set(BENCHMARK ${SANDBOX}/../benchmarks/sandbox/sel4)
+  set(BOOT ${BENCHMARK}/boot.c)
+  if(AGENTIC_BENCHMARK STREQUAL "revoke")
+    set(DRIVER ${BENCHMARK}/revoke.c)
+    set_source_files_properties(${BOOT} PROPERTIES COMPILE_DEFINITIONS BENCH_HIGH_LIMITS)
+  elseif(AGENTIC_BENCHMARK STREQUAL "tool-call")
+    set(DRIVER ${BENCHMARK}/call.c)
+  else()
+    message(FATAL_ERROR "AGENTIC_BENCHMARK must be revoke or tool-call")
+  endif()
+  # boot.c answers one more request, and passes the others on.
+  set_source_files_properties(${SANDBOX}/monitor/src/serve.c
+                              PROPERTIES COMPILE_DEFINITIONS agentic_dispatch=bench_dispatch)
+  list(APPEND PROCESS_LIBS sel4bench)
+  add_process(driver ${BENCHMARK}/driver.c ${DRIVER})
+  add_process(client ${BENCHMARK}/client.c)
+  add_process(tool ${BENCHMARK}/tool.c ${TOOL_RUNTIME})
+  set(images "$<TARGET_FILE:driver>;$<TARGET_FILE:client>;$<TARGET_FILE:tool>")
+elseif(AGENTIC_AGENT)
   set(BOOT src/boot_agent.c)
   add_process(supervisor-task ${SANDBOX}/supervisor/src/task.c)
   add_process(agent-loop ${SANDBOX}/agent/src/task.c ${SANDBOX}/agent/src/loop.c
@@ -102,10 +154,13 @@ MakeCPIO(archive.o "${images}")
 
 add_executable(
   monitor archive.o ${BOOT} src/loader.c ${SANDBOX}/monitor/src/core.c ${SANDBOX}/monitor/src/serve.c
-          ${SANDBOX}/monitor/src/platform_sel4.c)
+          ${MONITOR_PLATFORM})
 target_include_directories(monitor PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
                                            ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set(MONITOR_LIBS sel4 muslc utils sel4muslcsys sel4platsupport sel4utils sel4debug sel4allocman)
+if(AGENTIC_BENCHMARK)
+  list(APPEND MONITOR_LIBS sel4bench) # bench.h includes it
+endif()
 target_link_libraries(monitor ${MONITOR_LIBS})
 use_warnings(monitor ${MONITOR_LIBS})
 
