@@ -1,0 +1,84 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it using the metadata in this file.
+type: software
+title: agentic-seL4
+abstract: >-
+  A sandbox for exploring safeguarded AI agents in environments based on the
+  seL4 microkernel. This is an unofficial preparation repository, not the
+  official repository of the Agentic-seL4 research project.
+authors:
+  - given-names: Joe S. T.
+    family-names: Heffer
+    orcid: "https://orcid.org/0000-0001-8733-1117"
+    affiliation: The University of Sheffield
+  - given-names: Andrei
+    family-names: Popescu
+    orcid: "https://orcid.org/0000-0001-8747-0619"
+    affiliation: The University of Sheffield
+  - given-names: Shaun Thomas Edward
+    family-names: Donnelly
+    orcid: "https://orcid.org/0000-0001-6315-3248"
+    affiliation: The University of Sheffield
+  - given-names: Michael
+    family-names: Foster
+    orcid: "https://orcid.org/0000-0001-8233-9873"
+    affiliation: The University of Sheffield
+  - given-names: Brijesh
+    family-names: Dongol
+    orcid: "https://orcid.org/0000-0003-0446-3507"
+    affiliation: University of Surrey
+  - given-names: Toby
+    family-names: Murray
+    orcid: "https://orcid.org/0000-0002-8271-0289"
+    affiliation: The University of Melbourne
+  - given-names: Cezary
+    family-names: Kaliszyk
+    orcid: "https://orcid.org/0000-0002-8273-6059"
+    affiliation: The University of Melbourne
+  - given-names: Marco
+    family-names: Valentino
+    orcid: "https://orcid.org/0000-0002-9959-8385"
+    affiliation: The University of Sheffield
+  - given-names: Nikos
+    family-names: Aletras
+    affiliation: The University of Sheffield
+  - given-names: Aryan
+    family-names: Pasikhani
+    orcid: "https://orcid.org/0000-0003-3181-4026"
+    affiliation: The University of Sheffield
+  - given-names: Dmitrij
+    family-names: Szamozvancev
+    orcid: "https://orcid.org/0000-0002-5436-6302"
+    affiliation: The University of Sheffield
+  - given-names: Daniel
+    family-names: Luckhardt
+    affiliation: University of Surrey
+  - given-names: Fortunat
+    family-names: Rajaona
+    orcid: "https://orcid.org/0000-0003-4902-9800"
+    affiliation: University of Surrey
+  - given-names: Atsuki
+    family-names: Yamaguchi
+    orcid: "https://orcid.org/0000-0001-8327-7598"
+    affiliation: The University of Sheffield
+  - given-names: Marcos
+    family-names: Tileria
+    affiliation: University of Surrey
+  - given-names: Fabian
+    family-names: Krause
+    affiliation: University of Surrey
+  - given-names: Fakher
+    family-names: Mohammed
+    affiliation: University of Surrey
+  - given-names: Gerwin
+    family-names: Klein
+    orcid: "https://orcid.org/0000-0001-8883-0559"
+    affiliation: Proofcraft
+repository-code: "https://github.com/Joe-Heffer-Shef/agentic-seL4"
+license: MIT
+keywords:
+  - seL4
+  - agentic AI
+  - AI sandbox
+  - formal verification
+  - Isabelle/HOL
