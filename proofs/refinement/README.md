@@ -59,13 +59,15 @@ It leaves out the invariants that hold only once clean-up has finished. `base_st
 
 Both relations assume that a badge belongs to one capability (`badge_owner`), because no domain can copy a capability on seL4. `badge_owner_flat` derives this from the monitor’s invariants. Both also require every domain in a buffer’s `o_mapped` to be one that the C monitor knows. Without that, the model could keep a buffer’s contents where the C code wipes them.
 
+No proof shows yet that some state satisfies either relation. Until one does, nothing rules out that the theorems hold only because no state meets their assumptions.
+
 ## The order of clean-up
 
 When a domain loses a buffer, `unmap` in `core.c` cuts it off from the buffer’s server at once. The abstract model does this in `leave_servers`, after the whole request, and `cleanup_one` does not do it. So `clean_up` does not refine `cleanup_one` on its own if the domain holds an endpoint of that server. `c_unmap` is defined as the change to the mapping followed by `c_leave_server`, so that the first part can be compared with `cleanup_one` and the second with `leave_servers`.
 
 * `clean_up'_refines_cleanup_one` proves the first part.
 * `leave_server'_refines` proves the second.
-* `clean_up'_refines` joins them for a request that takes rights from one capability. The proofs of the operations can use it directly.
+* `clean_up'_refines` joins them for a request that takes rights from one capability, as `narrow` and `revoke` do. A request that takes rights from several, such as `taint` or a `grant` that evicts a client, needs the two parts separately, because the model runs `leave_servers` once at the end.
 
 The C code cuts endpoints off in the order of a domain’s slots, and the model in the order of capability identifiers. `cut_set` describes the result without an order, and both sides are proved equal to it.
 

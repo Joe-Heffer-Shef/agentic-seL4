@@ -354,6 +354,8 @@ These are what the monitor must maintain whatever the supervisor requests. They 
 | I7 | After a revocation completes, the clean-up properties hold for every affected domain. | RC-001 to RC-005, EXF-005, TM-004 |
 | I8 | Labelled data reaches an external service only through a sanitiser. | every attack scenario (leak oracle) |
 
+The monitor refuses to narrow or revoke its own original capabilities. After narrowing one, a later grant could have more rights than the original, which breaks I4. It also refuses any request that names the monitor as a holder or a recipient, and is never tainted, because it is not one of the domains that it manages.
+
 I8 holds in the model only up to the sanitiser’s rules and the policy’s clearances (EXF-003, EXF-004). That gap is C4, and the guarantee is stated with it.
 
 The invariants also say nothing about what an allowed call asks for. An agent that may use a payments tool can pay the wrong person with it (TM-003). Limits on the content of a request belong in the tool or in the policy.

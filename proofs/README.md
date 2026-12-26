@@ -60,7 +60,7 @@ Theories may not contain ML, and may import only project files, `Main` and `Comp
 
 ### Cross-checking the scenarios
 
-`make crosscheck-proofs` exports `Agentic_Semantics.thy` as Standard ML, runs it under Poly/ML and compares the whole state after every step with `monitor.py`, then checks that all 19 planted errors in `crosscheck_planted.toml` are caught. It needs Docker, or a local Isabelle with `ISABELLE_NATIVE=1`. What it compares, and what it leaves out, is in [the specification](../docs/spec/proofs.md#scenario-cross-check).
+`make crosscheck-proofs` exports `Agentic_Semantics.thy` as Standard ML, runs it under Poly/ML and compares the whole state after every step with `monitor.py`, then checks that all 23 planted errors in `crosscheck_planted.toml` are caught. It needs Docker, or a local Isabelle with `ISABELLE_NATIVE=1`. What it compares, and what it leaves out, is in [the specification](../docs/spec/proofs.md#scenario-cross-check).
 
 ```text
 mismatch: CASE-002 step 3 (agent copy): got: python=denied isabelle=allowed

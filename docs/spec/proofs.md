@@ -73,7 +73,7 @@ A comparison that never fails shows nothing. [`crosscheck_planted.toml`](../../p
 The comparison does not cover:
 
 * **Suspension.** Both sides suspend a domain only while an operation runs, so `running` is true after every step and that check cannot fail.
-* **Requests that name the monitor** as a holder or recipient, or that narrow its originals. The semantics refuse these and `monitor.py` does not.
+* **Requests to narrow or revoke the monitor’s originals.** Both sides refuse them, but a scenario cannot name an original. Unit tests check `monitor.py`.
 * **The code generator, Poly/ML and the driver**, which are trusted here. No proof depends on them.
 * **The seL4 implementation.** `make test` compares the C core with `monitor.py` separately.
 
@@ -275,7 +275,7 @@ Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, t
   **After a platform call fails**, the monitor stops the domain for good and the model no longer describes the state. The exact match, and with it confidentiality, is therefore claimed only for runs in which every platform call works. One property is claimed for all other runs too, including requests that do not fit: no domain that can run holds `write` or `call` on an object that its taint rules out. It needs the monitor to be able to suspend a domain whose change has failed, because nothing can stop a domain if the suspension fails as well. Extending the model with failures was rejected, since every theorem would then have to cover states that end in a stopped domain, for no stronger guarantee.
   * [`proofs/refinement/`](../../proofs/refinement/README.md) has the start of the proof about the C code. AutoCorres2 turns `core.c` into definitions in Isabelle. A relation then connects the C state to the abstract state. The functions that only read the state, change a suspension count, clean up, cut a domain off from a server whose buffer it lost, or issue a capability have proved specifications about the C state. `clean_up` is proved to match `cleanup_one` followed by `leave_servers`, for the loss of rights from one capability. `cut_off` is proved to match `cut_cap`, and `raise_taint` to match `do_taint`, each followed by `leave_servers`. `agentic_taint` is the first operation proved to match the abstract model (`OpTaint`). These proofs assume that every platform call succeeds. The other five operations are not yet proved to match. The C code cuts a domain off from a buffer’s server during the clean-up, and the model does so after it, so the two [are compared in parts](../../proofs/refinement/README.md#the-order-of-clean-up).
   * CI builds these sessions when `core.c`, a header it includes or a theory changes, and every night (`.github/workflows/refinement.yml`). A change to the C code that breaks a proof fails the build.
-  * The relation holds only between requests, and only while no domain has failed. After a platform call fails, only the safety property above is to be proved.
+  * One relation, `base_state_rel`, holds between requests. Another, `op_state_rel`, also holds partway through one, while clean-up is unfinished. Both hold only while no domain has failed. After a platform call fails, only the safety property above is to be proved.
 * **Microkit abstraction proofs (C6)**: if the sandbox moves from a dedicated capability monitor to an extended Microkit ([sandbox.md](sandbox.md#platform-c1)), Microkit’s SMT and Isabelle abstraction proofs must be updated to match the new dynamic capability operations.
 * **Upstream l4v alignment (C7)**: [Proofcraft](https://proofcraft.systems/) restructured upstream [`l4v`](https://github.com/seL4/l4v) in September 2026 (the “architecture split”). Proof development tracks upstream `l4v` lag explicitly under metric **V6**, anchored to the pinned [`seL4/verification-manifest`](https://github.com/seL4/verification-manifest) (`default.xml`, recorded 2026-12-20):
   * `isabelle`: `refs/tags/Isabelle2025-2` (`ts-2025-2`)
@@ -405,7 +405,6 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 
 ## Open questions
 
-* Should the reference model refuse to `narrow` the monitor’s original capabilities, as it refuses to `revoke` them? At present narrowing one breaks I4. `Agentic_Semantics.thy` refuses.
 * Can the [`sole_caller` condition](#shared-call-capabilities) be dropped, by adding to `sys_ok` that whoever holds `call` on a tool has its label? If not, should the monitor enforce the condition, or should the reference model stop passing capabilities on, as the seL4 system does?
 * Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
