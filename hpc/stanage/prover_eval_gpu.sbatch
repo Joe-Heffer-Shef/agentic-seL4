@@ -22,6 +22,8 @@
 #
 # Required env var:
 #   LLM_MODEL=<hf-repo-id pre-downloaded via 00_setup.sh --model <repo-id>>
+# To serve a directory under STANAGE_MODELS_DIR instead, such as one pinned to a revision, also
+# set MODEL_PATH=/models/<directory>. LLM_MODEL is then only the name recorded in the results.
 
 set -euo pipefail
 export SLURM_EXPORT_ENV=ALL
@@ -43,6 +45,12 @@ VLLM_PORT="${VLLM_PORT:-18000}"
 VLLM_MAX_MODEL_LEN="${VLLM_MAX_MODEL_LEN:-8192}"
 VLLM_EXTRA_ARGS="${VLLM_EXTRA_ARGS:-}"
 ISABELLE_SESSION="${ISABELLE_SESSION:-Agentic_seL4}"
+# Where that session's ROOT is inside the container. For the held-out suite:
+#   ISABELLE_SESSION=Lib ISABELLE_SESSION_DIR=/opt/agentic-sel4/l4v
+ISABELLE_SESSION_DIR="${ISABELLE_SESSION_DIR:-/work/proofs/theories}"
+# More options for `python3 -m proofs.prover eval`, separated by spaces.
+EVAL_ARGS="${EVAL_ARGS:-}"
+read -r -a eval_args <<< "$EVAL_ARGS"
 WORKER_WAIT_S="${WORKER_WAIT_S:-180}"
 VLLM_WAIT_S="${VLLM_WAIT_S:-600}"
 
@@ -77,7 +85,8 @@ trap cleanup EXIT
 # 1. Start offline vLLM OpenAI-compatible server on loopback.
 mkdir -p "${JOB_TMP}/vllm_tmp" "${JOB_TMP}/vllm_cache"
 VLLM_ARGS=(
-    --model "$LLM_MODEL"
+    --model "${MODEL_PATH:-$LLM_MODEL}"
+    --served-model-name "$LLM_MODEL"
     --host 127.0.0.1
     --port "$VLLM_PORT"
     --max-model-len "$VLLM_MAX_MODEL_LEN"
@@ -116,30 +125,7 @@ SERVER_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
 for ((i = 0; i < NUM_WORKERS; i++)); do
     worker_dir="${JOB_TMP}/worker-${i}"
     mkdir -p "${worker_dir}/isabelle_home/heaps" "${worker_dir}/tmp"
-    listen_port="$((BASE_PORT + 2 * i))"
-    internal_port="$((BASE_PORT + 2 * i + 1))"
-
-    apptainer exec \
-        --containall \
-        --cleanenv \
-        --cwd /tmp \
-        --bind "${REPO_ROOT}:/work:ro" \
-        --bind "${REPO_ROOT}/proofs/docker/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro" \
-        --bind "${worker_dir}/isabelle_home:/home/isabelle/.isabelle" \
-        --bind "${STANAGE_HEAPS_DIR}:/home/isabelle/.isabelle/heaps:ro" \
-        --bind "${SCRATCH_DIR}:/scratch:ro" \
-        --bind "${INFO_DIR}:/info" \
-        --bind "${worker_dir}/tmp:/tmp" \
-        --env "HOME=/home/isabelle" \
-        --env "ISABELLE_HOME_USER=/home/isabelle/.isabelle" \
-        --env "ISABELLE_SERVER_NAME=worker-${i}" \
-        --env "ISABELLE_LISTEN_HOST=127.0.0.1" \
-        --env "ISABELLE_SERVER_PORT=${listen_port}" \
-        --env "ISABELLE_INTERNAL_PORT=${internal_port}" \
-        --env "ISABELLE_SERVER_PASSWORD=${SERVER_PASSWORD}" \
-        --env "ISABELLE_INFO_FILE=/info/worker-${i}.json" \
-        "$ISABELLE_SIF" \
-        /usr/local/bin/entrypoint.sh > "${OUT_DIR}/worker-${i}.log" 2>&1 &
+    stanage_isabelle_worker "$i" "$worker_dir" "$((BASE_PORT + 2 * i))" "${OUT_DIR}/worker-${i}.log" &
     PIDS+=("$!")
 done
 
@@ -185,13 +171,14 @@ printf 'ok   vLLM ready on 127.0.0.1:%s\n' "$VLLM_PORT"
         --suite "$SUITE" \
         --isabelle-info-dir "$INFO_DIR" \
         --isabelle-session "$ISABELLE_SESSION" \
-        --isabelle-session-dir /work/proofs/theories \
+        --isabelle-session-dir "$ISABELLE_SESSION_DIR" \
         --scratch-dir "$SCRATCH_DIR" \
         --container-scratch-dir /scratch \
         --llm-base-url "http://127.0.0.1:${VLLM_PORT}/v1" \
         --llm-model "$LLM_MODEL" \
         --llm-api-key-env "" \
-        --output "$OUT_DIR"
+        --output "$OUT_DIR" \
+        "${eval_args[@]}"
 )
 
 stanage_record_manifest "$REPO_ROOT" "$OUT_DIR"

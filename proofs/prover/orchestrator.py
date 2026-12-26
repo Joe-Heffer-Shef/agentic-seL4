@@ -73,6 +73,8 @@ class Obligation:
     reviewed_prefix: bool = False
     # Facts to retrieve from for this obligation, in place of the run's own index.
     premises: PremiseIndex | None = field(default=None, compare=False, repr=False)
+    # The proof in the sources, for `eval --replay` alone. It must never reach a prompt.
+    recorded_proof: str | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)

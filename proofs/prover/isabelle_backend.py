@@ -7,6 +7,7 @@ production runs plug straight into a containerised ``isabelle server``.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -541,7 +542,8 @@ class IsabelleServerPool:
 
     A check that fails because of the server, not the proof, is tried on the next
     worker. ``retry_delay_s`` is the pause after every worker has failed, which gives
-    a container time to restart.
+    a container time to restart. ``max_parallel`` limits the checks that run at once,
+    and the time limit of a check starts when its turn comes.
     """
 
     def __init__(
@@ -550,6 +552,7 @@ class IsabelleServerPool:
         *,
         max_rounds: int = 4,
         retry_delay_s: float = 5.0,
+        max_parallel: int | None = None,
     ) -> None:
         if not workers:
             raise ValueError("IsabelleServerPool requires at least one worker")
@@ -558,6 +561,7 @@ class IsabelleServerPool:
         self._retry_delay_s = retry_delay_s
         self._lock = threading.Lock()
         self._next_idx = 0
+        self._turns = threading.BoundedSemaphore(max_parallel) if max_parallel else contextlib.nullcontext()
 
     def _next_worker(self) -> IsabelleServerBackend:
         with self._lock:
@@ -579,15 +583,16 @@ class IsabelleServerPool:
         for attempt in range(self._max_rounds * len(self._workers)):
             if attempt and attempt % len(self._workers) == 0:
                 time.sleep(self._retry_delay_s)
-            result = self._next_worker().check_snippet(
-                theory_name,
-                theory_source,
-                timeout_s=timeout_s,
-                extra_theories=extra_theories,
-                run_nitpick=run_nitpick,
-                run_sledgehammer=run_sledgehammer,
-                tool_timeout_s=tool_timeout_s,
-            )
+            with self._turns:
+                result = self._next_worker().check_snippet(
+                    theory_name,
+                    theory_source,
+                    timeout_s=timeout_s,
+                    extra_theories=extra_theories,
+                    run_nitpick=run_nitpick,
+                    run_sledgehammer=run_sledgehammer,
+                    tool_timeout_s=tool_timeout_s,
+                )
             if not result.backend_error:
                 break
         return result
