@@ -1,12 +1,20 @@
 # HPC workflow orchestration
 
-`hpc/` provides a reproducible **Snakemake** workflow on top of the standalone **Stanage** Slurm + Apptainer scripts in [`stanage/`](stanage/README.md).
+`hpc/` provides a reproducible [**Snakemake**](https://snakemake.readthedocs.io/) workflow on top of the standalone [**Stanage**](https://docs.hpc.shef.ac.uk/en/latest/stanage/) [Slurm](https://slurm.schedmd.com/) + [Apptainer](https://apptainer.org/) scripts in [`stanage/`](stanage/README.md).
 
 Core repository code and `make test` remain Python 3.11+ standard-library only; Snakemake and the Slurm executor plugin are optional dependencies used when orchestrating sweeps.
 
 ## Workflow architecture
 
 The DAG in [`workflow/Snakefile`](workflow/Snakefile) chains the proving pipeline end to end:
+
+```mermaid
+flowchart LR
+    Audit["audit_proofs<br/>(local)"] --> Heaps["build_heaps<br/>(build_heaps.sbatch)"]
+    Heaps --> Eval["eval_prover<br/>(CPU or GPU sbatch)"]
+    Eval --> Rep["report_single<br/>(local)"]
+    Rep --> Agg["aggregate_reports<br/>(local)"]
+```
 
 * `audit_proofs` (local): runs `proofs/audit.py` and writes `{output_dir}/audit/audit.ok`.
 * `build_heaps`: depends on `audit.ok`, `proofs/theories/*.thy` and `proofs/theories/ROOT`; runs `hpc/stanage/build_heaps.sbatch` once per theory change and records `build_summary.json` and `run_manifest.json`.
@@ -78,7 +86,7 @@ exit
 Copy or edit [`workflow/config.yaml`](workflow/config.yaml) (or pass `--configfile my_sweep.yaml`). Each entry under `models` uses one of three backends:
 
 * `mock`: offline smoke test using `--mock` on CPU.
-* `api`: calls an OpenAI-compatible HTTP endpoint from a CPU node (`prover_eval_cpu.sbatch`).
+* `api`: calls an OpenAI-compatible HTTP endpoint from a CPU node (`prover_eval_cpu.sbatch`). Set `input_cost` and `output_cost` (USD per 1M tokens) so the per-obligation spending cap and `AI6` work, set `api_key_env` to the environment variable name (never the key itself), and export the key in the submitting shell only (see [`stanage/README.md`](stanage/README.md#storage-and-security)).
 * `vllm`: runs an offline local vLLM server co-located with Isabelle workers on a single GPU node (`prover_eval_gpu.sbatch`). Set `gpu_type` to `a100`, `h100` or `h100nvl` to apply Stanage's per-GPU CPU/RAM defaults automatically.
 
 ### 4. Submit the sweep via Slurm

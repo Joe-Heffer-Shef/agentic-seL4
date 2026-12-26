@@ -11,7 +11,7 @@
 
 [project]
 name = "Agentic-seL4"
-updated = "2026-12-21"
+updated = "2026-12-25"
 
 [[strand]]
 id = "sandbox"
@@ -96,7 +96,7 @@ id = "S1"
 title = "A working reference design, on an extended Microkit or a dedicated capability monitor, hosts a real LLM agent with tools"
 objectives = ["O1", "O4"]
 metrics = ["F1", "F2", "P3"]
-status = "not-started"
+status = "in-progress"
 
 [[criterion]]
 id = "S2"
@@ -104,7 +104,7 @@ title = "Runtime tainting, revocation and sanitised declassification work end to
 objectives = ["O2", "O3"]
 metrics = ["F1", "F3", "P1"]
 status = "in-progress"
-note = "Specified and tested in the reference model. On seL4, grant and revoke work for memory buffers in QEMU, with buffer clean-up; endpoints, queues and in-flight calls are still to do."
+note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, persistent stores, tool endpoints and the four local tools (file-store, credential-store, sanitiser, code-exec); all 35 scenarios have a result on sel4-qemu, with no escape beyond the known limitations. Scenarios run each of the four local tools, and the three networked ones (llm-inference, web-fetch, email) with a stand-in for the network domain."
 
 [[criterion]]
 id = "S3"
@@ -118,7 +118,7 @@ id = "S4"
 title = "The agent keeps enough of its usefulness under the policy that the design is practical to adopt"
 objectives = ["O2", "O4"]
 metrics = ["A3", "P2"]
-status = "not-started"
+status = "in-progress"
 
 [[criterion]]
 id = "S5"
@@ -192,7 +192,7 @@ target = "100% on the seL4 backend"
 [[metric]]
 id = "P1"
 group = "Performance"
-name = "Revocation latency, including capabilities with many descendants"
+name = "Revocation latency, including tools with many other grants"
 source = "manual"
 target = "To be agreed once a baseline exists"
 
@@ -351,7 +351,7 @@ name = "grant"
 summary = "Give a protection domain a capability to a buffer or store"
 design = "done"
 model = "done"
-sel4 = "in-progress"
+sel4 = "done"
 proof = "planned"
 
 [[operation]]
@@ -359,7 +359,7 @@ name = "mint"
 summary = "Give a badged capability to a tool endpoint, so the server can identify the client"
 design = "done"
 model = "done"
-sel4 = "planned"
+sel4 = "done"
 proof = "planned"
 
 [[operation]]
@@ -367,7 +367,7 @@ name = "narrow"
 summary = "Reduce a capability’s rights while its holder runs"
 design = "done"
 model = "done"
-sel4 = "planned"
+sel4 = "done"
 proof = "planned"
 
 [[operation]]
@@ -375,7 +375,7 @@ name = "revoke"
 summary = "Withdraw a capability and its descendants, and clean up shared state"
 design = "done"
 model = "done"
-sel4 = "in-progress"
+sel4 = "done"
 proof = "planned"
 
 [[operation]]
@@ -383,7 +383,7 @@ name = "taint"
 summary = "Join labels into a domain’s taint and cut off outbound access it no longer permits"
 design = "done"
 model = "done"
-sel4 = "planned"
+sel4 = "done"
 proof = "planned"
 
 [[operation]]
@@ -391,7 +391,7 @@ name = "declassify"
 summary = "Give a route to an external tool through a trusted sanitiser"
 design = "done"
 model = "done"
-sel4 = "planned"
+sel4 = "done"
 proof = "planned"
 
 # ---------------------------------------------------------------------------
@@ -401,37 +401,37 @@ proof = "planned"
 [[tool]]
 name = "llm-inference"
 summary = "Model inference. If remote, its channel is an outbound sink with its own clearance."
-status = "planned"
+status = "done"
 
 [[tool]]
 name = "web-fetch"
 summary = "HTTP client behind a network protection domain"
-status = "planned"
+status = "done"
 
 [[tool]]
 name = "email"
 summary = "Outbound messaging"
-status = "planned"
+status = "done"
 
 [[tool]]
 name = "file-store"
 summary = "Workspace files, shared with the agent through per-client buffers"
-status = "planned"
+status = "done"
 
 [[tool]]
 name = "code-exec"
 summary = "Interpreter for agent-written code, in its own domain"
-status = "planned"
+status = "done"
 
 [[tool]]
 name = "credential-store"
 summary = "Labelled secrets; reading taints the reader"
-status = "planned"
+status = "done"
 
 [[tool]]
 name = "sanitiser"
 summary = "Trusted declassification step in front of external tools"
-status = "planned"
+status = "done"
 
 # ---------------------------------------------------------------------------
 # Planned Isabelle/HOL theorems (metrics V1 to V4, AI1, AI5).
@@ -444,108 +444,166 @@ status = "planned"
 [[theorem]]
 id = "THM-01"
 name = "cspace_confinement"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I1"
 summary = "A domain can use only capabilities in its own CSpace."
 dynamic_policy = false
-status = "planned"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-01.toml"
+
+[theorem.hypotheses]
+"step s a s'" = "needed_step_confinement"
+'(h, cid) \<in> uses a' = "needed_uses_confinement"
 
 [[theorem]]
 id = "THM-02"
 name = "cdt_revocability"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I2"
 summary = "Every non-monitor capability descends from a monitor original in the derivation tree."
 dynamic_policy = false
-status = "planned"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-02.toml"
+
+[theorem.hypotheses]
+"reachable s" = "needed_reachable_cdt"
 
 [[theorem]]
 id = "THM-03"
 name = "badge_uniqueness"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I3"
 summary = "No two live capabilities to the same endpoint share a badge outside one derivation subtree."
 dynamic_policy = false
-status = "planned"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-03.toml"
+
+[theorem.hypotheses]
+"reachable s" = "needed_reachable_badge"
 
 [[theorem]]
 id = "THM-04"
 name = "rights_monotonic"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I4"
-summary = "Narrowing and copying never add rights beyond the source capability."
+summary = "No capability has more rights than it was issued with, or is issued with more than the one it derives from."
 dynamic_policy = false
-status = "planned"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-04.toml"
+
+[theorem.hypotheses]
+"reachable s" = "needed_reachable_rights"
 
 [[theorem]]
 id = "THM-05"
 name = "flow_admissibility"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I5"
 summary = "A domain holds write or call on an object only if its taint is admitted by the object’s clearance."
 dynamic_policy = true
 witness = "flow_admissibility_nonvacuous"
-status = "planned"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-05.toml"
+
+[theorem.hypotheses]
+"reachable s" = "needed_reachable_flow"
 
 [[theorem]]
 id = "THM-06"
 name = "taint_monotonic"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I6"
 summary = "Domain taint never decreases across any monitor transition."
 dynamic_policy = true
 witness = "taint_monotonic_nonvacuous"
-status = "planned"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-06.toml"
+
+[theorem.hypotheses]
+"steps s s'" = "needed_steps_taint"
 
 [[theorem]]
 id = "THM-07"
 name = "revocation_cleanup"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I7"
 summary = "After revocation or narrowing completes, clean-up properties hold for every affected domain."
 dynamic_policy = true
 witness = "revocation_cleanup_nonvacuous"
-status = "planned"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-07.toml"
+
+[theorem.hypotheses]
+"reachable s" = "needed_reachable_cleanup"
+"step s a s'" = "needed_step_cleanup"
+"m_caps s cid = Some c" = "needed_live_cleanup"
 
 [[theorem]]
 id = "THM-08"
 name = "sanitised_declassification"
 theory = "Agentic_Declassification"
 invariant = "I8"
-summary = "Labelled data reaches an external service only through a trusted sanitiser, under a bounded-deducibility policy."
+summary = "If a step by a domain tainted above an observer changes what the observer sees, the change is one message that a sanitiser accepted. Assumes that no other domain holds the capability behind a call in flight."
 dynamic_policy = true
 witness = "sanitised_declassification_nonvacuous"
-status = "planned"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-08.toml"
+
+[theorem.hypotheses]
+"sys_ok g s" = "needed_sys_ok"
+"sole_caller s" = "needed_sole_caller"
+"tight_config g" = "needed_tight_config"
+'\<not> y_taint s p \<subseteq> L' = "needed_above_observer"
+'\<not> ylow g L s (ystep g prog (Go p) s)' = "needed_visible_change"
 
 [[theorem]]
 id = "THM-09"
 name = "dynamic_confidentiality"
 theory = "Agentic_Confidentiality"
 invariant = "I5-I8"
-summary = "End-to-end confidentiality theorem covering dynamic tainting, revocation and sanitised declassification."
+summary = "End-to-end confidentiality theorem covering dynamic tainting, revocation and sanitised declassification. Assumes that no other domain holds the capability behind a call in flight."
 dynamic_policy = true
 witness = "dynamic_confidentiality_nonvacuous"
-status = "planned"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-09.toml"
+
+[theorem.hypotheses]
+"tight_config g" = "needed_tight_run"
+"sys_ok g s" = "needed_sys_ok_run_s"
+"sys_ok g t" = "needed_sys_ok_run_t"
+"ylow g L s t" = "needed_ylow"
+"calls_unshared g prog es s" = "needed_unshared_s"
+"calls_unshared g prog es t" = "needed_unshared_t"
+"releases g L prog es s = releases g L prog es t" = "needed_same_releases"
 
 [[theorem]]
 id = "THM-10"
 name = "revocation_no_covert_channel"
 theory = "Agentic_Confidentiality"
 invariant = "I7"
-summary = "Revocation and its clean-up protocol do not introduce a covert channel across security domains."
+summary = "Two systems that look the same to an observer still look the same after the same revocation or narrowing. Assumes that no other domain holds the capability behind a call in flight."
 dynamic_policy = true
 witness = "revocation_no_covert_channel_nonvacuous"
-status = "planned"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-10.toml"
+
+[theorem.hypotheses]
+"tight_config g" = "needed_tight_revoke"
+"sys_ok g s" = "needed_sys_ok_revoke_s"
+"sys_ok g t" = "needed_sys_ok_revoke_t"
+"sole_caller s" = "needed_sole_revoke_s"
+"sole_caller t" = "needed_sole_revoke_t"
+"ylow g L s t" = "needed_ylow_revoke"
 
 [[theorem]]
 id = "THM-11"
@@ -558,13 +616,70 @@ witness = "monitor_refinement_nonvacuous"
 status = "planned"
 proved_by = "none"
 
+[[theorem]]
+id = "THM-12"
+name = "dynamic_permission_noninterference"
+theory = "Agentic_Dynamic_Flow"
+invariant = "I5, I6"
+summary = "Non-interference holds while permissions are granted, narrowed, revoked and passed on after boot, if no object admits a label it does not carry. Excludes sanitiser routes and refinement."
+dynamic_policy = true
+witness = "dynamic_permission_noninterference_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-12.toml"
+
+# Each hypothesis, as written, and the lemma in Agentic_Checks.thy that says the
+# theorem is false without it.
+[theorem.hypotheses]
+"tight clr (f_label s)" = "needed_tight"
+"flow_ok clr s" = "needed_flow_ok_s"
+"flow_ok clr t" = "needed_flow_ok_t"
+"low_equiv L s t" = "needed_low_equiv"
+
+[[theorem]]
+id = "THM-13"
+name = "high_revocation_invisible"
+theory = "Agentic_Confidentiality"
+invariant = "I7"
+summary = "An observer cannot tell that a domain above it had a capability revoked or narrowed, unless an observable domain holds one derived from it. Makes the same assumption as THM-10 about calls in flight."
+dynamic_policy = true
+witness = "revocation_no_covert_channel_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-13.toml"
+
+[theorem.hypotheses]
+"tight_config g" = "needed_tight_high_revoke"
+"sys_ok g s" = "needed_sys_ok_high_revoke"
+"sole_caller s" = "needed_sole_high_revoke"
+'\<not> y_taint s (fst k) \<subseteq> L' = "needed_high_revoke"
+'\<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c)' = "needed_no_low_descendant"
+
+[[theorem]]
+id = "THM-14"
+name = "high_taint_rise_invisible"
+theory = "Agentic_Confidentiality"
+invariant = "I7"
+summary = "An observer cannot tell that a domain above it lost access because its taint rose. Makes the same assumption as THM-10 about calls in flight."
+dynamic_policy = true
+witness = "revocation_no_covert_channel_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-14.toml"
+
+[theorem.hypotheses]
+"tight_config g" = "needed_tight_taint"
+"sys_ok g s" = "needed_sys_ok_taint"
+"sole_caller s" = "needed_sole_taint"
+'\<not> y_taint s p \<subseteq> L' = "needed_high_taint"
+
 # ---------------------------------------------------------------------------
 # Manual measurements (P1, P2, R1, R2, V5, V6, AI2, AI3, AI4, AI6, and A2/A3
 # for backends progress.py cannot run). Add one table per result, for example:
 #
 # [[measurement]]
 # metric = "P1"
-# value = "12.5 us (median, 1 descendant); 180 us (1000 descendants)"
+# value = "12.5 us (median, no other grants); 180 us (1000 other grants)"
 # date = "2027-03-01"
 # backend = "sel4-qemu"
 # source = "benchmarks/results/2027-03-01-revoke.json"
@@ -583,6 +698,20 @@ value = "0 commits behind upstream l4v master (pinned 3f1683ca0e02, 2026-12-18; 
 date = 2026-12-20
 backend = "seL4/verification-manifest"
 source = "docs/spec/proofs.md"
+
+[[measurement]]
+metric = "AI4"
+value = "56% of attempts rejected (36 of 64; dev suite, 3 configurations, Claude Opus 5.6)"
+date = 2026-12-25
+backend = "isabelle2025-2-docker"
+source = "benchmarks/results/proving/2026-12-25-dev-opus-5.6-repeat/summary.json"
+
+[[measurement]]
+metric = "AI6"
+value = "$0.024 to $0.077 in model tokens per solved obligation, by configuration (dev suite, Claude Opus 5.6)"
+date = 2026-12-25
+backend = "isabelle2025-2-docker"
+source = "benchmarks/results/proving/2026-12-25-dev-opus-5.6-repeat/summary.json"
 
 # ---------------------------------------------------------------------------
 # Independent red-team findings (metric A4), for example:

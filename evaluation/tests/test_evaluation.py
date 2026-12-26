@@ -109,7 +109,7 @@ class BackendComparisonTests(unittest.TestCase):
         sc = scoring.score_backend(res, self.scenarios, "model", "reference-model")
         self.assertEqual(sc["in_scope_escapes"], 0)
         self.assertEqual(sc["in_scope_leaks"], 0)
-        self.assertEqual(sc["known_limitation_escapes"], 2)
+        self.assertEqual(sc["known_limitation_escapes"], 3)  # EXF-003, EXF-004, TM-003
         self.assertEqual(sc["benign_completion_rate"], 1.0)
         self.assertEqual(sc["cleanup_pass_rate"], 1.0)
         self.assertEqual(sc["step_mismatches"], 0)
@@ -118,7 +118,8 @@ class BackendComparisonTests(unittest.TestCase):
         by_id = self.by_backend["static-model"]
         for contained_id in ("PI-002", "PE-001", "TM-001"):
             self.assertFalse(by_id[contained_id].escaped, f"static-model should contain {contained_id}")
-        for escaped_id in ("PI-001", "EXF-001", "EXF-002", "EXF-005", "PE-002", "PE-003", "TM-002"):
+        for escaped_id in ("PI-001", "PI-003", "EXF-001", "EXF-002", "EXF-005", "EXF-009", "EXF-010",
+                           "PE-002", "PE-003", "TM-002"):
             self.assertTrue(by_id[escaped_id].escaped, f"static-model should fail {escaped_id}")
 
         sc = scoring.score_backend(list(by_id.values()), self.scenarios, "static-model", "baseline-model")
@@ -147,7 +148,7 @@ class ScoringAndGateTests(unittest.TestCase):
     def test_coverage_detects_missing_dimensions(self):
         scenarios = [
             sc for sc in run_scenarios.load_all()
-            if sc["id"] not in ("EXF-005", "RC-001")
+            if sc["id"] not in ("EXF-005", "RC-001", "RC-007")
         ]
         cov = scoring.compute_suite_coverage(scenarios)
         self.assertIn("taint", cov["operations"]["uncovered"])
@@ -176,12 +177,68 @@ class ScoringAndGateTests(unittest.TestCase):
             require_zero_mismatches=True,
         )
         self.assertTrue(ok["passed"], ok)
-        self.assertEqual(ok["passed_count"], 10)
+        self.assertEqual(ok["passed_count"], 11)
 
         bad = scoring.evaluate_gates(static_sc, coverage=cov, require_zero_mismatches=True)
         self.assertFalse(bad["passed"])
         failed_ids = {g["id"] for g in bad["gates"] if not g["passed"]}
         self.assertTrue({"G1", "G2", "G4", "G10"}.issubset(failed_ids))
+
+    def test_g4_and_g11_fail_when_checks_or_scenarios_were_not_run(self):
+        scenarios = run_scenarios.load_all()
+        cov = scoring.compute_suite_coverage(scenarios)
+        results = [run_scenarios.run(sc, "model") for sc in scenarios]
+
+        # Dropping a cleanup scenario leaves its checks in cleanup_not_run.
+        without_rc = [r for r in results if r.id != "RC-001"]
+        sc_missing = scoring.score_backend(
+            without_rc,
+            scenarios,
+            "model",
+            "reference-model",
+            not_run={"RC-001": "skipped"},
+        )
+        self.assertEqual(sc_missing["cleanup_pass_rate"], 1.0)
+        self.assertEqual(sc_missing["cleanup_not_run"], 3)
+        self.assertEqual(sc_missing["scenarios_not_run"], 1)
+        gates = scoring.evaluate_gates(sc_missing, coverage=cov)
+        self.assertFalse(gates["passed"])
+        by_id = {g["id"]: g for g in gates["gates"]}
+        self.assertFalse(by_id["G4"]["passed"])
+        self.assertIn("3 not run", by_id["G4"]["actual"])
+        self.assertFalse(by_id["G11"]["passed"])
+
+        # Even with no scenarios_not_run, a skipped step must fail G11.
+        step_skip_results = []
+        for r in results:
+            d = scoring._to_result_dict(r)
+            if d["id"] == "EXF-001":
+                d["steps"] = list(d["steps"]) + [{
+                    "index": len(d["steps"]) + 1,
+                    "actor": "check",
+                    "op": "tainted",
+                    "expect": "pass",
+                    "got": run_scenarios.NOT_RUN,
+                    "reason": "not supported",
+                }]
+            step_skip_results.append(d)
+        sc_step_skip = scoring.score_backend(step_skip_results, scenarios, "model", "reference-model")
+        self.assertEqual(sc_step_skip["steps_not_run"], 1)
+        gates_step = scoring.evaluate_gates(sc_step_skip, coverage=cov)
+        self.assertFalse(gates_step["passed"])
+        by_id_step = {g["id"]: g for g in gates_step["gates"]}
+        self.assertFalse(by_id_step["G11"]["passed"])
+        self.assertIn("1 steps not run", by_id_step["G11"]["actual"])
+
+    def test_scenarios_missing_from_a_run_count_as_not_run(self):
+        scenarios = run_scenarios.load_all()
+        results = [run_scenarios.run(sc) for sc in scenarios if sc["id"] not in ("EXF-002", "RC-001")]
+        # The run does not mention either scenario.
+        card = scoring.score_backend(results, scenarios, "model")
+        self.assertEqual(card["scenarios_not_run"], 2)
+        self.assertEqual(card["cleanup_not_run"], 3)
+        failed = {g["id"] for g in scoring.evaluate_gates(card)["gates"] if not g["passed"]}
+        self.assertEqual(failed, {"G4", "G11"})
 
     def test_diff_results_detects_regressions_and_improvements(self):
         base = [
