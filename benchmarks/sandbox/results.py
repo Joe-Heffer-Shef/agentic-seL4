@@ -108,6 +108,9 @@ def comparison(runs: list[dict]) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
+    if "--help" in argv or "-h" in argv:
+        print(__doc__)
+        return 0
     config = load_configurations()
     dry_run = "--dry-run" in argv
     argv = [a for a in argv if a != "--dry-run"]

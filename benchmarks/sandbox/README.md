@@ -7,7 +7,7 @@ How to measure revocation latency ([P1](../../docs/project/metrics.md#p1-revocat
 | `revoke` (P1) | seL4 | [`run_sel4.py`](run_sel4.py) | Runs in QEMU. Not run on a board |
 | `tool-call` (P2) | seL4 | [`run_sel4.py`](run_sel4.py) | As above |
 | `tool-call` (P2) | `container`, `gvisor` | [`run_containers.py`](run_containers.py) | Runs on x86-64. Not run on a Raspberry Pi |
-| `tool-call` (P2) | `microvm` | [`run_microvm.py`](run_microvm.py) | Written. Not run yet |
+| `tool-call` (P2) | `microvm` | [`run_microvm.py`](run_microvm.py) | Runs on x86-64. Not run on a Raspberry Pi |
 | `benign-task` (P2) | All | None | Needs an agent on each baseline, and the network on the board |
 
 **There are no results yet.** They need the [Raspberry Pi 4](../../docs/proposals/performance-hardware.md). QEMU does not model time, so a run there shows only that the programs work.
