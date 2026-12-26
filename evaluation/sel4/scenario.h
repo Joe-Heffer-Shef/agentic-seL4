@@ -53,6 +53,7 @@ enum {
 /* The driver's CSpace. It also has NETWORK_SLOT_WAKE, from 12 up. */
 #define SLOT_UART 11
 #define SLOT_TCB(pd) (32 + (pd))
+#define SLOT_CSPACE(pd) (40 + (pd))
 #define SLOT_TOOL(object) (48 + (object))
 #define SLOT_SINK(object) (56 + (object)) /* of a networked tool */
 #define DRIVER_UART UART_HANDLE(SLOT_UART)
@@ -64,9 +65,10 @@ enum {
 #define SINK_PORT(tool) (0x5a0 + (tool))
 /* bcm2711: QEMU's machine has no spare device, but it keeps the guest's memory in a
  * file. Each external tool has a page there that no other domain has: the number of
- * bytes written, then the bytes. The pages are far apart because the allocator uses the
- * memory next to one it has just given out. */
-#define SINK_PADDR(tool) (0x60000000ul + 0x1000000ul * (tool))
+ * bytes written, then the bytes. The pages are in the memory that a real board's graphics
+ * processor uses. The kernel treats that as a device, so the allocator does not use it, and
+ * lists it on every configuration. QEMU has nothing there, so it starts as zeroes. */
+#define SINK_PADDR(tool) (0x3c000000ul + 0x1000ul * (tool))
 #define SINK_PAGE_VADDR 0x60600000ul
 #define DRIVER_SINK_VADDR(tool) (SINK_PAGE_VADDR + 0x1000ul * (tool))
 
@@ -98,7 +100,7 @@ static inline void sink_put(seL4_Word sink, seL4_Word port, uint8_t byte)
 /* Commands to a scripted domain. */
 enum {
     DO_NOTHING = 1,
-    DO_COUNT, /* first slot, last slot -> how many are full       */
+    DO_COUNT, /* first slot, last slot -> how many are full. The driver does this */
     DO_COPY,  /* slot -> the kernel's error, or 0 if it was copied */
     DO_LOAD,  /* address -> status 1 if it faulted, payload        */
     DO_STORE, /* address, payload -> status 1 if it faulted        */

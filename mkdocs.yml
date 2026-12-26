@@ -137,6 +137,11 @@ nav:
       - Progress report: docs/project/progress.md
       - Agent activity log: agentlog/index.md
       - Benchmarks: benchmarks/index.md
+      - Sandbox benchmarks: benchmarks/sandbox/index.md
   - References:
       - Related work: docs/related-work.md
       - External resources: docs/resources.md
+      - Literature searches:
+          - docs/literature/index.md
+          - AI search prompts: docs/literature/prompts/ai-search.md
+          - Scopus search strings: docs/literature/prompts/scopus.md

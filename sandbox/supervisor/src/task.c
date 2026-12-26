@@ -16,6 +16,7 @@
 
 #include <sel4/sel4.h>
 
+#include <agentic/console.h>
 #include <agentic/monitor.h>
 #include <agentic/sanitiser.h>
 #include <agentic/task.h>
@@ -195,6 +196,8 @@ static void check_cut_off(enum outcome outcome)
 
 int main(void)
 {
+    agentic_console_open(CONSOLE_VADDR);
+
     (void)grant("brief for the supervisor", TASK_PD_SUPERVISOR, TASK_BRIEF, AGENTIC_RIGHT_READ);
     bool policy = (brief->flags & TASK_NO_POLICY) == 0;
     seL4_Word slots[SLOTS] = {0};

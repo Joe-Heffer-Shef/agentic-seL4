@@ -61,6 +61,10 @@ seL4_CPtr agentic_load_uart(void);
 void agentic_load_give_uart(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr port);
 seL4_Word agentic_load_view_uart(seL4_CPtr port);
 
+/* Let a domain print on the console, if the kernel does not print for it
+ * (agentic/console.h). The root task can from agentic_load_init on. */
+void agentic_load_console(agentic_pd_id_t pd);
+
 /* Memory at a physical address that something outside the system knows, for one domain.
  * Take it before creating anything else, which could be put at that address. */
 seL4_CPtr agentic_load_memory_at(seL4_Word paddr);
@@ -77,6 +81,9 @@ void agentic_load_link(agentic_pd_id_t server, agentic_pd_id_t network,
                        enum agentic_link_service service);
 
 seL4_CPtr agentic_load_tcb(agentic_pd_id_t pd);
+
+/* Test equipment only: lets a domain look at, and change, the CSpace of another. */
+void agentic_load_give_cspace(agentic_pd_id_t pd, seL4_Word slot, agentic_pd_id_t of);
 void agentic_load_start(agentic_pd_id_t pd, bool tool);
 
 #endif /* AGENTIC_LOADER_H */

@@ -44,13 +44,13 @@ The model backends are specifications and comparative reference points: they sho
 ### P1: revocation latency
 
 * **Definition**: time from the supervisor’s revoke request to the monitor’s reply, with clean-up complete. Reported as median and 99th percentile, for a grant of a tool that has 0, 10, 100 and 1000 other live grants, and with and without a shared buffer and queued messages to clear.
-* **Method**: manual, on `sel4-hw`, which is a [Raspberry Pi 4](../proposals/performance-hardware.md) (QEMU timings are not representative). Use the seL4 cycle counter; at least 1000 runs per configuration. This needs a build of the monitor with [higher limits](../proposals/performance-hardware.md#what-p1-varies), recorded with the result. Record results under `benchmarks/results/`, check them with `python3 benchmarks/sandbox/results.py`, and add a `[[measurement]]` entry.
+* **Method**: manual, on `sel4-hw`, which is a [Raspberry Pi 4](../proposals/performance-hardware.md) (QEMU timings are not representative). Use the seL4 cycle counter; at least 1000 runs per configuration. This needs a build of the monitor with [higher limits](../proposals/performance-hardware.md#what-p1-varies), recorded with the result. The [benchmark image](../../benchmarks/sandbox/README.md) does this. Record results under `benchmarks/results/`, check them with `python3 benchmarks/sandbox/results.py`, and add a `[[measurement]]` entry.
 * **Target**: to be agreed once a first measurement exists.
 
 ### P2: IPC and end-to-end task overhead
 
 * **Definition**: (a) round-trip time of a tool call through the monitor-issued endpoint, and (b) wall-clock time for each benign scenario run by a real LLM agent, both against the same tool on an unverified baseline (Firecracker and gVisor).
-* **Method**: manual. Same hardware, same model and prompts, inference time reported separately so that it does not mask sandbox overhead.
+* **Method**: manual. Same hardware, same model and prompts, inference time reported separately so that it does not mask sandbox overhead. Programs exist for (a) on seL4 and every baseline ([how to run them](../../benchmarks/sandbox/README.md)). There are none yet for (b).
 * **Target**: to be agreed once baselines exist.
 
 ### P3: trusted computing base outside the kernel

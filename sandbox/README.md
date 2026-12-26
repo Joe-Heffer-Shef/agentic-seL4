@@ -26,7 +26,7 @@ The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) lists what 
 make lint-c   # needs GCC and pre-commit
 ```
 
-This checks the C code here and in `evaluation/sel4/`. The results do not depend on a model or on a person’s judgement, and every tool version except GCC’s is pinned.
+This checks the C code here, in `evaluation/sel4/` and in `benchmarks/sandbox/sel4/`. The results do not depend on a model or on a person’s judgement, and every tool version except GCC’s is pinned.
 
 | Check | Covers | What it finds |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ The second part is about a buffer, after scenario [RC-001](../evaluation/scenari
 5. The next client is granted the buffer, which takes it from the previous client, wipes it, taints the next client, and automatically cuts off its tool capability.
 6. Raising the next client’s taint above the buffer’s label removes write access and leaves read access intact.
 
-The same image runs on AArch64, on QEMU’s Raspberry Pi 4, with `SEL4_PLAT=bcm2711 make sandbox-check` ([details](../docs/running-sel4.md#on-aarch64)). The code that differs is in [`arch.h`](monitor/include/agentic/arch.h) (mapping pages), [`uart.h`](system/include/agentic/uart.h) (the serial port) and `loader.c` (handing out the serial port).
+The same image runs on AArch64, on QEMU’s Raspberry Pi 4, with `SEL4_PLAT=bcm2711 make sandbox-check` ([details](../docs/running-sel4.md#on-aarch64)). Add `SEL4_KERNEL=verified` for seL4’s [verified configuration](../docs/running-sel4.md#on-the-verified-configuration). The code that differs is in [`arch.h`](monitor/include/agentic/arch.h) (mapping pages), [`uart.h`](system/include/agentic/uart.h) (the serial port) and `loader.c` (handing out the serial port).
 
 The sequence is fixed in the image. The [`sel4-qemu` backend](../evaluation/README.md#results-on-sel4) runs the scenario files themselves, with the same monitor and loader (`system/src/loader.c`), the project’s own tools, and its own scripted domains and other tools.
 
@@ -124,7 +124,7 @@ flowchart LR
 
 Missing parts fail rather than pretend to work: a kernel call that is not written returns failure, so the core refuses to issue a capability, and reports a failed clean-up and leaves the agent suspended.
 
-**Do not run an untrusted agent in either image.** They use a debug kernel, whose debug system calls any process can make.
+**Do not run an untrusted agent in these images.** By default they use a debug kernel, whose debug system calls any process can make. The images for the verified configuration have no such calls, but they are for tests too: the scripted supervisor and the scenario driver hold the CNodes of the domains whose capabilities they count ([`inspect.h`](system/include/agentic/inspect.h)), which would let them go round the monitor.
 
 ## Attacking the C code
 

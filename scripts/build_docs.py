@@ -44,6 +44,9 @@ DOC_SOURCES: dict[str, str] = {
     "docs/running-sel4.md": "docs/running-sel4.md",
     "docs/related-work.md": "docs/related-work.md",
     "docs/resources.md": "docs/resources.md",
+    "docs/literature/README.md": "docs/literature/index.md",
+    "docs/literature/prompts/ai-search.md": "docs/literature/prompts/ai-search.md",
+    "docs/literature/prompts/scopus.md": "docs/literature/prompts/scopus.md",
     "docs/spec/README.md": "docs/spec/index.md",
     "docs/spec/sandbox.md": "docs/spec/sandbox.md",
     "docs/spec/proofs.md": "docs/spec/proofs.md",
@@ -72,9 +75,14 @@ DOC_SOURCES: dict[str, str] = {
     "hpc/stanage/README.md": "hpc/stanage/index.md",
     "agentlog/README.md": "agentlog/index.md",
     "benchmarks/README.md": "benchmarks/index.md",
+    "benchmarks/sandbox/README.md": "benchmarks/sandbox/index.md",
 }
 
 IGNORED_DIRS = {"archive", "workspace", ".docs-build", "build", "site", ".git", ".claude", ".github", "__pycache__"}
+
+# Working records that grow one file at a time. They are read on GitHub, so they
+# need no entry in DOC_SOURCES or the site navigation.
+UNPUBLISHED_PREFIXES = ("docs/literature/papers/", "docs/literature/reports/")
 
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _HEADING_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+[ \t]*)?$")
@@ -388,7 +396,7 @@ def discover_undocumented_markdown(
             if not name.endswith(".md"):
                 continue
             rel = name if rel_dir == "." else f"{rel_dir}/{name}"
-            in_docs = rel.startswith("docs/")
+            in_docs = rel.startswith("docs/") and not rel.startswith(UNPUBLISHED_PREFIXES)
             is_readme = name == "README.md"
             if (in_docs or is_readme) and rel not in doc_sources:
                 missing.append(rel)

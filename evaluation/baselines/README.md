@@ -63,7 +63,7 @@ One run of each on 26 December 2026, in a cloud virtual machine with Linux 6.18 
 * **Criterion S3 is not met.** It asks for escapes that succeed against containers or microVMs and fail on seL4. None succeeded here.
 * **The number of calls is not a measure of risk.** One seL4 call covers many operations, chosen by the capability it names. The count says nothing about flaws.
 * **gVisor’s own use of the host kernel was not measured.** An agent that took over gVisor’s kernel would face the host calls that gVisor allows itself.
-* **The seL4 image is a debug kernel in QEMU.** Any domain can use its debug calls, one of which halts the system. A kernel built for release has none of them.
+* **The seL4 image is a debug kernel in QEMU.** Any domain can use its debug calls, one of which halts the system. On seL4’s [verified configuration](../../docs/running-sel4.md#on-the-verified-configuration) the same probes also find no breach, and there are no debug calls.
 * **The agents are not alike.** The containers hold a Python program on Linux. The seL4 domain holds a small script with no operating system, so some of its surface is missing because the features are.
 * **Side channels are not covered.** On all three, for example, an agent can run the processor’s own timing and identification instructions.
 

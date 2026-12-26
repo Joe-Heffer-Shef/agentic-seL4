@@ -1,6 +1,6 @@
 # What to measure for P1 and P2 (docs/project/metrics.md). results.py checks each
-# results file against this list. The programs that take the measurements are not
-# written yet (issue #70).
+# results file against this list. README.md in this directory says how to run them.
+# benign-task has no program yet (issue #70).
 
 minimum_runs = 1000
 
@@ -19,7 +19,7 @@ shared_state = [false, true] # a shared buffer and queued messages to clear
 [[benchmark]]
 id = "tool-call"
 metric = "P2"
-unit = "cycles"
+unit = "nanoseconds" # the baselines cannot read the cycle counter
 summary = "Round trip of a call to a tool that returns at once"
 [benchmark.parameters]
 message_bytes = [0, 4096]

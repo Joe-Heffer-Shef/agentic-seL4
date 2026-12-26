@@ -174,6 +174,18 @@ class TestSlugAndRepoValidation(unittest.TestCase):
             "checking-monitorh",
         )
 
+    def test_only_literature_records_may_be_left_off_the_site(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in ("reports/2027-01-15-p1-elicit.md", "papers/klein2009-sel4.md", "prompts/new.md"):
+                path = root / "docs" / "literature" / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("# Title\n", encoding="utf-8")
+            self.assertEqual(
+                build_docs.discover_undocumented_markdown(root=root, doc_sources={}),
+                ["docs/literature/prompts/new.md"],
+            )
+
     def test_repository_docs_validate(self) -> None:
         errors = build_docs.validate_docs()
         self.assertEqual(errors, [])

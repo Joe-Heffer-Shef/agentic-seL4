@@ -40,6 +40,22 @@ class ResultsTests(unittest.TestCase):
         ):
             self.assertTrue(results.problems(valid() | change, CONFIG), change)
 
+    def test_a_dry_run_is_accepted_only_when_asked_for(self):
+        run = valid() | {"backend": "sel4-qemu", "commit": "a" * 40 + "-dirty"}
+        self.assertEqual(results.problems(run, CONFIG, dry_run=True), [])
+        self.assertTrue(results.problems(run, CONFIG))
+        self.assertTrue(results.problems(run | {"backend": "sel4-hw"}, CONFIG, dry_run=True))
+
+    def test_overhead_is_compared_on_the_same_hardware_only(self):
+        def call(backend: str, hardware: str, sample: int) -> dict:
+            return valid() | {"benchmark": "tool-call", "backend": backend, "hardware": hardware,
+                              "cases": [{"parameters": {"message_bytes": 0}, "samples": [sample] * 1000}]}
+        lines = results.comparison([call("sel4-hw", "a", 100), call("gvisor", "a", 250), call("container", "b", 9),
+                                    call("sel4-qemu", "a", 1), valid()])
+        self.assertEqual(len(lines), 2)
+        self.assertIn("gvisor (release), 0 bytes: 2.50 times", lines[1])
+        self.assertEqual(results.comparison([call("gvisor", "a", 250)]), [])
+
     def test_every_metric_with_a_method_has_a_benchmark(self):
         self.assertEqual({b["metric"] for b in CONFIG["benchmark"]}, {"P1", "P2"})
 
