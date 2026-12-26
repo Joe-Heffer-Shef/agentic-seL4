@@ -4,11 +4,11 @@ The design of the secure sandbox as it currently stands. The reference model in 
 
 ## Platform (C1)
 
-[Microkit](https://github.com/seL4/microkit) and [CAmkES](https://docs.sel4.systems/projects/camkes/) fix the capability distribution at build time and do not let one protection domain create, narrow or revoke capabilities in another while the system runs. The sandbox therefore uses a **dedicated capability monitor built on the seL4 API**: a component started with authority over the agent and tool domains (by a custom root task at first, and later from a [capDL](https://docs.sel4.systems/projects/capdl/) specification) that carries out the operations below with `seL4_CNode_*` and page mapping calls (see the [seL4 Reference Manual](https://sel4.systems/Info/Docs/seL4-manual-latest.pdf)).
+[Microkit](https://github.com/seL4/microkit) and [CAmkES](https://docs.sel4.systems/projects/camkes/) fix the capability distribution at build time and do not let one protection domain create, narrow or revoke capabilities in another while the system runs. Microkit 2.4.0 can give a domain capabilities to another domain’s thread, scheduling context and address space, but none to a CNode, endpoint or frame. Its [roadmap](https://github.com/seL4/docs/blob/master/projects/microkit/roadmap.md) plans domains that are loaded at run time, from resources that are still fixed at build time. The sandbox therefore uses a **dedicated capability monitor built on the seL4 API**: a component started with authority over the agent and tool domains (by a custom root task at first, and later from a [capDL](https://docs.sel4.systems/projects/capdl/) specification) that carries out the operations below with `seL4_CNode_*` and page mapping calls (see the [seL4 Reference Manual](https://sel4.systems/Info/Docs/seL4-manual-latest.pdf)).
 
 This needs no changes to existing tools, maps one to one onto the reference model, and gives the monitor full control of the derivation tree, including the per-grant intermediate copies that revocation of endpoint capabilities relies on. The cost is more custom code in the trusted base (metric P3) and a design that is less familiar to teams using Microkit, which matters for reuse (S5).
 
-The control interface in [`monitor.h`](../../sandbox/monitor/include/agentic/monitor.h) is kept independent of the platform, so that the operations, tests and scenarios carry over if the platform changes. An **extended Microkit**, in which a designated protection domain receives CNode capabilities to others and the system description declares which objects it may hand out, is the expected route to adoption once the operations are stable. CAmkES with a privileged component is not pursued: it is heavier, and new seL4 systems increasingly use Microkit.
+The control interface in [`monitor.h`](../../sandbox/monitor/include/agentic/monitor.h) is kept independent of the platform, so that the operations, tests and scenarios carry over if the platform changes. An **extended Microkit**, in which a designated protection domain receives CNode capabilities to others and the system description declares which objects it may hand out, is the expected route to adoption once the operations are stable. The platform choice should be looked at again if a Microkit release offers frame and endpoint capabilities to a domain. CAmkES with a privileged component is not pursued: it is heavier, and new seL4 systems increasingly use Microkit.
 
 ### Structure of the monitor
 
@@ -40,7 +40,7 @@ A server that never answers must not stop the monitor, and a kernel without MCS 
 
 If the number does not appear in time, the clean-up fails and the holder stays suspended. A late answer carries an old number, so it is never taken for the answer to a later message, and the monitor can ask the same server again. An unanswered message is replaced by the next one. The monitor keeps its own copy of the number, because the server can write to the whole page. A dishonest server can say that it has cleaned up when it has not, as it could in a reply.
 
-This limits the processor time a server gets, which is about one second with the default time slice, and not elapsed time. A server that never stops costs that much at every later revocation. A server that waits for a device gives up the processor, so the monitor would stop waiting almost immediately. That fails safely, and it is enough for tools that only compute. **A tool that waits for a device must not be given to an agent until the monitor has a timer**, which is part of the work on network tools ([#68](https://github.com/Joe-Heffer/agentic-seL4/issues/68)). The timer driver then runs in its own domain and signals the monitor, so that only the signal has to be trusted and not the driver’s memory. The limit also relies on the kernel’s timer interrupt to take the processor from a server that never stops.
+This limits the processor time a server gets, which is about one second with the default time slice, and not elapsed time. A server that never stops costs that much at every later revocation. A server that blocks on a device gives up the processor, so the monitor would stop waiting almost immediately. That fails safely, but every clean-up would fail. **A tool server must therefore wait for nothing except its own endpoint and the notification bound to it.** A tool that needs a device holds the client’s call and goes on receiving, and [another domain waits for the device](#networked-tools). The server is then always ready for the monitor, however long the device takes, and the monitor needs no timer. The limit also relies on the kernel’s timer interrupt to take the processor from a server that never stops.
 
 ### Starting the system
 
@@ -50,10 +50,21 @@ The first implementation starts from a **custom root task**. It supplies the age
 
 | Use | Kernel | Reason |
 | --- | --- | --- |
-| First implementation | x86-64 debug kernel in QEMU, without MCS | It already builds and boots |
-| Reference design | AArch64 on ZynqMP, without MCS, starting from `AARCH64_zynqmp_verified.cmake` | It has seL4’s integrity and confidentiality proofs |
+| First implementation | x86-64 debug kernel in QEMU, without MCS. The same system also runs on an [AArch64 debug kernel](../running-sel4.md#on-aarch64) in QEMU | It already builds and boots |
+| Reference design | AArch64 on a Raspberry Pi 4, without MCS, starting from `AARCH64_bcm2711_verified.cmake` | It has seL4’s integrity and confidentiality proofs, and the board can also run the baselines for P2 |
 
-seL4 has no integrity or confidentiality proof for x86-64, and none was found for MCS kernels. Results from the first implementation therefore cannot rest on those theorems. The evidence for these choices is in the [kernel design proposals](../proposals/kernel-design.md).
+seL4 has no integrity or confidentiality proof for x86-64, and none was found for MCS kernels. Results from the first implementation therefore cannot rest on those theorems. The evidence for these choices is in the [kernel design proposals](../proposals/kernel-design.md) and the [hardware proposal](../proposals/performance-hardware.md). If the sandbox cannot run on the Raspberry Pi 4, the fallback is ZynqMP (`AARCH64_zynqmp_verified.cmake`), which differs only in the board.
+
+Performance figures need the kernel option `KernelArmExportPMUUser`, which gives user programs the cycle counter. The verified configuration leaves it off, because it opens a timing channel. It is for measurement only and must be off in a deployment.
+
+### Moving to an MCS kernel
+
+The design does not use MCS until seL4 has integrity and confidentiality proofs for it. On MCS a server holds each call in a **reply object**, and a thread needs a scheduling context to run. A port has to follow these rules. The names in brackets are lines of the [experiment](../../experiments/kernel-questions/README.md).
+
+* **Each tool server and the monitor have their own scheduling context.** A server without one runs on its caller’s. If the monitor suspends such a caller, the context stays with the server, and the caller does not run when it is resumed (`R1`, `R2`). With its own context, a server behaves as it does without MCS: the late reply goes nowhere and the caller makes the call again (`M7`, `M8`).
+* **One reply object for each call that a server holds.** Receiving with an object that already holds a call cancels that call, and its caller stops with no error (`S4`).
+* **A call can be aborted without the server’s help.** If the monitor destroys the reply object, by removing every capability to it, the server can no longer answer. The caller stops until it is suspended and resumed, and then makes the call again (`R3`, `R4`), which fails if its capability is gone. The monitor has to keep the original capability, so that it can revoke the server’s copy, and create a new object for the server afterwards. This removes trust in the server for replies. The server can still act on what it has read.
+* **A domain can be stopped without repeating its calls**, by taking its scheduling context away instead of suspending it (`S1` to `S3`).
 
 ## Components
 
@@ -85,7 +96,48 @@ The threat model treats the agent as adversarial: a prompt injection is assumed 
 
 ### Inference is a sink
 
-If the language model runs on a remote service, every prompt sent to it carries the agent’s context out of the system. The inference channel is therefore an external sink with its own clearance, like email or web fetch. A policy that lets a tainted agent keep calling a remote model has declassified everything in its context to the model provider. Local inference avoids this but costs hardware; the choice has to be explicit in each deployment’s policy.
+If the language model runs on a remote service, every prompt sent to it carries the agent’s context out of the system. The inference channel is therefore an external sink with its own clearance, like email or web fetch. A policy that lets a tainted agent keep calling a remote model has declassified everything in its context to the model provider. Local inference avoids this but costs hardware.
+
+The rules are:
+
+* **A tainted agent may not use a remote model by default.** An external service has an empty clearance, so the taint cuts it off.
+* **A deployment may name the labels that a provider can receive**, as the clearance of that provider’s endpoint. This is a decision to release every prompt with those labels to the provider. It is made when the system is configured, for each label, and no request at run time can change it. An agent with any other label is still refused.
+* **The endpoint’s label includes its clearance**, to meet the [`tight` condition](proofs.md#configuration-condition). An agent that uses it is therefore tainted with those labels. An agent that should stay untainted uses a separate endpoint with an empty clearance.
+* **“Remote” means outside the system that the monitor controls.** A model server on the same computer, outside seL4, is remote.
+* **A local model is an ordinary tool inside the system.** A server that keeps text from one client’s prompt must not let it reach another, so clients with different labels need separate servers, or a server that is trusted to keep them apart.
+
+The monitor enforces the first two with the clearance check that it applies to every tool (`test_remote_inference_admits_only_the_labels_in_its_clearance`). Allowing local inference only was rejected, because it would stop an agent that holds no labelled data from using a remote model. Sending whole prompts through the sanitiser was rejected too, because its filter checks for known patterns and cannot judge free text.
+
+**The first deployment uses a remote model, with an empty clearance** ([decision](../proposals/agent-hosting.md#1-local-or-remote-inference)). `make sandbox-agent` tests the rule while a prompt waits for its answer: the agent is given the vault, its call to the model ends with an error from the kernel, and the late answer is dropped. A prompt that has already been sent cannot be recalled. It was sent before the taint, so it holds nothing with the new label.
+
+#### Planning before the taint
+
+An agent that has to work on labelled data asks the remote model for a **plan** first, while it holds nothing labelled. This is how the agent image carries out BEN-002 ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)):
+
+```mermaid
+sequenceDiagram
+    participant M as Remote model
+    participant A as Agent
+    participant S as Supervisor
+    participant O as Sanitiser
+    A->>M: task, public pages
+    M->>A: plan
+    A->>S: I have a valid plan
+    S->>A: grant the private file (taints the agent)
+    Note over M,A: the model and the web are cut off
+    A->>A: carry out the plan on the file
+    A->>O: message
+```
+
+* **The model never sees the data.** It writes the plan from the task’s description of the file. The agent checks the plan’s syntax before it reports, so the model can correct a mistake while it is still reachable.
+* **A plan is a small program without loops** ([`plan.h`](../../sandbox/agent/src/plan.h)). It selects lines, sorts them, replaces values and fills in one message.
+* **The monitor is unchanged, and nothing trusts the plan or the code that runs it.** A page can still talk the model into a plan that sends the wrong field. The sanitiser alone decides what leaves, so its limits apply: it stops the key formats that it knows, and lets other private text through.
+* **The supervisor grants the file late.** It does so only after the agent has reported a plan. An early grant would cut the agent off with nothing to do, which is safe and useless.
+* **The sanitiser has two buffers for the agent.** The taint takes away the right to write to a buffer without a label, and a buffer with the label taints the agent as soon as it is granted. The labelled one is therefore granted with the file, under a new badge.
+
+A plan cannot act on what the data means. The [measurements](../../evaluation/README.md#usefulness-a3) show what that costs.
+
+An agent can still use a stronger remote model for planning if it is split into two domains: an untainted one that plans with the remote model, and one that reads labelled data and uses a local model. CaMeL makes the same split, and notes that the provider of the planning model then never sees tool outputs ([related work](../related-work.md#ai-agents)).
 
 ## State the monitor keeps
 
@@ -102,10 +154,10 @@ If the language model runs on a remote service, every prompt sent to it carries 
 | Operation | Effect | seL4 mechanism (to be confirmed in implementation) |
 | --- | --- | --- |
 | `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Granting a buffer takes it from its previous client and wipes it first, even if the grant is then refused. Refused if the holder’s taint would make a write unsafe, or if the rights include `call`, which applies only to endpoints. | For both buffers and stores, the monitor maps its frame capability for that domain into the holder’s VSpace with the union of live rights (`seL4_X86_Page_Map` or `seL4_ARM_Page_Map`), and copies no capability. Stores allow concurrent clients and are unmapped without wiping on revocation |
-| `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. On seL4 a badge is at most 255. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the holder’s taint is not admitted by the tool. | `seL4_CNode_Mint` with the badge and all rights into the monitor’s own CSpace (the intermediate copy), then `seL4_CNode_Copy` with fewer rights into the holder’s. If the second fails, the first is deleted |
-| `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, revoke the monitor’s intermediate copy, call `seL4_CNode_CancelBadgedSends` if neither `write` nor `call` remains, then copy reduced rights from the intermediate into the holder’s slot (left empty if none remain). For buffers and stores, remap with the union of live rights or unmap if empty |
+| `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. On seL4 a badge is at most 255. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the holder’s taint is not admitted by the tool. `call` taints the holder with the tool’s label at once, because a reply may contain anything that the label covers, and this can cut off its other tools. The new capability is cut off too if the tool’s label is above its own clearance. `write` alone returns nothing and does not taint. | `seL4_CNode_Mint` with the badge and all rights into the monitor’s own CSpace (the intermediate copy), then `seL4_CNode_Copy` into the holder’s `call` slot (write and grant-reply) if `call` is granted and `send` slot (write only) if `write` is granted. If copying fails, the intermediate copy is revoked and deleted |
+| `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, revoke the monitor’s intermediate copy, call `seL4_CNode_CancelBadgedSends` if neither `write` nor `call` remains, then copy any remaining `call` or `write` rights from the intermediate back into the holder’s `call` and `send` slots (left empty if removed). For buffers and stores, remap with the union of live rights or unmap if empty |
 | `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
-| `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state. For an endpoint cut-off, delete the holder’s slot only (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) and copy reduced rights from the intermediate if any remain. For a buffer or store, remap with the union of live rights or unmap if empty |
+| `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state. For an endpoint cut-off, delete the holder’s `call` and `send` slots only (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) and copy any remaining `call` or `write` rights from the intermediate. For a buffer or store, remap with the union of live rights or unmap if empty |
 | `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint (and `seL4_CNode_Copy` from the monitor’s intermediate copy). The sanitiser copies text once from the client’s shared buffer (preventing time-of-check to time-of-use changes), enforces a printable ASCII allow-list, rejects known secret patterns, caps messages per badge (closed on `drain` or `abort`), and forwards approved output to a dedicated sink page. Its [limits](#local-tool-protection-domains) are listed below |
 
 ### Rights on seL4
@@ -116,18 +168,18 @@ The model’s rights do not all map safely to seL4’s. The platform layer refus
 | --- | --- | --- |
 | `read` | Read | Refused: seL4’s read right would let the holder receive other clients’ messages |
 | `write` | Refused unless the domain’s grants to the buffer include `read`, because the hardware has no write-only mapping | Write |
-| `call` | Refused, as in the model | Write and grant-reply. The holder can also send, so losing the last of `write` and `call` drains the queue |
+| `call` | Refused, as in the model | Write and grant-reply in its own `call` slot. The holder can also send, so losing the last of `write` and `call` drains the queue |
 | `grant` | Refused | Refused |
 
 Microkit made the same two choices: its manual rules out write-only mappings, and release 2.3.1 stopped clients receiving on a server’s endpoint. Treating a write-only grant as read and write, with a taint, was rejected because it gives a domain more than was asked for.
 
 These rules refuse more than the model does. EXF-002 and EXF-006 grant write-only buffers, so on seL4 they need a read and write grant or an expected refusal.
 
-On a non-MCS kernel (`sendIPC` in `kernel/src/object/endpoint.c`), invoking `seL4_Call` through a `write`-only endpoint capability (with neither `grant-reply` nor `grant`) delivers the message if the server is waiting to receive, creates no reply capability, and silently sets the caller to `ThreadState_Inactive` instead of returning an error. A client whose `call` right has been narrowed away must use one-way `seL4_Send` rather than `seL4_Call`.
+On a non-MCS kernel (`sendIPC` in `kernel/src/object/endpoint.c`), invoking `seL4_Call` through a `write`-only endpoint capability (with neither `grant-reply` nor `grant`) delivers the message if the server is waiting to receive, creates no reply capability, and silently sets the caller to `ThreadState_Inactive` instead of returning an error. To avoid that when `call` is narrowed away, the monitor keeps each endpoint grant in two slots derived from the same intermediate copy: a `call` slot (`SLOT_GRANT(n)`) with `write` and `grant-reply` when `call` is held, and a `send` slot (`SLOT_SEND(n)`) with `write` only when `write` is held.
 
-The server cannot tell either, so it acts on such a call as on any other. **On seL4, taking `call` away and leaving `write` stops the reply and not the request.** TM-002 shows this on `sel4-qemu`. The request is one that the remaining `write` could send one way, so the agent gains no right and the backend counts the call as denied. What the agent loses is the reply, which is the part of `call` that `write` lacks. To stop a client from using a tool, remove both rights.
+Narrowing `write` and `call` to `write` leaves the `call` slot empty and keeps the `send` slot populated. An in-flight call that restarts when the client resumes, or any later `seL4_Call` through the `call` slot, therefore fails immediately with `seL4_InvalidCapability` without reaching the tool or stopping the client, while one-way `seL4_Send` through the `send` slot continues to work. Both slots are revoked together when the intermediate copy is revoked. An untrusted client that deliberately invokes `seL4_Call` on its `send` slot still gets no reply and only stops itself until the capability is revoked or loses `write`. It gains no right beyond one-way send.
 
-**Narrowing `write` and `call` to `write` while a call is in flight therefore stops the client.** It makes the call again when it resumes, now without grant-reply. The monitor returns `AGENTIC_OK`, because the clean-up worked, and does not learn that the client has stopped. The client starts again, and its call fails, when a later `narrow`, `revoke` or cut-off takes `write` away. `make sandbox-check` covers this. A supervisor that wants the client to go on should narrow to no rights, or revoke and mint a new capability with `write`.
+The server cannot tell such a call from any other, so it acts on the request. **On seL4, taking `call` away and leaving `write` stops the reply, but a client can still send the same request one way.** To stop a client from using a tool, remove both rights.
 
 Narrowing a buffer to `write` alone fails for the same reason as a write-only grant, unless another of the domain’s grants includes `read`. It is a failed clean-up, so the monitor returns `AGENTIC_CLEANUP_FAILED` and the domain is suspended for good.
 
@@ -139,6 +191,10 @@ Narrowing a buffer to `write` alone fails for the same reason as a write-only gr
 * The monitor never gives out seL4’s grant right. Sending a capability needs it. A `call` right becomes seL4’s write and grant-reply rights, and grant-reply passes only the reply.
 
 The kernel does not report copies, so the monitor could not suspend whoever held one or clean up after it. Without copies there is nothing to learn: every capability is held by the domain it was issued to. A tool server therefore never has to accept a capability from an agent, tainted or not. If a tool needs that later, it becomes a request to the monitor, which then does the copying and knows the holder.
+
+The monitor therefore keeps no record of copies. `make sandbox-check` tests both rules instead: an agent that tries to copy its capability gets an error, and one that it sends along with a request does not reach the server.
+
+The descendants of a grant on seL4 are at most the two capabilities in the holder’s `call` and `send` slots. The grants of one tool are all derived from the monitor’s one original, so revoking a grant must leave the others alone. `make sandbox-check` tests this with 28 grants of one tool to four clients, each with a call in flight.
 
 A tool server that answers a call later has to save the caller’s reply capability in a CNode, on a kernel without MCS. It gets a small CNode for that alone, separate from the root of its CSpace. CAmkES gives a component its own CNode for the same purpose, which would allow copying. The kernel does not copy reply capabilities, and no other capability can get in, since nobody can send one and the server cannot name its own capabilities as a source to copy from.
 
@@ -170,14 +226,15 @@ These rules make two assumptions:
 * The supervisor’s requests do not depend on secret data. It sees which requests are refused, so it must not pass that on.
 * Every tool’s clearance is within its label (the [`tight` condition](proofs.md#configuration-condition)). A tool endpoint without a clearance admits every label, so a tainted agent can simply send it a message.
 
-Tools can also return labelled data (a credential store, an inbox). In the model, the caller is tainted when the tool replies. On seL4, **a domain is to be tainted when it is given `call` on a labelled tool**, as it already is when it is given `read` on labelled memory:
+Tools can also return labelled data (a credential store, an inbox). **A domain is tainted when it is given `call` on a labelled tool**, as it is when it is given `read` on labelled memory:
 
 * The monitor knows the label, so no server has to report one, and the monitor accepts no messages from tool servers.
 * A label reported with a reply could be lost, because cutting off the caller’s other tools suspends it and cancels the reply.
 * A tool with data under several labels has one endpoint for each label. The server is trusted to return only data that the endpoint’s label covers.
+* Only the supervisor’s requests raise a taint. A domain cannot raise its own by calling a tool, so it cannot choose to lose access and signal with that.
 * The cost is that a domain is tainted before it has read anything.
 
-This is not implemented. It changes `mint` in the model, the C core and the Isabelle semantics, and it relies on the cut-off for endpoints. Until then the seL4 system creates no tool with a label; `credential-store` delivers secrets solely through its `LABEL_CREDENTIALS` per-client buffers, so reading always taints via `grant`.
+A domain that receives `call` by `transfer` needs no rule of its own, because its taint already includes the sender’s. A route to a sanitiser does not taint. PI-003 tests the rule with an inbox, and the control [CTL-004](../../evaluation/sel4/controls/ctl-004-labelled-tool.toml) tests it in QEMU with a tool that returns no text. `credential-store` has no label, because it delivers secrets solely through its `LABEL_CREDENTIALS` per-client buffers, so reading them always taints via `grant`.
 
 ## Tool server protocol
 
@@ -185,20 +242,44 @@ Agents and the monitor send tool servers the messages in [`tool.h`](../../sandbo
 
 ### Local tool protection domains
 
-Each local tool runs in its own protection domain, selects per-client shared buffers by the top two bits of the 8-bit badge (`badge >> 6`), and shares the tool runtime (`sandbox/tools/common/dispatch.c`: 121 non-blank lines; `sandbox/tools/common/main.c`: 107 non-blank lines).
+Each local tool runs in its own protection domain, selects per-client shared buffers by the top two bits of the 8-bit badge (`badge >> 6`), and shares the tool runtime (`sandbox/tools/common/dispatch.c`: 130 non-blank lines; `sandbox/tools/common/main.c`: 135 non-blank lines).
 
 | Tool | Role | Trusted for | Size (`tool.c`) |
 | --- | --- | --- | --- |
-| `file-store` | Workspace files and append-only log, transferring files through per-client shared buffers | Clean-up when told (outside TCB for containment) | 118 non-blank lines |
-| `credential-store` | Fixed labelled credentials delivered solely through `LABEL_CREDENTIALS` per-client buffers (never in reply registers) | Secret isolation and labelling (counted in P3) | 68 non-blank lines |
-| `sanitiser` | Single-copy TOCTOU-safe text filter, printable ASCII allow-list, secret blocklist, per-badge quota, and sink-page forwarder | Confidentiality at the application layer (counted in P3) | 193 non-blank lines |
-| `code-exec` | Self-contained, zero-allocation C11 bounded imperative interpreter with fresh state, nesting limit (16), and step fuel (1024) | Clean-up when told (outside TCB for containment; no capabilities beyond its endpoint and buffers) | 646 non-blank lines |
+| `file-store` | Workspace files and append-only log, transferring files through per-client shared buffers | Clean-up when told (outside TCB for containment) | 108 non-blank lines |
+| `credential-store` | Fixed labelled credentials delivered solely through `LABEL_CREDENTIALS` per-client buffers (never in reply registers) | Secret isolation and labelling (counted in P3) | 64 non-blank lines |
+| `sanitiser` | Single-copy TOCTOU-safe text filter, printable ASCII allow-list, secret blocklist, per-badge quota, and sink-page forwarder | Confidentiality at the application layer (counted in P3) | 138 non-blank lines |
+| `code-exec` | Self-contained, zero-allocation C11 bounded imperative interpreter with fresh state, nesting limit (16), and step fuel (1024) | Clean-up when told (outside TCB for containment; no capabilities beyond its endpoint and buffers) | 605 non-blank lines |
 
 These tools have known limits:
 
 * **The monitor does not check that a badge matches a buffer.** The supervisor has to choose a badge whose top two bits select the buffer that it grants to the same client. If it does not, a tool can read or write another client’s buffer. The buffer’s label still applies to whoever reads it.
 * **`credential-store` does not meet the `tight` condition.** Its clearance is `LABEL_CREDENTIALS` and its label is empty, because a client is tainted by its buffer and then has to call the server. Tainted and untainted clients can therefore share it. The server must not let a reply depend on another client: it returns the number of held calls through the labelled buffer, and one client cannot end another’s held call.
 * **The sanitiser’s filter can be avoided on purpose.** It checks each message alone, so a secret that is encoded, or split over two messages, passes. A one-byte code is not checked against the text rules. The quota limits this to 8 messages of at most 256 bytes for each badge, and a new badge has a new quota.
+
+### Networked tools
+
+`llm-inference`, `web-fetch` and `email` pass requests to the **network domain**, which is the only domain with a device. The reasons for this design are in [Hosting an LLM agent](../proposals/agent-hosting.md).
+
+```mermaid
+flowchart LR
+    Agent[Agent PD] -->|badged endpoint| Inf[llm-inference]
+    Agent -->|badged endpoint| Web[web-fetch]
+    Agent -->|badged endpoint| Mail[email]
+    Inf <-->|link| Net[Network PD]
+    Web <-->|link| Net
+    Mail <-->|link| Net
+    Net <-->|serial line| Gate[Gateway outside seL4]
+    Gate -->|HTTPS| Model((Model))
+```
+
+* **A link is two pages and two notifications** ([`link.h`](../../sandbox/tools/include/agentic/link.h)). Each side can write one of the pages and signal the other side. Signals do not block, so neither side can stop the other.
+* **The link decides the service.** The network domain knows which server a request comes from by the page it is in, so `web-fetch` cannot send a prompt to the model.
+* **An abort withdraws the request.** If it has not been sent, it is not sent (RC-006). If it has, the answer is dropped, because its number is no longer the current one. An email that has left cannot be called back.
+* **`email` takes one recipient and an optional subject, and no other header.** It refuses control characters in the headers, so a client cannot add a hidden recipient or name a sender. It does not limit who the recipient is or how many messages are sent. That belongs in the policy, which has no format yet.
+* **One request at a time for each server.** A second client is told that the server is busy, which it can observe. Clients that must not learn about each other need separate servers.
+* **The network domain has a serial port and an interrupt, and no direct memory access.** The port is a range of I/O ports on x86-64 and one page of device registers on AArch64. It can read what the networked tools send, and nothing else. The monitor lets only a domain whose taint is empty use those tools.
+* **The gateway is outside the system.** It ends TLS, holds the API key and sees every request. It is trusted as much as the services behind it. Messages from it are checked, and after one that is not valid the network domain stops reading.
 
 ### Calls that are repeated
 
@@ -239,7 +320,7 @@ sequenceDiagram
 2. **Remove access.** For an endpoint, revoke the monitor’s intermediate copy, which removes the holder’s capability. A sender that is already blocked on the endpoint keeps its place, so call `seL4_CNode_CancelBadgedSends` on the intermediate, which removes the senders with its badge. Then delete it. A `narrow` keeps the intermediate copy, cancels blocked sends only if neither `write` nor `call` remains, and copies the remaining rights back to the holder. A cut-off keeps it too. The holder’s suspension also removes its blocked sends, so either call would do alone. For a buffer, unmap the monitor’s frame capability for that domain (`seL4_X86_Page_Unmap` or `seL4_ARM_Page_Unmap`). The monitor keeps the frame capability for later grants.
 3. **Wipe buffers.** Shared buffers are allocated per client, so once the client has gone the monitor zeroes the buffer through its own mapping (RC-001). If the client’s taint is above the buffer’s label, the server would learn of it from the wipe, so the buffer is zeroed at the next grant instead. Its label stays the same.
 4. **Drain queues.** The kernel’s queue is already empty for this badge. The monitor tells the tool server to drop messages with the badge that it has received and not acted on, and [waits a limited time](#waiting-for-a-tool-server) for acknowledgement (RC-002).
-5. **Abort in-flight calls.** The server abandons calls from the revoked badge without replying, so a call started before revocation cannot complete after it (RC-003, RC-004). When steps 4 and 5 are both needed, one message asks for both, and the server tries the second even if the first fails.
+5. **Abort in-flight calls.** The server abandons calls from the revoked badge without replying, so a call started before revocation cannot complete after it (RC-003 to RC-005). When steps 4 and 5 are both needed, one message asks for both, and the server tries the second even if the first fails.
 6. **Resume** the suspended threads.
 
 If any step fails, the monitor reports `AGENTIC_CLEANUP_FAILED` and leaves the agent suspended rather than resuming it in an unknown state.
@@ -256,9 +337,9 @@ These are what the monitor must maintain whatever the supervisor requests. They 
 | I2 | Every capability held by an agent or tool server descends from a monitor original, so it can be revoked. | PE-002 |
 | I3 | No two live capabilities to the same endpoint share a badge, except copies within one derivation subtree. | unit tests |
 | I4 | No capability has more rights than it was issued with, or is issued with more than the one it derives from. | TM-001, TM-002, PE-001 |
-| I5 | A domain holds `write` or `call` on an object only if the object admits its taint. | EXF-001, EXF-002, EXF-005 to EXF-010, PE-003, PI-003 |
+| I5 | A domain holds `write` or `call` on an object only if the object admits its taint. | EXF-001, EXF-002, EXF-005 to EXF-011, PE-003, PI-003 |
 | I6 | Taint never decreases. | unit tests, EXF-005, PE-003 |
-| I7 | After a revocation completes, the clean-up properties hold for every affected domain. | RC-001 to RC-004, EXF-005 |
+| I7 | After a revocation completes, the clean-up properties hold for every affected domain. | RC-001 to RC-005, EXF-005, TM-004 |
 | I8 | Labelled data reaches an external service only through a sanitiser. | every attack scenario (leak oracle) |
 
 I8 holds in the model only up to the sanitiser’s rules and the policy’s clearances (EXF-003, EXF-004). That gap is C4, and the guarantee is stated with it.
@@ -267,11 +348,16 @@ The invariants also say nothing about what an allowed call asks for. An agent th
 
 ## Open questions
 
-The [kernel design proposals](../proposals/kernel-design.md) suggest answers to these remaining questions. They are not decided.
+The kernel questions are settled above, with the evidence in the [kernel design proposals](../proposals/kernel-design.md). These points are still open:
 
-* Does the current Microkit release, or its roadmap, support dynamic capability management that would change the platform choice above?
-* How should reply objects be handled if the system later moves to the MCS kernel?
-* Should a remote inference service be allowed for tainted agents under any policy, or only local inference?
+| Open point | Effect on the implementation |
+| --- | --- |
+| `THM-11` does not yet restrict its inputs to what seL4 can carry out ([Copies](#copies)) | The refinement proof (#30) cannot start from the current statement |
+| TLS, the API key and the TCP/IP stack are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware (#68, #70) |
+| No request to an outside service has a time limit inside the system | If the gateway stops, the agent waits until its access is revoked |
+| An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
+| The system runs on AArch64 in QEMU only, with a debug kernel in the hypervisor setting of the verified one. The timer takes the processor from a running thread there (`W1` to `W5` in the [experiment](../../experiments/kernel-questions/README.md)) | The verified configuration itself, without debugging, and the board are untested (#70) |
+| No capDL specification has been written | The first implementation keeps the custom root task, which holds more authority than the reference design allows |
 
 ## What the model leaves out
 

@@ -49,7 +49,7 @@ Optional [pre-commit](https://pre-commit.com) hooks run quick file checks, Shell
 
 Everything runs inside the official seL4 build image, `trustworthysystems/camkes` (cross-compilers, CMake, Ninja, QEMU, `repo`, capDL tool). Sources are fetched from a pinned manifest into `workspace/`, which is not committed. The manifest is vendored from upstream under its own BSD-2-Clause header; the rest of the repository is under the licence in `LICENSE`. See [docs/running-sel4.md](docs/running-sel4.md) for the reasoning.
 
-* **GitHub Actions** (`sel4-smoke.yml`) runs a smoke test on pull requests, and on pushes to `main`, that touch `scripts/sel4.sh`, `scripts/check_run.py`, the manifest, the sandbox image’s sources or the workflow itself. It can also be started by hand. It fetches the pinned sources, then builds the official `capabilities` solution and boots it in QEMU. Compiler output is cached with ccache between runs. It does not check your solutions in `tutorials/`; run `make check TUT=<name>` locally for that.
+* **GitHub Actions** (`sel4-smoke.yml`) runs a smoke test every night, and on pull requests that touch `scripts/sel4.sh`, `scripts/check_run.py`, the manifest, the sandbox image’s sources or the workflow itself. It can also be started by hand. It fetches the pinned sources, then builds the official `capabilities` solution and boots it in QEMU. Compiler output is cached with ccache between runs. It does not check your solutions in `tutorials/`; run `make check TUT=<name>` locally for that.
 * **Docker locally**: `make` targets wrap `docker run`.
 * **Dev container or Codespaces**: `.devcontainer/` uses the same image.
 
@@ -72,7 +72,7 @@ Other targets:
 * `make shell` opens a shell in the build container.
 * `make test` runs the quick checks listed under [Project framework](#project-framework), including that the Makefile and `sel4.sh` offer the same commands.
 
-`scripts/sel4.sh help` lists every command. Set `SEL4_PLAT=zynq7000` for 32-bit Arm instead of x86-64 (`pc99`).
+`scripts/sel4.sh help` lists every command. Set `SEL4_PLAT=zynq7000` for the tutorials on 32-bit Arm instead of x86-64 (`pc99`), or `SEL4_PLAT=bcm2711` for the sandbox on a Raspberry Pi 4 (AArch64).
 
 ## Layout
 
@@ -99,7 +99,8 @@ Other targets:
 | `docs/` | [Documentation hub](docs/README.md): getting started, concepts, running seL4, capabilities and external resources |
 | `docs-site/`, `mkdocs.yml` | GitHub Pages documentation site configuration, landing page, assets and MkDocs hook |
 | `scripts/build_docs.py` | Stages Markdown, rewrites relative links, validates anchors/nav and runs MkDocs |
-| `.github/workflows/` | seL4 smoke test, linting and framework tests, documentation site deployment, Dependabot auto-merge |
+| `.github/workflows/` | CI (`ci.yml`, which calls the linting, Isabelle, seL4, documentation and citation workflows), documentation site deployment, Dependabot auto-merge |
+| `scripts/ci_plan.py` | Decides which parts of CI a change needs |
 | `videos/` | Six short primer videos: narration, drawings and renderer |
 | `workspace/` | Downloaded sources and build output (git-ignored) |
 

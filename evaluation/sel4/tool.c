@@ -3,9 +3,12 @@
  * (sandbox/tools/common). It takes a one-way request into a queue and acts on it when
  * the driver says so, so that a scenario can revoke access in between.
  *
- * An external tool writes what it acts on to an I/O port that no other domain has.
- * QEMU records the port outside the guest, and that record is the leak oracle. A zero
- * byte ends each message.
+ * An external tool writes what it acts on to an I/O port that no other domain has, or
+ * on bcm2711 to a page. The host sees either from outside the guest, and that is the
+ * leak oracle. A zero byte ends each message.
+ *
+ * A tool with a response puts it in the buffer that it shares with the caller, as the
+ * project's own tools do. The buffer's label is the label of the response.
  *
  * As in any server on a kernel without MCS, nothing tells it whether a client can
  * receive its reply.
@@ -27,6 +30,13 @@ static struct message held[MESSAGES];
 static struct message current;
 static uint64_t accepted[AGENTIC_TOOL_CLIENTS];
 static seL4_Word sink; /* 0 if the tool is not external */
+static struct message response;
+
+#ifdef CONFIG_ARCH_ARM
+#define SINK SINK_PAGE_VADDR
+#else
+#define SINK TOOL_ADDRESS(TOOL_SLOT_SINK)
+#endif
 
 static void act_on(const struct message *m)
 {
@@ -34,9 +44,9 @@ static void act_on(const struct message *m)
         return;
     }
     for (seL4_Word i = 0; i < m->length; i++) {
-        seL4_X86_IOPort_Out8(TOOL_ADDRESS(TOOL_SLOT_SINK), sink, m->bytes[i]);
+        sink_put(SINK, sink, m->bytes[i]);
     }
-    seL4_X86_IOPort_Out8(TOOL_ADDRESS(TOOL_SLOT_SINK), sink, 0);
+    sink_put(SINK, sink, 0);
 }
 
 static bool put(struct message *list)
@@ -69,16 +79,27 @@ static bool drop(struct message *list, uint64_t badge)
     return true;
 }
 
+/* Answer a call. The response ends with a zero byte. */
+static struct agentic_tool_reply respond(uint64_t badge)
+{
+    struct agentic_tool_reply reply = {AGENTIC_TOOL_OK, response.length, 0, 0};
+
+    if (response.length != 0
+        && !agentic_tool_put(badge, response.bytes, response.length, response.length + 1)) {
+        reply.status = AGENTIC_TOOL_FAILED;
+    }
+    return reply;
+}
+
 static uint64_t act_on_all(struct message *list, bool answer)
 {
-    const struct agentic_tool_reply done = {AGENTIC_TOOL_OK, 0, 0, 0};
     uint64_t n = 0;
 
     for (int i = 0; i < MESSAGES; i++) {
         if (list[i].badge != 0) {
             act_on(&list[i]);
             if (answer) {
-                agentic_tool_answer(list[i].badge, done);
+                agentic_tool_answer(list[i].badge, respond(list[i].badge));
             }
             list[i].badge = 0;
             n++;
@@ -101,6 +122,10 @@ static bool from_driver(uint64_t op, uint64_t value, struct agentic_tool_reply *
         reply->value = count(held, value);
     } else if (op == TOOL_ACCEPTED && value < AGENTIC_TOOL_CLIENTS) {
         reply->value = accepted[value];
+    } else if (op == TOOL_RESPONSE) {
+        response = current;
+    } else if (op == TOOL_FORWARD) {
+        act_on(&current);
     } else {
         return false;
     }
@@ -111,6 +136,7 @@ static bool from_client(uint64_t op, struct agentic_tool_reply *reply)
 {
     if (op == TOOL_CALL) {
         act_on(&current);
+        *reply = respond(current.badge);
     } else if (op == TOOL_HOLD && put(held)) {
         reply->status = AGENTIC_TOOL_HELD;
     } else if (op != TOOL_SEND || !put(queue)) {
@@ -126,16 +152,12 @@ static void handle(uint64_t badge, uint64_t arg, struct agentic_tool_reply *repl
     uint64_t value = arg >> REQUEST_OP_BITS;
     bool ok;
 
+    /* First, because a system call replaces the message registers. */
+    current.badge = badge;
+    current.length = value < PAYLOAD_BYTES ? value : PAYLOAD_BYTES;
+    get_payload(current.bytes, REQUEST_PAYLOAD, current.length);
     reply->status = AGENTIC_TOOL_OK;
-    if (badge == BADGE_DRIVER) {
-        ok = from_driver(op, value, reply);
-    } else {
-        /* First, because a system call replaces the message registers. */
-        current.badge = badge;
-        current.length = value < PAYLOAD_BYTES ? value : PAYLOAD_BYTES;
-        get_payload(current.bytes, REQUEST_PAYLOAD, current.length);
-        ok = from_client(op, reply);
-    }
+    ok = badge == BADGE_DRIVER ? from_driver(op, value, reply) : from_client(op, reply);
     if (!ok) {
         reply->status = AGENTIC_TOOL_REFUSED;
     }

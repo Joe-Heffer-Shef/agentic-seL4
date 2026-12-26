@@ -3,8 +3,7 @@
  *
  * SKELETON. A scripted agent that does what the supervisor tells it, so that
  * `make sandbox-check` can see what it is able to do. The scenario backend has its
- * own (evaluation/sel4/domain.c). Whether the real loop is a small native program or a guest
- * system is not decided (#68).
+ * own (evaluation/sel4/domain.c), and the agent that a language model drives is in task.c.
  *
  * Commands and reports are separate one-way messages. Suspending a thread that
  * waits to receive is harmless; one that waits for a reply would call again.
@@ -37,6 +36,15 @@ static seL4_Word call(seL4_CPtr slot, seL4_Word arg, seL4_Word number, seL4_Word
     return error != 0 ? 0 : seL4_GetMR(3);
 }
 
+/* Call an endpoint and offer it the capability to itself. The kernel tells the
+ * server about a capability to the server's own endpoint even if the server has
+ * nowhere to put one, so the server's count shows whether the kernel let it through. */
+static void pass(seL4_CPtr slot)
+{
+    seL4_SetCap(0, slot);
+    seL4_Call(slot, seL4_MessageInfo_new(AGENTIC_TOOL_REQUEST, 0, 1, 0));
+}
+
 static void answer_request(void)
 {
     for (int i = 0; i < 4; i++) {
@@ -53,6 +61,13 @@ static seL4_Word serve(seL4_Word count)
         answer_request();
     }
     return count;
+}
+
+static seL4_Word serve_caps(void)
+{
+    seL4_MessageInfo_t info = seL4_Recv(SLOT_SERVE, NULL);
+    answer_request();
+    return seL4_MessageInfo_get_extraCaps(info);
 }
 
 /* Answer one message from the monitor. The kernel delivers it before requests that
@@ -107,6 +122,10 @@ int main(void)
             *(volatile seL4_Word *)address = value;
         } else if (command == CMD_COPY_CAP) {
             result = copy(address);
+        } else if (command == CMD_PASS_CAP) {
+            pass(address);
+        } else if (command == CMD_SERVE_CAPS) {
+            result = serve_caps();
         } else if (command == CMD_CALL) {
             result = call(address, value, extra, &status, &length, &label);
         } else if (command == CMD_SEND) {

@@ -1,61 +1,12 @@
 name: Lint
 
-# Pushes run only on main: branches with a pull request are covered by the
-# pull_request event.
+# Called by ci.yml.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/**"
-      - "sel4/tutorials-manifest.*"
-      - "Makefile"
-      - "project/**"
-      - "sandbox/**"
-      - "proofs/**"
-      - "hpc/**"
-      - "agentlog/**"
-      - "evaluation/**"
-      - "benchmarks/**"
-      - "experiments/**"
-      - "**/*.md"
-      - "docs/references.bib"
-      - "docs-site/**"
-      - "mkdocs.yml"
-      - ".markdownlint-cli2.yaml"
-      - ".devcontainer/**"
-      - ".claude/**"
-      - ".pre-commit-config.yaml"
-      - ".github/workflows/**"
-  pull_request:
-    paths:
-      - "scripts/**"
-      - "sel4/tutorials-manifest.*"
-      - "Makefile"
-      - "project/**"
-      - "sandbox/**"
-      - "proofs/**"
-      - "hpc/**"
-      - "agentlog/**"
-      - "evaluation/**"
-      - "benchmarks/**"
-      - "experiments/**"
-      - "**/*.md"
-      - "docs/references.bib"
-      - "docs-site/**"
-      - "mkdocs.yml"
-      - ".markdownlint-cli2.yaml"
-      - ".devcontainer/**"
-      - ".claude/**"
-      - ".pre-commit-config.yaml"
-      - ".github/workflows/**"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   shellcheck:
@@ -98,6 +49,21 @@ jobs:
       # that docs/project/progress.md is up to date.
       - name: Run scripts/test.sh
         run: scripts/test.sh
+
+  c:
+    name: C architecture, format and static analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # The same version as scripts/setup-env.sh.
+      - name: Install pre-commit
+        run: pip install pre-commit==4.7.0
+      - name: Check the C code
+        run: make lint-c
 
   manifest:
     name: Manifest and Makefile

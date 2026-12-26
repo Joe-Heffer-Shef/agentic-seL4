@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean check-citations references
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean check-citations references
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean references check-citations"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean references check-citations"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -57,10 +57,30 @@ sandbox-check:
 sandbox-scenarios:
 	@$(SEL4) sandbox-scenarios $(ARGS)
 
+# What each sandbox exposes to an agent (evaluation/baselines/README.md): the seL4
+# image in QEMU, and containers on this machine's Docker.
+sandbox-probes:
+	@$(SEL4) sandbox-probes $(ARGS)
+
+container-probes:
+	@python3 evaluation/boundary_probes.py container gvisor $(ARGS)
+
+# A language model drives the agent on seL4 (evaluation/README.md). A real one:
+# make sandbox-agent ARGS="--model <name on OpenRouter> --runs 5"
+sandbox-agent:
+	@$(SEL4) sandbox-agent $(ARGS)
+
 # Fast checks of the scripts, the reference model, the scenario suite and the
 # progress report; needs neither Docker nor seL4 sources.
 test:
 	@scripts/test.sh
+
+# Architecture, quality and format of the seL4 C code (sandbox/README.md). Needs GCC
+# and pre-commit, which brings its own clang-format and clang-tidy.
+lint-c:
+	@python3 scripts/check_c.py --compile
+	@pre-commit run --all-files clang-format
+	@pre-commit run --all-files clang-tidy
 
 # Agent-escape scenarios against the reference model (evaluation/).
 scenarios:

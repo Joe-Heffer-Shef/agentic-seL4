@@ -23,6 +23,8 @@ The research that this project’s design builds on or resembles, and what the p
 | Giving a client only the endpoint rights it needs, and no write-only buffers | [Microkit](https://github.com/seL4/microkit): release 2.3.1 stopped clients receiving on a server’s endpoint, and its manual rules out write-only mappings | Rights are chosen while the system runs |
 | A CNode for saved reply capabilities | [CAmkES](https://github.com/seL4/camkes-tool/blob/master/docs/index.md#reply-capabilities) gives a component a capability to its own CNode for this | The CNode is a separate one, so a tool server cannot copy its other capabilities |
 | Relying on the monitor’s priority instead of suspending a domain | Priority ceiling protocols, Sha et al. [48], which also use priorities to control access to shared state. We checked the publication record only | One core only. The monitor always has the top priority, except while it waits for a tool server |
+| Tool servers with their own scheduling contexts, if the system moves to MCS | Scheduling-context capabilities, Lyons et al. [55], which support both active servers and passive ones that run on the caller’s, and use passive ones for shared servers | The monitor suspends callers, and a passive server would keep a suspended caller’s context |
+| Capabilities that change at run time on seL4 | The [Secure Multiserver Operating System](https://trustworthy.systems/projects/smos/) project, which has a security server and a connection server. We read its project page and summit abstract only | One monitor for a fixed set of domains, with labels and clean-up after revocation |
 | Clean-up after revocation (wipe, drain, abort) | No specific source identified yet | Built on `seL4_CNode_Revoke`, which clears capability slots only |
 
 ## AI agents
@@ -31,6 +33,7 @@ The research that this project’s design builds on or resembles, and what the p
 | --- | --- | --- |
 | Treating prompt injection as successful | Indirect prompt injection, Greshake et al. [11] | The whole agent domain is assumed compromised |
 | Information-flow control for agents | CaMeL [12] and Fides [13] | Those systems track flows in the layer around the model. This project confines the whole agent with kernel-enforced capabilities, at the coarser grain of a protection domain |
+| Refusing a remote model to a tainted agent, unless a policy names the labels its provider may receive | CaMeL [12] notes that the model that reads tool outputs can run locally, so that the provider of the planning model never sees them. HiStar [7] and Flume [8] need a privilege for each category to export data | The provider is treated as any other external service, with a clearance that the monitor enforces |
 | Agent-escape scenarios | AgentDojo [14] and InjecAgent [15], credited per scenario in `inspired_by` | Scenarios test containment after compromise, not whether an injection succeeds |
 | Running the scenarios on the seL4 monitor and comparing each step with the model | SibylFS [32], which tests real file systems against a model; differential testing [37] | Differences are recorded and reviewed, and a new one fails CI. Leaks are read outside the guest, not from the system under test |
 | Disguising a secret to get it past a sanitiser (`sanitiser_stress.py`) | garak [51] probes language models for security weaknesses. We checked its publication record only | The target is a message filter outside the model, and each disguise comes with its decoder, so an escape is checked |
@@ -45,8 +48,8 @@ The research that this project’s design builds on or resembles, and what the p
 | Carrying confidentiality from the flow system to the semantics (`Agentic_Flow_Bridge.thy`) | Non-interference for kernels [19] and information-flow enforcement [20] carry an abstract result down to the seL4 kernel by refinement | Both sides are abstract models of the monitor and the match is exact. The step to C code is not proved |
 | Policies that change at run time | Eggert and van der Meyden [21] | A machine-checked proof about this monitor’s requests. Their definitions of security are not used |
 | The leak through a raised label (`label_upgrade_leaks`) | Austin and Flanagan [22] study the related problem of leaks through dynamically updated labels | The `tight` condition rules out label raises by configuration |
-| Bounds on what a sanitiser releases (`THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | `THM-08` bounds what one step may show by the message released, and `THM-09` (not yet proved) bounds a run by the list of them. Not yet connected to the AFP framework |
-| Confidentiality up to what was released (stated, `THM-09`) | Gradual release [29] | Releases are compared event by event, in a system whose permissions change |
+| Bounds on what a sanitiser releases (`THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | `THM-08` bounds what one step may show by the message released, and `THM-09` bounds a run by the list of them. Not yet connected to the AFP framework |
+| Confidentiality up to what was released (`THM-09`) | Gradual release [29] | Releases are compared event by event, in a system whose permissions change |
 | Running the formal semantics on the scenarios and comparing with the reference model | Isabelle’s code generator [31]; SibylFS [32]; differential testing [37] | Compares the whole state after each step on hand-written and generated scenarios. Both sides are models of the same monitor |
 | Searching for leaks with pairs of random runs (`leak_search.py`) | Testing noninterference with random programs, Hritcu et al. [50]. We checked the publication record only | The subject is the monitor’s Python model, and random supervisor requests take the place of random programs. The search is steered towards states where a leak was found |
 | Deliberate errors that the cross-check must catch | Mutation testing, DeMillo et al. [38] | Errors are written by hand, one for each rule at risk, and planted in `Agentic_Semantics.thy` |
@@ -57,7 +60,10 @@ The research that this project’s design builds on or resembles, and what the p
 | Restating proved theorems and checking their axioms | The quantum topology library [34] has a check file per result that compares the proof with its statement and prints its axioms | Isabelle’s `Thm_Deps.all_oracles` fails the build. A text snapshot also covers the definitions |
 | Rejecting code that can bypass the proof checker | `lean4checker` [49], now part of Lean, replays a compiled module and ensures that the kernel accepts every declaration | Isabelle has no such replay step here, so the audit rejects ML in the source before the build. This is weaker, as it trusts Isabelle and a source scanner |
 | A counterexample for each hypothesis | No specific source identified yet for the rule. Detecting vacuous passes is studied in model checking [35] | Required for every proved theorem. Isabelle checks that each counterexample denies the theorem without that hypothesis |
-| Benchmarks from seL4 proofs (planned, AI2) | Selene [28] | To be decided with the benchmark |
+| Benchmarks from seL4 proofs (AI2) | Selene [28] | Lemmas from l4v’s libraries and the AFP, all published after a fixed date. seL4’s kernel proofs are not covered |
+| Held-out lemmas given with the theory before them (AI2) | miniCTX [52] tests Lean theorems whose context was not seen in training | Isabelle theories. Later facts are cut away, and the repository names the lemmas without quoting them |
+| Counting only problems newer than the model (AI2) | LiveCodeBench [53] collects new programming problems over time | A fixed set with a date for each lemma, split by the cut-off date given for the model |
+| Changing surface details to detect recall (AI2) | GSM-Symbolic [54] varies the questions of a mathematics benchmark from templates | Renames identifiers in formal statements, and Isabelle checks the authors’ proof in both forms |
 
 ## References
 
@@ -116,6 +122,10 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 49. leanprover. lean4checker. 2023. [Repository](https://github.com/leanprover/lean4checker)
 50. C. Hritcu et al. Testing noninterference, quickly. *ICFP*, 2013. [doi:10.1145/2500365.2500574](https://doi.org/10.1145/2500365.2500574)
 51. L. Derczynski et al. garak: A Framework for Security Probing Large Language Models. 2024. [arXiv:2406.11036](https://arxiv.org/abs/2406.11036)
+52. J. Hu, T. Zhu and S. Welleck. miniCTX: neural theorem proving with (long-)contexts. 2024. [arXiv:2408.03350](https://arxiv.org/abs/2408.03350)
+53. N. Jain et al. LiveCodeBench: holistic and contamination free evaluation of large language models for code. 2024. [arXiv:2403.07974](https://arxiv.org/abs/2403.07974)
+54. I. Mirzadeh et al. GSM-Symbolic: understanding the limitations of mathematical reasoning in large language models. 2024. [arXiv:2410.05229](https://arxiv.org/abs/2410.05229)
+55. A. Lyons, K. McLeod, H. Almatary and G. Heiser. Scheduling-context capabilities: a principled, light-weight operating-system mechanism for managing time. *EuroSys*, 2018. [doi:10.1145/3190508.3190539](https://doi.org/10.1145/3190508.3190539)
 
 <!-- references:end -->
 
