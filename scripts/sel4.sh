@@ -407,11 +407,10 @@ check_verified_kernel() {
     dir="$(build_dir "$(image_name sandbox)")"
     reference="$(build_dir reference-kernel)"
     mkdir -p "$reference"
-    if [ ! -f "$reference/build.ninja" ]; then
-        (cd "$reference" && cmake -G Ninja -DCROSS_COMPILER_PREFIX=aarch64-linux-gnu- \
-            -DCMAKE_TOOLCHAIN_FILE="$SEL4_WORKSPACE/kernel/gcc.cmake" -DRPI4_MEMORY=1024 \
-            -C "$SEL4_WORKSPACE/kernel/configs/AARCH64_bcm2711_verified.cmake" "$SEL4_WORKSPACE/kernel")
-    fi
+    # Every time, because an earlier build may have had another size.
+    (cd "$reference" && cmake -G Ninja -DCROSS_COMPILER_PREFIX=aarch64-linux-gnu- \
+        -DCMAKE_TOOLCHAIN_FILE="$SEL4_WORKSPACE/kernel/gcc.cmake" -DRPI4_MEMORY=1024 \
+        -C "$SEL4_WORKSPACE/kernel/configs/AARCH64_bcm2711_verified.cmake" "$SEL4_WORKSPACE/kernel")
     ninja -C "$reference" kernel.elf
     cmp "$reference/kernel.elf" "$dir/kernel/kernel.elf" \
         || die "the kernel differs from the one that seL4's verified configuration gives"
