@@ -23,3 +23,4 @@ session Agentic_seL4_Refinement in proof = Agentic_seL4_C_Base +
   options [timeout = 1200]
   theories
     Agentic_C_Mint
+    Agentic_C_Setup
