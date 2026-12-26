@@ -4,8 +4,9 @@ Maps each staged documentation page back to its real source file on GitHub so
 the "Edit this page" button opens the authoritative file instead of a staged
 copy in ``.docs-build/src/``.
 
-Also puts video players into the primer videos page. GitHub does not show
-``<video>`` elements, so ``videos/README.md`` has a marker instead.
+Also puts video players into the primer videos page, and a preview of them on
+the home page. GitHub does not show ``<video>`` elements, so
+``videos/README.md`` has a marker instead.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from pathlib import Path
 VIDEO_DIR = Path(__file__).resolve().parent / "assets" / "videos"
 # What is between these comments is the link that readers on GitHub see instead.
 PLAYERS_MARKER = re.compile(r"<!-- players -->.*?<!-- /players -->", re.DOTALL)
+
+PREVIEWS_MARKER = re.compile(r"<!-- previews -->")
 
 REPO_EDIT_BASE = "https://github.com/Joe-Heffer/agentic-seL4/edit/main/"
 
@@ -43,17 +46,34 @@ def captions(vtt: str) -> list[str]:
     return [" ".join(cue.splitlines()[1:]) for cue in vtt.strip().split("\n\n")[1:]]
 
 
-def video_players(directory: Path = VIDEO_DIR) -> str:
-    """Return a player, with captions and a transcript, for each part."""
-    blocks = []
+def parts(directory: Path = VIDEO_DIR):
+    """Yield the file stem, number, title and transcript cues of each part."""
     for vtt in sorted(directory.glob("*.vtt")):
         number = vtt.stem.split("-")[0]
         # Each part opens with "Part one." and then its title.
         _, title, *rest = (html.escape(text) for text in captions(vtt.read_text(encoding="utf-8")))
-        title = title.rstrip(".")
-        name = f"../assets/videos/{vtt.stem}"
+        yield vtt.stem, number, title.rstrip("."), rest
+
+
+def video_previews(directory: Path = VIDEO_DIR) -> str:
+    """Return a still of each part, linking to its player, for the home page."""
+    blocks = [
+        f'<a class="agentic-preview" href="videos/#part-{number}">\n'
+        f'<img src="assets/videos/{stem}.jpg" alt="" loading="lazy">\n'
+        f"<span>Part {number}: {title}</span>\n"
+        f"</a>"
+        for stem, number, title, _ in parts(directory)
+    ]
+    return '<div class="agentic-previews">\n' + "\n".join(blocks) + "\n</div>"
+
+
+def video_players(directory: Path = VIDEO_DIR) -> str:
+    """Return a player, with captions and a transcript, for each part."""
+    blocks = []
+    for stem, number, title, rest in parts(directory):
+        name = f"../assets/videos/{stem}"
         blocks.append(
-            f'<figure class="agentic-primer">\n'
+            f'<figure class="agentic-primer" id="part-{number}">\n'
             f'<video controls playsinline preload="none" poster="{name}.jpg" aria-label="Part {number}: {title}">\n'
             f'<source src="{name}.mp4" type="video/mp4">\n'
             f'<track kind="captions" src="{name}.vtt" srclang="en-GB" label="English" default>\n'
@@ -66,7 +86,12 @@ def video_players(directory: Path = VIDEO_DIR) -> str:
 
 
 def on_page_markdown(markdown, page, config, files):  # noqa: ARG001
-    """Replace the marker in the primer videos page with the players."""
+    """Replace the video markers in the home page and primer videos page."""
+    if page.file.src_uri == "index.md":
+        markdown, found = PREVIEWS_MARKER.subn(lambda _: video_previews(), markdown)
+        if found != 1:
+            raise ValueError("docs-site/index.md needs one previews comment")
+        return markdown
     if page.file.src_uri != "videos/index.md":
         return markdown
     markdown, found = PLAYERS_MARKER.subn(lambda _: video_players(), markdown)
