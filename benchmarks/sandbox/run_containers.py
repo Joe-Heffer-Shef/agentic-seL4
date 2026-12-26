@@ -42,16 +42,27 @@ PORT = "8000"
 WARM_UP, RUNS = 100, 1000  # as BENCH_WARM_UP and BENCH_RUNS in sel4/bench.h
 
 
+def build_program(directory: Path) -> Path:
+    """Compile tool_call.c without any library that it would have to find."""
+    program = directory / "tool_call"
+    built = subprocess.run([os.environ.get("CC", "gcc"), "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-static",
+                            str(SOURCE), "-o", str(program)], capture_output=True, text=True, check=False)
+    if built.returncode != 0:
+        raise RunFailed(f"cannot build tool_call.c: {built.stderr.strip()[-500:]}")
+    return program
+
+
+def git_commit() -> str:
+    return subprocess.run(["git", "describe", "--always", "--dirty", "--abbrev=40", "--exclude=*"],
+                          cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
+
+
 @contextmanager
 def image() -> Iterator[str]:
     """An image that holds only the program, so nothing has to be downloaded."""
     tag = f"agentic-bench-{secrets.token_hex(4)}"
     with tempfile.TemporaryDirectory(prefix="agentic-bench-") as directory:
-        compiler = os.environ.get("CC", "gcc")
-        built = subprocess.run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-static",
-                                str(SOURCE), "-o", f"{directory}/tool_call"], capture_output=True, text=True, check=False)
-        if built.returncode != 0:
-            raise RunFailed(f"cannot build tool_call.c: {built.stderr.strip()[-500:]}")
+        build_program(Path(directory))
         (Path(directory) / "Dockerfile").write_text(
             'FROM scratch\nCOPY tool_call /tool_call\nENTRYPOINT ["/tool_call"]\n', encoding="utf-8")
         docker("build", "--quiet", "--tag", tag, directory)
@@ -108,8 +119,7 @@ def main() -> int:
     failed = False
     try:
         info = json.loads(docker("info", "-f", "{{json .}}"))
-        commit = subprocess.run(["git", "describe", "--always", "--dirty", "--abbrev=40", "--exclude=*"],
-                                cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
+        commit = git_commit()
         with image() as tag:
             for backend in args.backend:
                 runtime = RUNTIMES[backend]

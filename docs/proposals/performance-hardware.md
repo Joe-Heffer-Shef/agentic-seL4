@@ -99,7 +99,7 @@ Linux for the baselines goes on a second SD card or a USB disk. Network loading 
 1. Test both baselines on the board, as above.
 2. Port the sandbox image to AArch64. **Done in QEMU on 2026-12-26** ([how to run it](../running-sel4.md#on-aarch64)). On the board, check the pins of the two serial ports: the driver for the line out of the system leaves them as the firmware set them, and the kernel’s console may need the same ones.
 3. Check on the board that the timer takes the processor from a thread that never blocks, because the monitor’s [limit on waiting](../spec/sandbox.md#waiting-for-a-tool-server) depends on it. It does in QEMU, once QEMU’s interrupt controller is [set up as the board’s is](../running-sel4.md#on-aarch64).
-4. Add the `sel4-hw` target. The [programs](../../benchmarks/sandbox/README.md) for P1 and for P2’s tool call were written on 2026-12-26 and run in QEMU. They read the board’s output from a serial port. Loading the image and restarting the board are still to do, as are Firecracker and the end-to-end tasks.
+4. Add the `sel4-hw` target. The [programs](../../benchmarks/sandbox/README.md) for P1 and for P2’s tool call were written on 2026-12-26 and run in QEMU. They read the board’s output from a serial port. Loading the image and restarting the board are still to do, as are the end-to-end tasks.
 
 ## Not confirmed
 

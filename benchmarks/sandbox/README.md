@@ -7,7 +7,7 @@ How to measure revocation latency ([P1](../../docs/project/metrics.md#p1-revocat
 | `revoke` (P1) | seL4 | [`run_sel4.py`](run_sel4.py) | Runs in QEMU. Not run on a board |
 | `tool-call` (P2) | seL4 | [`run_sel4.py`](run_sel4.py) | As above |
 | `tool-call` (P2) | `container`, `gvisor` | [`run_containers.py`](run_containers.py) | Runs on x86-64. Not run on a Raspberry Pi |
-| `tool-call` (P2) | `microvm` | None | Needs a host with KVM, and Firecracker |
+| `tool-call` (P2) | `microvm` | [`run_microvm.py`](run_microvm.py) | Written. Not run yet |
 | `benign-task` (P2) | All | None | Needs an agent on each baseline, and the network on the board |
 
 **There are no results yet.** They need the [Raspberry Pi 4](../../docs/proposals/performance-hardware.md). QEMU does not model time, so a run there shows only that the programs work.
@@ -40,9 +40,34 @@ This builds two images and boots each in QEMU, which takes a few seconds once th
    done
    ```
 
-5. Run `python3 benchmarks/sandbox/results.py`, commit the files, and add a `[[measurement]]` for each headline figure.
+5. Run the [Firecracker test](#firecracker) on the same Linux, with the same text for `--hardware`.
+6. Run `python3 benchmarks/sandbox/results.py`, commit the files, and add a `[[measurement]]` for each headline figure.
 
 If the image prints nothing, the first serial port may need its pins set. The [hardware proposal](../../docs/proposals/performance-hardware.md#next-steps) lists that as untested.
+
+## Firecracker
+
+[`run_microvm.py`](run_microvm.py) needs Linux with `/dev/kvm` that you can open, user namespaces that do not need root, and a C compiler. It does not use root or change the host’s network.
+
+1. Download a [release of Firecracker](https://github.com/firecracker-microvm/firecracker/releases) for the machine’s processor, and check it against the SHA-256 file beside it.
+2. Download a guest kernel. Firecracker’s own tests use the ones in a public store, for `aarch64` and `x86_64`:
+
+   ```sh
+   curl -fLO https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20260325-b5ac3a6ee7bc-0/$(uname -m)/vmlinux-6.1.164
+   ```
+
+3. Run it on any core, and then on one:
+
+   ```sh
+   for core in "" "--core 0"; do
+       benchmarks/sandbox/run_microvm.py --firecracker FILE --kernel FILE $core \
+           --hardware "Raspberry Pi 4B 8 GB, 1.5 GHz fixed" --output benchmarks/results
+   done
+   ```
+
+The client and the tool have a microVM each, with one processor, 128 MiB, and nothing but the kernel and the program. Firecracker’s system call filter is on. Its jailer needs root and is not used. It confines the Firecracker process on the host, and a call does not go through it.
+
+A machine that is itself virtual, such as WSL or a cloud server, adds its own cost to each exit from a microVM. A run there is a dry run only.
 
 ## What is timed
 
@@ -58,7 +83,7 @@ A driver takes the supervisor’s place. It reads the cycle counter, asks the mo
 
 ### `tool-call`
 
-The client times a call to a tool that returns at once. With 4096 bytes, it first writes them to the shared buffer, and the tool reads them all. On the baselines, the same exchange uses one open TCP connection between two containers on a private network, with the [hardening](../../evaluation/baselines/README.md#configuration) of the boundary probes.
+The client times a call to a tool that returns at once. With 4096 bytes, it first writes them to the shared buffer, and the tool reads them all. On the baselines, the same exchange uses one open TCP connection between two containers on a private network, with the [hardening](../../evaluation/baselines/README.md#configuration) of the boundary probes, or between two microVMs on a bridge.
 
 Each benchmark has 100 runs to warm up, and then 1000 that count. Cases alternate where they can, so that a slow change affects all of them.
 
@@ -69,4 +94,4 @@ Each benchmark has 100 runs to warm up, and then 1000 that count. Cases alternat
 * **The state is reset between runs.** The monitor never reuses a badge or a slot number, and its loops run over every slot that a domain has had. Without a reset, each run would be slower than the one before. [`boot.c`](sel4/boot.c) answers one more request that forgets a client’s revoked grants. This adds one comparison to every request that is timed.
 * **Timer interrupts are left in.** seL4 has one every 2 ms, so some samples include one.
 * **The cycle counter is checked.** The kernel runs at EL2, where the counter stands still unless it is told otherwise, and a revocation would then look almost free. The image compares the counter with the timer in user mode and in the kernel, and `run_sel4.py` refuses the run if they differ by more than 2%.
-* **The two designs differ.** seL4 passes data in shared memory and the containers use TCP. This is how each would normally be built, so the comparison is of designs, and not of kernels alone.
+* **The two designs differ.** seL4 passes data in shared memory and the baselines use TCP. This is how each would normally be built, so the comparison is of designs, and not of kernels alone.

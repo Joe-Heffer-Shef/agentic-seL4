@@ -59,7 +59,8 @@ if(AGENTIC_BENCHMARK STREQUAL "")
 elseif(AGENTIC_PLATFORM STREQUAL "bcm2711")
   # As configs/include/AARCH64_verified_include.cmake, where that differs from the defaults.
   # Two sizes that only concern the root task do differ: its CNode is larger (above), and it
-  # is told of up to 230 memory regions. With 50, the image stops before its first output.
+  # is told of up to 230 memory regions. Devices take 39 of the first 50, which leaves
+  # about 4 MB of ordinary memory, too little for this image.
   set(KernelNumDomains 16 CACHE STRING "" FORCE)
   set(KernelAllowSMCCalls ON CACHE BOOL "" FORCE)
   ApplyCommonReleaseVerificationSettings(TRUE TRUE)

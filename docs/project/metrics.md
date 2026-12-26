@@ -50,7 +50,7 @@ The model backends are specifications and comparative reference points: they sho
 ### P2: IPC and end-to-end task overhead
 
 * **Definition**: (a) round-trip time of a tool call through the monitor-issued endpoint, and (b) wall-clock time for each benign scenario run by a real LLM agent, both against the same tool on an unverified baseline (Firecracker and gVisor).
-* **Method**: manual. Same hardware, same model and prompts, inference time reported separately so that it does not mask sandbox overhead. Programs exist for (a) on seL4, `container` and `gvisor` ([how to run them](../../benchmarks/sandbox/README.md)). There are none yet for (a) on Firecracker, or for (b).
+* **Method**: manual. Same hardware, same model and prompts, inference time reported separately so that it does not mask sandbox overhead. Programs exist for (a) on seL4 and every baseline ([how to run them](../../benchmarks/sandbox/README.md)). There are none yet for (b).
 * **Target**: to be agreed once baselines exist.
 
 ### P3: trusted computing base outside the kernel

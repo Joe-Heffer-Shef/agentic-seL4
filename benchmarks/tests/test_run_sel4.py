@@ -14,6 +14,7 @@ sys.path.insert(0, str(BENCHMARKS / "sandbox"))
 
 import results  # noqa: E402
 import run_containers  # noqa: E402
+import run_microvm  # noqa: E402
 import run_sel4  # noqa: E402
 
 SOURCES = BENCHMARKS / "sandbox" / "sel4"
@@ -99,6 +100,19 @@ class ResultTests(unittest.TestCase):
         self.assertEqual((run_containers.WARM_UP, run_containers.RUNS), (define("BENCH_WARM_UP"), define("BENCH_RUNS")))
         with self.assertRaises(run_sel4.RunFailed):
             run_containers.parse("0 1 2 3")
+
+    def test_the_microvm_client_is_found_among_other_output(self):
+        row = " ".join(["4096"] + ["7"] * run_containers.RUNS)
+        text = f"[    0.1] Kernel panic\r\n{row}\r\n{row} 7\nready\n"
+        self.assertEqual(run_microvm.sample_lines(text), [row])
+
+    def test_the_microvm_file_system_is_a_valid_archive(self):
+        data = run_microvm.archive(b"program")
+        size, name_length = int(data[54:62], 16), int(data[94:102], 16)
+        self.assertEqual((data[:6], size, data[110:110 + name_length]), (b"070701", 7, b"tool_call\0"))
+        self.assertEqual(data[120:127], b"program")
+        self.assertIn(b"TRAILER!!!", data)
+        self.assertEqual(len(data) % 4, 0)
 
     def test_a_debug_kernel_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
