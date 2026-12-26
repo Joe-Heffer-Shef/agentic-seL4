@@ -192,7 +192,7 @@ def build_automation_backend() -> ScriptedLLMBackend:
         place = AUTOMATION_TACTICS.index(strategy)
         if hints:
             text = hints[place % len(hints)]
-            text = text if re.match(r"(by|using|apply|proof|unfolding)\b", text) else f"by {text}"
+            text = using + (text if re.match(r"(by|using|apply|proof|unfolding)\b", text) else f"by {text}")
         else:
             text = f"{using}by {strategy}"
         return LLMResponse(text=text, model=AUTOMATION_MODEL)

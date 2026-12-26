@@ -28,7 +28,7 @@ _GOAL_ITEM_RE = re.compile(r"^ ?\d+\. ")
 _COUNTEREXAMPLE_RE = re.compile(
     r"\b(?:Nitpick|Quickcheck) found a (?:quasi genuine )?counterexample", re.IGNORECASE
 )
-_TRY_THIS_RE = re.compile(r"Try this: (.*)", re.DOTALL)
+_TRY_THIS_RE = re.compile(r"Try this:\s+(.*)", re.DOTALL)
 _TIMING_RE = re.compile(r"\s*\((?:> ?)?[\d.]+ m?s(?:, timed out)?\)\s*$")
 _THEOREM_MESSAGE_RE = re.compile(r"theorem\b")
 # YXML markup in messages that are not attached to a theory node.
@@ -148,9 +148,11 @@ def is_counterexample(text: str) -> bool:
 
 
 def parse_suggestion(text: str) -> str | None:
-    """Return the proof in a Sledgehammer ``Try this:`` message, without its timing."""
+    """Return the proof in a Sledgehammer ``Try this:`` message on one line, without its timing.
+
+    Isabelle starts a new line after ``Try this:`` when the proof is long."""
     m = _TRY_THIS_RE.search(text)
-    return _TIMING_RE.sub("", m.group(1)).strip() if m else None
+    return " ".join(_TIMING_RE.sub("", m.group(1)).split()) if m else None
 
 
 def tool_findings(messages: Iterable[IsabelleMessage]) -> ToolFindings:
