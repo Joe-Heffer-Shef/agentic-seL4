@@ -1,0 +1,55 @@
+name: Documentation site
+
+# Deploy to GitHub Pages on pushes to main (or manual dispatch from main).
+# Pull requests build the site through ci.yml.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "README.md"
+      - "docs/**"
+      - "docs-site/**"
+      - "mkdocs.yml"
+      - "scripts/build_docs.py"
+      - "sandbox/README.md"
+      - "evaluation/**/README.md"
+      - "tutorials/README.md"
+      - "proofs/**/README.md"
+      - "hpc/**/README.md"
+      - "agentlog/README.md"
+      - "benchmarks/README.md"
+      - "experiments/**/README.md"
+      - "videos/README.md"
+      - "scripts/fetch-videos.sh"
+      - ".github/workflows/docs.yml"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    name: Build
+    uses: ./.github/workflows/docs.yml
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

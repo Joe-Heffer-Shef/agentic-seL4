@@ -12,7 +12,7 @@ docker build -f proofs/docker/Dockerfile -t agentic-sel4-isabelle:2025-2 .
 
 Optional build arguments:
 
-* `WITH_AFP=1` (with `AFP_VERSION=2025-2`): downloads the Archive of Formal Proofs and pre-builds `Bounded_Deducibility_Security` (`THM-08`).
+* `WITH_AFP=1` (with `AFP_VERSION=2026-02-06`): downloads the Archive of Formal Proofs and pre-builds `Bounded_Deducibility_Security` (`THM-08`).
 * `WITH_L4V=1` (with `L4V_COMMIT=3f1683ca0e020a137c9c9ab3873eaecb0f8fa75f`): fetches the pinned post–September 2026 `l4v` sources into `/opt/agentic-sel4/l4v`.
 
 ## Run a multi-worker pool
@@ -27,6 +27,18 @@ docker compose -f proofs/docker/compose.yml up --build -d
 Workers expose ports `127.0.0.1:9991` and `127.0.0.1:9992` with read-only containers and pre-built heaps; candidate theory snippets are written on the host under `AGENTIC_SCRATCH_DIR` and mounted read-only at `/scratch`.
 
 If `ISABELLE_SERVER_PASSWORD` is left unset, Isabelle's own random UUID password is printed to each container's stdout (`docker logs`).
+
+## The held-out benchmark
+
+Its lemmas are checked in l4v’s `Lib` session. [`Dockerfile.lib`](Dockerfile.lib) adds that heap to the image above, from the downloaded sources:
+
+```sh
+scripts/fetch-proof-sources.sh holdout
+docker build -f proofs/docker/Dockerfile.lib -t agentic-sel4-isabelle:2025-2-lib \
+  --build-context l4v=workspace/proof-sources/l4v-<commit> proofs/docker
+```
+
+Start the workers from this image with the same options as in [`compose.yml`](compose.yml), and pass `--isabelle-session Lib --isabelle-session-dir /opt/agentic-sel4/l4v`.
 
 ## Connect from Python
 

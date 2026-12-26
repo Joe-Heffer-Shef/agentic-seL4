@@ -1,6 +1,6 @@
 # Literature
 
-Searches of the research literature behind the project: what was asked, what came back, and notes on individual papers.
+Searches of the research literature behind the project: what was asked, what came back, and notes on individual papers. [Related work](../related-work.md) covers the research the design builds on; a paper that belongs there also needs an entry in [`references.bib`](../references.bib).
 
 | Path | Contents |
 | --- | --- |
