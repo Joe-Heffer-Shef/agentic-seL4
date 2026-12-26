@@ -67,7 +67,7 @@ When a domain loses a buffer, `unmap` in `core.c` cuts it off from the buffer’
 
 * `clean_up'_refines_cleanup_one` proves the first part.
 * `leave_server'_refines` proves the second.
-* `clean_up'_refines` joins them for a request that takes rights from one capability, as `narrow` and `revoke` do. A request that takes rights from several, such as `taint` or a `grant` that evicts a client, needs the two parts separately, because the model runs `leave_servers` once at the end.
+* `clean_up'_refines` joins them for a request that takes rights from one capability, as `narrow` and `revoke` do. The `taint` operation cuts capabilities off one at a time, so its proof uses this theorem for each one and then [combines the results](#raising-a-taint). A `grant` that evicts a client takes the rights from all of the client’s capabilities to the buffer before it cleans up, so this theorem does not cover it.
 
 The C code cuts endpoints off in the order of a domain’s slots, and the model in the order of capability identifiers. `cut_set` describes the result without an order, and both sides are proved equal to it.
 
