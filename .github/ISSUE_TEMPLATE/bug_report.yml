@@ -1,0 +1,37 @@
+name: Bug report
+description: Something is broken, or behaves differently from the spec
+labels: [bug]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Secure sandbox (spec, model, monitor.h)
+        - Agent-escape evaluation
+        - Formal proving (theories, audit, prover)
+        - seL4 tutorials tooling
+        - Documentation
+        - CI, HPC or other
+    validations:
+      required: true
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: What happened, and what did you expect?
+      description: If the behaviour contradicts `docs/spec/`, link the relevant section.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Commands run and any output (for example `make test`). Remove secrets and personal data.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Commit SHA, operating system, Python version and, if relevant, Docker or Isabelle version.

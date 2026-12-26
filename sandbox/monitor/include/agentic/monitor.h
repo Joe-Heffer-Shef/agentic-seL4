@@ -11,8 +11,8 @@
  * agentic_model.OPERATIONS; scripts/test.sh checks this and compiles the
  * header with -Wall -Werror.
  *
- * Status: draft. sandbox/monitor/src implements GRANT and REVOKE for memory
- * buffers; every other label is answered with AGENTIC_BAD_REQUEST.
+ * Status: draft. src/core.c implements the policy; the kernel calls it needs
+ * are partly written (src/platform_sel4.c).
  */
 
 #ifndef AGENTIC_MONITOR_H
@@ -20,9 +20,14 @@
 
 #include <stdint.h>
 
-/* Request labels. */
+/* Request labels. A slot number is counted for its holder alone. A refused
+ * GRANT still takes a buffer from its last client, and a refused MINT still
+ * uses up its badge, so that other domains cannot tell that it was refused.
+ * GRANT with read, and MINT with call, taint the holder with the object's label
+ * before the reply. If the cut-off that follows fails, the status is
+ * CLEANUP_FAILED and the capability exists, with its slot in the reply. */
 typedef enum agentic_op {
-    AGENTIC_OP_GRANT = 1,      /* holder, object, rights    -> slot, address */
+    AGENTIC_OP_GRANT = 1,      /* holder, object, rights           -> slot  */
     AGENTIC_OP_MINT = 2,       /* holder, object, rights, badge    -> slot  */
     AGENTIC_OP_NARROW = 3,     /* holder, slot, rights                      */
     AGENTIC_OP_REVOKE = 4,     /* holder, slot                              */
@@ -39,23 +44,18 @@ typedef enum agentic_right {
     AGENTIC_RIGHT_GRANT = 1u << 3,
 } agentic_right_t;
 
-/* Reply status, returned in the first message register. Results follow it in
- * the order given beside each operation.
- *
- * A slot is a number the monitor chooses for a capability it has issued. It is
- * never reused, so a stale slot cannot name a later grant. The address is where
- * a granted buffer is mapped in the holder's address space. */
+/* Reply status, returned in the first message register. */
 typedef enum agentic_status {
     AGENTIC_OK = 0,
     AGENTIC_DENIED = 1,         /* policy refused the request               */
     AGENTIC_NO_SUCH_OBJECT = 2,
     AGENTIC_NO_SUCH_SLOT = 3,
     AGENTIC_BAD_RIGHTS = 4,     /* unknown bits, or narrow adding rights     */
-    AGENTIC_BADGE_IN_USE = 5,
+    AGENTIC_BADGE_IN_USE = 5,   /* requested before; badges are not reused  */
     AGENTIC_CLEANUP_FAILED = 6, /* revocation could not restore a clean state */
-    AGENTIC_NO_SUCH_HOLDER = 7,
-    AGENTIC_NO_RESOURCES = 8,   /* the monitor's tables are full              */
-    AGENTIC_BAD_REQUEST = 9,    /* operation not implemented, or arguments missing */
+    AGENTIC_KERNEL_ERROR = 7,   /* a kernel call failed; nothing was issued  */
+    AGENTIC_NO_SPACE = 8,       /* a table in the monitor is full            */
+    AGENTIC_BAD_REQUEST = 9,    /* unknown operation or malformed message    */
 } agentic_status_t;
 
 /* A label set: one bit per confidentiality category. Join is bitwise OR. */
