@@ -203,7 +203,7 @@ Strict non-interference forbids any flow from labelled data to external services
 
 ## Importing from the Archive of Formal Proofs
 
-No theory imports from the [Archive of Formal Proofs](https://www.isa-afp.org/) (AFP). The [audit](#keeping-ml-out-of-theories) rejects any import other than a project file, `Main` or `Complex_Main`, and any session built on one other than `HOL` or `Pure`.
+No audited theory imports from the [Archive of Formal Proofs](https://www.isa-afp.org/) (AFP). The [audit](#keeping-ml-out-of-theories) rejects any import other than a project file, `Main` or `Complex_Main`, and any session built on one other than `HOL` or `Pure`.
 
 AFP proofs are machine-checked, the entries are [refereed](https://www.isa-afp.org/about/), and they are maintained against the current Isabelle release. That supports their validity as proofs. It does not show that their definitions mean what this project needs, and the [submission guidelines](https://www.isa-afp.org/submission/) do not forbid axioms. The policy is therefore to allow named, pinned entries one at a time, and never the archive as a whole. An entry is allowed only when all of these hold:
 
@@ -222,6 +222,12 @@ The checks do not yet cope with an import:
 * The `WITH_AFP=1` option of [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile) downloads the whole archive without a checksum.
 
 Premise search downloads and reads AFP sources without running them, and this policy does not restrict it. [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) is the first candidate for import ([#125](https://github.com/Joe-Heffer/agentic-seL4/issues/125)). No proof depends on it.
+
+The unfinished [C refinement proofs](#refinement-microkit-and-upstream-l4v-c6-c7) import [AutoCorres2](https://isa-afp.org/entries/AutoCorres2.html), [Simpl](https://isa-afp.org/entries/Simpl.html) and [Word_Lib](https://isa-afp.org/entries/Word_Lib.html). **Nobody has approved these entries yet**, so `THM-11` cannot be marked `proved`. They are outside the audited session, and their archive is pinned by release and SHA-256. The review so far:
+
+* **Axioms**: AutoCorres2 has axioms about inline assembly, and `core.c` has none. Simpl declares one constant without defining it, `NoBody`, and assumes nothing about it.
+* **Oracles**: Isabelle’s `Thm_Deps.all_oracles` reports none for the proofs about the helper functions. AutoCorres2 can skip proofs in ML when `skip_umm_proofs` or `quick_and_dirty` is set, and the build sets neither.
+* **Not reviewed**: the ML in these entries, and the commands and proof methods that they define.
 
 ## End-to-end confidentiality (`THM-09`)
 
@@ -259,6 +265,8 @@ Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, t
 ## Refinement, Microkit and upstream l4v (C6, C7)
 
 * **Refinement (`THM-11`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. An implementation is compared with `Agentic_Semantics.thy` alone. The abstract monitor policy theorems (`THM-01` to `THM-10`, `THM-13` and `THM-14`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology. The seL4 system [does not let a domain copy a capability](sandbox.md#copies), which the model allows, so the exact match that `step_mon` asks for cannot hold for every agent program. It is to be restricted to programs that never copy or pass on a capability.
+  * [`proofs/refinement/`](../../proofs/refinement/README.md) has the start of the proof about the C code. AutoCorres2 turns `core.c` into definitions in Isabelle. A relation then connects the C state to the abstract state. The functions that only read the state, change a suspension count, clean up or issue a capability have proved specifications about the C state. Cut-off, taint and the operations themselves do not, and no operation is yet proved to match the abstract model.
+  * The relation holds only between requests, and only while no domain has failed. What the proof should say after a platform call fails is not settled.
 * **Microkit abstraction proofs (C6)**: if the sandbox moves from a dedicated capability monitor to an extended Microkit ([sandbox.md](sandbox.md#platform-c1)), Microkit’s SMT and Isabelle abstraction proofs must be updated to match the new dynamic capability operations.
 * **Upstream l4v alignment (C7)**: [Proofcraft](https://proofcraft.systems/) restructured upstream [`l4v`](https://github.com/seL4/l4v) in September 2026 (the “architecture split”). Proof development tracks upstream `l4v` lag explicitly under metric **V6**, anchored to the pinned [`seL4/verification-manifest`](https://github.com/seL4/verification-manifest) (`default.xml`, recorded 2026-12-20):
   * `isabelle`: `refs/tags/Isabelle2025-2` (`ts-2025-2`)
