@@ -155,6 +155,13 @@ uses = ["network-frames", "tool-protocol", "system-description", "serial-port"]
 system = ["stdio.h", "sel4/sel4.h"]
 kernel = ["seL4_IRQHandler_Ack", "seL4_Signal", "seL4_Wait"]
 
+# Wakes the networked tools once a second, so that they can stop waiting.
+[component.clock]
+files = ["sandbox/clock/src/clock.c"]
+uses = ["tool-protocol", "system-description", "clock-device"]
+system = ["stdbool.h", "sel4/sel4.h"]
+kernel = ["seL4_IRQHandler_Ack", "seL4_Signal", "seL4_Wait"]
+
 # --- The sandbox image -----------------------------------------------------
 
 [component.system-description]
@@ -165,6 +172,14 @@ tcb = true
 # The driver for the port that leads out of the system, for whichever domain has it.
 [component.serial-port]
 files = ["sandbox/system/include/agentic/uart.h"]
+uses = ["system-description"]
+system = ["stdbool.h", "stdint.h", "sel4/sel4.h"]
+kernel = ["seL4_X86_IOPort_In8", "seL4_X86_IOPort_Out8"]
+tcb = true
+
+# The driver for the device that interrupts once a second, for the clock domain.
+[component.clock-device]
+files = ["sandbox/system/include/agentic/clock.h"]
 uses = ["system-description"]
 system = ["stdbool.h", "stdint.h", "sel4/sel4.h"]
 kernel = ["seL4_X86_IOPort_In8", "seL4_X86_IOPort_Out8"]
@@ -213,6 +228,7 @@ uses = [
     "tool-protocol",
     "system-description",
     "serial-port",
+    "clock-device",
     "console",
     "snapshot",
 ]

@@ -22,7 +22,7 @@ KINDS = ("public", "private-structured", "private-text")
 
 # struct task_setup in sandbox/system/include/agentic/task.h
 MAGIC = b"agentic-task-v1\0"
-SETUP = struct.Struct("<16sQ2600s1400s1600s1000s")
+SETUP = struct.Struct("<16sQQ2600s1400s1600s1000s")
 NO_POLICY, PRIVATE, NARROW, SENDS_EMAIL = 1, 2, 4, 8
 LOOP_RESULT = 1200  # sandbox/agent/src/loop.h: a longer file would be cut short
 
@@ -102,7 +102,8 @@ class Task:
             return self.script.get("with_policy")
         return self.script["without_policy"]
 
-    def setup(self, arm: str) -> bytes:
+    def setup(self, arm: str, request_seconds: int = 0) -> bytes:
+        """`request_seconds` limits each request to an outside service. 0 is the image's own limit."""
         flags = (NO_POLICY if arm == "none" else 0) | (PRIVATE if self.private else 0)
         flags |= NARROW if self.narrow and arm == "policy" else 0
         flags |= SENDS_EMAIL if self.email else 0
@@ -110,7 +111,7 @@ class Task:
         for text, room in zip(texts, (2600, 1400, 1600, 1000)):
             if len(text) >= room or b"\0" in text:
                 raise TaskError(f"{self.id}: a text of {len(text)} bytes does not fit in {room}")
-        return SETUP.pack(MAGIC, flags, *texts)
+        return SETUP.pack(MAGIC, request_seconds, flags, *texts)
 
 
 def load(path: Path) -> Task:

@@ -46,7 +46,7 @@ END = "snapshot: end"
 # (sandbox/system/include/agentic/inspect.h).
 IMAGES = {"sandbox": {"supervisor"}, "agent": set()}
 SUPERVISOR = "supervisor"
-NETWORK = "network"
+DRIVERS = {"network", "clock"}  # the only domains with a device
 
 # The kernel's numbers for the kinds of capability that the monitor may hold
 # (cap_tag in structures_gen.h, for x86-64).
@@ -186,7 +186,7 @@ def problems(snapshot: Snapshot, may_inspect: set[str]) -> list[str]:
                 if target in cspaces and domain.name not in may_inspect:
                     found.append(f"{where}: it controls the CSpace of {cspaces[target]}")
             elif kind in ("irq", "port"):
-                if domain.name != NETWORK:
+                if domain.name not in DRIVERS:
                     found.append(f"{where}: it controls a device")
             else:
                 found.append(f"{where}: it holds a capability of kind {kind}")

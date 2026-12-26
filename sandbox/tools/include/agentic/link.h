@@ -44,9 +44,10 @@ enum agentic_link_service {
 typedef bool (*agentic_remote_accept_t)(const volatile uint8_t *data, uint64_t length);
 void agentic_remote_start(uint64_t badge, uint64_t length, agentic_remote_accept_t accept,
                           struct agentic_tool_reply *reply);
-/* The `drain`, `abort` and `wake` of such a tool. */
+/* The `drain`, `abort`, `wake` and `tick` of such a tool. */
 bool agentic_remote_drain(uint64_t badge);
 bool agentic_remote_abort(uint64_t badge);
 void agentic_remote_wake(void);
+void agentic_remote_tick(void);
 
 #endif /* AGENTIC_LINK_H */

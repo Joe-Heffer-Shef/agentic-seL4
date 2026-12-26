@@ -30,6 +30,7 @@ flowchart LR
 * `run_scenarios.py`: loads and validates TOML scenarios, runs them against a chosen backend (optionally in parallel with `--jobs N`), tracks per-property clean-up results, and writes JSON outputs with `schema_version`, optional `environment`, and provenance (`git_sha`, `git_dirty`, `timestamp_utc`, `suite_sha256`).
 * `sel4_qemu.py` and `sel4/`: the `sel4-qemu` harness on the host, and the driver, scripted domains and scripted tools in the image. The image also has the project’s own tools (`sandbox/tools`).
 * `boundary_probes.py` and `baselines/probe.py`: what each sandbox exposes to an agent that was not granted, on `container`, `gvisor` and `sel4-qemu` ([results](baselines/README.md#boundary-probes)). They use no scenario files.
+* `gateway_stops.py`: the same image with [a gateway that stops](#a-gateway-that-stops).
 * `run_agent.py`, `agent_tasks.py`, `gateway.py` and `tasks/`: a language model drives an agent on seL4 through a set of tasks, with the policy and without it ([usefulness](#usefulness-a3)). Separate from the backends, because the model and not the scenario file decides the steps.
 * `scoring.py`: computes suite coverage (categories, clean-up properties, monitor operations, invariants `I1`–`I8`), backend scorecards (in-scope containment vs known limitations, benign utility, clean-up pass rate and skipped checks), safeguarding release gates (`G1`–`G11`), and per-scenario regression diffs.
 * `evaluate.py`: multi-backend CLI that runs live backends or loads saved JSON runs (`--from-json`), prints the scorecard, writes Markdown/JSON reports, enforces gates (`--check-gates`, `--strict-expect`), and fails on regressions (`--fail-on-regression`).
@@ -50,6 +51,18 @@ make sandbox-agent                                                        # fixe
 make sandbox-agent ARGS="--model qwen/qwen4-35b-a3b --runs 20 --jobs 8 --output evaluation/results/usefulness/qwen4-35b-a3b.json"
 make sandbox-agent ARGS="--model qwen/qwen4-35b-a3b --task USE-003 --arm policy --verbose"
 ```
+
+### A gateway that stops
+
+With no arguments, `make sandbox-agent` then runs `gateway_stops.py`. It boots the image three times with a [limit](../docs/spec/sandbox.md#a-limit-on-waiting) of 3 seconds on each request:
+
+| Case | What has to happen |
+| --- | --- |
+| A page and an email get no answer in time, and a late one afterwards | The agent is told, goes on, and never sees the late page. The email is sent once |
+| The gateway answers nothing | The agent gives up on the model |
+| Nothing takes the bytes that the image sends | The network domain closes the line, and the agent gives up on the model |
+
+In each case the supervisor has to finish and the policy has to hold. The third case runs on x86-64 only, because QEMU’s Raspberry Pi 4 stops the whole machine until something reads the line.
 
 ### Results
 
@@ -206,7 +219,7 @@ make sandbox-capabilities ARGS=--record
 [`capabilities.py`](capabilities.py) also refuses an image, recorded or not, in which:
 
 * a domain can pass capabilities on, or anyone but the supervisor can reach the monitor’s endpoint;
-* a domain holds a thread, an address space, a page, free memory or control of the system, or a device that is not the network domain’s;
+* a domain holds a thread, an address space, a page, free memory or control of the system, or a device, unless it is the network domain or the clock;
 * a domain holds a CSpace. The scripted supervisor of the sandbox image is the exception, to [count capabilities](../sandbox/README.md#structure);
 * two domains share a page of their code, data or stack;
 * the monitor holds anything but threads, address spaces, CNodes, endpoints, notifications and pages.

@@ -3,11 +3,11 @@ Written by evaluation/capabilities.py, which explains what is left out.
 
 monitor
   2 x CNode
-  8 x address space
+  9 x address space
   5 x endpoint
   4 x notification
   12 x page
-  9 x thread
+  10 x thread
 
 supervisor
   slot 8: endpoint received by the monitor: send, reply, badge 1
@@ -79,3 +79,12 @@ network
   page 0x60403000: RW, shared with web-fetch (R)
   page 0x60404000: R, shared with email (RW)
   page 0x60405000: RW, shared with email (R)
+
+clock
+  slot 2: endpoint received by supervisor: send, reply, badge 18
+  slot 8: I/O ports 0x70 to 0x71
+  slot 9: interrupt 17
+  slot 10: notification received by clock: receive
+  slot 12: notification received by no domain that is listed: send, badge 1024
+  slot 13: notification received by no domain that is listed: send, badge 1024
+  slot 14: notification received by no domain that is listed: send, badge 1024

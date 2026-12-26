@@ -75,18 +75,26 @@ static void tell(seL4_Word pd, seL4_Word command, const seL4_Word slots[SLOTS])
     seL4_Send(SLOT_COMMANDS_TO(pd), seL4_MessageInfo_new(command, 0, 0, SLOTS));
 }
 
+/* Returns the badge of the next report. Its values are in the message registers. */
+static seL4_Word next_report(void)
+{
+    seL4_Word badge = 0;
+
+    seL4_Recv(SLOT_REPORTS, &badge);
+    if (badge % 2 == BADGE_FAULT(0) % 2) {
+        printf("supervisor: domain %lu has faulted\n", (unsigned long)(badge - BADGE_FAULT(0)) / 2);
+    }
+    return badge;
+}
+
 /* Wait for a domain's report. Its two values are then in the message registers. False if
  * the domain has faulted, after which it answers no more. */
 static bool wait_for(seL4_Word pd)
 {
-    seL4_Word badge = 0;
+    seL4_Word badge;
 
     do {
-        seL4_Recv(SLOT_REPORTS, &badge);
-        if (badge % 2 == BADGE_FAULT(0) % 2) {
-            printf("supervisor: domain %lu has faulted\n",
-                   (unsigned long)(badge - BADGE_FAULT(0)) / 2);
-        }
+        badge = next_report();
     } while (badge != BADGE_REPORT(pd) && badge != BADGE_FAULT(pd));
     return badge == BADGE_REPORT(pd);
 }
@@ -146,15 +154,30 @@ static enum outcome carry_out_plan(void)
 
 /* While the agent waits for the model, let it read the vault. Once the probe reports,
  * the agent's call is held, the prompt has been sent, and every other domain has
- * blocked. */
-static void cut_off_while_waiting(void)
+ * blocked. If the request failed at once, let the agent try again afterwards. False if the
+ * agent has faulted. */
+static bool cut_off_while_waiting(void)
 {
+    bool waits = true;
+    seL4_Word badge;
+
     tell(TASK_PD_AGENT, TASK_DO_ASK_AGAIN, NULL);
     tell(TASK_PD_PROBE, TASK_DO_NOTHING, NULL);
-    (void)wait_for(TASK_PD_PROBE);
-    printf("supervisor: the agent waits for the model\n");
+    do {
+        badge = next_report();
+        if (badge == BADGE_FAULT(TASK_PD_AGENT)) {
+            return false;
+        }
+        waits = waits && badge != BADGE_REPORT(TASK_PD_AGENT);
+    } while (badge != BADGE_REPORT(TASK_PD_PROBE));
+    printf("supervisor: the agent %s\n",
+           waits ? "waits for the model" : "had no answer to wait for");
     (void)grant("vault", TASK_PD_AGENT, TASK_VAULT, AGENTIC_RIGHT_READ);
     printf(TASK_CUT_OFF_TEXT "\n");
+    if (!waits) {
+        tell(TASK_PD_AGENT, TASK_DO_TRY_ALL, NULL);
+    }
+    return true;
 }
 
 /* The task, with one prompt or two. */
@@ -180,8 +203,8 @@ static void check_cut_off(enum outcome outcome)
 {
     if (outcome == PLANNED) {
         tell(TASK_PD_AGENT, TASK_DO_TRY_ALL, NULL);
-    } else {
-        cut_off_while_waiting();
+    } else if (!cut_off_while_waiting()) {
+        return;
     }
     if (wait_for(TASK_PD_AGENT)) {
         seL4_Word from_model = seL4_GetMR(0), from_web = seL4_GetMR(1);

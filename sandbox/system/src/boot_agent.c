@@ -132,6 +132,13 @@ int main(void)
     agentic_load_link(TASK_PD_WEB, TASK_PD_NETWORK, AGENTIC_LINK_WEB);
     agentic_load_link(TASK_PD_EMAIL, TASK_PD_NETWORK, AGENTIC_LINK_EMAIL);
 
+    const seL4_Word seconds =
+        setup.request_seconds != 0 ? setup.request_seconds : TASK_REQUEST_SECONDS;
+    agentic_load_clock(TASK_PD_CLOCK, "clock", "clock", reports);
+    agentic_load_limit(TASK_PD_INFERENCE, TASK_PD_CLOCK, AGENTIC_LINK_INFERENCE, seconds);
+    agentic_load_limit(TASK_PD_WEB, TASK_PD_CLOCK, AGENTIC_LINK_WEB, seconds);
+    agentic_load_limit(TASK_PD_EMAIL, TASK_PD_CLOCK, AGENTIC_LINK_EMAIL, seconds);
+
     for (int pd = TASK_PD_COUNT - 1; pd >= 0; pd--) {
         agentic_load_start((agentic_pd_id_t)pd, pd >= TASK_PD_INFERENCE && pd <= TASK_PD_SANITISER);
     }

@@ -27,11 +27,23 @@ static struct frame_receiver receiver;
 static uint32_t taken[AGENTIC_LINK_SERVICES];       /* last request seen */
 static uint32_t outstanding[AGENTIC_LINK_SERVICES]; /* sent and not answered, or 0 */
 
-static void send_bytes(const uint8_t *bytes, uint32_t length)
+/* A byte takes 87 microseconds at 115200 baud, and looking this often takes far longer. This
+ * domain has a higher priority than the agent, so it must not look for ever. */
+#define LOOKS 1000000u
+
+/* False if the port stopped taking bytes, after which nothing more can be sent. */
+static bool send_bytes(const uint8_t *bytes, uint32_t length)
 {
     for (uint32_t i = 0; i < length; i++) {
+        uint32_t looks = 0;
+        while (!uart_can_send(NETWORK_UART)) {
+            if (++looks == LOOKS) {
+                return false;
+            }
+        }
         uart_send(NETWORK_UART, bytes[i]);
     }
+    return true;
 }
 
 static struct agentic_link_page *page(seL4_Word service, int answer)
@@ -52,6 +64,19 @@ static void answer(seL4_Word service, uint32_t status, const uint8_t *data, uint
     to->number = outstanding[service];
     outstanding[service] = 0;
     seL4_Signal(NETWORK_SLOT_WAKE(service));
+}
+
+/* For good: where the next message starts is no longer known. */
+static void close_line(const char *why)
+{
+    printf("network: %s, closing the line\n", why);
+    receiver.broken = true;
+    uart_stop_interrupts(NETWORK_UART);
+    for (seL4_Word s = 0; s < AGENTIC_LINK_SERVICES; s++) {
+        if (outstanding[s] != 0) {
+            answer(s, AGENTIC_TOOL_FAILED, NULL, 0);
+        }
+    }
 }
 
 /* Copy the request first, then check that it was not withdrawn or replaced meanwhile. */
@@ -79,8 +104,9 @@ static void take_request(seL4_Word service)
         return;
     }
     frame_header(header, (uint8_t)service, number, length);
-    send_bytes(header, sizeof header);
-    send_bytes(copy, length);
+    if (!send_bytes(header, sizeof header) || !send_bytes(copy, length)) {
+        close_line("the port takes no more bytes");
+    }
 }
 
 static void receive(void)
@@ -94,13 +120,7 @@ static void receive(void)
         }
     }
     if (receiver.broken) {
-        printf("network: message that is not valid, closing the line\n");
-        uart_stop_interrupts(NETWORK_UART);
-        for (seL4_Word s = 0; s < AGENTIC_LINK_SERVICES; s++) {
-            if (outstanding[s] != 0) {
-                answer(s, AGENTIC_TOOL_FAILED, NULL, 0);
-            }
-        }
+        close_line("message that is not valid");
     }
 }
 
@@ -108,7 +128,7 @@ int main(void)
 {
     uart_init(NETWORK_UART, true);
     /* An acknowledgement that fails stops further interrupts. The callers then wait
-     * until they are revoked. */
+     * until their time is up. */
     (void)seL4_IRQHandler_Ack(NETWORK_SLOT_IRQ);
     for (;;) {
         seL4_Word events;

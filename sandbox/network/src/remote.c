@@ -1,6 +1,6 @@
 /*
  * The part that the networked tools share: pass a request over the link and hold the
- * call until the answer comes. The server itself never waits for the network, so it
+ * call until the answer comes, or until the time is up. The server itself never waits for the network, so it
  * can always do what the monitor asks.
  *
  * One request is outstanding at a time, for all clients together. A second client is
@@ -13,6 +13,7 @@
 
 static uint32_t number;  /* of the last request, never reused */
 static uint64_t waiting; /* the client whose call is held, or 0 */
+static uint64_t ticks;   /* since that call */
 static uint8_t staging[AGENTIC_LINK_DATA]; /* private, between a client and the link */
 
 void agentic_remote_start(uint64_t badge, uint64_t length, agentic_remote_accept_t accept,
@@ -41,6 +42,7 @@ void agentic_remote_start(uint64_t badge, uint64_t length, agentic_remote_accept
     }
     link.request->number = number;
     waiting = badge;
+    ticks = 0;
     link.notify();
     reply->status = AGENTIC_TOOL_HELD;
 }
@@ -65,6 +67,22 @@ void agentic_remote_wake(void)
         reply.status = AGENTIC_TOOL_OK;
         reply.length = length;
     }
+    waiting = 0;
+    agentic_tool_answer(badge, reply);
+}
+
+/* The first tick can come at once, so the limit is over when one more has come. The request
+ * is withdrawn, and a late answer is ignored like that to an aborted call. */
+void agentic_remote_tick(void)
+{
+    struct agentic_tool_link link = agentic_tool_link();
+    struct agentic_tool_reply reply = {AGENTIC_TOOL_NO_ANSWER, 0, 0, 0};
+    uint64_t badge = waiting;
+
+    if (waiting == 0 || link.seconds == 0 || ++ticks <= link.seconds) {
+        return;
+    }
+    link.request->number = 0;
     waiting = 0;
     agentic_tool_answer(badge, reply);
 }

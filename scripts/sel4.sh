@@ -453,6 +453,10 @@ cmd_sandbox_probes() {
 cmd_sandbox_agent() {
     build_image sandbox-agent -DAGENTIC_AGENT=ON
     python3 "$REPO_ROOT/evaluation/run_agent.py" "$@"
+    if [ $# -eq 0 ]; then
+        log "a gateway that stops"
+        python3 "$REPO_ROOT/evaluation/gateway_stops.py"
+    fi
 }
 
 cmd_sandbox_bench() {

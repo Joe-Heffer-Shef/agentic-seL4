@@ -79,4 +79,5 @@ This shows that a hosted model can drive the agent through the monitor. Harder t
 * A mail service behind the gateway. `email` and its link are built, but the gateway only keeps the messages in a list.
 * A policy format for the supervisor. The grants are fixed in `sandbox/supervisor/src/task.c`.
 * Ethernet, lwIP and TLS inside the system.
-* A time limit on a request. The gateway gives up on a model after a minute, but if the gateway itself stops, the agent waits until the supervisor revokes its access.
+
+A [time limit on a request](../spec/sandbox.md#a-limit-on-waiting) was also on this list, and is built.

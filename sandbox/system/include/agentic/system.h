@@ -80,6 +80,8 @@ enum {
 
 /* Where a domain that drives the serial port sees its registers, if they are in memory. */
 #define UART_VADDR 0x60500000ul
+/* The same for the clock domain and its timer. */
+#define CLOCK_VADDR 0x60600000ul
 
 /* CSpaces. No domain gets a capability to its own CNode, VSpace or thread. */
 #define CSPACE_BITS 8
@@ -101,6 +103,13 @@ enum {
 /* Badges on its notification. */
 #define NETWORK_EVENT_IRQ 1u
 #define NETWORK_EVENT_LINK(service) (2u << (service))
+
+/* The clock domain's CSpace, which is laid out like the network domain's. */
+/* The first three only on pc99: on bcm2711 the clock is in memory, and polled. */
+#define CLOCK_SLOT_PORTS NETWORK_SLOT_UART
+#define CLOCK_SLOT_IRQ NETWORK_SLOT_IRQ
+#define CLOCK_SLOT_EVENTS NETWORK_SLOT_EVENTS
+#define CLOCK_SLOT_TICK(service) NETWORK_SLOT_WAKE(service)
 
 /* A tool server's addresses have more bits, which select a slot in its reply
  * CNode. Slot 0 of the root answers to every address below 2^8, which includes
