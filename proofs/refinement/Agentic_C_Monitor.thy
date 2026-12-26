@@ -54,7 +54,8 @@ definition
       (\<lambda>s. clookup 0 (locals s))
       (\<lambda>(pd::32 word).
         L2_pre_post_read_write phantom_machine_state_' phantom_machine_state_'_update
-          True (\<lambda>ps. plat_outcome ps (plat_do_suspend pd ps)))
+          True (\<lambda>ps. plat_outcome ps (plat_do_suspend pd ps)
+                      {ps}))
       (\<lambda>upd. locals_update (cupdate 1 upd))"
 end
 declare_prototype agentic_plat_suspend_body_def by read_write_confined
@@ -67,7 +68,8 @@ definition
       (\<lambda>s. clookup 0 (locals s))
       (\<lambda>(pd::32 word).
         L2_pre_post_read_write phantom_machine_state_' phantom_machine_state_'_update
-          True (\<lambda>ps. plat_outcome ps (plat_do_resume pd ps)))
+          True (\<lambda>ps. plat_outcome ps (plat_do_resume pd ps)
+                      {ps}))
       (\<lambda>upd. locals_update (cupdate 1 upd))"
 end
 declare_prototype agentic_plat_resume_body_def by read_write_confined
@@ -81,7 +83,8 @@ definition
             clookup 3 (locals s), clookup 4 (locals s)))
       (\<lambda>(holder::32 word, slot::32 word, obj::32 word, rights::32 word, badge::32 word).
         L2_pre_post_read_write phantom_machine_state_' phantom_machine_state_'_update
-          True (\<lambda>ps. plat_outcome ps ps))
+          True (\<lambda>ps. plat_outcome ps (plat_do_install holder slot obj rights badge ps)
+                      {ps}))
       (\<lambda>upd. locals_update (cupdate 5 upd))"
 end
 declare_prototype agentic_plat_install_body_def by read_write_confined
@@ -94,7 +97,8 @@ definition
       (\<lambda>s. (clookup 0 (locals s), clookup 1 (locals s)))
       (\<lambda>(holder::32 word, slot::32 word).
         L2_pre_post_read_write phantom_machine_state_' phantom_machine_state_'_update
-          True (\<lambda>ps. plat_outcome ps ps))
+          True (\<lambda>ps. plat_outcome ps (plat_do_revoke holder slot ps)
+                      (plat_less_cap holder slot ps)))
       (\<lambda>upd. locals_update (cupdate 2 upd))"
 end
 declare_prototype agentic_plat_revoke_body_def by (read_write_confined?)
@@ -107,7 +111,8 @@ definition
       (\<lambda>s. (clookup 0 (locals s), clookup 1 (locals s), clookup 2 (locals s)))
       (\<lambda>(holder::32 word, slot::32 word, rights::32 word).
         L2_pre_post_read_write phantom_machine_state_' phantom_machine_state_'_update
-          True (\<lambda>ps. plat_outcome ps ps))
+          True (\<lambda>ps. plat_outcome ps (plat_do_set_rights holder slot rights ps)
+                      (plat_less_cap holder slot ps)))
       (\<lambda>upd. locals_update (cupdate 3 upd))"
 end
 declare_prototype agentic_plat_narrow_body_def by (read_write_confined?)
@@ -120,7 +125,8 @@ definition
       (\<lambda>s. (clookup 0 (locals s), clookup 1 (locals s), clookup 2 (locals s)))
       (\<lambda>(holder::32 word, slot::32 word, rights::32 word).
         L2_pre_post_read_write phantom_machine_state_' phantom_machine_state_'_update
-          True (\<lambda>ps. plat_outcome ps ps))
+          True (\<lambda>ps. plat_outcome ps (plat_do_set_rights holder slot rights ps)
+                      (plat_less_cap holder slot ps)))
       (\<lambda>upd. locals_update (cupdate 3 upd))"
 end
 declare_prototype agentic_plat_cut_off_body_def by read_write_confined
@@ -133,7 +139,8 @@ definition
       (\<lambda>s. (clookup 0 (locals s), clookup 1 (locals s), clookup 2 (locals s)))
       (\<lambda>(pd::32 word, obj::32 word, rights::32 word).
         L2_pre_post_read_write phantom_machine_state_' phantom_machine_state_'_update
-          True (\<lambda>ps. plat_outcome ps (plat_do_map pd obj rights ps)))
+          True (\<lambda>ps. plat_outcome ps (plat_do_map pd obj rights ps)
+                      (plat_less_access pd obj ps)))
       (\<lambda>upd. locals_update (cupdate 3 upd))"
 end
 declare_prototype agentic_plat_map_body_def by read_write_confined
@@ -146,7 +153,8 @@ definition
       (\<lambda>s. (clookup 0 (locals s), clookup 1 (locals s)))
       (\<lambda>(pd::32 word, obj::32 word).
         L2_pre_post_read_write phantom_machine_state_' phantom_machine_state_'_update
-          True (\<lambda>ps. plat_outcome ps (plat_do_unmap pd obj ps)))
+          True (\<lambda>ps. plat_outcome ps (plat_do_unmap pd obj ps)
+                      (plat_less_access pd obj ps)))
       (\<lambda>upd. locals_update (cupdate 2 upd))"
 end
 declare_prototype agentic_plat_unmap_body_def by read_write_confined
@@ -159,7 +167,8 @@ definition
       (\<lambda>s. clookup 0 (locals s))
       (\<lambda>(obj::32 word).
         L2_pre_post_read_write phantom_machine_state_' phantom_machine_state_'_update
-          True (\<lambda>ps. plat_outcome ps (plat_do_wipe obj ps)))
+          True (\<lambda>ps. plat_outcome ps (plat_do_wipe obj ps)
+                      {ps}))
       (\<lambda>upd. locals_update (cupdate 1 upd))"
 end
 declare_prototype agentic_plat_wipe_body_def by read_write_confined
@@ -173,7 +182,8 @@ definition
             clookup 3 (locals s)))
       (\<lambda>(ep::32 word, badge::32 word, drain::8 word, abort::8 word).
         L2_pre_post_read_write phantom_machine_state_' phantom_machine_state_'_update
-          True (\<lambda>ps. plat_outcome ps (plat_do_ask_server ep badge (drain \<noteq> 0) (abort \<noteq> 0) ps)))
+          True (\<lambda>ps. plat_outcome ps (plat_do_ask_server ep badge (drain \<noteq> 0) (abort \<noteq> 0) ps)
+                      (plat_part_answer ep badge (drain \<noteq> 0) (abort \<noteq> 0) ps)))
       (\<lambda>upd. locals_update (cupdate 4 upd))"
 end
 declare_prototype agentic_plat_ask_server_body_def by read_write_confined

@@ -19,7 +19,7 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Relation.thy` | The relation between the C state and the abstract state |
 | `Agentic_C_Frames.thy` | What a write to one field leaves unchanged |
 | `Agentic_C_Helpers.thy` | Specifications of the platform calls and of `core.c`’s helpers up to `issue` |
-| `Agentic_C_Cleanup.thy` | What `unmap`, `leave_server`, `clean_up` and the functions they call do to the C state when every platform call succeeds. The match with `cleanup_one` in the abstract model is not proved |
+| `Agentic_C_Cleanup.thy` | What `unmap`, `leave_server`, `clean_up` and the functions they call do to the C state when every platform call succeeds. The match with the abstract model is [not proved](#the-order-of-clean-up) |
 
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
 
@@ -36,6 +36,16 @@ Run this after every change to `core.c` or to the headers it includes. CI does n
 
 ## What a finished proof would say
 
-The proof assumes that each function in `platform.h` does what `Agentic_C_Plat.thy` says. Those functions make the kernel calls and talk to tool servers, so they need a separate argument based on the seL4 proofs. It also assumes the sizes of C types on AArch64 as `c-include/stdint.h` gives them, with `L4V_ARCH=ARM64`. AutoCorres2 assumes 32-bit ARM if that is not set, and a build for the wrong size stops at `target_is_64_bit`.
+The proof assumes that each function in `platform.h` does what `Agentic_C_Plat.thy` says. Those functions make the kernel calls and talk to tool servers, so they need a separate argument based on the seL4 proofs. The main assumptions are:
+
+* **Capabilities.** The theory records the object, rights and badge that the kernel holds for each slot, and the state relation requires them to match the monitor’s own table.
+* **Failure.** A failed call may leave less access than before, as `platform.h` allows, but never more.
+* **Waiting for a server.** While the monitor waits in `agentic_plat_ask_server`, the server only drops messages with the given badge. On seL4 it can also serve other clients in that time, which the theory leaves out.
+
+It also assumes the sizes of C types on AArch64 as `c-include/stdint.h` gives them, with `L4V_ARCH=ARM64`. AutoCorres2 assumes 32-bit ARM if that is not set, and a build for the wrong size stops at `target_is_64_bit`.
+
+## The order of clean-up
+
+When a domain loses a buffer, `unmap` in `core.c` cuts it off from the buffer’s server at once. The abstract model does this in `leave_servers`, after the whole request, and `cleanup_one` does not do it. So `clean_up` does not refine `cleanup_one` on its own if the domain holds an endpoint of that server. `c_unmap` is defined as the change to the mapping followed by `c_leave_server`, so that the first part can be compared with `cleanup_one` and the second with `leave_servers`.
 
 Work is tracked in issue #30 and its sub-issues.

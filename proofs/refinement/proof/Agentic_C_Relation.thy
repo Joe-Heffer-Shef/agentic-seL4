@@ -36,6 +36,36 @@ abbreviation get_c_cap ::
   "lifted_globals \<Rightarrow> agentic_monitor_C ptr \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> agentic_cap_C" where
   "get_c_cap s m pd sl \<equiv> heap_agentic_cap_C s (cap_ptr m pd sl)"
 
+text \<open>
+  The access that a domain's live grants to a buffer give it together, from its first \<open>n\<close> slots.
+\<close>
+
+primrec c_memory_rights_upto ::
+  "lifted_globals \<Rightarrow> agentic_monitor_C ptr \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> nat \<Rightarrow> 32 word" where
+  "c_memory_rights_upto s m pd ob 0 = 0"
+| "c_memory_rights_upto s m pd ob (Suc n) =
+    (let cc = get_c_cap s m pd (of_nat (Suc n)); acc = c_memory_rights_upto s m pd ob n in
+     if live_C cc \<noteq> 0 \<and> object_C cc = ob then acc OR (rights_C cc AND MASK_RW) else acc)"
+
+definition c_memory_rights ::
+  "lifted_globals \<Rightarrow> agentic_monitor_C ptr \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word" where
+  "c_memory_rights s m pd ob = c_memory_rights_upto s m pd ob (unat (slots_C (get_c_pd s m pd)))"
+
+text \<open>
+  What the kernel holds agrees with the monitor's own tables. A server's access to its buffer is
+  set up at boot and not through \<open>map\<close>, so it is left out.
+\<close>
+
+definition kernel_rel :: "agentic_monitor_C ptr \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "kernel_rel m s \<equiv> let ps = phantom_machine_state_'' s in
+    (\<forall>pd < pd_cnt s m. \<forall>sl. 1 \<le> sl \<and> sl \<le> slots_C (get_c_pd s m pd) \<longrightarrow>
+      (let cc = get_c_cap s m pd sl in
+       plat_caps ps pd sl =
+         (if live_C cc \<noteq> 0 then Some (object_C cc, rights_C cc, badge_C cc) else None))) \<and>
+    (\<forall>ob < obj_cnt s m. \<forall>pd < pd_cnt s m.
+      to_kind (kind_C (get_c_obj s m ob)) = Buffer \<and> pd \<noteq> server_C (get_c_obj s m ob) \<longrightarrow>
+        plat_access ps ob pd = c_memory_rights s m pd ob)"
+
 definition cap_matches ::
   "c_cfg \<Rightarrow> monitor_state \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> agentic_cap_C \<Rightarrow> cap \<Rightarrow> bool" where
   "cap_matches cfg st pd sl cc ac \<equiv>
@@ -63,6 +93,7 @@ definition slot_order :: "monitor_state \<Rightarrow> bool" where
 definition base_state_rel :: "c_cfg \<Rightarrow> agentic_monitor_C ptr \<Rightarrow> lifted_globals \<Rightarrow> monitor_state \<Rightarrow> bool" where
   "base_state_rel cfg m s st \<equiv>
     mon_valid s m \<and>
+    kernel_rel m s \<and>
     c_cfg_ok cfg \<and>
     base_inv st \<and>
     queue_has_write st \<and>
@@ -135,6 +166,9 @@ lemma base_state_rel_parts:
     and "dom (m_pds st) = insert monitor_pd (c_pd_name cfg ` {pd. pd < pd_cnt s m})"
     and "dom (m_objects st) = c_obj_name cfg ` {ob. ob < obj_cnt s m}"
   using assms unfolding base_state_rel_def by simp_all
+
+lemma base_state_rel_kernel: "base_state_rel cfg m s st \<Longrightarrow> kernel_rel m s"
+  unfolding base_state_rel_def by simp
 
 lemma base_state_rel_pdD:
   assumes "base_state_rel cfg m s st" "pd < pd_cnt s m"

@@ -122,11 +122,14 @@ cmd_skeleton() {
 }
 
 # AutoCorres2 writes generated files beside its sources, so the build uses a copy.
+# Its path must not change between runs: Isabelle rebuilds a session whose
+# directory has moved, even if a cache holds its heap.
 # shellcheck disable=SC2016 # expanded by the inner shell
 REFINEMENT_RUN='set -eu
-isabelle="$1" repo="$2" afp="$3"
-copy="$(mktemp -d)"
+isabelle="$1" repo="$2" afp="$3" copy="$4"
+rm -rf "$copy"
 trap "rm -rf \"$copy\"" EXIT
+mkdir -p "$copy"
 cp -r "$afp"/. "$copy"
 chmod -R u+w "$copy"
 for root in "$copy"/*/ROOT; do basename "$(dirname "$root")"; done >"$copy/ROOTS"
@@ -145,7 +148,7 @@ cmd_refinement() {
     if [ "${ISABELLE_NATIVE:-0}" = "1" ]; then
         command -v isabelle >/dev/null 2>&1 ||
             die "isabelle binary not found on PATH (unset ISABELLE_NATIVE to use Docker)"
-        L4V_ARCH=ARM64 bash -c "$REFINEMENT_RUN" _ isabelle "$ROOT" "$afp"
+        L4V_ARCH=ARM64 bash -c "$REFINEMENT_RUN" _ isabelle "$ROOT" "$afp" "$(dirname "$afp")/build"
     else
         command -v docker >/dev/null 2>&1 ||
             die "docker not found on PATH (install Docker or set ISABELLE_NATIVE=1)"
@@ -157,7 +160,7 @@ cmd_refinement() {
             docker_args+=(-v "$ISABELLE_CACHE_DIR:/home/isabelle/.isabelle")
         fi
         docker run "${docker_args[@]}" "$image" -c "$REFINEMENT_RUN" \
-            _ /home/isabelle/Isabelle/bin/isabelle /work /afp
+            _ /home/isabelle/Isabelle/bin/isabelle /work /afp /tmp/afp
     fi
 }
 

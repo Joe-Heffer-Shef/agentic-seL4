@@ -163,7 +163,8 @@ definition c_cut_endpoint ::
     (let cc = get_c_cap s m pd sl; kept = rights_C cc AND NOT MASK_WC in
      c_clean_up_endpoint (object_C cc) (badge_C cc) (rights_C cc AND MASK_WC) kept
        (heap_agentic_cap_C_update
-         (\<lambda>h. h(cap_ptr m pd sl := rights_C_update (\<lambda>_. kept) (h (cap_ptr m pd sl)))) s))"
+         (\<lambda>h. h(cap_ptr m pd sl := rights_C_update (\<lambda>_. kept) (h (cap_ptr m pd sl))))
+         (s\<lparr>phantom_machine_state_'' := plat_do_set_rights pd sl kept (phantom_machine_state_'' s)\<rparr>)))"
 
 text \<open>The first \<open>n\<close> slots, in the order in which the C loop visits them.\<close>
 
@@ -501,7 +502,10 @@ definition c_clear_mapping ::
         mapped_C_update (\<lambda>a. Arrays.update a (unat pd) 0) (h (obj_ptr m ob))))
       (s\<lparr>phantom_machine_state_'' := plat_do_unmap pd ob (phantom_machine_state_'' s)\<rparr>)"
 
-text \<open>A domain that loses a buffer is also cut off from the buffer's server.\<close>
+text \<open>
+  A domain that loses a buffer is also cut off from the buffer's server. The abstract model does
+  this in \<open>leave_servers\<close> and not in \<open>cleanup_one\<close>, so the two parts are kept apart here.
+\<close>
 
 definition c_unmap ::
   "agentic_monitor_C ptr \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals" where
@@ -587,19 +591,6 @@ lemma c_drop_mapping_frames [simp]:
   "plat_ok (phantom_machine_state_'' (c_drop_mapping m pd ob kept s)) = plat_ok (phantom_machine_state_'' s)"
   by (simp_all add: c_drop_mapping_def)
 
-text \<open>
-  What @{const memory_rights'} reports: valid rights, which are 0 exactly if the domain has no
-  live grant to the object that lets it read or write.
-\<close>
-
-definition kept_rights ::
-  "lifted_globals \<Rightarrow> agentic_monitor_C ptr \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> bool" where
-  "kept_rights s m pd ob kept \<longleftrightarrow> valid_rights_word kept \<and>
-    (kept \<noteq> 0 \<longleftrightarrow> (\<exists>sl. 1 \<le> sl \<and> sl \<le> slots_C (get_c_pd s m pd) \<and>
-      live_C (get_c_cap s m pd sl) \<noteq> 0 \<and>
-      object_C (get_c_cap s m pd sl) = ob \<and>
-      rights_C (get_c_cap s m pd sl) AND MASK_RW \<noteq> 0))"
-
 lemma phantom_simps:
   "mon_valid (s\<lparr>phantom_machine_state_'' := ps\<rparr>) m = mon_valid s m"
   "pd_cnt (s\<lparr>phantom_machine_state_'' := ps\<rparr>) m = pd_cnt s m"
@@ -615,18 +606,12 @@ lemma clean_up_buffer'_ok:
     and caps: "caps_in_bounds s m pd" and pc_b: "pd_cnt s m \<le> 16"
     and pok: "plat_ok (phantom_machine_state_'' s)"
   shows "clean_up_buffer' m pd ob \<bullet> s
-    \<lbrace> \<lambda>Res r s'. r = 1 \<and> (\<exists>kept. kept_rights s m pd ob kept \<and>
-        s' = c_clean_up_buffer m pd ob kept s) \<rbrace>"
+    \<lbrace> \<lambda>Res r s'. r = 1 \<and> s' = c_clean_up_buffer m pd ob (c_memory_rights s m pd ob) s \<rbrace>"
 proof -
-  let ?hit = "\<exists>sl. 1 \<le> sl \<and> sl \<le> slots_C (get_c_pd s m pd) \<and>
-      live_C (get_c_cap s m pd sl) \<noteq> 0 \<and> object_C (get_c_cap s m pd sl) = ob \<and>
-      rights_C (get_c_cap s m pd sl) AND MASK_RW \<noteq> 0"
-  define hit where "hit = ?hit"
-  have rights: "memory_rights' m pd ob \<bullet> s
-      \<lbrace> \<lambda>Res r s'. s' = s \<and> valid_rights_word r \<and> (r \<noteq> 0 \<longleftrightarrow> hit) \<rbrace>"
-    unfolding hit_def by (rule memory_rights'_spec[OF mv pd caps_in_boundsD(1)[OF caps]])
+  have rights: "memory_rights' m pd ob \<bullet> s \<lbrace> \<lambda>Res r s'. s' = s \<and> r = c_memory_rights s m pd ob \<rbrace>"
+    by (rule memory_rights'_spec[OF mv pd caps_in_boundsD(1)[OF caps]])
   show ?thesis
-    unfolding clean_up_buffer'_def kept_rights_def hit_def[symmetric] conj_assoc
+    unfolding clean_up_buffer'_def
     supply pds_C_heap_monitor_eq[OF pd, simp]
     apply runs_to_vcg
       apply (rule ob)
@@ -637,19 +622,15 @@ proof -
      apply simp
     subgoal premises p for r t kept
     proof -
-      have t: "t = s" and v: "valid_rights_word kept" and h: "(kept \<noteq> 0) = hit"
-        using p by simp_all
-      have goal: "\<exists>k. valid_rights_word k \<and> (k \<noteq> 0) = hit \<and> x = c_clean_up_buffer m q ob k s"
-        if "pd = q" "x = c_clean_up_buffer m q ob kept s" for q x
-        using that v h by blast
+      have t: "t = s" and k: "kept = c_memory_rights s m pd ob" using p by simp_all
       show ?thesis
-        unfolding t
+        unfolding t k[symmetric]
         supply has_client'_spec[runs_to_vcg] agentic_plat_wipe'_ok[runs_to_vcg]
         supply unmap'_ok[OF mv pd ob caps pok, runs_to_vcg] agentic_plat_map'_ok[OF pok, runs_to_vcg]
         apply runs_to_vcg
         apply ((rule pd ob mv pc_b pok mon_validD(1)[OF mv] mon_validD(4)[OF mv ob] |
           (simp only: c_unmap_frames phantom_simps, rule mv pc_b pok) |
-          (rule goal, (rule refl | assumption), simp only: c_clean_up_buffer_def c_drop_mapping_def Let_def c_unmap_frames
+          (simp only: c_clean_up_buffer_def c_drop_mapping_def Let_def c_unmap_frames
              phantom_simps heap_object_phantom, auto)))+
         done
     qed
@@ -665,7 +646,7 @@ lemma clean_up'_ok:
         (if to_kind (kind_C (get_c_obj s m ob)) \<notin> {Buffer, Store}
          then s' = c_clean_up_endpoint ob badge removed kept s
          else if to_kind (kind_C (get_c_obj s m ob)) = Buffer \<and> removed AND MASK_RW \<noteq> 0
-         then \<exists>k. kept_rights s m pd ob k \<and> s' = c_clean_up_buffer m pd ob k s
+         then s' = c_clean_up_buffer m pd ob (c_memory_rights s m pd ob) s
          else s' = s) \<rbrace>"
 proof -
   have buffer: "kind_C (get_c_obj s m ob) = AGENTIC_KIND_BUFFER \<longleftrightarrow>

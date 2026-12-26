@@ -93,25 +93,25 @@ lemma agentic_plat_resume'_ok:
 lemma agentic_plat_install'_ok:
   assumes "plat_ok (phantom_machine_state_'' s)"
   shows "agentic_plat_install' holder sl ob rs b \<bullet> s
-    \<lbrace> \<lambda>Res r s'. r = 1 \<and> s' = s \<rbrace>"
+    \<lbrace> \<lambda>Res r s'. r = 1 \<and> s' = s\<lparr>phantom_machine_state_'' := plat_do_install holder sl ob rs b (phantom_machine_state_'' s)\<rparr> \<rbrace>"
   using assms unfolding agentic_plat_install'_def by runs_to_vcg (auto simp: plat_outcome_def)
 
 lemma agentic_plat_revoke'_ok:
   assumes "plat_ok (phantom_machine_state_'' s)"
   shows "agentic_plat_revoke' holder sl \<bullet> s
-    \<lbrace> \<lambda>Res r s'. r = 1 \<and> s' = s \<rbrace>"
+    \<lbrace> \<lambda>Res r s'. r = 1 \<and> s' = s\<lparr>phantom_machine_state_'' := plat_do_revoke holder sl (phantom_machine_state_'' s)\<rparr> \<rbrace>"
   using assms unfolding agentic_plat_revoke'_def by runs_to_vcg (auto simp: plat_outcome_def)
 
 lemma agentic_plat_narrow'_ok:
   assumes "plat_ok (phantom_machine_state_'' s)"
   shows "agentic_plat_narrow' holder sl rs \<bullet> s
-    \<lbrace> \<lambda>Res r s'. r = 1 \<and> s' = s \<rbrace>"
+    \<lbrace> \<lambda>Res r s'. r = 1 \<and> s' = s\<lparr>phantom_machine_state_'' := plat_do_set_rights holder sl rs (phantom_machine_state_'' s)\<rparr> \<rbrace>"
   using assms unfolding agentic_plat_narrow'_def by runs_to_vcg (auto simp: plat_outcome_def)
 
 lemma agentic_plat_cut_off'_ok:
   assumes "plat_ok (phantom_machine_state_'' s)"
   shows "agentic_plat_cut_off' holder sl rs \<bullet> s
-    \<lbrace> \<lambda>Res r s'. r = 1 \<and> s' = s \<rbrace>"
+    \<lbrace> \<lambda>Res r s'. r = 1 \<and> s' = s\<lparr>phantom_machine_state_'' := plat_do_set_rights holder sl rs (phantom_machine_state_'' s)\<rparr> \<rbrace>"
   using assms unfolding agentic_plat_cut_off'_def by runs_to_vcg (auto simp: plat_outcome_def)
 
 lemma agentic_plat_map'_ok:
@@ -152,34 +152,43 @@ lemma agentic_plat_resume'_gen:
 
 lemma agentic_plat_install'_gen:
   "agentic_plat_install' holder sl ob rs b \<bullet> s
-    \<lbrace> \<lambda>Res r s'. (r = 1 \<or> r = 0) \<and> s' = s \<rbrace>"
+    \<lbrace> \<lambda>Res r s'. (r = 1 \<and> s' = s\<lparr>phantom_machine_state_'' := plat_do_install holder sl ob rs b (phantom_machine_state_'' s)\<rparr>) \<or>
+                 (r = 0 \<and> s' = s \<and> \<not> plat_ok (phantom_machine_state_'' s)) \<rbrace>"
   unfolding agentic_plat_install'_def by runs_to_vcg (auto simp: plat_outcome_def split: if_splits)
 
 lemma agentic_plat_revoke'_gen:
   "agentic_plat_revoke' holder sl \<bullet> s
-    \<lbrace> \<lambda>Res r s'. (r = 1 \<or> r = 0) \<and> s' = s \<rbrace>"
+    \<lbrace> \<lambda>Res r s'. (r = 1 \<and> s' = s\<lparr>phantom_machine_state_'' := plat_do_revoke holder sl (phantom_machine_state_'' s)\<rparr>) \<or>
+                 (r = 0 \<and> \<not> plat_ok (phantom_machine_state_'' s) \<and>
+                  (\<exists>ps' \<in> plat_less_cap holder sl (phantom_machine_state_'' s). s' = s\<lparr>phantom_machine_state_'' := ps'\<rparr>)) \<rbrace>"
   unfolding agentic_plat_revoke'_def by runs_to_vcg (auto simp: plat_outcome_def split: if_splits)
 
 lemma agentic_plat_narrow'_gen:
   "agentic_plat_narrow' holder sl rs \<bullet> s
-    \<lbrace> \<lambda>Res r s'. (r = 1 \<or> r = 0) \<and> s' = s \<rbrace>"
+    \<lbrace> \<lambda>Res r s'. (r = 1 \<and> s' = s\<lparr>phantom_machine_state_'' := plat_do_set_rights holder sl rs (phantom_machine_state_'' s)\<rparr>) \<or>
+                 (r = 0 \<and> \<not> plat_ok (phantom_machine_state_'' s) \<and>
+                  (\<exists>ps' \<in> plat_less_cap holder sl (phantom_machine_state_'' s). s' = s\<lparr>phantom_machine_state_'' := ps'\<rparr>)) \<rbrace>"
   unfolding agentic_plat_narrow'_def by runs_to_vcg (auto simp: plat_outcome_def split: if_splits)
 
 lemma agentic_plat_cut_off'_gen:
   "agentic_plat_cut_off' holder sl rs \<bullet> s
-    \<lbrace> \<lambda>Res r s'. (r = 1 \<or> r = 0) \<and> s' = s \<rbrace>"
+    \<lbrace> \<lambda>Res r s'. (r = 1 \<and> s' = s\<lparr>phantom_machine_state_'' := plat_do_set_rights holder sl rs (phantom_machine_state_'' s)\<rparr>) \<or>
+                 (r = 0 \<and> \<not> plat_ok (phantom_machine_state_'' s) \<and>
+                  (\<exists>ps' \<in> plat_less_cap holder sl (phantom_machine_state_'' s). s' = s\<lparr>phantom_machine_state_'' := ps'\<rparr>)) \<rbrace>"
   unfolding agentic_plat_cut_off'_def by runs_to_vcg (auto simp: plat_outcome_def split: if_splits)
 
 lemma agentic_plat_map'_gen:
   "agentic_plat_map' pd ob rs \<bullet> s
     \<lbrace> \<lambda>Res r s'. (r = 1 \<and> s' = s\<lparr>phantom_machine_state_'' := plat_do_map pd ob rs (phantom_machine_state_'' s)\<rparr>) \<or>
-                 (r = 0 \<and> s' = s \<and> \<not> plat_ok (phantom_machine_state_'' s)) \<rbrace>"
+                 (r = 0 \<and> \<not> plat_ok (phantom_machine_state_'' s) \<and>
+                  (\<exists>ps' \<in> plat_less_access pd ob (phantom_machine_state_'' s). s' = s\<lparr>phantom_machine_state_'' := ps'\<rparr>)) \<rbrace>"
   unfolding agentic_plat_map'_def by runs_to_vcg (auto simp: plat_outcome_def split: if_splits)
 
 lemma agentic_plat_unmap'_gen:
   "agentic_plat_unmap' pd ob \<bullet> s
     \<lbrace> \<lambda>Res r s'. (r = 1 \<and> s' = s\<lparr>phantom_machine_state_'' := plat_do_unmap pd ob (phantom_machine_state_'' s)\<rparr>) \<or>
-                 (r = 0 \<and> s' = s \<and> \<not> plat_ok (phantom_machine_state_'' s)) \<rbrace>"
+                 (r = 0 \<and> \<not> plat_ok (phantom_machine_state_'' s) \<and>
+                  (\<exists>ps' \<in> plat_less_access pd ob (phantom_machine_state_'' s). s' = s\<lparr>phantom_machine_state_'' := ps'\<rparr>)) \<rbrace>"
   unfolding agentic_plat_unmap'_def by runs_to_vcg (auto simp: plat_outcome_def split: if_splits)
 
 lemma agentic_plat_wipe'_gen:
@@ -191,7 +200,8 @@ lemma agentic_plat_wipe'_gen:
 lemma agentic_plat_ask_server'_gen:
   "agentic_plat_ask_server' ep b dr ab \<bullet> s
     \<lbrace> \<lambda>Res r s'. (r = 1 \<and> s' = s\<lparr>phantom_machine_state_'' := plat_do_ask_server ep b (dr \<noteq> 0) (ab \<noteq> 0) (phantom_machine_state_'' s)\<rparr>) \<or>
-                 (r = 0 \<and> s' = s \<and> \<not> plat_ok (phantom_machine_state_'' s)) \<rbrace>"
+                 (r = 0 \<and> \<not> plat_ok (phantom_machine_state_'' s) \<and>
+                  (\<exists>ps' \<in> plat_part_answer ep b (dr \<noteq> 0) (ab \<noteq> 0) (phantom_machine_state_'' s). s' = s\<lparr>phantom_machine_state_'' := ps'\<rparr>)) \<rbrace>"
   unfolding agentic_plat_ask_server'_def by runs_to_vcg (auto simp: plat_outcome_def split: if_splits)
 
 lemma plat_ok_updates [simp]:
@@ -201,7 +211,11 @@ lemma plat_ok_updates [simp]:
   "plat_ok (plat_do_unmap pd ob ps) = plat_ok ps"
   "plat_ok (plat_do_wipe ob ps) = plat_ok ps"
   "plat_ok (plat_do_ask_server ep b dr ab ps) = plat_ok ps"
+  "plat_ok (plat_do_install pd sl ob rs b ps) = plat_ok ps"
+  "plat_ok (plat_do_revoke pd sl ps) = plat_ok ps"
+  "plat_ok (plat_do_set_rights pd sl rs ps) = plat_ok ps"
   by (simp_all add: plat_do_suspend_def plat_do_resume_def plat_do_map_def
+      plat_do_install_def plat_do_revoke_def plat_do_set_rights_def plat_set_cap_def
       plat_do_unmap_def plat_do_wipe_def plat_do_ask_server_def)
 
 section \<open>Functions that read or change the monitor's state\<close>
@@ -307,34 +321,33 @@ proof -
     done
 qed
 
+lemma c_memory_rights_step:
+  fixes sl n :: "32 word"
+  assumes "1 \<le> sl" "sl \<le> n" "n \<le> 64"
+  shows "c_memory_rights_upto s m pd ob (unat (sl + 1) - Suc 0) =
+    (let cc = get_c_cap s m pd sl; acc = c_memory_rights_upto s m pd ob (unat sl - Suc 0) in
+     if live_C cc \<noteq> 0 \<and> object_C cc = ob then acc OR (rights_C cc AND MASK_RW) else acc)"
+proof -
+  have "sl \<le> 64" using assms(2,3) by (rule order_trans)
+  then have "unat (sl + 1) - Suc 0 = Suc (unat sl - Suc 0)"
+    using assms(1) unat_Suc_32[of sl] by (simp add: word_le_nat_alt)
+  moreover have "(of_nat (Suc (unat sl - Suc 0)) :: 32 word) = sl"
+    using assms(1) by (simp add: word_le_nat_alt)
+  ultimately show ?thesis by (simp only: c_memory_rights_upto.simps Let_def)
+qed
+
 lemma memory_rights'_spec:
   assumes mv: "mon_valid s m" and pd: "pd < 16"
     and sl_b: "slots_C (get_c_pd s m pd) \<le> 64"
-  shows "memory_rights' m pd ob \<bullet> s
-    \<lbrace> \<lambda>Res r s'. s' = s \<and>
-        valid_rights_word r \<and>
-        (r \<noteq> 0 \<longleftrightarrow>
-          (\<exists>sl. 1 \<le> sl \<and> sl \<le> slots_C (get_c_pd s m pd) \<and>
-            live_C (get_c_cap s m pd sl) \<noteq> 0 \<and>
-            object_C (get_c_cap s m pd sl) = ob \<and>
-            rights_C (get_c_cap s m pd sl) AND MASK_RW \<noteq> 0)) \<rbrace>"
+  shows "memory_rights' m pd ob \<bullet> s \<lbrace> \<lambda>Res r s'. s' = s \<and> r = c_memory_rights s m pd ob \<rbrace>"
 proof -
   let ?n = "slots_C (get_c_pd s m pd)"
-  let ?hit = "\<lambda>k. live_C (get_c_cap s m pd k) \<noteq> 0 \<and> object_C (get_c_cap s m pd k) = ob \<and>
-                  rights_C (get_c_cap s m pd k) AND MASK_RW \<noteq> 0"
-  let ?I = "\<lambda>(rs, sl) t. t = s \<and> 1 \<le> sl \<and> sl \<le> ?n + 1 \<and> rs AND NOT MASK_RW = 0 \<and>
-    (rs \<noteq> 0 \<longleftrightarrow> (\<exists>k. 1 \<le> k \<and> k < sl \<and> ?hit k))"
+  let ?r = "\<lambda>sl. c_memory_rights_upto s m pd ob (unat sl - Suc 0)"
+  let ?I = "\<lambda>(rs, sl) t. t = s \<and> 1 \<le> sl \<and> sl \<le> ?n + 1 \<and> rs = ?r sl"
   note n = pds_C_heap_monitor_eq[OF pd]
   note init = loop_start[OF sl_b]
-  have valid: "valid_rights_word w" if "w AND NOT MASK_RW = 0" for w
-  proof -
-    have "w AND NOT MASK_RIGHTS = (w AND NOT MASK_RW) AND NOT MASK_RIGHTS" by word_bitwise
-    then show ?thesis using that by (simp add: valid_rights_word_def)
-  qed
-  have or_nz: "a OR b = 0 \<longleftrightarrow> a = 0 \<and> b = 0" for a b :: "32 word"
-    by (rule word_or_zero)
-  have or_rw: "(a OR (b AND MASK_RW)) AND 0xFFFFFFFC = a AND 0xFFFFFFFC" for a b :: "32 word"
-    by word_bitwise
+  have done_eq: "unat sl - Suc 0 = unat ?n" if "\<not> sl \<le> ?n" "sl \<le> ?n + 1" for sl
+    using that unat_Suc_32[OF sl_b] by (simp add: word_le_nat_alt)
   show ?thesis
     unfolding memory_rights'_def
     apply runs_to_vcg
@@ -348,15 +361,12 @@ proof -
         apply (clarsimp simp: n)
         apply runs_to_vcg
         using mon_validD(3)[OF mv pd, of sl] loop_step[OF _ sl_b, of sl]
-        apply (auto simp: n mask_consts_eq or_nz or_rw)
+          c_memory_rights_step[OF _ _ sl_b, of sl s m pd ob]
+        apply (auto simp: n mask_consts_eq Let_def)
         done
       done
     subgoal for a t
-      apply (cases a)
-      subgoal for acc sl
-        using valid[of acc] loop_exit[OF _ _ sl_b, of sl]
-        by (auto simp: n)
-      done
+      by (cases a) (auto simp: n done_eq c_memory_rights_def)
     subgoal by (rule wf_measure)
     subgoal using init by (auto dest: order.strict_trans1)
     done
@@ -558,7 +568,9 @@ lemma issue'_ok:
         in status_C r = AGENTIC_OK \<and> value_C r = UCAST(32 \<rightarrow> 64) sl \<and>
            s' = heap_agentic_cap_C_update (\<lambda>h. h(cap_ptr m holder sl := cc))
                   (dedicated_heap_agentic_pd_C_update
-                     (upd_fun (pd_ptr m holder) (slots_C_update (\<lambda>_. sl))) s) \<rbrace>"
+                     (upd_fun (pd_ptr m holder) (slots_C_update (\<lambda>_. sl)))
+                     (s\<lparr>phantom_machine_state_'' :=
+                        plat_do_install holder sl ob rs badge (phantom_machine_state_'' s)\<rparr>)) \<rbrace>"
 proof -
   let ?sl = "slots_C (get_c_pd s m holder) + 1"
   have sl_b: "?sl < 65" using room by unat_arith
@@ -584,7 +596,9 @@ lemma issue'_fail_closed:
          in status_C r = AGENTIC_OK \<and> value_C r = UCAST(32 \<rightarrow> 64) sl \<and>
             s' = heap_agentic_cap_C_update (\<lambda>h. h(cap_ptr m holder sl := cc))
                    (dedicated_heap_agentic_pd_C_update
-                      (upd_fun (pd_ptr m holder) (slots_C_update (\<lambda>_. sl))) s)) \<rbrace>"
+                      (upd_fun (pd_ptr m holder) (slots_C_update (\<lambda>_. sl)))
+                      (s\<lparr>phantom_machine_state_'' :=
+                         plat_do_install holder sl ob rs badge (phantom_machine_state_'' s)\<rparr>))) \<rbrace>"
 proof -
   let ?sl = "slots_C (get_c_pd s m holder) + 1"
   have sl_b: "?sl < 65" using room by unat_arith

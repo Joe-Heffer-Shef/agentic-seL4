@@ -1,6 +1,6 @@
 (*
  * Cached base session combining AutoCorres2's abstraction of core.c with
- * Agentic_seL4.Agentic_Preservation so Agentic_C_Refinement rebuilds quickly.
+ * Agentic_seL4.Agentic_Preservation so Agentic_seL4_Refinement rebuilds quickly.
  *)
 
 theory Agentic_C_Base
