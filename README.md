@@ -1,6 +1,6 @@
 # Secure seL4 interaction with AI agents
 
-_ARIA Trust Everything, Everywhere: Safeguarded AI_
+_ARIA Trust Everything, Everywhere: Safeguarded AI._
 
 [![CI](https://github.com/Joe-Heffer-Shef/agentic-seL4/actions/workflows/ci.yml/badge.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/actions/workflows/ci.yml)
 
