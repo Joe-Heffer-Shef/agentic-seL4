@@ -265,6 +265,8 @@ Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, t
   * `l4v`: `3f1683ca0e020a137c9c9ab3873eaecb0f8fa75f` (2026-12-18, post–September 2026 architecture split)
   * `seL4`: `6afa59fbcddffdb7029ab5559c10a0cad5caaa74`
 
+  `make test` fails if the kernel pin in [`sel4/tutorials-manifest.xml`](../../sel4/tutorials-manifest.xml) or `hpc/stanage/env.sh` differs from this `seL4` commit, or the `l4v` pin in `proofs/docker/Dockerfile` differs from this `l4v` commit. Move these pins together, to a set taken from the verification manifest. The check reads only this repository: it does not run the `l4v` proofs or ask whether upstream has moved on.
+
 ## Axiom discipline and non-vacuity (C8, S7)
 
 Isabelle’s kernel rejects unsound proof steps, but it cannot detect a misleading specification, an unintended assumption, or a vacuous theorem (for example, an invariant implication whose premise is unsatisfiable). This risk grows sharply when proofs are generated or assisted by AI.
