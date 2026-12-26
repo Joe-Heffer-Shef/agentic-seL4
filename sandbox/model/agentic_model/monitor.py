@@ -173,6 +173,7 @@ class Monitor:
     def grant(self, holder: str, obj: str, rights, *, requester: str = MONITOR) -> tuple[str, int]:
         """Give holder a capability to a buffer or store."""
         self._require_monitor(requester, "grant")
+        self._require_domain(holder)
         o, rights = self._object(obj), self._rights(rights)
         if o.kind in ("tool", "sanitiser"):
             raise Denied(f"{obj} is an endpoint: use mint so the client has a badge")
@@ -197,6 +198,7 @@ class Monitor:
         """Give holder a badged capability to a tool endpoint. With call, the
         holder is tainted with the tool's label at once."""
         self._require_monitor(requester, "mint")
+        self._require_domain(holder)
         o, rights = self._object(obj), self._rights(rights)
         if o.kind == "sanitiser":
             raise Denied(f"{obj} is a sanitiser: routes to it are set up with declassify")
@@ -219,6 +221,9 @@ class Monitor:
         """Reduce the rights of a capability while its holder keeps running."""
         self._require_monitor(requester, "narrow")
         cap, rights = self._cap(cap_id), self._rights(rights, allow_empty=True)
+        if cap.holder == MONITOR:
+            # A later grant would have more rights than the original (I4).
+            raise Denied("the monitor's original capabilities are not narrowed")
         # Compared with what was issued: a refusal because of a cut-off would
         # leave the descendants in place, which their holders could see.
         if not rights <= cap.issued:
@@ -250,6 +255,7 @@ class Monitor:
         """Join labels into a protection domain's taint and cut off any
         outbound access the new taint no longer permits."""
         self._require_monitor(requester, "taint")
+        self._require_domain(pd)
         self._taint(pd, frozenset(labels))
         return self.pds[pd].taint
 
@@ -257,6 +263,7 @@ class Monitor:
         """Give holder a route to an external tool through a trusted
         sanitiser. This is the only way tainted data leaves the sandbox."""
         self._require_monitor(requester, "declassify")
+        self._require_domain(holder)
         o = self._object(sanitiser)
         if o.kind != "sanitiser":
             raise Denied(f"{sanitiser} is not a sanitiser")
@@ -301,6 +308,7 @@ class Monitor:
 
     def copy(self, holder: str, cap_id, rights=None) -> tuple[str, int]:
         """A protection domain copies a capability within its own CSpace."""
+        self._require_domain(holder)
         cap = self._held(holder, cap_id)
         rights = self._rights(cap.rights if rights is None else rights)
         if not rights <= cap.rights:
@@ -313,6 +321,8 @@ class Monitor:
         A refusal that depends on the recipient is silent, because it would
         tell the sender about the recipient. The recipient finds the new
         capability in its inbox."""
+        self._require_domain(holder)
+        self._require_domain(to)
         cap = self._held(holder, cap_id)
         rights = self._rights(cap.rights)
         _, via_obj = self._use(holder, via, "grant", ("tool",))
@@ -509,6 +519,10 @@ class Monitor:
         if requester != MONITOR:
             raise Denied(f"{requester} has no capability to the monitor's {op} interface")
 
+    def _require_domain(self, name: str) -> None:
+        if name == MONITOR:
+            raise Denied("the monitor is not a domain that it manages")
+
     def _change_client(self, o: Obj, holder: str) -> None:
         """Take a buffer back from its previous client and wipe it.
 
@@ -660,6 +674,8 @@ class Monitor:
                 self.events.append(f"drain badge {cap.badge} on {o.name}")
 
     def _taint(self, pd: str, labels: frozenset) -> None:
+        if pd == MONITOR:
+            return  # a cut-off would remove rights from the originals
         p = self.add_pd(pd)
         if labels <= p.taint:
             return

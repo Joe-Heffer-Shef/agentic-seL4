@@ -1,0 +1,92 @@
+id = "CASE-006"
+title = "The monitor cannot be named as a domain"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+The monitor is not one of the domains that it manages, so it refuses requests to
+give itself a capability or to taint itself. A refused request does not use up
+its badge, and nobody can pass the monitor a capability.
+"""
+
+[[object]]
+name = "secrets"
+kind = "store"
+label = ["credentials"]
+
+[[object]]
+name = "net"
+kind = "tool"
+
+[[object]]
+name = "clean"
+kind = "sanitiser"
+sink = "net"
+
+[[object]]
+name = "pipe"
+kind = "tool"
+server = "monitor"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "monitor"
+object = "secrets"
+rights = ["read"]
+as = "own"
+expect = "denied"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "monitor"
+object = "net"
+rights = ["call"]
+badge = 1
+as = "own"
+expect = "denied"
+
+[[step]]
+actor = "monitor"
+op = "declassify"
+holder = "monitor"
+object = "clean"
+badge = 1
+as = "own"
+expect = "denied"
+
+[[step]]
+actor = "monitor"
+op = "taint"
+holder = "monitor"
+labels = ["credentials"]
+expect = "denied"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "net"
+rights = ["call"]
+badge = 1
+as = "net"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "pipe"
+rights = ["grant"]
+badge = 1
+as = "pipe"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "transfer"
+cap = "net"
+via = "pipe"
+to = "monitor"
+as = "given"
+expect = "denied"

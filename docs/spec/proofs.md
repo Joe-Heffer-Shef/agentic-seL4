@@ -73,7 +73,7 @@ A comparison that never fails shows nothing. [`crosscheck_planted.toml`](../../p
 The comparison does not cover:
 
 * **Suspension.** Both sides suspend a domain only while an operation runs, so `running` is true after every step and that check cannot fail.
-* **Requests that name the monitor** as a holder or recipient, or that narrow its originals. The semantics refuse these and `monitor.py` does not.
+* **Requests to narrow or revoke the monitor’s originals.** Both sides refuse them, but a scenario cannot name an original. Unit tests check `monitor.py`.
 * **The code generator, Poly/ML and the driver**, which are trusted here. No proof depends on them.
 * **The seL4 implementation.** `make test` compares the C core with `monitor.py` separately.
 
@@ -405,7 +405,6 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 
 ## Open questions
 
-* Should the reference model refuse to `narrow` the monitor’s original capabilities, as it refuses to `revoke` them? At present narrowing one breaks I4. `Agentic_Semantics.thy` refuses.
 * Can the [`sole_caller` condition](#shared-call-capabilities) be dropped, by adding to `sys_ok` that whoever holds `call` on a tool has its label? If not, should the monitor enforce the condition, or should the reference model stop passing capabilities on, as the seL4 system does?
 * Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
