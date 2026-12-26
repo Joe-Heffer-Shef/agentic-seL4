@@ -16,10 +16,12 @@ The theories in `proof/` build on each other in this order:
 | --- | --- |
 | `Agentic_C_Pointers.thy` | Where each domain, object and capability sits inside the monitor |
 | `Agentic_C_Encoding.thy` | How C words stand for rights, labels and kinds |
-| `Agentic_C_Relation.thy` | The relation between the C state and the abstract state |
+| `Agentic_C_Cut_Sets.thy` | Facts about the abstract state alone: what the loss of rights leads to when no two capabilities share a badge |
+| `Agentic_C_Relation.thy` | The relations between the C state and the abstract state, [between operations and partway through one](#the-two-relations) |
 | `Agentic_C_Frames.thy` | What a write to one field leaves unchanged |
 | `Agentic_C_Helpers.thy` | Specifications of the platform calls and of `core.c`’s helpers up to `issue` |
-| `Agentic_C_Cleanup.thy` | What `unmap`, `leave_server`, `clean_up` and the functions they call do to the C state when every platform call succeeds. The match with the abstract model is [not proved](#the-order-of-clean-up) |
+| `Agentic_C_Cleanup.thy` | What `unmap`, `leave_server`, `clean_up` and the functions they call do to the C state when every platform call succeeds |
+| `Agentic_C_Cleanup_Refines.thy` | `clean_up` matches `cleanup_one` followed by `leave_servers`, when every platform call succeeds |
 
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
 
@@ -44,8 +46,27 @@ The proof assumes that each function in `platform.h` does what `Agentic_C_Plat.t
 
 It also assumes the sizes of C types on AArch64 as `c-include/stdint.h` gives them, with `L4V_ARCH=ARM64`. AutoCorres2 assumes 32-bit ARM if that is not set, and a build for the wrong size stops at `target_is_64_bit`.
 
+## The two relations
+
+`base_state_rel` holds between operations. `op_state_rel cfg m D P` also holds partway through one:
+
+* the domains in `D` may be suspended
+* the pairs of a domain and a buffer in `P` may have a mapping that still gives more access than the domain’s grants do.
+
+It leaves out the invariants that hold only once clean-up has finished. `base_state_rel` is `op_state_rel` with both sets empty, together with those invariants (`base_state_relI`).
+
+Both relations assume that a badge belongs to one capability (`badge_owner`), because no domain can copy a capability on seL4. `badge_owner_flat` derives this from the monitor’s invariants. Both also require every domain in a buffer’s `o_mapped` to be one that the C monitor knows. Without that, the model could keep a buffer’s contents where the C code wipes them.
+
+No proof shows yet that some state satisfies either relation. Until one does, nothing rules out that the theorems hold only because no state meets their assumptions.
+
 ## The order of clean-up
 
 When a domain loses a buffer, `unmap` in `core.c` cuts it off from the buffer’s server at once. The abstract model does this in `leave_servers`, after the whole request, and `cleanup_one` does not do it. So `clean_up` does not refine `cleanup_one` on its own if the domain holds an endpoint of that server. `c_unmap` is defined as the change to the mapping followed by `c_leave_server`, so that the first part can be compared with `cleanup_one` and the second with `leave_servers`.
+
+* `clean_up'_refines_cleanup_one` proves the first part.
+* `leave_server'_refines` proves the second.
+* `clean_up'_refines` joins them for a request that takes rights from one capability, as `narrow` and `revoke` do. A request that takes rights from several, such as `taint` or a `grant` that evicts a client, needs the two parts separately, because the model runs `leave_servers` once at the end.
+
+The C code cuts endpoints off in the order of a domain’s slots, and the model in the order of capability identifiers. `cut_set` describes the result without an order, and both sides are proved equal to it.
 
 Work is tracked in issue #30 and its sub-issues.

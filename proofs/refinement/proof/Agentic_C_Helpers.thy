@@ -27,14 +27,15 @@ proof -
   have mv: "mon_valid s m" and oc: "obj_cnt s m \<le> 32" and cok: "c_cfg_ok cfg"
     using base_state_rel_parts[OF assms(1)] by simp_all
   have ob32: "ob < 32" using assms(2) oc by simp
+  from base_state_rel_objD[OF assms(1,2)]
+  obtain ao' where ao': "m_objects st (c_obj_name cfg ob) = Some ao'"
+    and rel: "obj_rel cfg (phantom_machine_state_'' s) (pd_cnt s m) ob (get_c_obj s m ob) ao'" by blast
   have vk: "valid_kind_word (kind_C (get_c_obj s m ob))"
     and san: "to_kind (kind_C (get_c_obj s m ob)) = Sanitiser \<longrightarrow> clearance_C (get_c_obj s m ob) = -1"
-    using base_state_rel_objD[OF assms(1,2)] by simp_all
-  obtain ao' where ao': "m_objects st (c_obj_name cfg ob) = Some ao'"
     and kind: "o_kind ao' = to_kind (kind_C (get_c_obj s m ob))"
     and lbl: "o_label ao' = bits_to_label (c_lbl_name cfg) (label_C (get_c_obj s m ob))"
     and clr: "o_clearance ao' = to_clearance (c_lbl_name cfg) (to_kind (kind_C (get_c_obj s m ob))) (clearance_C (get_c_obj s m ob))"
-    using base_state_rel_objD(5)[OF assms(1,2)] by blast
+    using rel unfolding obj_rel_def by simp_all
   have [simp]: "ao' = ao" using ao' assms(3) by simp
   have inj: "inj_on (c_lbl_name cfg) {..<64}" using cok unfolding c_cfg_ok_def by simp
   show ?thesis
