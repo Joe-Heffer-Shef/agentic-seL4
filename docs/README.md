@@ -47,6 +47,7 @@ For the research literature behind the design, see [Related work](related-work.m
 | Red-team the sandbox, or see what no test covers yet | [Red-teaming proposal](proposals/red-teaming.md) |
 | Run an agent that a language model drives, or see why it is built this way | [The agent image](../sandbox/README.md#the-agent-image) and [Hosting an LLM agent](proposals/agent-hosting.md) |
 | Measure the prover on lemmas its model has not seen | [Held-out benchmark protocol](proposals/holdout-protocol.md) |
+| Choose or set up hardware for performance figures | [Performance hardware proposal](proposals/performance-hardware.md) |
 | Write a new agent-escape scenario | [Agent-escape evaluation](../evaluation/README.md#scenario-format) |
 | Inspect or change the monitor’s C interface | [`sandbox/monitor/include/agentic/monitor.h`](../sandbox/monitor/include/agentic/monitor.h) and [Sandbox specification](spec/sandbox.md) |
 | Check a single Isabelle snippet or search `l4v`/AFP facts | [Formal proving work](../proofs/README.md#checking-one-snippet) and [Searching for facts](../proofs/README.md#searching-for-facts) |
