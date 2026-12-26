@@ -112,6 +112,44 @@ class Narrow(unittest.TestCase):
             m.write("agent", copy, "x")
 
 
+class RequestsAboutTheMonitor(unittest.TestCase):
+    """The monitor manages domains, and is not one of them."""
+
+    def test_originals_cannot_be_narrowed(self):
+        m = system()
+        with self.assertRaises(Denied):
+            m.narrow(m.originals["notes"], {"read"})
+        m.grant("agent", "notes", {"read", "write"})
+        m.assert_invariants()
+
+    def test_monitor_cannot_be_named_as_a_domain(self):
+        m = system()
+        m.add_object(Obj("pipe", "tool", server="monitor"))
+        notes = m.grant("agent", "notes", {"read"})
+        pipe = m.mint("agent", "pipe", {"grant"}, badge=1)
+        capabilities = set(m.caps)
+        for request in (
+            lambda: m.grant("monitor", "secrets", {"read"}),
+            lambda: m.mint("monitor", "web", {"call"}, badge=1),
+            lambda: m.declassify("monitor", "redact", badge=1),
+            lambda: m.taint("monitor", {"credentials"}),
+            lambda: m.copy("monitor", m.originals["notes"]),
+            lambda: m.transfer("monitor", m.originals["notes"], m.originals["pipe"], "monitor"),
+            lambda: m.transfer("agent", notes, pipe, "monitor"),
+        ):
+            with self.assertRaises(Denied):
+                request()
+        self.assertEqual(set(m.caps), capabilities)
+        # A refused request does not use up the badge.
+        m.mint("agent", "web", {"call"}, badge=1)
+
+    def test_monitor_is_never_tainted(self):
+        m = system()
+        m.read("monitor", m.originals["secrets"])
+        self.assertEqual(m.pds["monitor"].taint, frozenset())
+        self.assertTrue(all(m.caps[c].rights == m.caps[c].issued for c in m.originals.values()))
+
+
 class Revoke(unittest.TestCase):
     def test_revoke_removes_copies_and_transferred_capabilities(self):
         m = system()
