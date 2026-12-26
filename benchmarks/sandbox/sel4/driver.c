@@ -132,14 +132,17 @@ void bench_print_case(seL4_Word first, seL4_Word second, const uint64_t *samples
     bench_put('\n');
 }
 
-int main(void)
+void bench_start(const char *name)
 {
     sel4bench_init();
     bench_puts("bench ");
-    bench_puts(bench_name);
+    bench_puts(name);
     bench_put('\n');
     print_clock();
-    bench_run();
+}
+
+void bench_finish(void)
+{
     bench_puts("done\n");
     for (;;) {
         (void)seL4_Recv(SLOT_REPORTS, NULL);

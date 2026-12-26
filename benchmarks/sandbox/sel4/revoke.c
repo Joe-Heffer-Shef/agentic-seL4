@@ -19,8 +19,6 @@
 #define OUTBOUND ((seL4_Word)(AGENTIC_RIGHT_CALL | AGENTIC_RIGHT_WRITE))
 #define MEMORY ((seL4_Word)(AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE))
 
-const char *const bench_name = "revoke";
-
 static const seL4_Word other_grants[] = {0, 10, 100, 1000};
 #define SIZES (sizeof other_grants / sizeof other_grants[0])
 
@@ -54,8 +52,8 @@ static uint64_t run(bool shared, bool look)
     seL4_Word tool = bench_ask_monitor(AGENTIC_OP_MINT, BENCH_PD_CLIENT, BENCH_TOOL, OUTBOUND,
                                        BENCH_BADGE_CLIENT);
     if (shared) {
-        (void)bench_tell(BENCH_PD_CLIENT, BENCH_DO_FILL,
-                         SLOT_GRANT(0) + AGENTIC_MAX_SLOTS + tool, BENCH_MESSAGES);
+        (void)bench_tell(BENCH_PD_CLIENT, BENCH_DO_FILL, SLOT_GRANT(0) + AGENTIC_MAX_SLOTS + tool,
+                         BENCH_MESSAGES);
     }
     if (look) {
         /* Not before a run that counts: it would bring the server into the caches. */
@@ -95,21 +93,29 @@ static void check_others(void)
     }
 }
 
-void bench_run(void)
+static void measure(void)
 {
-    for (seL4_Word size = 0; size < SIZES; size++) {
-        add_others(other_grants[size]);
-        for (int i = -BENCH_WARM_UP; i < BENCH_RUNS; i++) {
-            for (int shared = 0; shared < 2; shared++) {
-                uint64_t cycles = run(shared != 0, i < 0);
-                if (i >= 0) {
-                    samples[shared][i] = cycles;
-                }
+    for (int i = -BENCH_WARM_UP; i < BENCH_RUNS; i++) {
+        for (int shared = 0; shared < 2; shared++) {
+            uint64_t cycles = run(shared != 0, i < 0);
+            if (i >= 0) {
+                samples[shared][i] = cycles;
             }
         }
+    }
+}
+
+int main(void)
+{
+    bench_start("revoke");
+    for (seL4_Word size = 0; size < SIZES; size++) {
+        add_others(other_grants[size]);
+        measure();
         check_others();
         for (seL4_Word shared = 0; shared < 2; shared++) {
             bench_print_case(others, shared, samples[shared]);
         }
     }
+    bench_finish();
+    return 0;
 }

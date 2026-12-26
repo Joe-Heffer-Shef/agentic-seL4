@@ -86,6 +86,11 @@ jobs:
       - name: Agent completes a task and is cut off from the model
         run: scripts/sel4.sh sandbox-agent
 
+      # QEMU does not model time, so this tests the images and reports no figure.
+      - name: Benchmark images complete a dry run
+        if: matrix.plat == 'bcm2711'
+        run: scripts/sel4.sh sandbox-bench
+
       - name: ccache statistics
         if: always()
         run: ccache --show-stats || true

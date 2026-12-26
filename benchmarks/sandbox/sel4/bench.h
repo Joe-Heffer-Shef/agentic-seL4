@@ -110,13 +110,13 @@ static inline void bench_put_number(seL4_Word n, seL4_Word base)
     }
 }
 
-/* driver.c, for revoke.c and call.c. A failure is printed, and stops the driver. */
+/* In driver.c, for revoke.c and call.c. A failure is printed, and stops the driver. */
 void bench_check(bool ok, const char *what, seL4_Word number);
 seL4_Word bench_ask_monitor(seL4_Word op, seL4_Word a, seL4_Word b, seL4_Word c, seL4_Word d);
 seL4_Word bench_tell(agentic_pd_id_t pd, seL4_Word command, seL4_Word a, seL4_Word b);
 seL4_Word bench_ask_tool(seL4_Word request);
 void bench_print_case(seL4_Word first, seL4_Word second, const uint64_t *samples);
-void bench_run(void); /* in revoke.c or call.c */
-extern const char *const bench_name;
+void bench_start(const char *name); /* the first two lines of output */
+void bench_finish(void);            /* the last. Does not return */
 
 #endif /* BENCH_H */

@@ -5,12 +5,11 @@
 
 #include "bench.h"
 
-const char *const bench_name = "tool-call";
-
 static uint64_t samples[BENCH_RUNS];
 
-void bench_run(void)
+int main(void)
 {
+    bench_start("tool-call");
     (void)bench_ask_monitor(AGENTIC_OP_GRANT, BENCH_PD_CLIENT, BENCH_BUFFER,
                             AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE, 0);
     seL4_Word slot = bench_ask_monitor(AGENTIC_OP_MINT, BENCH_PD_CLIENT, BENCH_TOOL,
@@ -26,4 +25,6 @@ void bench_run(void)
         }
         bench_print_case(large != 0 ? AGENTIC_TOOL_BUF_SIZE : 0, 0, samples);
     }
+    bench_finish();
+    return 0;
 }

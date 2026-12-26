@@ -72,6 +72,7 @@ DOC_SOURCES: dict[str, str] = {
     "hpc/stanage/README.md": "hpc/stanage/index.md",
     "agentlog/README.md": "agentlog/index.md",
     "benchmarks/README.md": "benchmarks/index.md",
+    "benchmarks/sandbox/README.md": "benchmarks/sandbox/index.md",
 }
 
 IGNORED_DIRS = {"archive", "workspace", ".docs-build", "build", "site", ".git", ".claude", ".github", "__pycache__"}

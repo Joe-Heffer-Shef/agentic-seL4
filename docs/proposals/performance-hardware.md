@@ -74,7 +74,7 @@ The Raspberry Pi 5 and the ZCU102 also use GICv2, so choosing one of them would 
 
 What can grow is the number of **other** live grants of the same tool, which a revocation has to leave alone. P1 now uses 0, 10, 100 and 1000 of them, with and without shared state to clear. This tests whether the cost of a revocation depends on how many other clients a tool has.
 
-**The benchmark needs its own build of the monitor with higher limits.** The normal build allows 255 badges for each tool, 64 grants for each domain and 64 live tool grants in all. It never reuses a badge or a grant’s slot number, so 1000 runs would use them up even with no other grants. The limits are constants in `core.h` and `platform_sel4.c`. Some of the monitor’s loops run up to them, so they can affect the timing, and each result has to record them in `configuration`.
+**The benchmark needs its own build of the monitor with higher limits.** The normal build allows 255 badges for each tool, 64 grants for each domain and 64 live tool grants in all. It never reuses a badge or a grant’s slot number, so 1000 runs would use them up even with no other grants. The limits are constants in `core.h` and `platform_sel4.c`. Each result records them in `configuration`. The [benchmark image](../../benchmarks/sandbox/README.md#what-to-know-when-reading-results) raises them in a copy of the sources. It also forgets revoked grants between runs, so that the limits need to cover only the grants that are live.
 
 ## Loading images without a person
 
@@ -99,7 +99,7 @@ Linux for the baselines goes on a second SD card or a USB disk. Network loading 
 1. Test both baselines on the board, as above.
 2. Port the sandbox image to AArch64. **Done in QEMU on 2026-12-26** ([how to run it](../running-sel4.md#on-aarch64)). On the board, check the pins of the two serial ports: the driver for the line out of the system leaves them as the firmware set them, and the kernel’s console may need the same ones.
 3. Check on the board that the timer takes the processor from a thread that never blocks, because the monitor’s [limit on waiting](../spec/sandbox.md#waiting-for-a-tool-server) depends on it. It does in QEMU, once QEMU’s interrupt controller is [set up as the board’s is](../running-sel4.md#on-aarch64).
-4. Add the `sel4-hw` target, then the P1 and P2 programs.
+4. Add the `sel4-hw` target. The [programs](../../benchmarks/sandbox/README.md) for P1 and for P2’s tool call were written on 2026-12-26 and run in QEMU. They read the board’s output from a serial port. Loading the image and restarting the board are still to do, as are Firecracker and the end-to-end tasks.
 
 ## Not confirmed
 
