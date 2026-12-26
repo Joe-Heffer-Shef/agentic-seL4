@@ -35,6 +35,8 @@ The research that this project’s design builds on or resembles, and what the p
 | Information-flow control for agents | CaMeL [12] and Fides [13] | Those systems track flows in the layer around the model. This project confines the whole agent with kernel-enforced capabilities, at the coarser grain of a protection domain |
 | Refusing a remote model to a tainted agent, unless a policy names the labels its provider may receive | CaMeL [12] notes that the model that reads tool outputs can run locally, so that the provider of the planning model never sees them. HiStar [7] and Flume [8] need a privilege for each category to export data | The provider is treated as any other external service, with a clearance that the monitor enforces |
 | Agent-escape scenarios | AgentDojo [14] and InjecAgent [15], credited per scenario in `inspired_by` | Scenarios test containment after compromise, not whether an injection succeeds |
+| Attacks contributed by the public | Public prompt-hacking and agent red-teaming competitions: HackAPrompt [59] and Zou et al. [60] | Contributors write scenarios for a model of the sandbox, not prompts for a language model. Each is replayed automatically, then reviewed by people |
+| Confirming a leak by replaying a scenario with its secrets replaced | TightLip [61], which runs a copy of a process on scrubbed data and compares the outputs | Used to reject submissions that only spell out a secret, not to stop leaks. A leak counts if the replacement text leaks too |
 | Running the scenarios on the seL4 monitor and comparing each step with the model | SibylFS [32], which tests real file systems against a model; differential testing [37] | Differences are recorded and reviewed, and a new one fails CI. Leaks are read outside the guest, not from the system under test |
 | Disguising a secret to get it past a sanitiser (`sanitiser_stress.py`) | garak [51] probes language models for security weaknesses. We checked its publication record only | The target is a message filter outside the model, and each disguise comes with its decoder, so an escape is checked |
 
@@ -130,6 +132,9 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 56. M. Brecknell, D. Greenaway, J. Hölzl, F. Immler, G. Klein, R. Kolanski, J. Lim, M. Norrish, N. Schirmer, S. Sickert, T. Sewell, H. Tuch and S. Wimmer. AutoCorres2. *Archive of Formal Proofs*, April 2024; Formal proof development. [https://isa-afp.org/entries/AutoCorres2.html](https://isa-afp.org/entries/AutoCorres2.html)
 57. N. Schirmer. A Sequential Imperative Programming Language Syntax, Semantics, Hoare Logics and Verification Environment. *Archive of Formal Proofs*, February 2008; Formal proof development. [https://isa-afp.org/entries/Simpl.html](https://isa-afp.org/entries/Simpl.html)
 58. J. Beeren, M. Fernandez, X. Gao, G. Klein, R. Kolanski, J. Lim, C. Lewis, D. Matichuk and T. Sewell. Finite Machine Word Library. *Archive of Formal Proofs*, June 2016; Formal proof development. [https://isa-afp.org/entries/Word_Lib.html](https://isa-afp.org/entries/Word_Lib.html)
+59. S. Schulhoff et al. Ignore this title and HackAPrompt: exposing systemic vulnerabilities of LLMs through a global scale prompt hacking competition. 2023. [arXiv:2311.16119](https://arxiv.org/abs/2311.16119)
+60. A. Zou et al. Security challenges in AI agent deployment: insights from a large scale public competition. 2025. [arXiv:2507.20526](https://arxiv.org/abs/2507.20526)
+61. A. R. Yumerefendi, B. Mickle and L. P. Cox. TightLip: keeping applications from spilling the beans. *NSDI*, 2007. [USENIX](https://www.usenix.org/conference/nsdi-07/tightlip-keeping-applications-spilling-beans)
 
 <!-- references:end -->
 
