@@ -12,6 +12,7 @@ Read the linked instructions before working in an area.
 | Isabelle/HOL proofs and prover (`proofs/`) | [`proofs/AGENTS.md`](proofs/AGENTS.md) |
 | Agent-escape scenarios (`evaluation/`) | [`evaluation/README.md`](evaluation/README.md) |
 | seL4 tutorials, Docker and QEMU, including cloud sessions | [`docs/running-sel4.md`](docs/running-sel4.md) |
+| Literature searches and paper notes (`docs/literature/`) | [`docs/literature/README.md`](docs/literature/README.md) |
 
 Step-by-step skills for common tasks are in [`.claude/skills/`](.claude/skills/).
 
