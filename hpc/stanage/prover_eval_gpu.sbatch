@@ -40,8 +40,10 @@ LLM_MODEL="${LLM_MODEL:-}"
 
 SUITE="${SUITE:-benchmarks/proving/dev_suite.toml}"
 NUM_WORKERS="${NUM_WORKERS:-4}"
-BASE_PORT="${BASE_PORT:-19200}"
-VLLM_PORT="${VLLM_PORT:-18000}"
+# Jobs that share a node share its loopback ports, so derive them from the job number.
+PORT_SLOT="$(( ${SLURM_JOB_ID:-0} % 400 ))"
+BASE_PORT="${BASE_PORT:-$((20000 + 50 * PORT_SLOT))}"
+VLLM_PORT="${VLLM_PORT:-$((BASE_PORT + 49))}"
 VLLM_MAX_MODEL_LEN="${VLLM_MAX_MODEL_LEN:-8192}"
 VLLM_EXTRA_ARGS="${VLLM_EXTRA_ARGS:-}"
 ISABELLE_SESSION="${ISABELLE_SESSION:-Agentic_seL4}"

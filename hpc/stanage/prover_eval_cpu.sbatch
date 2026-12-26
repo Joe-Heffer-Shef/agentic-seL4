@@ -38,7 +38,9 @@ stanage_ensure_python
 
 SUITE="${SUITE:-benchmarks/proving/dev_suite.toml}"
 NUM_WORKERS="${NUM_WORKERS:-4}"
-BASE_PORT="${BASE_PORT:-19100}"
+# Jobs that share a node share its loopback ports, so derive them from the job number.
+PORT_SLOT="$(( ${SLURM_JOB_ID:-0} % 400 ))"
+BASE_PORT="${BASE_PORT:-$((20000 + 50 * PORT_SLOT))}"
 ISABELLE_SESSION="${ISABELLE_SESSION:-Agentic_seL4}"
 # Where that session's ROOT is inside the container. For the held-out suite:
 #   ISABELLE_SESSION=Lib ISABELLE_SESSION_DIR=/opt/agentic-sel4/l4v
