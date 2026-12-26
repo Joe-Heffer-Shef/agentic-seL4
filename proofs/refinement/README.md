@@ -25,6 +25,7 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Cut_Order.thy` | Facts about the abstract state alone: cutting capabilities off one at a time, and leaving servers after each one, ends in the state that the model reaches |
 | `Agentic_C_Taint.thy` | `cut_off`, `raise_taint` and `agentic_taint` match `cut_cap`, `do_taint` and `OpTaint`, when every platform call succeeds |
 | `Agentic_C_Witness.thy` | A C state and a reachable abstract state that satisfy the relations, [so that the theorems are not vacuous](#a-state-that-satisfies-the-relations) |
+| `Agentic_C_Revoke_Narrow.thy` | `agentic_revoke` and `agentic_narrow` match `OpRevoke` and `OpNarrow`, when every platform call succeeds |
 
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
 
@@ -91,5 +92,16 @@ The C code cuts endpoints off in the order of a domain’s slots, and the model 
 * `cut_off'_refines` proves that `cut_off` matches `cut_cap` followed by `leave_servers`.
 * `raise_taint'_refines` proves that `raise_taint` matches `do_taint` followed by `leave_servers`.
 * `agentic_taint'_refines` proves that `agentic_taint` matches the model’s step for `OpTaint`, including the taint it returns. `agentic_taint'_no_such_domain` covers a request about a domain that does not exist, which changes nothing.
+
+## Revoking and narrowing
+
+In the model, `revoke` and `narrow` also delete everything derived from the capability. The C code has no such step, because no domain can copy a capability. `revoke_tree_leaf` and `narrow_cap_leaf` prove that nothing descends from a client’s capability, so the model changes that one capability too.
+
+* `agentic_revoke'_refines` proves that `agentic_revoke` matches the model’s step for `OpRevoke`.
+* `agentic_narrow'_refines` proves that `agentic_narrow` matches the model’s step for `OpNarrow`, if every right requested is one the capability was issued with.
+* `agentic_revoke'_no_such_slot`, `agentic_narrow'_no_such_slot` and `agentic_narrow'_bad_rights` prove that a refused request changes nothing.
+* `agentic_revoke'_refines_witness` and `agentic_narrow'_refines_witness` apply the first two to [the witness](#a-state-that-satisfies-the-relations). The client loses its second buffer and is cut off from the tool of the same server.
+
+The C code and the model differ on a request to narrow with a bit that stands for no right, such as 16. `agentic_narrow` refuses it. The model never sees the bit, because `bits_to_rights` drops it, and can accept the request (`narrow_stray_bit`). For words without such bits, `narrow_bad_rights_refused` proves that the model refuses whatever the C code refuses.
 
 Work is tracked in issue #30 and its sub-issues.
