@@ -10,3 +10,6 @@ RUN apt-get update \
         libc6-dev \
     && rm -rf /var/lib/apt/lists/*
 USER isabelle
+
+# AutoCorres2 otherwise assumes 32-bit ARM, which would cut the 64-bit labels in half.
+ENV L4V_ARCH=ARM64

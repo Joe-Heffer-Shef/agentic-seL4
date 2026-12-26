@@ -10,6 +10,11 @@ theory Agentic_C_Plat
     Agentic_seL4.Agentic_Model
 begin
 
+text \<open>Fails unless AutoCorres2 was built for a 64-bit target (L4V\_ARCH=ARM64).\<close>
+
+lemma target_is_64_bit: "LENGTH(addr_bitsize) = 64"
+  by simp
+
 record plat_state =
   plat_ok       :: bool
   plat_running  :: "32 word \<Rightarrow> bool"

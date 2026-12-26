@@ -97,7 +97,7 @@ definition
           True (\<lambda>ps. plat_outcome ps ps))
       (\<lambda>upd. locals_update (cupdate 2 upd))"
 end
-declare_prototype agentic_plat_revoke_body_def done
+declare_prototype agentic_plat_revoke_body_def by (read_write_confined?)
 
 overloading agentic_plat_narrow_body \<equiv> agentic_plat_narrow_body
 begin
@@ -110,7 +110,7 @@ definition
           True (\<lambda>ps. plat_outcome ps ps))
       (\<lambda>upd. locals_update (cupdate 3 upd))"
 end
-declare_prototype agentic_plat_narrow_body_def done
+declare_prototype agentic_plat_narrow_body_def by (read_write_confined?)
 
 overloading agentic_plat_cut_off_body \<equiv> agentic_plat_cut_off_body
 begin

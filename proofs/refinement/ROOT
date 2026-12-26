@@ -1,3 +1,6 @@
+(* AFP entries used here, all from the release pinned in proofs/docker/Dockerfile:
+   AutoCorres2, Simpl, Word_Lib *)
+
 session Agentic_seL4_C_Core = AutoCorres2_Main +
   description "Monitor C core parsed and abstracted by AutoCorres2."
   options [timeout = 1200]
