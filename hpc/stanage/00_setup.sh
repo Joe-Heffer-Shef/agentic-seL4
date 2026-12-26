@@ -204,6 +204,16 @@ if [ -n "$MODEL_ID" ]; then
     fi
 fi
 
+# gpt-oss models read these files, which vLLM otherwise downloads when it starts.
+if [ "$WITH_VLLM" -eq 1 ]; then
+    run_or_echo mkdir -p "$STANAGE_MODELS_DIR/tiktoken"
+    for encoding in o200k_base cl100k_base; do
+        [ -f "$STANAGE_MODELS_DIR/tiktoken/$encoding.tiktoken" ] || run_or_echo curl -fsSL \
+            -o "$STANAGE_MODELS_DIR/tiktoken/$encoding.tiktoken" \
+            "https://openaipublic.blob.core.windows.net/encodings/$encoding.tiktoken"
+    done
+fi
+
 # 5. Record staging manifest.
 if [ "$DRY_RUN" -eq 1 ]; then
     printf '[dry-run] write %s/staging_manifest.json\n' "$STANAGE_FASTDATA"

@@ -110,6 +110,7 @@ apptainer exec \
     --env "TRANSFORMERS_OFFLINE=1" \
     --env "XDG_CACHE_HOME=/cache" \
     --env "TRITON_CACHE_DIR=/cache/triton" \
+    --env "TIKTOKEN_ENCODINGS_BASE=/models/tiktoken" \
     "$VLLM_SIF" \
     vllm serve "${VLLM_ARGS[@]}" > "${OUT_DIR}/vllm.log" 2>&1 &
 VLLM_PID="$!"
