@@ -129,6 +129,7 @@ copy="$(mktemp -d)"
 trap "rm -rf \"$copy\"" EXIT
 cp -r "$afp"/. "$copy"
 chmod -R u+w "$copy"
+for root in "$copy"/*/ROOT; do basename "$(dirname "$root")"; done >"$copy/ROOTS"
 "$isabelle" build -b -v -o quick_and_dirty=false -d "$copy" \
     -d "$repo/proofs/theories" -D "$repo/proofs/refinement"'
 

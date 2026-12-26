@@ -10,6 +10,17 @@ The start of `THM-11`: a proof that the monitor’s C code does what the abstrac
 | `Agentic_seL4_C_Base` (`base/`) | The abstracted code together with the model’s invariants, kept as a saved heap |
 | `Agentic_seL4_Refinement` (`proof/`) | The state relation and the proofs about each C function |
 
+The theories in `proof/` build on each other in this order:
+
+| Theory | Contents |
+| --- | --- |
+| `Agentic_C_Pointers.thy` | Where each domain, object and capability sits inside the monitor |
+| `Agentic_C_Encoding.thy` | How C words stand for rights, labels and kinds |
+| `Agentic_C_Relation.thy` | The relation between the C state and the abstract state |
+| `Agentic_C_Frames.thy` | What a write to one field leaves unchanged |
+| `Agentic_C_Helpers.thy` | Specifications of the platform calls and of `core.c`’s helpers up to `issue` |
+| `Agentic_C_Cleanup.thy` | What `unmap`, `clean_up` and the functions it calls do to the C state when every platform call succeeds. The match with `cleanup_one` in the abstract model is not proved |
+
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
 
 ## Checking the proofs
