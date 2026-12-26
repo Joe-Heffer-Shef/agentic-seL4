@@ -488,6 +488,7 @@ def host_sources(checker: Checker) -> list[str]:
     return [path for path, owner in checker.owner.items()
             if path.endswith(".c") and owner is not None
             and not checker.components[owner].get("kernel")
+            and "sel4/sel4.h" not in checker.components[owner].get("system", [])
             and not checker.components[owner].get("test", False)]
 
 

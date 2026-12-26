@@ -3,13 +3,14 @@
 #
 # A component lists its files, the other components whose headers it may include
 # (`uses`), the headers from outside the project that it may include (`system`),
-# and the kernel functions that it may call (`kernel`). An empty `kernel` means
-# that the code runs on a host as well. Its object files may then refer to the
-# functions in `links` alone, and `stateless` ones have no variables of their own.
+# and the kernel functions that it may call (`kernel`). With no `kernel`, and no
+# sel4/sel4.h in `system`, the code runs on a host as well. Its object files may
+# then refer to the functions in `links` alone, and `stateless` ones have no
+# variables of their own.
 # `tcb` says whether metric P3 counts it. An entry that nothing needs is an error.
 
 # experiments/ is left out: it answers questions once and is not part of a system.
-paths = ["sandbox", "evaluation/sel4"]
+paths = ["sandbox", "evaluation/sel4", "benchmarks/sandbox/sel4"]
 
 # For one function. `complexity` is one more than the number of branches,
 # counting each && and ||.
@@ -169,6 +170,21 @@ system = ["stdbool.h", "stdint.h", "sel4/sel4.h"]
 kernel = ["seL4_X86_IOPort_In8", "seL4_X86_IOPort_Out8"]
 tcb = true
 
+# What programs print with on a kernel that cannot. Every program has the code, but only
+# the domains to which the loader gives the port can print.
+[component.console]
+files = ["sandbox/system/include/agentic/console.h", "sandbox/system/src/console.c"]
+system = ["arch_stdio.h", "stddef.h", "stdint.h", "sel4/sel4.h"]
+tcb = true
+
+# Test equipment for the scripted supervisors: counts what another domain holds.
+[component.inspect]
+files = ["sandbox/system/include/agentic/inspect.h"]
+uses = ["system-description"]
+system = ["sel4/sel4.h"]
+kernel = ["seL4_CNode_Copy"]
+tcb = true
+
 # Creates the domains at boot, with the whole of the root task's authority.
 [component.system-loader]
 files = [
@@ -183,6 +199,7 @@ uses = [
     "tool-protocol",
     "system-description",
     "serial-port",
+    "console",
 ]
 system = [
     "stdio.h",
@@ -197,13 +214,17 @@ system = [
     "vspace/*",
 ]
 kernel = [
+    "seL4_CNode_CapData_new",
     "seL4_CNode_Copy",
     "seL4_CNode_Mint",
+    "seL4_CNode_Move",
     "seL4_CapRights_new",
     "seL4_IRQControl_GetIOAPIC",
     "seL4_IRQControl_GetTrigger",
     "seL4_IRQHandler_SetNotification",
     "seL4_TCB_BindNotification",
+    "seL4_TCB_SetSpace",
+    "seL4_Untyped_Retype",
     "seL4_X86_IOPortControl_Issue",
 ]
 tcb = true
@@ -211,7 +232,7 @@ tcb = true
 # Asks the monitor over its endpoint, and cannot reach into it.
 [component.supervisor]
 files = ["sandbox/supervisor/src/main.c", "sandbox/supervisor/src/task.c"]
-uses = ["monitor-interface", "tool-protocol", "system-description"]
+uses = ["monitor-interface", "tool-protocol", "system-description", "console", "inspect"]
 system = ["stdbool.h", "stddef.h", "stdint.h", "stdio.h", "sel4/sel4.h"]
 kernel = [
     "seL4_Call",
@@ -259,9 +280,29 @@ files = [
     "evaluation/sel4/scenario.h",
     "evaluation/sel4/tool.c",
 ]
-uses = ["tool-protocol", "system-description", "serial-port"]
+uses = ["tool-protocol", "system-description", "serial-port", "console", "inspect"]
 system = ["stdbool.h", "stdint.h", "sel4/sel4.h", "sel4utils/sel4_zf_logif.h", "utils/util.h"]
 kernel = ["seL4_*"]
+
+# The images that measure the monitor, for metrics P1 and P2.
+[component.benchmark-boot]
+files = ["benchmarks/sandbox/sel4/boot.c"]
+uses = ["monitor-core", "system-loader", "benchmark-domains"]
+system = ["sel4utils/sel4_zf_logif.h", "utils/util.h"]
+kernel = ["seL4_CapRights_new"]
+
+[component.benchmark-domains]
+files = [
+    "benchmarks/sandbox/sel4/bench.h",
+    "benchmarks/sandbox/sel4/call.c",
+    "benchmarks/sandbox/sel4/client.c",
+    "benchmarks/sandbox/sel4/driver.c",
+    "benchmarks/sandbox/sel4/revoke.c",
+    "benchmarks/sandbox/sel4/tool.c",
+]
+uses = ["monitor-core", "tool-protocol", "system-description", "serial-port"]
+system = ["stdbool.h", "stdint.h", "sel4/sel4.h", "sel4bench/sel4bench.h"]
+kernel = ["seL4_Call", "seL4_GetMR", "seL4_MessageInfo_*", "seL4_Recv", "seL4_Send", "seL4_SetMR", "seL4_Yield"]
 
 [component.host-tests]
 files = [

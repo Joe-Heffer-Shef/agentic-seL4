@@ -19,6 +19,7 @@
 #include <vspace/vspace.h>
 
 #include <agentic/arch.h>
+#include <agentic/console.h>
 #include <agentic/loader.h>
 #include <agentic/platform.h>
 #include <agentic/serve.h>
@@ -27,6 +28,8 @@
 #include <agentic/uart.h>
 
 #define POOL_SIZE (BIT(seL4_PageBits) * 64)
+#define ROOT_CSPACE_BITS 16
+#define FREE_MEMORY_MIN BIT(26) /* the domains of any image need much less */
 #define VIRTUAL_POOL_SIZE (BIT(seL4_PageBits) * 512)
 
 #define TOOL_ARGUMENTS 8 /* as tools/common/main.c reads them */
@@ -49,10 +52,102 @@ static struct {
 /* What wakes a tool server or the network domain. */
 static seL4_CPtr notifications[AGENTIC_MAX_PDS];
 
+static void open_console(void);
+
+/* A kernel lists a limited number of regions, and on bcm2711 most of the verified one's are
+ * devices. pad_bcm2711.ld is what leaves enough memory in the rest. Stop here if it does
+ * not, because running out later can look like some other fault. */
+static void check_memory(const seL4_BootInfo *info)
+{
+    seL4_Word bytes = 0;
+
+    for (seL4_Word i = 0; i < info->untyped.end - info->untyped.start; i++) {
+        if (!info->untypedList[i].isDevice) {
+            bytes += BIT(info->untypedList[i].sizeBits);
+        }
+    }
+    ZF_LOGF_IF(bytes < FREE_MEMORY_MIN, "the kernel lists only %lu KB of free memory",
+               (unsigned long)(bytes / 1024));
+}
+
+/* The number of the smallest free block of memory with at least 2^bits bytes. */
+static seL4_Word find_untyped(const seL4_BootInfo *info, seL4_Word bits)
+{
+    const seL4_Word count = info->untyped.end - info->untyped.start;
+    seL4_Word best = count;
+
+    for (seL4_Word i = 0; i < count; i++) {
+        const seL4_UntypedDesc *block = &info->untypedList[i];
+        if (!block->isDevice && block->sizeBits >= bits
+            && (best == count || block->sizeBits < info->untypedList[best].sizeBits)) {
+            best = i;
+        }
+    }
+    ZF_LOGF_IF(best == count, "no block of memory has %lu bits", (unsigned long)bits);
+    return best;
+}
+
+static int move_capability(seL4_CPtr to, seL4_CPtr cnode, seL4_CPtr from)
+{
+    return seL4_CNode_Move(seL4_CapInitThreadCNode, to, seL4_WordBits, cnode, from, seL4_WordBits);
+}
+
+/* Move the root task to a larger CSpace, with every capability in the slot that it had. The
+ * kernel's configuration sets the size of the first one, and the 2^12 slots of the verified
+ * configuration are too few. The library's bootstrap_new_1level_simple cannot do this: it
+ * puts the new CNode in slot 1, which is the thread's. */
+static void enlarge_cspace(seL4_BootInfo *info)
+{
+    const seL4_Word guard = seL4_CNode_CapData_new(0, seL4_WordBits - ROOT_CSPACE_BITS).words[0];
+    const seL4_CPtr cnode = info->empty.start;       /* a slot of the old CSpace */
+    const seL4_CPtr old = BIT(ROOT_CSPACE_BITS) - 1; /* and two of the new: the old CNode's, */
+    const seL4_CPtr used = old - 1;                  /* and that of the block behind the new */
+    const seL4_Word block = find_untyped(info, ROOT_CSPACE_BITS + seL4_SlotBits);
+
+    int error = seL4_Untyped_Retype(info->untyped.start + block, seL4_CapTableObject,
+                                    ROOT_CSPACE_BITS, seL4_CapInitThreadCNode, 0, 0, cnode, 1);
+    ZF_LOGF_IFERR(error, "cannot create a CNode");
+    error = seL4_CNode_Mint(cnode, seL4_CapInitThreadCNode, ROOT_CSPACE_BITS,
+                            seL4_CapInitThreadCNode, cnode, seL4_WordBits, seL4_AllRights, guard);
+    ZF_LOGF_IFERR(error, "cannot give the CNode to itself");
+    error = seL4_CNode_Copy(cnode, old, ROOT_CSPACE_BITS, seL4_CapInitThreadCNode,
+                            seL4_CapInitThreadCNode, seL4_WordBits, seL4_AllRights);
+    ZF_LOGF_IFERR(error, "cannot keep the old CNode");
+    error = seL4_TCB_SetSpace(seL4_CapInitThreadTCB, seL4_CapNull, cnode, guard,
+                              seL4_CapInitThreadVSpace, 0);
+    ZF_LOGF_IFERR(error, "cannot change the CSpace");
+
+    for (seL4_CPtr slot = 1; slot < info->empty.start; slot++) {
+        if (slot == seL4_CapInitThreadCNode) {
+            continue;
+        }
+        error = move_capability(slot, old, slot);
+        /* Slots for what the machine or the configuration lacks are empty. */
+        ZF_LOGF_IF(error != seL4_NoError && error != seL4_FailedLookup, "cannot move slot %lu",
+                   (unsigned long)slot);
+    }
+
+    /* Take the block off the kernel's list, or the allocator would use it. The last block
+     * takes its place, because a block's slot follows from its place in the list. */
+    const seL4_CPtr place = info->untyped.start + block;
+    const seL4_CPtr last = --info->untyped.end;
+    error = move_capability(used, seL4_CapInitThreadCNode, place);
+    ZF_LOGF_IFERR(error, "cannot move the block");
+    if (place != last) {
+        error = move_capability(place, seL4_CapInitThreadCNode, last);
+        ZF_LOGF_IFERR(error, "cannot move the last block");
+        info->untypedList[block] = info->untypedList[last - info->untyped.start];
+    }
+    info->empty.end = used;
+    info->initThreadCNodeSizeBits = ROOT_CSPACE_BITS;
+}
+
 void agentic_load_init(void)
 {
     seL4_BootInfo *info = platsupport_get_bootinfo();
     ZF_LOGF_IF(info == NULL, "no boot info");
+    check_memory(info);
+    enlarge_cspace(info);
     simple_default_init_bootinfo(&simple, info);
 
     allocman_t *allocman = bootstrap_use_current_simple(&simple, POOL_SIZE, pool);
@@ -67,6 +162,7 @@ void agentic_load_init(void)
     reservation_t r = vspace_reserve_range(&vspace, VIRTUAL_POOL_SIZE, seL4_AllRights, 1, &vaddr);
     ZF_LOGF_IF(r.res == NULL, "cannot reserve memory for the allocator");
     bootstrap_configure_virtual_pool(allocman, vaddr, VIRTUAL_POOL_SIZE, simple_get_pd(&simple));
+    open_console();
 }
 
 seL4_CPtr agentic_load_slot(void)
@@ -286,6 +382,28 @@ void agentic_load_sink(agentic_pd_id_t server, agentic_pd_id_t reader)
     tool_pages[server].sink = true;
 }
 
+/* A kernel that prints keeps the port for itself (console.h). */
+static seL4_CPtr console;
+
+static void open_console(void)
+{
+    if (config_set(CONFIG_PRINTING)) {
+        return;
+    }
+    console = agentic_load_memory_at(CONSOLE_PADDR);
+    seL4_CPtr copy = copy_frame(console);
+    void *view = vspace_map_pages(&vspace, &copy, NULL, seL4_AllRights, 1, seL4_PageBits, 0);
+    ZF_LOGF_IF(view == NULL, "cannot map the console");
+    agentic_console_open((seL4_Word)view);
+}
+
+void agentic_load_console(agentic_pd_id_t pd)
+{
+    if (!config_set(CONFIG_PRINTING)) {
+        map_page(pd, console, CONSOLE_VADDR, seL4_AllRights, false);
+    }
+}
+
 /* On pc99 the port is a capability to I/O ports, and on Arm a page of device memory. */
 seL4_CPtr agentic_load_uart(void)
 {
@@ -388,6 +506,11 @@ void agentic_load_link(agentic_pd_id_t server, agentic_pd_id_t network,
 seL4_CPtr agentic_load_tcb(agentic_pd_id_t pd)
 {
     return processes[pd].thread.tcb.cptr;
+}
+
+void agentic_load_give_cspace(agentic_pd_id_t pd, seL4_Word slot, agentic_pd_id_t of)
+{
+    agentic_load_give(pd, slot, cnodes[of].cptr, seL4_AllRights, 0);
 }
 
 seL4_CPtr agentic_load_endpoint(void)

@@ -24,6 +24,8 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Cleanup_Refines.thy` | `clean_up` matches `cleanup_one` followed by `leave_servers`, when every platform call succeeds |
 | `Agentic_C_Cut_Order.thy` | Facts about the abstract state alone: cutting capabilities off one at a time, and leaving servers after each one, ends in the state that the model reaches |
 | `Agentic_C_Taint.thy` | `cut_off`, `raise_taint` and `agentic_taint` match `cut_cap`, `do_taint` and `OpTaint`, when every platform call succeeds |
+| `Agentic_C_Witness.thy` | A C state and a reachable abstract state that satisfy the relations, [so that the theorems are not vacuous](#a-state-that-satisfies-the-relations) |
+| `Agentic_C_Revoke_Narrow.thy` | `agentic_revoke` and `agentic_narrow` match `OpRevoke` and `OpNarrow`, when every platform call succeeds |
 
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
 
@@ -59,7 +61,17 @@ It leaves out the invariants that hold only once clean-up has finished. `base_st
 
 Both relations assume that a badge belongs to one capability (`badge_owner`), because no domain can copy a capability on seL4. `badge_owner_flat` derives this from the monitor’s invariants. Both also require every domain in a buffer’s `o_mapped` to be one that the C monitor knows. Without that, the model could keep a buffer’s contents where the C code wipes them.
 
-No proof shows yet that some state satisfies either relation. Until one does, nothing rules out that the theorems hold only because no state meets their assumptions.
+## A state that satisfies the relations
+
+`state_rel_witness` proves that some C state and some reachable abstract state satisfy `state_rel`, and so `base_state_rel` and `op_state_rel` too. This rules out that the theorems hold only because no state meets their assumptions. The state is not a trivial one:
+
+* The monitor sits at a fixed address in memory with valid types, and every platform call succeeds.
+* A client holds a buffer with read and write, a tool with write and call, and a second buffer with write alone. One server serves all three. Both buffers have contents, and the tool has a queued message and a call in progress.
+* One taint is too high for both buffers but not for the tool. It takes the second buffer from the client, which cuts the client off from the server.
+
+`agentic_taint'_refines_witness` applies `agentic_taint'_refines` to that state and taint. The client keeps read on the first buffer and loses every other right, including those on the tool.
+
+One state does not cover every state. The witness does not show that each reachable abstract state has a matching C state, or that `agentic_init`, `agentic_add_pd` and `agentic_add_object` set up a state that satisfies `state_rel`. It has no store or sanitiser, and no domain is suspended.
 
 ## The order of clean-up
 
@@ -80,5 +92,16 @@ The C code cuts endpoints off in the order of a domain’s slots, and the model 
 * `cut_off'_refines` proves that `cut_off` matches `cut_cap` followed by `leave_servers`.
 * `raise_taint'_refines` proves that `raise_taint` matches `do_taint` followed by `leave_servers`.
 * `agentic_taint'_refines` proves that `agentic_taint` matches the model’s step for `OpTaint`, including the taint it returns. `agentic_taint'_no_such_domain` covers a request about a domain that does not exist, which changes nothing.
+
+## Revoking and narrowing
+
+In the model, `revoke` and `narrow` also delete everything derived from the capability. The C code has no such step, because no domain can copy a capability. `revoke_tree_leaf` and `narrow_cap_leaf` prove that nothing descends from a client’s capability, so the model changes that one capability too.
+
+* `agentic_revoke'_refines` proves that `agentic_revoke` matches the model’s step for `OpRevoke`.
+* `agentic_narrow'_refines` proves that `agentic_narrow` matches the model’s step for `OpNarrow`, if every right requested is one the capability was issued with.
+* `agentic_revoke'_no_such_slot`, `agentic_narrow'_no_such_slot` and `agentic_narrow'_bad_rights` prove that a refused request changes nothing.
+* `agentic_revoke'_refines_witness` and `agentic_narrow'_refines_witness` apply the first two to [the witness](#a-state-that-satisfies-the-relations). The client loses its second buffer and is cut off from the tool of the same server.
+
+The C code and the model differ on a request to narrow with a bit that stands for no right, such as 16. `agentic_narrow` refuses it. The model never sees the bit, because `bits_to_rights` drops it, and can accept the request (`narrow_stray_bit`). For words without such bits, `narrow_bad_rights_refused` proves that the model refuses whatever the C code refuses.
 
 Work is tracked in issue #30 and its sub-issues.

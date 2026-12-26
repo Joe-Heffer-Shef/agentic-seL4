@@ -5,6 +5,8 @@
  *   0 op count a b c d                    ask the monitor -> status value
  *   1 domain command a b c [:payload]     tell a domain   -> 1 result status [:payload]
  *                                                            0 if it does not report
+ *                                         DO_COUNT is not passed on: the driver looks
+ *                                         at the domain's CSpace itself
  *   2 tool op argument [:payload]         ask a tool      -> status value
  *   3 tool                                hand the tool what the sanitiser has let
  *                                         through since    -> status, messages so far
@@ -19,6 +21,8 @@
  * priority, so once it reports, every other domain has blocked.
  */
 
+#include <agentic/console.h>
+#include <agentic/inspect.h>
 #include <agentic/link.h>
 #include <agentic/sanitiser.h>
 
@@ -131,6 +135,13 @@ static void tell_domain(const seL4_Word *args, seL4_Word length)
     seL4_Word pd = args[0], command = args[1];
 
     settle(PD_PROBE, 0); /* take late reports, so that the domain can receive */
+    if (command == DO_COUNT) {
+        report.arrived = true;
+        report.result = inspect_full_slots(SLOT_CSPACE(pd), args[2], args[3]);
+        report.status = report.length = 0;
+        put_report();
+        return;
+    }
     for (int i = 0; i < 3; i++) {
         seL4_SetMR(i, args[2 + i]);
     }
@@ -245,6 +256,7 @@ static void carry_out(seL4_Word kind, const seL4_Word *args, seL4_Word length)
 
 int main(void)
 {
+    agentic_console_open(CONSOLE_VADDR);
     uart_puts(DRIVER_UART, "ready\n");
     for (;;) {
         seL4_Word args[6] = {0};

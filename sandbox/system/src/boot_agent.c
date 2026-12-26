@@ -102,6 +102,7 @@ int main(void)
                         seL4_CapNull, 0);
     agentic_load_give(TASK_PD_SUPERVISOR, SLOT_CONTROL, control, seL4_CapRights_new(1, 0, 0, 1), 1);
     agentic_load_give(TASK_PD_SUPERVISOR, SLOT_REPORTS, reports, seL4_CanRead, 0);
+    agentic_load_console(TASK_PD_SUPERVISOR);
 
     load_agent(TASK_PD_AGENT, "agent", PRIORITY_AGENT, reports);
     agentic_load_accept_grants(TASK_PD_AGENT);
