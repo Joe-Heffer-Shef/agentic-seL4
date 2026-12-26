@@ -273,6 +273,25 @@ else
     failures=$((failures + 1))
 fi
 
+# The kernel we build must be the one recorded in the proofs spec as matching the
+# pinned l4v proofs (docs/spec/proofs.md). This compares the files in the repository
+# only, so it does not show that upstream has proved that commit.
+spec_pin() {
+    sed -n "s/^ *\* \`$1\`: \`\([0-9a-f]\{40\}\)\`.*/\1/p" "$ROOT/docs/spec/proofs.md"
+}
+spec_sel4=$(spec_pin seL4)
+manifest_sel4=$(sed -n 's/.*<project name="seL4\.git".* revision="\([0-9a-f]*\)".*/\1/p' "$ROOT/sel4/tutorials-manifest.xml")
+env_sel4=$(sed -n 's/^SEL4_COMMIT="\${SEL4_COMMIT:-\([^}]*\)}".*/\1/p' "$ENV_SH")
+if [ -n "$spec_sel4" ] && [ "$spec_sel4" = "$manifest_sel4" ] && [ "$spec_sel4" = "$env_sel4" ] \
+    && [ "$(spec_pin l4v)" = "$df_l4v" ]; then
+    echo "ok   seL4 and l4v pins match docs/spec/proofs.md"
+else
+    echo "FAIL seL4 or l4v pins differ from docs/spec/proofs.md"
+    echo "     seL4: spec='$spec_sel4' manifest='$manifest_sel4' env.sh='$env_sel4'"
+    echo "     l4v:  spec='$(spec_pin l4v)' Dockerfile='$df_l4v'"
+    failures=$((failures + 1))
+fi
+
 # Snakemake HPC workflow files, aggregator unit tests and offline mock pipeline.
 for hpc_file in \
     "$ROOT/hpc/workflow/Snakefile" \

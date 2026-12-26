@@ -74,7 +74,7 @@ DOC_SOURCES: dict[str, str] = {
     "benchmarks/README.md": "benchmarks/index.md",
 }
 
-IGNORED_DIRS = {"workspace", ".docs-build", "build", "site", ".git", ".claude", ".github", "__pycache__"}
+IGNORED_DIRS = {"archive", "workspace", ".docs-build", "build", "site", ".git", ".claude", ".github", "__pycache__"}
 
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _HEADING_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+[ \t]*)?$")
