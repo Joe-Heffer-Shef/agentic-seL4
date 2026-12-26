@@ -29,6 +29,12 @@ hide:
   </div>
 </div>
 
+## Primer videos
+
+Six short videos, under nine minutes in all, explain the ideas behind this repository. They assume you know roughly what an AI agent is and nothing about seL4 or formal proof. Pick a part to watch it, or [start from the beginning](videos/index.md).
+
+<!-- previews -->
+
 ## About the research project
 
 This section describes the project I am preparing to join, based on the public announcements linked below.
