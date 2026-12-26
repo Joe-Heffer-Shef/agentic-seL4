@@ -53,6 +53,9 @@ proof -
   then show "sl < 65" by (simp add: word_nat)
 qed
 
+lemma unat_inj: "unat a = unat b \<Longrightarrow> a = b" for a b :: "32 word"
+  by (rule word_unat_eq_iff[THEN iffD2])
+
 lemma cap_at_slot:
   assumes rel: "op_state_rel cfg m D P s st" and pd: "pd < pd_cnt s m"
     and c: "m_caps st cid = Some c" "c_holder c = c_pd_name cfg pd" and sl: "c_slot c = unat sl"
@@ -64,7 +67,7 @@ proof -
     "live_C (get_c_cap s m q k) \<noteq> 0" "cap_matches cfg st q k (get_c_cap s m q k) c"
     using op_state_rel_cap_slot[OF rel c(1)] by blast
   have "q = pd" using q(5) c(2) pd_name_eq[OF rel q(1) pd] unfolding cap_matches_def by simp
-  moreover have "k = sl" using q(5) sl unfolding cap_matches_def by (simp add: word_unat_eq_iff)
+  moreover have "k = sl" by (rule unat_inj) (use q(5) sl in \<open>simp add: cap_matches_def\<close>)
   ultimately show "1 \<le> sl" "sl \<le> slots_C (get_c_pd s m pd)" "live_C (get_c_cap s m pd sl) \<noteq> 0"
     "cap_matches cfg st pd sl (get_c_cap s m pd sl) c" using q by simp_all
 qed
@@ -134,8 +137,9 @@ next
   have "c_slot c = unat sl" using q(2) unfolding cap_matches_def by simp
   note at = cap_at_slot[OF rel pd c(1,2) this]
   let ?cc = "get_c_cap s m pd sl"
-  have "object_C ?cc < obj_cnt s m" using op_state_rel_capD(1)[OF rel pd at(1,2)] .
-  then have x: "object_C ?cc = ob" using at(4) c(3) obj_name_eq[OF rel _ ob] unfolding cap_matches_def by simp
+  have o: "object_C ?cc < obj_cnt s m" using op_state_rel_capD(1)[OF rel pd at(1,2)] .
+  have "c_obj_name cfg ob = c_obj_name cfg (object_C ?cc)" using at(4) c(3) unfolding cap_matches_def by simp
+  then have x: "object_C ?cc = ob" by (rule obj_name_eq[OF rel o ob, THEN iffD1, OF sym])
   have "rights_C ?cc AND MASK_RW \<noteq> 0"
     unfolding bits_to_rights_rw_iff using at(4) c(4) unfolding cap_matches_def by simp
   moreover have "unat sl - 1 < unat ?n" using slot_index(2)[OF at(1)] at(2) by blast
@@ -228,9 +232,9 @@ proof -
         obtain ax where ax: "m_objects st (c_obj_name cfg x) = Some ax"
           "obj_rel cfg (phantom_machine_state_'' s) (pd_cnt s m) x (get_c_obj s m x) ax"
           by (rule op_state_rel_obj[OF rel x])
-        have "x < 32" using x r(8) by simp
-        then have "obj_rel cfg (phantom_machine_state_'' t) (pd_cnt s m) x (get_c_obj t m x) ax"
-          using ax(2) by (simp only: obj_rel_def others[OF _ False] plat[OF False])
+        have x32: "x < 32" using x r(8) by simp
+        have "obj_rel cfg (phantom_machine_state_'' t) (pd_cnt s m) x (get_c_obj t m x) ax"
+          using ax(2) unfolding obj_rel_def others[OF x32 False] plat[OF False] .
         then show ?thesis using ax(1) obj_name_eq[OF rel x ob] False by simp
       qed
     qed
@@ -412,7 +416,14 @@ proof -
         if live_C cc \<noteq> 0 then Some (object_C cc, rights_C cc, badge_C cc) else None)"
       using r(2) q unfolding kernel_rel_def Let_def by blast
     show ?case
-      unfolding slot[OF q(1,3)] pcaps using old live cc'(1-3) by (cases "q = pd \<and> k = sl") (simp_all add: Let_def)
+    proof (cases "q = pd \<and> k = sl")
+      case True
+      then have e: "q = pd" "k = sl" by simp_all
+      show ?thesis unfolding slot[OF q(1,3)] pcaps using old live cc'(1-3) unfolding e by (simp add: Let_def)
+    next
+      case False
+      then show ?thesis unfolding slot[OF q(1,3)] pcaps if_not_P[OF False] using old by (simp add: Let_def)
+    qed
   next
     case (2 x q)
     then show ?case using r(2) unfolding kernel_rel_def Let_def by blast
@@ -424,7 +435,12 @@ proof -
     then have "plat_access (phantom_machine_state_'' s) x q = c_memory_rights s m q x"
       using r(2) x(1-4) unfolding kernel_rel_def Let_def by blast
     moreover have "\<not> (q = pd \<and> x = object_C cc' \<and> rights_C cc' AND MASK_RW \<noteq> rights_C ?cc AND MASK_RW)"
-      using x(3,5) P' by auto
+    proof
+      assume a: "q = pd \<and> x = object_C cc' \<and> rights_C cc' AND MASK_RW \<noteq> rights_C ?cc AND MASK_RW"
+      then have e: "q = pd" "x = object_C cc'" by simp_all
+      have "P' = insert (pd, object_C cc') P" unfolding P' using x(3) a unfolding e by simp
+      then show False using x(5) unfolding e by blast
+    qed
     ultimately show ?case using rights[OF x(2)] by simp
   qed
   have kept: "\<exists>c. m_caps st i = Some c \<and> names_eq c c'" if "m_caps ?st i = Some c'" for i c'
@@ -502,7 +518,8 @@ proof -
             then have "d = ac" using d(1) ac(1) by simp
             then have "c_pd_name cfg q = c_pd_name cfg pd" "unat k = unat sl"
               using d(2) ac(2) unfolding cap_matches_def by simp_all
-            then show False using False pd_name_eq[OF rel a(1) pd] by (simp add: word_unat_eq_iff)
+            then have "q = pd" "k = sl" using pd_name_eq[OF rel a(1) pd] unat_inj by blast+
+            then show False using False by blast
           qed
           then have "m_caps ?st i = Some d" using d(1) by simp
           then show ?thesis using d(2) by blast
@@ -529,8 +546,8 @@ proof -
         obtain q k where q: "q < pd_cnt s m" "1 \<le> k" "k \<le> slots_C (get_c_pd s m q)"
           "live_C (get_c_cap s m q k) \<noteq> 0" "cap_matches cfg st q k (get_c_cap s m q k) d"
           using op_state_rel_cap_slot[OF rel d0 h] by blast
-        have "\<not> (q = pd \<and> k = sl)" using only[OF d0] q(5) False by blast
-        then have "get_c_cap ?t m q k = get_c_cap s m q k" using slot[OF q(1,3)] by simp
+        have ne: "\<not> (q = pd \<and> k = sl)" using only[OF d0] q(5) False by blast
+        have "get_c_cap ?t m q k = get_c_cap s m q k" by (rule trans[OF slot[OF q(1,3)] if_not_P[OF ne]])
         then show ?thesis using q by (metis (no_types, lifting))
       qed
     qed
@@ -544,8 +561,8 @@ lemma bits_to_rights_wc: "bits_to_rights (w AND MASK_WC) = bits_to_rights w \<in
 proof -
   have "bits_to_rights MASK_WC = {Write, Call}" by (auto simp: bits_to_rights_def)
   then show "bits_to_rights (w AND MASK_WC) = bits_to_rights w \<inter> {Write, Call}"
-    "bits_to_rights (w AND NOT MASK_WC) = bits_to_rights w - {Write, Call}"
-    by (simp_all only: bits_to_rights_inter bits_to_rights_diff)
+    and "bits_to_rights (w AND NOT MASK_WC) = bits_to_rights w - {Write, Call}"
+    by (simp only: bits_to_rights_inter, simp only: bits_to_rights_diff)
 qed
 
 lemma cut_endpoint_refines:
@@ -572,7 +589,8 @@ proof -
         (s\<lparr>phantom_machine_state_'' := plat_do_set_rights pd sl (rights_C ?cc') (phantom_machine_state_'' s)\<rparr>)) ?st1"
   proof (rule set_rights_refines[OF rel pd sl live ac])
     show "names_eq ac (cut_one ac)" by (simp add: names_eq_def)
-    show "c_rights (cut_one ac) = bits_to_rights (rights_C ?cc')" by (simp add: rights bits_to_rights_wc)
+    have new: "rights_C ?cc' = ?kept" "c_rights (cut_one ac) = c_rights ac - {Write, Call}" by simp_all
+    show "c_rights (cut_one ac) = bits_to_rights (rights_C ?cc')" unfolding new rights bits_to_rights_wc ..
     show "c_issued (cut_one ac) = bits_to_rights (issued_C ?cc')" using ac(2) by (simp add: cap_matches_def)
     show "P = (if to_kind (kind_C (get_c_obj s m (object_C ?cc'))) = Buffer \<and>
         rights_C ?cc' AND MASK_RW \<noteq> rights_C ?cc AND MASK_RW then insert (pd, object_C ?cc') P else P)"
@@ -687,7 +705,14 @@ next
     proof -
       have "{j. \<exists>e. m_caps st j = Some e \<and> endpoint_of st ?pn ?sn e \<and> c_slot e = Suc n} =
           (if endpoint_of st ?pn ?sn c then {cid} else {})"
-        using only c(1) slot(1) unfolding endpoint_of_def by auto
+      proof (rule set_eqI)
+        fix j
+        have "j = cid \<and> e = c" if "m_caps st j = Some e" "endpoint_of st ?pn ?sn e" "c_slot e = Suc n" for e
+          using only[OF that(1) _ that(3)] that(1,2) c(1) unfolding endpoint_of_def by force
+        then show "j \<in> {j. \<exists>e. m_caps st j = Some e \<and> endpoint_of st ?pn ?sn e \<and> c_slot e = Suc n} \<longleftrightarrow>
+            j \<in> (if endpoint_of st ?pn ?sn c then {cid} else {})"
+          using c(1) slot(1) by (cases "endpoint_of st ?pn ?sn c") auto
+      qed
       then show ?thesis unfolding later by simp
     qed
     have rights: "c_rights c = bits_to_rights (rights_C ?cc)" using d(2) unfolding dc cap_matches_def by simp
@@ -728,6 +753,7 @@ section \<open>The server cut-off\<close>
 text \<open>Suspending a domain, resuming it and wiping a buffer do not affect what a cut does.\<close>
 
 lemma c_cut_endpoints_phantom:
+  fixes K :: "plat_state \<Rightarrow> plat_state"
   assumes rights: "\<And>p sl r ps. K (plat_do_set_rights p sl r ps) = plat_do_set_rights p sl r (K ps)"
     and ask: "\<And>e b dr ab ps. K (plat_do_ask_server e b dr ab ps) = plat_do_ask_server e b dr ab (K ps)"
   shows "c_cut_endpoints m pd srv n (phantom_machine_state_''_update K s) =
@@ -740,7 +766,8 @@ proof -
 qed
 
 lemma phantom_upd_const:
-  "s\<lparr>phantom_machine_state_'' := K (phantom_machine_state_'' s)\<rparr> = phantom_machine_state_''_update K s"
+  fixes K :: "plat_state \<Rightarrow> plat_state"
+  shows "s\<lparr>phantom_machine_state_'' := K (phantom_machine_state_'' s)\<rparr> = phantom_machine_state_''_update K s"
   by (cases s) simp
 
 lemma plat_commutes:
@@ -806,7 +833,7 @@ proof -
   then have nos: "srv \<noteq> 0xFFFFFFFF" by auto
   obtain ap where ap: "pd_rel cfg (phantom_machine_state_'' s) (pd \<in> D) pd (get_c_pd s m pd) ap"
     using op_state_rel_pd[OF rel pd] by blast
-  have back: "?res (?susp t) = t" if "plat_running (phantom_machine_state_'' t) pd" for t
+  have resumed: "?res (?susp t) = t" if "plat_running (phantom_machine_state_'' t) pd" for t
     using that by (cases t) (simp add: plat_do_resume_def plat_do_suspend_def fun_upd_idem)
   have cut: "?cut (?susp s) = ?susp (?cut s)"
     by (rule c_cut_endpoints_phantom[OF plat_commutes(1,2)])
@@ -820,7 +847,7 @@ proof -
     proof (cases "suspensions_C (get_c_pd s m pd) = 0")
       case True
       then have "plat_running (phantom_machine_state_'' (?cut s)) pd" using ap unfolding pd_rel_def by simp
-      from back[OF this] show ?thesis
+      from resumed[OF this] show ?thesis
         using True \<open>c_reaches_server s m pd srv\<close> nos srv(2) ap
         unfolding c_leave_server_def Let_def phantom_upd_const cut pd_rel_def by simp
     next
@@ -914,9 +941,17 @@ proof -
     by (simp add: c_drop_mapping_def c_settle_mapping_def c_unmap_def)
   have objs: "heap_agentic_object_C (c_drop_mapping m pd ob kept s) = heap_agentic_object_C (c_settle_mapping m pd ob kept s)"
     unfolding drop by simp
+  have push: "c_leave_server m pd srv (if X then phantom_machine_state_''_update (plat_do_wipe ob) t else t) =
+      (if X then phantom_machine_state_''_update (plat_do_wipe ob) (c_leave_server m pd srv t)
+       else c_leave_server m pd srv t)" for X srv t
+    by (cases X) (simp_all only: if_True if_False c_leave_server_wipe)
+  have shape: "(if X then f (if C then a else b) else if C then a else b) =
+      (if C then if X then f a else a else if X then f b else b)"
+    for X C and f :: "lifted_globals \<Rightarrow> lifted_globals" and a b
+    by simp
   show ?thesis
     unfolding c_clean_up_buffer_def c_settle_buffer_def Let_def phantom_upd_const objs
-    unfolding drop by (simp add: c_leave_server_wipe)
+    unfolding drop push by (rule shape)
 qed
 
 lemma obj_rel_no_client:
@@ -925,9 +960,30 @@ lemma obj_rel_no_client:
 proof -
   have srv: "o_server ao = to_server (c_pd_name cfg) (server_C obc)"
     "server_C obc = 0xFFFFFFFF \<or> server_C obc < pd_cnt s m" using obj unfolding obj_rel_def by simp_all
-  have "c_pd_name cfg q \<in> server_set ao \<longleftrightarrow> q = server_C obc" if "q < pd_cnt s m" for q
+  have own: "c_pd_name cfg q \<in> server_set ao \<longleftrightarrow> q = server_C obc" if "q < pd_cnt s m" for q
     using server_name_eq[OF rel that srv(2)] unfolding server_set_def srv(1) by (auto split: option.splits)
-  then show ?thesis using obj unfolding obj_rel_def by blast
+  have maps: "c_pd_name cfg q \<in> o_mapped ao \<longleftrightarrow> mapped_C obc.[unat q] \<noteq> 0" if "q < pd_cnt s m" for q
+    using obj that unfolding obj_rel_def by blast
+  show ?thesis
+  proof
+    assume none: "o_mapped ao - server_set ao = {}"
+    show "\<not> (\<exists>q < pd_cnt s m. mapped_C obc.[unat q] \<noteq> 0 \<and> q \<noteq> server_C obc)"
+    proof
+      assume "\<exists>q < pd_cnt s m. mapped_C obc.[unat q] \<noteq> 0 \<and> q \<noteq> server_C obc"
+      then obtain q where q: "q < pd_cnt s m" "mapped_C obc.[unat q] \<noteq> 0" "q \<noteq> server_C obc" by blast
+      have "c_pd_name cfg q \<in> o_mapped ao - server_set ao" using maps[OF q(1)] own[OF q(1)] q(2,3) by blast
+      then show False unfolding none by (rule emptyE)
+    qed
+  next
+    assume none: "\<not> (\<exists>q < pd_cnt s m. mapped_C obc.[unat q] \<noteq> 0 \<and> q \<noteq> server_C obc)"
+    have False if p: "p \<in> o_mapped ao" "p \<notin> server_set ao" for p
+    proof -
+      have "o_mapped ao \<subseteq> c_pd_name cfg ` {pd. pd < pd_cnt s m}" using obj unfolding obj_rel_def by blast
+      then obtain q where q: "q < pd_cnt s m" "p = c_pd_name cfg q" using p(1) by blast
+      show False using none maps[OF q(1)] own[OF q(1)] q(1) p unfolding q(2) by blast
+    qed
+    then show "o_mapped ao - server_set ao = {}" by blast
+  qed
 qed
 
 lemma settle_buffer_refines:
@@ -966,8 +1022,16 @@ proof -
   have mapped: "mapped_C (get_c_obj ?s1 m ob).[unat q] = (if q = pd \<and> ?kept = 0 then 0 else mapped_C ?obc.[unat q])"
     if "q < 16" for q
   proof -
-    have "unat q < 16" "unat pd < 16" using that b(1) by unat_arith+
-    then show ?thesis unfolding s1[OF b(2)] by (auto simp: word_unat_eq_iff)
+    have small: "unat q < 16" "unat pd < 16" using that b(1) by unat_arith+
+    show ?thesis
+    proof (cases "q = pd")
+      case True
+      then show ?thesis unfolding s1[OF b(2)] using small by simp
+    next
+      case False
+      then have "unat q \<noteq> unat pd" using unat_inj by blast
+      then show ?thesis unfolding s1[OF b(2)] using small False by simp
+    qed
   qed
   have o1: "obj_rel cfg (phantom_machine_state_'' ?s1) (pd_cnt s m) ob (get_c_obj ?s1 m ob) ?a1"
   proof -
@@ -990,12 +1054,12 @@ proof -
   define wipes where "wipes \<longleftrightarrow> ?pn \<notin> server_set ao \<and> mp - server_set ao = {} \<and> taint_of st ?pn \<subseteq> o_label ao"
   have wipe: "?t = (if wipes then phantom_machine_state_''_update (plat_do_wipe ob) ?s1 else ?s1)"
   proof -
-    have "?pn \<in> server_set ao \<longleftrightarrow> pd = server_C ?obc"
+    have a: "?pn \<in> server_set ao \<longleftrightarrow> pd = server_C ?obc"
       using server_name_eq[OF rel pd srv(1)] unfolding server_set_def srv(2) by (auto split: option.splits)
-    moreover have "mp - server_set ao = {} \<longleftrightarrow>
+    have b': "mp - server_set ao = {} \<longleftrightarrow>
         \<not> (\<exists>q < pd_cnt s m. mapped_C (get_c_obj ?s1 m ob).[unat q] \<noteq> 0 \<and> q \<noteq> server_C ?obc)"
       using obj_rel_no_client[OF rel o1] by (simp add: s1[OF b(2)])
-    moreover have "taint_of st ?pn \<subseteq> o_label ao \<longleftrightarrow> taint_C (get_c_pd s m pd) AND NOT (label_C ?obc) = 0"
+    have d: "taint_of st ?pn \<subseteq> o_label ao \<longleftrightarrow> taint_C (get_c_pd s m pd) AND NOT (label_C ?obc) = 0"
     proof -
       have "inj_on (c_lbl_name cfg) {..<64}" using r(3) unfolding c_cfg_ok_def by simp
       moreover have "taint_of st ?pn = bits_to_label (c_lbl_name cfg) (taint_C (get_c_pd s m pd))"
@@ -1003,25 +1067,30 @@ proof -
       moreover have "o_label ao = bits_to_label (c_lbl_name cfg) (label_C ?obc)" using ao(2) unfolding obj_rel_def by simp
       ultimately show ?thesis using bits_to_label_subset_iff by simp
     qed
-    ultimately show ?thesis unfolding c_settle_buffer_def Let_def wipes_def by simp
+    show ?thesis unfolding c_settle_buffer_def Let_def wipes_def a b' d by (rule refl)
   qed
   let ?a2 = "if wipes then ao\<lparr>o_mapped := mp, o_contents := ''''\<rparr> else ?a1"
   have okind: "o_kind ao = Buffer" using ao(2) kind unfolding obj_rel_def by simp
   have eq: "cleanup_one v R st = st\<lparr>m_objects := (m_objects st)(?on \<mapsto> ?a2)\<rparr>"
   proof -
-    have "(if wipes \<and> o_contents ao \<noteq> '''' then ao\<lparr>o_mapped := mp, o_contents := ''''\<rparr> else ?a1) = ?a2"
+    have same: "(if wipes \<and> o_contents ao \<noteq> '''' then ao\<lparr>o_mapped := mp, o_contents := ''''\<rparr> else ?a1) = ?a2"
       by (cases ao) simp
-    then show ?thesis unfolding cleanup_one_def Let_def v using ao(1) okind R rw
-      by (simp add: mp_def wipes_def cong: if_cong)
+    have mp: "(if has_rw_cap st ?pn ?on then o_mapped ao else o_mapped ao - {?pn}) = mp"
+      unfolding mp_def rw ..
+    have "cleanup_one v R st = st\<lparr>m_objects := (m_objects st)(?on \<mapsto>
+        (if wipes \<and> o_contents ao \<noteq> '''' then ao\<lparr>o_mapped := mp, o_contents := ''''\<rparr> else ?a1))\<rparr>"
+      by (simp only: cleanup_one_def Let_def v ao(1) option.case okind R simp_thms if_True mp wipes_def conj_assoc)
+    then show ?thesis unfolding same .
   qed
   have ph: "phantom_machine_state_'' ?t = (if wipes then plat_do_wipe ob (phantom_machine_state_'' ?s1) else phantom_machine_state_'' ?s1)"
     unfolding wipe by simp
+  have heap1: "heap_agentic_object_C ?t = heap_agentic_object_C ?s1" unfolding wipe by simp
   have heaps: "heap_agentic_object_C ?t = heap_agentic_object_C ?s1" "heap_agentic_cap_C ?t = heap_agentic_cap_C s"
     "mon_valid ?t m = mon_valid s m" "pd_cnt ?t m = pd_cnt s m" "obj_cnt ?t m = obj_cnt s m"
     "\<And>q. slots_C (get_c_pd ?t m q) = slots_C (get_c_pd s m q)" "\<And>q. taint_C (get_c_pd ?t m q) = taint_C (get_c_pd s m q)"
     "\<And>q. suspensions_C (get_c_pd ?t m q) = suspensions_C (get_c_pd s m q)"
     "\<And>q. failed_C (get_c_pd ?t m q) = failed_C (get_c_pd s m q)"
-    unfolding wipe by (simp_all add: c_settle_mapping_def c_clear_mapping_def)
+    by (fact heap1) (unfold wipe, simp_all add: c_settle_mapping_def c_clear_mapping_def)
   have same: "plat_running (phantom_machine_state_'' ?t) = plat_running ?ps" "plat_queue (phantom_machine_state_'' ?t) = plat_queue ?ps"
     "plat_inflight (phantom_machine_state_'' ?t) = plat_inflight ?ps" "plat_caps (phantom_machine_state_'' ?t) = plat_caps ?ps"
     "plat_access (phantom_machine_state_'' ?t) = plat_access (phantom_machine_state_'' ?s1)"
@@ -1029,6 +1098,14 @@ proof -
     unfolding ph by (simp_all add: plat_do_wipe_def same1)
   have o2: "obj_rel cfg (phantom_machine_state_'' ?t) (pd_cnt s m) ob (get_c_obj ?t m ob) ?a2"
     using o1 unfolding obj_rel_def heaps(1) same same1 by simp
+  have unchanged: "kind_C (get_c_obj ?s1 m x) = kind_C (get_c_obj s m x)"
+    "server_C (get_c_obj ?s1 m x) = server_C (get_c_obj s m x)" if "x < 32" for x
+    unfolding s1[OF that] by simp_all
+  have before: "mapped_C (get_c_obj s m x).[unat q] = 0 \<Longrightarrow> plat_access ?ps x q = 0"
+    "(q, x) \<notin> P \<Longrightarrow> plat_access ?ps x q = c_memory_rights s m q x"
+    if "x < obj_cnt s m" "q < pd_cnt s m" "to_kind (kind_C (get_c_obj s m x)) = Buffer \<and> q \<noteq> server_C (get_c_obj s m x)"
+    for x q
+    using r(2) that unfolding kernel_rel_def Let_def by blast+
   have kernel: "kernel_rel (P - {(pd, ob)}) m ?t"
     unfolding kernel_rel_def Let_def heaps same access c_memory_rights_cong[OF heaps(2,6)]
   proof (intro conjI allI impI, goal_cases)
@@ -1037,22 +1114,40 @@ proof -
   next
     case (2 x q)
     then have x: "x < 32" "q < 16" using r(7,8) by simp_all
-    have old: "mapped_C (get_c_obj s m x).[unat q] = 0 \<longrightarrow> plat_access ?ps x q = 0"
-      using 2 r(2) unfolding kernel_rel_def Let_def s1[OF x(1)] by (auto split: if_splits)
+    note old = before(1)[OF 2(1,2) 2(3)[unfolded unchanged[OF x(1)]]]
     show ?case
-    proof (cases "x = ob")
+    proof (cases "x = ob \<and> q = pd")
       case True
-      then show ?thesis using 2 old had unfolding True mapped[OF x(2)] by (auto split: if_splits)
+      then have e: "x = ob" "q = pd" by simp_all
+      show ?thesis
+        using 2(4) had unfolding e mapped[OF b(1)] by (cases "?kept = 0") simp_all
     next
       case False
-      then show ?thesis using 2 old unfolding s1[OF x(1)] by simp
+      have "mapped_C (get_c_obj ?s1 m x).[unat q] = mapped_C (get_c_obj s m x).[unat q]"
+      proof (cases "x = ob")
+        case True
+        then have "q \<noteq> pd" using False by blast
+        then show ?thesis unfolding True mapped[OF x(2)] by simp
+      next
+        case other: False
+        then show ?thesis unfolding s1[OF x(1)] by simp
+      qed
+      then have "plat_access ?ps x q = 0" using old 2(4) by simp
+      then show ?thesis unfolding if_not_P[OF False] .
     qed
   next
     case (3 x q)
     then have x: "x < 32" using r(8) by simp
-    have "(q, x) \<notin> P \<Longrightarrow> plat_access ?ps x q = c_memory_rights s m q x"
-      using 3 r(2) unfolding kernel_rel_def Let_def s1[OF x] by (auto split: if_splits)
-    then show ?case using 3 by auto
+    note old = before(2)[OF 3(1,2) 3(3)[unfolded unchanged[OF x]]]
+    show ?case
+    proof (cases "x = ob \<and> q = pd")
+      case True
+      then show ?thesis by simp
+    next
+      case False
+      then have "(q, x) \<notin> P" using 3(4) by blast
+      then show ?thesis unfolding if_not_P[OF False] by (rule old)
+    qed
   qed
   show ?thesis
     unfolding eq
@@ -1109,7 +1204,7 @@ proof -
     by (rule op_state_rel_obj[OF rel ob])
   have okind: "o_kind ao = ?k" using ao(2) unfolding obj_rel_def by simp
   consider (endpoint) "?k \<notin> {Buffer, Store}" | (buffer) "?k = Buffer" "removed AND MASK_RW \<noteq> 0"
-    | (nothing) "?k = Store \<or> ?k = Buffer \<and> removed AND MASK_RW = 0" by blast
+    | (idle) "?k = Store \<or> ?k = Buffer \<and> removed AND MASK_RW = 0" by blast
   then have "\<exists>t. op_state_rel cfg m D (P - {(pd, ob)}) t (cleanup_one v ?R st) \<and> pd_cnt t m = pd_cnt s m \<and>
       (if ?k \<notin> {Buffer, Store} then c_clean_up_endpoint ob badge removed kept s
        else if ?k = Buffer \<and> removed AND MASK_RW \<noteq> 0 then c_clean_up_buffer m pd ob (c_memory_rights s m pd ob) s
@@ -1135,12 +1230,14 @@ proof -
       by (intro exI[of _ "c_settle_buffer m pd ob (c_memory_rights s m pd ob) s"])
         (simp add: c_loses_buffer_def c_clean_up_buffer_split)
   next
-    case nothing
+    case idle
+    have none: "o_kind ao = Store \<or> o_kind ao = Buffer \<and> \<not> (Read \<in> ?R \<or> Write \<in> ?R)"
+      unfolding okind using idle bits_to_rights_rw_iff[of removed] by blast
     have "cleanup_one v ?R st = st"
-      using nothing okind ao(1) v(1) bits_to_rights_rw_iff[of removed] unfolding cleanup_one_def Let_def by auto
+      unfolding cleanup_one_def Let_def v(1) ao(1) option.case using none by (elim disjE conjE) simp_all
     moreover have "op_state_rel cfg m D (P - {(pd, ob)}) s st"
-      by (rule op_state_rel_settled[OF rel]) (use nothing pending in auto)
-    ultimately show ?thesis using nothing by (intro exI[of _ s]) (auto simp: c_loses_buffer_def)
+      by (rule op_state_rel_settled[OF rel]) (use idle pending in auto)
+    ultimately show ?thesis using idle by (intro exI[of _ s]) (auto simp: c_loses_buffer_def)
   qed
   then show ?thesis
     by (intro runs_to_weaken[OF ok]) (auto split: exception_or_result_splits if_splits)
