@@ -12,8 +12,9 @@
  * to the CNode itself. Three more are optional: the address and number of the
  * buffers shared with clients, and the address of the page for outbound data. Two more
  * are for a link to the network domain: the address of its pages, and the capability
- * that wakes the domain. The last is the limit on a request over that link,
- * in seconds. Each is 0 if there is none.
+ * that wakes the domain. The last two are the limit on a request over that
+ * link, in seconds, and the address of the list of what clients may reach. Each is 0 if there
+ * is none.
  */
 
 #include <stdio.h>
@@ -83,7 +84,8 @@ enum {
     ARG_SINK,
     ARG_LINK,
     ARG_NETWORK,
-    ARG_SECONDS
+    ARG_SECONDS,
+    ARG_ALLOWED
 };
 
 /* An argument that the loader did not give is 0. */
@@ -93,7 +95,7 @@ static seL4_Word argument(int argc, char **argv, int index)
 }
 
 /* Connect the pages of a link to the network domain, if the tool has one. */
-static void set_link(uintptr_t pages, seL4_CPtr wake, uint64_t seconds)
+static void set_link(uintptr_t pages, seL4_CPtr wake, uint64_t seconds, const char *allowed)
 {
     if (pages == 0 || wake == 0) {
         return;
@@ -102,7 +104,7 @@ static void set_link(uintptr_t pages, seL4_CPtr wake, uint64_t seconds)
     agentic_tool_set_link((struct agentic_tool_link){
         (struct agentic_link_page *)pages,
         (const struct agentic_link_page *)(pages + sizeof(struct agentic_link_page)), wake_network,
-        seconds});
+        seconds, allowed});
 }
 
 /* Keep the caller's reply capability, to answer later. A repeated call replaces the
@@ -162,7 +164,7 @@ int main(int argc, char **argv)
     agentic_tool_set_sink((void *)argument(argc, argv, ARG_SINK));
 
     set_link(argument(argc, argv, ARG_LINK), argument(argc, argv, ARG_NETWORK),
-             argument(argc, argv, ARG_SECONDS));
+             argument(argc, argv, ARG_SECONDS), (const char *)argument(argc, argv, ARG_ALLOWED));
 
     seL4_Word badge;
     seL4_MessageInfo_t info = seL4_Recv(endpoint, &badge);

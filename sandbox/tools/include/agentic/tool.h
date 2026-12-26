@@ -141,13 +141,16 @@ bool agentic_tool_put(uint64_t badge, const uint8_t *from, size_t length, size_t
 void agentic_tool_wipe(uint8_t *bytes, size_t length);
 
 /* The two pages shared with the network domain, and how to wake it. NULL if the
- * server has no link. `seconds` is the limit on a request, or 0 for none. */
+ * server has no link. `seconds` is the limit on a request, or 0 for none. `allowed`
+ * is a page that lists what clients may reach (agentic_remote_may_reach), or NULL if the
+ * system sets no limit. */
 struct agentic_link_page;
 struct agentic_tool_link {
     struct agentic_link_page *request;
     const struct agentic_link_page *answer;
     void (*notify)(void);
     uint64_t seconds;
+    const char *allowed;
 };
 void agentic_tool_set_link(struct agentic_tool_link link);
 struct agentic_tool_link agentic_tool_link(void);

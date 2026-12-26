@@ -80,7 +80,9 @@ enum {
 
 /* Where a domain that drives the serial port sees its registers, if they are in memory. */
 #define UART_VADDR 0x60500000ul
-/* The same for the clock domain and its timer. */
+/* Where a networked tool sees the list of what its clients may reach. */
+#define ALLOWED_VADDR 0x60680000ul
+/* As UART_VADDR, for the clock domain and its timer. */
 #define CLOCK_VADDR 0x60600000ul
 
 /* CSpaces. No domain gets a capability to its own CNode, VSpace or thread. */

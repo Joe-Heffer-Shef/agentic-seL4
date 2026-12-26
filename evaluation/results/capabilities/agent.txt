@@ -45,6 +45,7 @@ web-fetch
   page 0x60300000: RW
   page 0x60400000: RW, shared with network (R)
   page 0x60401000: R, shared with network (RW)
+  page 0x60680000: R
 
 email
   slot 0: endpoint received by supervisor: send, reply, badge 12
@@ -55,6 +56,7 @@ email
   page 0x60300000: RW
   page 0x60400000: RW, shared with network (R)
   page 0x60401000: R, shared with network (RW)
+  page 0x60680000: R
 
 sanitiser
   slot 0: endpoint received by supervisor: send, reply, badge 14

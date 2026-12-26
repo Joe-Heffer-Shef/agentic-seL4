@@ -44,6 +44,10 @@ enum agentic_link_service {
 typedef bool (*agentic_remote_accept_t)(const volatile uint8_t *data, uint64_t length);
 void agentic_remote_start(uint64_t badge, uint64_t length, agentic_remote_accept_t accept,
                           struct agentic_tool_reply *reply);
+/* For `accept`: does the system's policy let clients reach this address? The policy is a list
+ * with one entry on each line. An entry is a whole address, or the start of a site such as
+ * https://site.example/, which stands for every page there, or * for everything. */
+bool agentic_remote_may_reach(const volatile uint8_t *address, uint64_t length);
 /* The `drain`, `abort`, `wake` and `tick` of such a tool. */
 bool agentic_remote_drain(uint64_t badge);
 bool agentic_remote_abort(uint64_t badge);

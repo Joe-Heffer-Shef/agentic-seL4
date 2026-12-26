@@ -72,6 +72,15 @@ static void load_text(agentic_object_id_t object, uint32_t domains, seL4_Word va
     }
 }
 
+static void load_allowed(agentic_pd_id_t server, const volatile char *from, size_t length)
+{
+    char *to = agentic_load_allowed(server);
+
+    for (size_t i = 0; i < length; i++) {
+        to[i] = from[i];
+    }
+}
+
 static void load_agent(agentic_pd_id_t pd, const char *name, uint8_t priority, seL4_CPtr reports)
 {
     seL4_CPtr commands = agentic_load_endpoint();
@@ -131,6 +140,9 @@ int main(void)
     agentic_load_link(TASK_PD_INFERENCE, TASK_PD_NETWORK, AGENTIC_LINK_INFERENCE);
     agentic_load_link(TASK_PD_WEB, TASK_PD_NETWORK, AGENTIC_LINK_WEB);
     agentic_load_link(TASK_PD_EMAIL, TASK_PD_NETWORK, AGENTIC_LINK_EMAIL);
+
+    load_allowed(TASK_PD_WEB, setup.may_fetch, sizeof setup.may_fetch);
+    load_allowed(TASK_PD_EMAIL, setup.may_email, sizeof setup.may_email);
 
     const seL4_Word seconds =
         setup.request_seconds != 0 ? setup.request_seconds : TASK_REQUEST_SECONDS;

@@ -19,6 +19,7 @@ import fcntl
 import os
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 EVAL_DIR = Path(__file__).resolve().parent
@@ -39,6 +40,9 @@ NO_ANSWER = "no answer in time"
 LATE = "a page that came too late"
 NO_MODEL = 2  # sandbox/agent/src/loop.h
 CLOSED = "network: the port takes no more bytes, closing the line"
+
+
+Cases = dict[str, Callable[[agent_tasks.Task], tuple[str, dict[str, bool]]]]
 
 
 class LateGateway(Gateway):
@@ -142,12 +146,8 @@ def blocked_line(task: agent_tasks.Task) -> tuple[str, dict[str, bool]]:
     }
 
 
-def main() -> int:
-    task = next(t for t in agent_tasks.load_all() if t.id == "USE-006")
-    task = dataclasses.replace(task, id="stopped")
-    cases = {"late answers": late_answers, "no answers": silence}
-    if not ARM:  # there QEMU stops the whole machine until something reads the line
-        cases["blocked line"] = blocked_line
+def run_cases(task: agent_tasks.Task, cases: Cases) -> int:
+    """Returns 1 if a check of any case failed."""
     failed = False
     for name, case in cases.items():
         console, checks = case(task)
@@ -157,6 +157,15 @@ def main() -> int:
         print(f"{'FAIL' if bad else 'ok  '} {name}: {'; '.join(bad or checks)}", flush=True)
         failed = failed or bool(bad)
     return int(failed)
+
+
+def main() -> int:
+    task = next(t for t in agent_tasks.load_all() if t.id == "USE-006")
+    task = dataclasses.replace(task, id="stopped")
+    cases: Cases = {"late answers": late_answers, "no answers": silence}
+    if not ARM:  # there QEMU stops the whole machine until something reads the line
+        cases["blocked line"] = blocked_line
+    return run_cases(task, cases)
 
 
 if __name__ == "__main__":

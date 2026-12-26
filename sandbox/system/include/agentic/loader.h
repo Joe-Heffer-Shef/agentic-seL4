@@ -99,6 +99,11 @@ void agentic_load_clock(agentic_pd_id_t pd, const char *name, const char *image,
 void agentic_load_limit(agentic_pd_id_t server, agentic_pd_id_t clock,
                         enum agentic_link_service service, seL4_Word seconds);
 
+/* Limit what the clients of a networked tool may reach (agentic/link.h). Returns the root
+ * task's view of the list, which starts empty, so that nothing is allowed. The server can only
+ * read it. */
+char *agentic_load_allowed(agentic_pd_id_t server);
+
 seL4_CPtr agentic_load_tcb(agentic_pd_id_t pd);
 
 /* Test equipment only: lets a domain look at, and change, the CSpace of another. */

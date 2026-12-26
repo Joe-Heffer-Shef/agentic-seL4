@@ -9,7 +9,8 @@
  *   <text>
  *
  * There are no other headers, so a client cannot add a hidden recipient or give itself
- * another sender. The gateway sets the sender. Untrusted, and an external sink.
+ * another sender. The recipient has to be one that the policy allows. The gateway sets the
+ * sender. Untrusted, and an external sink.
  */
 
 #include <agentic/link.h>
@@ -90,7 +91,12 @@ static bool accept(const volatile uint8_t *data, uint64_t length)
 {
     struct message m = {data, length, 0};
 
-    if (!take_text(&m, "To: ") || !take_address(&m) || !take_text(&m, "\n")) {
+    if (!take_text(&m, "To: ")) {
+        return false;
+    }
+    uint64_t address = m.at;
+    if (!take_address(&m) || !agentic_remote_may_reach(data + address, m.at - address)
+        || !take_text(&m, "\n")) {
         return false;
     }
     if (take_text(&m, "Subject: ") && !take_line(&m)) {

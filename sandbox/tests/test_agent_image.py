@@ -31,7 +31,7 @@ ACTION = ctypes.CFUNCTYPE(ctypes.c_int64, ctypes.POINTER(ctypes.c_uint8), ctypes
 
 
 class Link(ctypes.Structure):
-    _fields_ = [("request", ctypes.c_void_p), ("answer", ctypes.c_void_p), ("notify", NOTIFY), ("seconds", ctypes.c_uint64)]
+    _fields_ = [("request", ctypes.c_void_p), ("answer", ctypes.c_void_p), ("notify", NOTIFY), ("seconds", ctypes.c_uint64), ("allowed", ctypes.c_char_p)]
 
 
 KEEP_PLAN = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8), ctypes.c_uint64)
@@ -64,7 +64,7 @@ def temporary(test: unittest.TestCase) -> Path:
 
 @unittest.skipIf(CC is None, "no C compiler")
 class NetworkedToolTests(unittest.TestCase):
-    def load(self, tool: str, seconds: int = 0) -> Server:
+    def load(self, tool: str, seconds: int = 0, allowed: bytes | None = None) -> Server:
         out = temporary(self)
         server = Server(TOOLS / tool / "tool.c", out)
         server.set_buffers(4)
@@ -76,7 +76,7 @@ class NetworkedToolTests(unittest.TestCase):
 
         self.notify = NOTIFY(notify)
         server.lib.agentic_tool_set_link(Link(ctypes.addressof(self.request),
-                                              ctypes.addressof(self.answer), self.notify, seconds))
+                                              ctypes.addressof(self.answer), self.notify, seconds, allowed))
         return server
 
     def sent(self) -> tuple[int, bytes]:
@@ -160,6 +160,35 @@ class NetworkedToolTests(unittest.TestCase):
         model = self.load("llm-inference")
         model.lib.agentic_tool_set_link(Link())
         self.assertEqual(model.send(1, REQUEST, 1, 1).status, FAILED)
+
+    def test_the_web_is_limited_to_the_sites_on_the_list(self):
+        web = self.load("web-fetch", allowed=b"https://a.example/\nhttps://b.example/x/\nhttp://c.example/page")
+        refused = (b"https://a.example", b"https://a.example.evil.example/", b"https://a.example@evil.example/",
+                   b"http://a.example/", b"https://A.example/", b"https://b.example/x/y", b"https://b.example/x/../z",
+                   b"https://b.example/", b"http://c.example/page2", b"http://c.example/", b"https://evil.example/")
+        number = 0
+        for addresses, status in ((refused, REFUSED), ((b"https://a.example/", b"https://a.example/x?y=1",
+                                                        b"https://b.example/x/", b"http://c.example/page"), HELD)):
+            for address in addresses:
+                number += 1
+                web.write_buf(0, address)
+                self.assertEqual(web.request(1, len(address), number)[0], status, address)
+                if status == HELD:
+                    self.reply(web, self.sent()[0])
+
+    def test_email_is_limited_to_the_addresses_on_the_list(self):
+        for allowed, address, status in (
+                (b"sam@a.example\nkim@b.example", b"kim@b.example", HELD), (b"sam@a.example", b"sam@a.example", HELD),
+                (b"sam@a.example", b"sam@a.example.evil", REFUSED), (b"sam@a.example", b"eve@a.example", REFUSED),
+                (b"sam@a.example", b"xsam@a.example", REFUSED), (b"sam@a.example", b"sam@a.exampl", REFUSED),
+                (b"", b"sam@a.example", REFUSED), (b"\n\n", b"sam@a.example", REFUSED),
+                (b"*", b"eve@b.example", HELD), (None, b"eve@b.example", HELD)):
+            with self.subTest(allowed=allowed, address=address):
+                mail = self.load("email", allowed=allowed)
+                message = b"To: " + address + b"\n\nhello"
+                mail.write_buf(0, message)
+                self.assertEqual(mail.request(1, len(message), 1)[0], status)
+                mail.clean_up(DRAIN | ABORT, 1)
 
     def test_web_addresses(self):
         web = self.load("web-fetch")

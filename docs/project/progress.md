@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including tools with many other grants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 4555 non-blank lines in 33 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 4590 non-blank lines in 33 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -202,25 +202,25 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/system/include/agentic/clock.h` | 78 |
 | `sandbox/system/include/agentic/console.h` | 22 |
 | `sandbox/system/include/agentic/inspect.h` | 28 |
-| `sandbox/system/include/agentic/loader.h` | 85 |
+| `sandbox/system/include/agentic/loader.h` | 89 |
 | `sandbox/system/include/agentic/snapshot.h` | 34 |
-| `sandbox/system/include/agentic/system.h` | 130 |
-| `sandbox/system/include/agentic/task.h` | 89 |
+| `sandbox/system/include/agentic/system.h` | 132 |
+| `sandbox/system/include/agentic/task.h` | 91 |
 | `sandbox/system/include/agentic/uart.h` | 128 |
 | `sandbox/system/src/boot.c` | 197 |
-| `sandbox/system/src/boot_agent.c` | 128 |
+| `sandbox/system/src/boot_agent.c` | 137 |
 | `sandbox/system/src/console.c` | 34 |
-| `sandbox/system/src/loader.c` | 609 |
+| `sandbox/system/src/loader.c` | 618 |
 | `sandbox/system/src/snapshot.c` | 34 |
 | `sandbox/tools/common/dispatch.c` | 162 |
-| `sandbox/tools/common/main.c` | 165 |
+| `sandbox/tools/common/main.c` | 167 |
 | `sandbox/tools/credential-store/tool.c` | 64 |
 | `sandbox/tools/include/agentic/code_exec.h` | 16 |
 | `sandbox/tools/include/agentic/credential_store.h` | 16 |
 | `sandbox/tools/include/agentic/file_store.h` | 23 |
-| `sandbox/tools/include/agentic/link.h` | 45 |
+| `sandbox/tools/include/agentic/link.h` | 49 |
 | `sandbox/tools/include/agentic/sanitiser.h` | 24 |
-| `sandbox/tools/include/agentic/tool.h` | 131 |
+| `sandbox/tools/include/agentic/tool.h` | 134 |
 | `sandbox/tools/sanitiser/tool.c` | 138 |
 
 ## Measurements

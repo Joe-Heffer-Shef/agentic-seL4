@@ -456,6 +456,8 @@ cmd_sandbox_agent() {
     if [ $# -eq 0 ]; then
         log "a gateway that stops"
         python3 "$REPO_ROOT/evaluation/gateway_stops.py"
+        log "an agent that a web page has taken over"
+        python3 "$REPO_ROOT/evaluation/agent_attack.py"
     fi
 }
 

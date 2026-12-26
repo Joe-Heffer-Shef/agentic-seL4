@@ -140,7 +140,8 @@ int main(int argc, char **argv)
     uint64_t requests = strtoull(argv[2], NULL, 10);
     agentic_tool_set_buffers(buffers, BUFFERS);
     agentic_tool_set_sink(sink);
-    agentic_tool_set_link((struct agentic_tool_link){&request_page, &answer_page, notify, 2});
+    agentic_tool_set_link(
+        (struct agentic_tool_link){&request_page, &answer_page, notify, 2, "https://a/\n*"});
     for (uint64_t i = 0; i < requests; i++) {
         uint64_t buffer = draw(BUFFERS);
         size_t length = fill(buffers + buffer * AGENTIC_TOOL_BUF_SIZE);

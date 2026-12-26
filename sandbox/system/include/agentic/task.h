@@ -76,6 +76,8 @@ struct task_setup {
     struct task_brief brief;
     char vault[1600];
     char workspace[1000];
+    char may_fetch[1000]; /* what the agent may reach, as agentic/link.h describes */
+    char may_email[500];
 };
 _Static_assert(sizeof(struct task_brief) <= TASK_PAGE, "the brief is one page");
 

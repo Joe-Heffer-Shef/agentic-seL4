@@ -38,7 +38,7 @@
 #define FREE_MEMORY_MIN BIT(26) /* the domains of any image need much less */
 #define VIRTUAL_POOL_SIZE (BIT(seL4_PageBits) * 512)
 
-#define TOOL_ARGUMENTS 9 /* as tools/common/main.c reads them */
+#define TOOL_ARGUMENTS 10 /* as tools/common/main.c reads them */
 
 static char pool[POOL_SIZE];
 static sel4utils_alloc_data_t vspace_data;
@@ -53,6 +53,7 @@ static struct {
     seL4_Word buffers; /* at TOOL_BUFFERS_VADDR, without gaps */
     bool sink;         /* at SINK_VADDR */
     bool link;         /* at LINK_VADDR */
+    bool allowed;      /* at ALLOWED_VADDR */
     seL4_Word seconds; /* the limit on a request over the link, or 0 */
 } tool_pages[AGENTIC_MAX_PDS];
 
@@ -581,6 +582,15 @@ void agentic_load_link(agentic_pd_id_t server, agentic_pd_id_t network,
     tool_pages[server].link = true;
 }
 
+char *agentic_load_allowed(agentic_pd_id_t server)
+{
+    seL4_CPtr frame = new_frame();
+
+    map_for_good(server, frame, ALLOWED_VADDR, seL4_CanRead);
+    tool_pages[server].allowed = true;
+    return map_for_monitor(frame);
+}
+
 seL4_CPtr agentic_load_tcb(agentic_pd_id_t pd)
 {
     return processes[pd].thread.tcb.cptr;
@@ -608,7 +618,8 @@ void agentic_load_start(agentic_pd_id_t pd, bool tool)
         arguments, argv, TOOL_ARGUMENTS, TOOL_ADDRESS(TOOL_SLOT_ENDPOINT),
         TOOL_ADDRESS(TOOL_SLOT_REPLIES), MAILBOX_VADDR, TOOL_BUFFERS_VADDR, tool_pages[pd].buffers,
         tool_pages[pd].sink ? SINK_VADDR : 0ul, tool_pages[pd].link ? LINK_VADDR : 0ul,
-        tool_pages[pd].link ? TOOL_ADDRESS(TOOL_SLOT_NETWORK) : 0ul, tool_pages[pd].seconds);
+        tool_pages[pd].link ? TOOL_ADDRESS(TOOL_SLOT_NETWORK) : 0ul, tool_pages[pd].seconds,
+        tool_pages[pd].allowed ? ALLOWED_VADDR : 0ul);
     int error = sel4utils_spawn_process_v(&processes[pd], &vka, &vspace, tool ? TOOL_ARGUMENTS : 0,
                                           tool ? argv : NULL, 1);
     ZF_LOGF_IFERR(error, "cannot start domain %u", pd);
