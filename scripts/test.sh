@@ -143,7 +143,7 @@ expect "unreadable SEL4_CA_BUNDLE is rejected" 1 docker_args SEL4_CA_BUNDLE="$FA
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|lint-c|scenarios|container-probes|evaluate|progress|audit-proofs|check-proofs|crosscheck-proofs|check-skeleton|check-planted|statements|agents|docs|docs-serve|check-citations|references' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|lint-c|scenarios|container-probes|evaluate|progress|audit-proofs|check-proofs|crosscheck-proofs|check-skeleton|check-refinement|check-planted|statements|agents|docs|docs-serve|check-citations|references' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -270,6 +270,25 @@ else
     echo "     isabelle: Dockerfile='$df_isa' env.sh='$env_isa'"
     echo "     afp:      Dockerfile='$df_afp' env.sh='$env_afp'"
     echo "     l4v:      Dockerfile='$df_l4v' env.sh='$env_l4v'"
+    failures=$((failures + 1))
+fi
+
+# The kernel we build must be the one recorded in the proofs spec as matching the
+# pinned l4v proofs (docs/spec/proofs.md). This compares the files in the repository
+# only, so it does not show that upstream has proved that commit.
+spec_pin() {
+    sed -n "s/^ *\* \`$1\`: \`\([0-9a-f]\{40\}\)\`.*/\1/p" "$ROOT/docs/spec/proofs.md"
+}
+spec_sel4=$(spec_pin seL4)
+manifest_sel4=$(sed -n 's/.*<project name="seL4\.git".* revision="\([0-9a-f]*\)".*/\1/p' "$ROOT/sel4/tutorials-manifest.xml")
+env_sel4=$(sed -n 's/^SEL4_COMMIT="\${SEL4_COMMIT:-\([^}]*\)}".*/\1/p' "$ENV_SH")
+if [ -n "$spec_sel4" ] && [ "$spec_sel4" = "$manifest_sel4" ] && [ "$spec_sel4" = "$env_sel4" ] \
+    && [ "$(spec_pin l4v)" = "$df_l4v" ]; then
+    echo "ok   seL4 and l4v pins match docs/spec/proofs.md"
+else
+    echo "FAIL seL4 or l4v pins differ from docs/spec/proofs.md"
+    echo "     seL4: spec='$spec_sel4' manifest='$manifest_sel4' env.sh='$env_sel4'"
+    echo "     l4v:  spec='$(spec_pin l4v)' Dockerfile='$df_l4v'"
     failures=$((failures + 1))
 fi
 
