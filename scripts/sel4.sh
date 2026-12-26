@@ -53,6 +53,9 @@ Commands:
   sandbox-agent [args]      Build the agent image and let a language model carry out
                             a task on it in QEMU. By default the model is a
                             fixed script. See evaluation/run_agent.py
+  sandbox-bench [args]      Build the benchmark images and dry-run them in QEMU, whose
+                            timings mean nothing. Needs SEL4_PLAT=bcm2711.
+                            See benchmarks/sandbox/README.md
   clean [<tut>]             Remove generated tutorial and build directories
 
 Environment:
@@ -448,6 +451,20 @@ cmd_sandbox_agent() {
     python3 "$REPO_ROOT/evaluation/run_agent.py" "$@"
 }
 
+cmd_sandbox_bench() {
+    local name commit
+    [ "$SEL4_PLAT" = bcm2711 ] || die "the benchmark images need SEL4_PLAT=bcm2711"
+    SEL4_KERNEL=verified # with two counters added (sandbox/system/settings.cmake)
+    # The results name the commit that the image came from, which may not be the one
+    # that is checked out when it runs.
+    commit="$(git -c safe.directory='*' -C "$REPO_ROOT" describe --always --dirty --abbrev=40 --exclude='*')"
+    for name in revoke tool-call; do
+        build_image "sandbox-bench-$name" -DAGENTIC_BENCHMARK="$name"
+        echo "$commit" > "$(build_dir "$(image_name "sandbox-bench-$name")")/commit"
+    done
+    python3 "$REPO_ROOT/benchmarks/sandbox/run_sel4.py" "$@"
+}
+
 cmd_clean() {
     if [ $# -gt 1 ]; then die "unexpected argument: $2"; fi
     if [ -n "${1:-}" ]; then
@@ -472,7 +489,7 @@ main() {
     local cmd="${1:-help}"
     case "$cmd" in
         help | -h | --help) usage; return 0 ;;
-        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-probes | sandbox-agent | clean) ;;
+        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-probes | sandbox-agent | sandbox-bench | clean) ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac
 

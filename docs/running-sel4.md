@@ -75,6 +75,8 @@ The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, wh
 
 `make sandbox-agent` builds a third image in `workspace/sandbox-agent_build/` and lets a [language model drive the agent](../sandbox/README.md#the-agent-image). With a fixed script as the model it takes about 15 s, including the first build after the sources are fetched. With a hosted model in a cloud session, set `SEL4_CA_BUNDLE` as above, so that the container can reach the proxy.
 
+`SEL4_PLAT=bcm2711 make sandbox-bench` builds the two [benchmark images](../benchmarks/sandbox/README.md) and runs them in QEMU, to test them. The timings mean nothing there.
+
 ### On AArch64
 
 `SEL4_PLAT=bcm2711` builds the same three images for the board of the [reference design](spec/sandbox.md#kernel-configuration), a Raspberry Pi 4, and boots them on QEMU’s `raspi4b` machine:

@@ -26,7 +26,7 @@ The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) lists what 
 make lint-c   # needs GCC and pre-commit
 ```
 
-This checks the C code here and in `evaluation/sel4/`. The results do not depend on a model or on a person’s judgement, and every tool version except GCC’s is pinned.
+This checks the C code here, in `evaluation/sel4/` and in `benchmarks/sandbox/sel4/`. The results do not depend on a model or on a person’s judgement, and every tool version except GCC’s is pinned.
 
 | Check | Covers | What it finds |
 | --- | --- | --- |

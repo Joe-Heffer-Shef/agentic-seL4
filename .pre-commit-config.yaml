@@ -36,14 +36,14 @@ repos:
         name: C architecture
         entry: python3 scripts/check_c.py
         language: system
-        files: ^(sandbox/|evaluation/sel4/|scripts/(check_c|progress)\.py)
+        files: ^(sandbox/|evaluation/sel4/|benchmarks/sandbox/sel4/|scripts/(check_c|progress)\.py)
         pass_filenames: false
       - id: clang-format
         name: clang-format
         entry: clang-format -i
         language: python
         additional_dependencies: [clang-format==18.1.8]
-        files: ^(sandbox|evaluation/sel4)/.*\.[ch]$
+        files: ^(sandbox|evaluation/sel4|benchmarks/sandbox)/.*\.[ch]$
       # The files that build without seL4; compile_flags.txt has their flags.
       - id: clang-tidy
         name: clang-tidy

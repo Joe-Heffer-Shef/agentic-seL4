@@ -2,12 +2,15 @@
 
 Performance measurements for metrics P1 (revocation latency) and P2 (IPC and end-to-end overhead against Firecracker and gVisor). Methods are defined in [metrics.md](../docs/project/metrics.md#performance).
 
-There are no measurements yet, and the programs that take them are not written (issue #70). They will run on a [Raspberry Pi 4](../docs/proposals/performance-hardware.md), which has not been bought yet. What is here:
+There are no measurements yet. The programs that take them work in QEMU and wait for a [Raspberry Pi 4](../docs/proposals/performance-hardware.md), which has not been bought yet (issue #70). [`sandbox/README.md`](sandbox/README.md) says how to run them and what they time. What is here:
 
 | Path | Contents |
 | --- | --- |
 | [`sandbox/configurations.toml`](sandbox/configurations.toml) | What to measure, with which parameters and how many runs |
-| [`sandbox/results.py`](sandbox/results.py) | Checks raw results against that list, and prints the median and 99th percentile |
+| [`sandbox/run_sel4.py`](sandbox/run_sel4.py) | Runs the seL4 images in [`sandbox/sel4/`](sandbox/sel4/), on a board or as a dry run in QEMU |
+| [`sandbox/run_containers.py`](sandbox/run_containers.py) | Measures tool calls between containers, with `runc` and gVisor |
+| [`sandbox/run_microvm.py`](sandbox/run_microvm.py) | Measures tool calls between two Firecracker microVMs |
+| [`sandbox/results.py`](sandbox/results.py) | Checks raw results against that list, and prints the median, the 99th percentile and the overhead against each baseline |
 | `results/` | Raw results |
 
 For each run:

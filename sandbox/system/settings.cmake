@@ -12,6 +12,9 @@
 # no seL4 integrity or confidentiality proof covers it. The verified kernel is for bcm2711
 # only, and takes every setting but the size of the memory from seL4's own configuration
 # file. scripts/sel4.sh sandbox-check compares the binary with a build from that file.
+#
+# AGENTIC_BENCHMARK selects a benchmark image (benchmarks/sandbox/README.md). It needs the
+# verified configuration, and adds access to two counters.
 
 include_guard(GLOBAL)
 
@@ -69,5 +72,16 @@ else()
   set(KernelNumDomains 1 CACHE STRING "" FORCE)
   set(LibSel4PlatSupportUseDebugPutChar true CACHE BOOL "" FORCE)
   ApplyCommonReleaseVerificationSettings(FALSE FALSE)
+endif()
+
+set(AGENTIC_BENCHMARK "" CACHE STRING "empty, revoke or tool-call")
+if(AGENTIC_BENCHMARK)
+  if(NOT AGENTIC_KERNEL STREQUAL "verified")
+    message(FATAL_ERROR "the benchmark images need AGENTIC_KERNEL=verified")
+  endif()
+  # The verified configuration has neither of these. They let user programs read the
+  # cycle counter and the timer, which is a timing channel.
+  set(KernelArmExportPMUUser ON CACHE BOOL "" FORCE)
+  set(KernelArmExportVCNTUser ON CACHE BOOL "" FORCE)
 endif()
 ApplyCommonSimulationSettings(${KernelSel4Arch})
