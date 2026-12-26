@@ -22,6 +22,8 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Helpers.thy` | Specifications of the platform calls and of `core.c`’s helpers up to `issue` |
 | `Agentic_C_Cleanup.thy` | What `unmap`, `leave_server`, `clean_up` and the functions they call do to the C state when every platform call succeeds |
 | `Agentic_C_Cleanup_Refines.thy` | `clean_up` matches `cleanup_one` followed by `leave_servers`, when every platform call succeeds |
+| `Agentic_C_Cut_Order.thy` | Facts about the abstract state alone: cutting capabilities off one at a time, and leaving servers after each one, ends in the state that the model reaches |
+| `Agentic_C_Taint.thy` | `cut_off`, `raise_taint` and `agentic_taint` match `cut_cap`, `do_taint` and `OpTaint`, when every platform call succeeds |
 
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
 
@@ -66,5 +68,15 @@ When a domain loses a buffer, `unmap` in `core.c` cuts it off from the buffer’
 * `clean_up'_refines` joins them for a request that takes rights from one capability. The proofs of the operations can use it directly.
 
 The C code cuts endpoints off in the order of a domain’s slots, and the model in the order of capability identifiers. `cut_set` describes the result without an order, and both sides are proved equal to it.
+
+## Raising a taint
+
+`raise_taint` in `core.c` goes through the domain’s slots and calls `cut_off` on each one that the new taint rules out. Each call can also cut the domain off from the server of a buffer that it lost. The model cuts all the capabilities first, in `do_taint`, and leaves the servers once at the end.
+
+`cut_caps` describes the state after a set of capabilities has been cut, whatever the order. `partly_cut` says which sets the C loop can have reached after some of the slots, and `partly_cut_all` says that only one set is possible at the end. That is the set the model cuts (`tainted_cut_caps`).
+
+* `cut_off'_refines` proves that `cut_off` matches `cut_cap` followed by `leave_servers`.
+* `raise_taint'_refines` proves that `raise_taint` matches `do_taint` followed by `leave_servers`.
+* `agentic_taint'_refines` proves that `agentic_taint` matches the model’s step for `OpTaint`, including the taint it returns. `agentic_taint'_no_such_domain` covers a request about a domain that does not exist, which changes nothing.
 
 Work is tracked in issue #30 and its sub-issues.
