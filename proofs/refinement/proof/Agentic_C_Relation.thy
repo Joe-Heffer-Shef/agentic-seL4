@@ -6,6 +6,15 @@ theory Agentic_C_Relation
   imports Agentic_C_Pointers Agentic_C_Encoding Agentic_C_Cut_Sets
 begin
 
+text \<open>
+  AutoCorres2's simprocs for field lookups work in a context that it saves while it reads
+  \<open>core.c\<close>, before it defines @{const heap_agentic_monitor_C}. Whether a later theory renews that
+  context depends on pointer equality, so it can differ between builds. If it is not renewed, a
+  simproc that meets a bound such as \<open>ob < obj_cnt s m\<close> fails with an unknown constant.
+\<close>
+
+setup \<open>Cached_Theory_Simproc.init_thy\<close>
+
 section \<open>Configuration mapping and state abstraction relation\<close>
 
 record c_cfg =
