@@ -257,6 +257,46 @@
 }
 
 /* Primer videos */
+.agentic-previews {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 1.5rem 0 2rem;
+}
+
+@media screen and (max-width: 44.9375em) {
+  .agentic-previews {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.md-typeset .agentic-preview {
+  color: var(--md-default-fg-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.agentic-preview img {
+  aspect-ratio: 16 / 9;
+  border: 2px solid transparent;
+  border-radius: 0.4rem;
+  display: block;
+  margin-bottom: 0.4rem;
+  object-fit: cover;
+  width: 100%;
+}
+
+.md-typeset .agentic-preview:hover,
+.md-typeset .agentic-preview:focus {
+  color: var(--md-accent-fg-color);
+}
+
+.agentic-preview:hover img,
+.agentic-preview:focus img {
+  border-color: var(--md-accent-fg-color);
+}
+
 .agentic-primers {
   display: grid;
   gap: 1rem;

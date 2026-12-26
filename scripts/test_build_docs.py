@@ -190,6 +190,17 @@ class TestPrimerVideos(unittest.TestCase):
             self.assertIn(f'src="../assets/videos/{name}.mp4"', players)
         self.assertIn("Part 1: Why agents need a sandbox</figcaption>", players)
 
+    def test_each_home_page_preview_links_to_a_player(self) -> None:
+        previews = hooks.video_previews()
+        players = hooks.video_players()
+        for vtt in hooks.VIDEO_DIR.glob("*.vtt"):
+            number = vtt.stem.split("-")[0]
+            self.assertIn(f'src="assets/videos/{vtt.stem}.jpg"', previews)
+            self.assertIn(f'href="videos/#part-{number}"', previews)
+            self.assertIn(f'id="part-{number}"', players)
+        home = (build_docs.ROOT / "docs-site" / "index.md").read_text(encoding="utf-8")
+        self.assertEqual(len(hooks.PREVIEWS_MARKER.findall(home)), 1)
+
     def test_the_page_has_one_marker(self) -> None:
         readme = (build_docs.ROOT / "videos" / "README.md").read_text(encoding="utf-8")
         self.assertEqual(len(hooks.PLAYERS_MARKER.findall(readme)), 1)
