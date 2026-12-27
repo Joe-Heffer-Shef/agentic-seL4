@@ -230,7 +230,7 @@ A scenario that was not run has no result. It is left out of every count, and `G
 
 ### Who holds what
 
-`make sandbox-capabilities` lists every capability of every domain, the pages that domains share, and the kinds of capability that the monitor holds, at the moment when the monitor takes its first request. The lists come from the kernel’s debug calls, so they do not rely on what the loader says it did. They are recorded in [`results/capabilities/`](results/capabilities), and CI fails if an image differs. Each image is checked twice against the same record, once with our own loader and once started from its [capDL specification](../docs/spec/sandbox.md#starting-from-a-capdl-specification). After an intended change, record them again and review the difference:
+`make sandbox-capabilities` lists every capability of every domain, the pages that domains share, and the kinds of capability that the monitor holds, at the moment when the monitor takes its first request. The lists come from the kernel’s debug calls, so they do not rely on what the loader says it did. They are recorded in [`results/capabilities/`](results/capabilities), and CI fails if an image differs. After an intended change, record them again and review the difference:
 
 ```sh
 make sandbox-capabilities
@@ -247,7 +247,7 @@ make sandbox-capabilities ARGS=--record
 * an endpoint capability with every right, or control of the scheduler’s domains, exists anywhere, which [seL4’s integrity theorem](../docs/spec/sandbox.md#conditions-of-sel4s-integrity-theorem) does not allow. This includes what start-up leaves where no thread can reach it;
 * the theorem could have no policy for a domain other than the supervisor ([`integrity.py`](integrity.py)).
 
-**What the lists leave out.** They do not show which pages the monitor can grant, the monitor’s own page tables, or which notification is bound to a thread. They cover x86-64 only, because the kernel’s list for AArch64 stops at one of its own assertions. The loader’s code is the same on both, and the monitor’s count is checked on every platform.
+**What the lists leave out.** They do not show which pages the monitor can grant, the monitor’s own page tables, or which notification is bound to a thread. They cover x86-64 only, because the kernel’s list for AArch64 stops at one of its own assertions. The [descriptions of the images](../docs/spec/sandbox.md#starting-from-a-capdl-specification) are the same on both, apart from the devices, and the monitor’s count is checked on every platform.
 
 ### Results on seL4
 

@@ -12,9 +12,6 @@ text says, or if the text differs from the recorded one. ``--record`` replaces t
 recorded texts, unless a rule is broken. It also fails if seL4's integrity theorem could
 have no policy for one of the untrusted domains (``integrity.py``).
 
-Both images are also started by seL4's capDL loader, from the descriptions in
-``sandbox/system/capdl/``. Their lists have to be the recorded ones.
-
 What the lists do not show:
 
 * pages that the monitor can grant, because no domain has them yet;
@@ -29,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import importlib
 import re
 import subprocess
 import sys
@@ -52,7 +50,6 @@ ENDS = ("snapshot: end\n", "snapshot: end of leftovers\n")
 # Domains that hold the CNodes of others in an image that is for tests only
 # (sandbox/system/include/agentic/inspect.h).
 IMAGES = {"sandbox": {"supervisor"}, "agent": set()}
-CAPDL = "-capdl"  # the same images again, but the capDL loader starts them
 SUPERVISOR = "supervisor"
 DRIVERS = {"network", "clock", "random"}  # the only domains with a device
 
@@ -134,13 +131,11 @@ def _pages(blocks: dict, frames: dict[str, str], table: str, shifts: list[int], 
     return pages
 
 
-def parse(text: str, names: list[str] | None = None) -> Snapshot:
-    """`names` are the domains in the order in which their threads were created, if the image
-    does not print them."""
+def parse(text: str, names: list[str]) -> Snapshot:
+    """`names` are the domains in the order in which their threads were created."""
     text = re.sub(r"\x1b\[[0-9;]*m|\r", "", text)
     if not all(end in text for end in ENDS):
         raise SnapshotError("the list is not complete")
-    names = names or re.findall(r"^snapshot: domain (.+)$", text, re.M)
     monitor = {int(slot, 16): int(kind) for slot, kind in
                re.findall(r"^snapshot: monitor slot (0x[0-9a-f]+) kind (\d+)$", text, re.M)}
     listed = re.search(r"^objects \{\n(.*?)^\}\ncaps \{\n(.*?)^\}\nirq maps", text, re.M | re.S)
@@ -290,32 +285,30 @@ def report(image: str, snapshot: Snapshot) -> str:
 # Running an image
 # ----------------------------------------------------------------------------
 
-def names_in_specification(specification: str, recorded: str) -> tuple[list[str], list[str]]:
-    """The domains in the order in which the capDL loader creates their threads, and in the
-    order of the recorded list, with the names that it has for them."""
-    listed = [line for line in recorded.splitlines()[3:] if line and not line.startswith(" ")]
-    known = {re.sub(r"\W", "_", name): name for name in listed if name != "monitor"}
+def names_in_specification(specification: str, domains: list[str]) -> list[str]:
+    """The domains in the order in which the capDL loader creates their threads."""
+    known = {re.sub(r"\W", "_", name): name for name in domains}
     threads = re.findall(r'^\.name = "domain_(\w+)_tcb",$', specification, re.M)
     if sorted(threads) != sorted(known):
         raise SnapshotError(f"the specification has the threads {', '.join(threads)}")
-    return [known[thread] for thread in threads], list(known.values())
+    return [known[thread] for thread in threads]
 
 
-def capdl_snapshot(record: str) -> Snapshot:
-    recorded = (RESULTS / f"{record}.txt").read_text(encoding="utf-8")
-    specification = images(f"snapshot-{record}{CAPDL}").parent / "spec.c"
-    created, order = names_in_specification(specification.read_text(encoding="utf-8"), recorded)
-    snapshot = parse(boot(f"{record}{CAPDL}", "capdl-loader"), created)
+def take_snapshot(image: str) -> Snapshot:
+    """The list of an image, with its domains in the order of its description."""
+    system = importlib.import_module(image).describe("pc99", prints=True)
+    order = [domain.name for domain in system.domains]
+    specification = images(f"snapshot-{image}").parent / "spec.c"
+    snapshot = parse(boot(image), names_in_specification(specification.read_text(encoding="utf-8"), order))
     snapshot.domains.sort(key=lambda domain: order.index(domain.name))
     return snapshot
 
 
-def boot(image: str, root_task: str = "monitor") -> str:
+def boot(image: str) -> str:
     with tempfile.TemporaryDirectory(prefix="capabilities-") as directory:
         console = Path(directory) / "console"
         console.touch()
-        process = subprocess.Popen(qemu_command(images(f"snapshot-{image}"), console,
-                                                root_task),
+        process = subprocess.Popen(qemu_command(images(f"snapshot-{image}"), console),
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         try:
             deadline = time.monotonic() + TIMEOUT
@@ -337,11 +330,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--record", action="store_true", help="replace the recorded lists")
     args = parser.parse_args(argv)
     failed = False
-    for image in [*IMAGES, *(name + CAPDL for name in IMAGES)]:
-        record = image.removesuffix(CAPDL)
-        may_inspect = IMAGES[record]
+    for image, may_inspect in IMAGES.items():
         try:
-            snapshot = parse(boot(image)) if image == record else capdl_snapshot(record)
+            snapshot = take_snapshot(image)
         except SnapshotError as error:
             print(f"FAIL {image}: {error}")
             failed = True
@@ -353,8 +344,8 @@ def main(argv: list[str] | None = None) -> int:
                   for name in untrusted for broken in broken_rules(held, name)]
         for problem in found:
             print(f"FAIL {image}: {problem}")
-        text, path = report(record, snapshot), RESULTS / f"{record}.txt"
-        if args.record and not found and image == record:
+        text, path = report(image, snapshot), RESULTS / f"{image}.txt"
+        if args.record and not found:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
         recorded = path.read_text(encoding="utf-8") if path.exists() else ""

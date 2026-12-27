@@ -1,4 +1,4 @@
-"""The sandbox image, as src/boot.c starts it: which domains and objects exist, and what
+"""The sandbox image: which domains and objects exist, and what
 each domain holds before the monitor takes its first request."""
 
 from __future__ import annotations

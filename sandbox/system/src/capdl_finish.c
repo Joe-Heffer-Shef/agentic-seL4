@@ -1,7 +1,8 @@
 /*
  * The end of the capDL loader. It gives out copies and keeps the originals, and then
  * suspends itself, so nobody can use them again. seL4's integrity theorem counts them all
- * the same (delete_leftovers in loader.c).
+ * the same. It allows none to the scheduler's domains, and none with the grant right on an
+ * endpoint that an untrusted domain uses.
  */
 
 #include <utils/util.h>

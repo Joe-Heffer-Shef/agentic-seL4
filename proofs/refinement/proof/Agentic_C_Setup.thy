@@ -792,8 +792,8 @@ qed auto
 section \<open>The platform when the monitor starts to wait for requests\<close>
 
 text \<open>
-  The boot task sets up the monitor's tables before it creates any domain. Then it loads the domains,
-  writes the initial contents of the stores and maps each buffer for its own server. So the state of the
+  The boot task is what creates the domains, starts the monitor and maps each buffer for its own
+  server: seL4's capDL loader, and then start.c. Some of this happens after the set-up. So the state of the
   platform when the monitor starts to wait for its first request is not the one that the set-up
   started from. The set-up assumes nothing about the platform, and makes no platform call.
 \<close>
@@ -1077,7 +1077,7 @@ lemma put_plat_has_buffer [simp]: "c_has_buffer (put_plat ps s) m pd sv b = c_ha
   by (simp add: c_has_buffer_def c_lacks_buffer_def)
 
 theorem setup_witness:
-  "\<exists>cfg m s ps. zeroed cfg m s \<and> (\<forall>r \<in> set z_calls. kind_ok r) \<and> 
+  "\<exists>cfg m s ps. zeroed cfg m s \<and> (\<forall>r \<in> set z_calls. kind_ok r) \<and>
     (\<forall>pd. \<not> plat_running (phantom_machine_state_'' s) pd) \<and> plat_access ps 0 1 \<noteq> 0 \<and>
     ((do { _ \<leftarrow> agentic_init' m; setup_calls m z_calls }) \<bullet> s \<lbrace> \<lambda>Res _ t. ready_plat m t ps \<and>
       (agentic_declassify' m 0 1 9 \<bullet> (put_plat ps t)

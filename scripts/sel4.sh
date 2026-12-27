@@ -44,8 +44,6 @@ Commands:
   sandbox-simulate          Build it, then boot it in QEMU (quit: Ctrl-a x)
   sandbox-check             Build it, boot it in QEMU and match the output in
                             sandbox/system/check_texts.py
-  sandbox-capdl             sandbox-check and sandbox-agent, on images that seL4's capDL
-                            loader starts from the descriptions in sandbox/system/capdl/
   sandbox-scenarios [args]  Build the scenario image and run evaluation/scenarios/
                             on it in QEMU. Compares the results with
                             evaluation/results/sel4-qemu.json, unless given
@@ -368,6 +366,25 @@ image_name() {
     echo "$name"
 }
 
+CAPDL_TOOL="$SEL4_WORKSPACE/capdl-tool/parse-capDL"
+
+# Translates a capDL specification for the loader. It is written in Haskell, and the
+# container has the compiler and the libraries.
+build_capdl_tool() {
+    local dir
+    dir="$(dirname "$CAPDL_TOOL")"
+    [ ! -x "$CAPDL_TOOL" ] || return 0
+    log "building the capDL tool"
+    mkdir -p "$dir"
+    cp -a "$SEL4_WORKSPACE/projects/capdl/capDL-tool/." "$dir/"
+    (
+        cd "$dir"
+        export STACK_ROOT="${STACK_ROOT:-/etc/stack}"
+        stack --allow-different-user build --fast
+        stack --allow-different-user install
+    )
+}
+
 # The sandbox image uses the sources that the tutorials manifest pins.
 # Builds <name>, with any further arguments passed to CMake.
 # The agent image. All of these commands run it in QEMU, whose Raspberry Pi has no device for
@@ -390,11 +407,13 @@ build_image() {
         *) die "SEL4_KERNEL must be debug or verified" ;;
     esac
     require_fetched
+    build_capdl_tool
     dir="$(build_dir "$(image_name "$name")")"
     mkdir -p "$dir"
     if [ ! -f "$dir/build.ninja" ]; then
         (cd "$dir" && cmake -G Ninja -DSEL4_WORKSPACE="$SEL4_WORKSPACE" \
-            -DAGENTIC_PLATFORM="$SEL4_PLAT" -DAGENTIC_KERNEL="$SEL4_KERNEL" ${cross[@]+"${cross[@]}"} "$@" \
+            -DAGENTIC_PLATFORM="$SEL4_PLAT" -DAGENTIC_KERNEL="$SEL4_KERNEL" \
+            -DCAPDL_TOOL="$CAPDL_TOOL" ${cross[@]+"${cross[@]}"} "$@" \
             -C "$REPO_ROOT/sandbox/system/settings.cmake" "$REPO_ROOT/sandbox/system")
     fi
     ninja -C "$dir"
@@ -434,32 +453,6 @@ cmd_sandbox_check() {
     run_check "$(image_name sandbox)"
 }
 
-CAPDL_TOOL="$SEL4_WORKSPACE/capdl-tool/parse-capDL"
-
-# Translates a capDL specification for the loader. It is written in Haskell, and the
-# container has the compiler and the libraries.
-build_capdl_tool() {
-    local dir
-    dir="$(dirname "$CAPDL_TOOL")"
-    [ ! -x "$CAPDL_TOOL" ] || return 0
-    require_fetched
-    log "building the capDL tool"
-    mkdir -p "$dir"
-    cp -a "$SEL4_WORKSPACE/projects/capdl/capDL-tool/." "$dir/"
-    (
-        cd "$dir"
-        export STACK_ROOT="${STACK_ROOT:-/etc/stack}"
-        stack --allow-different-user build --fast
-        stack --allow-different-user install
-    )
-}
-
-# Builds <name>, which seL4's capDL loader starts. Takes the same arguments as build_image.
-build_capdl_image() {
-    build_capdl_tool
-    build_image "$@" -DAGENTIC_CAPDL=ON -DCAPDL_TOOL="$CAPDL_TOOL"
-}
-
 run_agent_tests() {
     log "the agent's tasks"
     python3 "$REPO_ROOT/evaluation/run_agent.py"
@@ -471,17 +464,8 @@ run_agent_tests() {
     python3 "$REPO_ROOT/evaluation/policy_changes.py"
 }
 
-cmd_sandbox_capdl() {
-    no_more_args "$@"
-    build_capdl_image sandbox-capdl
-    run_check "$(image_name sandbox-capdl)"
-    build_capdl_image sandbox-agent-capdl "${AGENT_OPTIONS[@]}"
-    export AGENTIC_CAPDL=1
-    run_agent_tests
-}
-
 cmd_sandbox_scenarios() {
-    build_capdl_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
+    build_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
     cd "$REPO_ROOT"
     if [ $# -gt 0 ]; then
         python3 evaluation/run_scenarios.py --backend sel4-qemu "$@"
@@ -497,7 +481,7 @@ cmd_sandbox_scenarios() {
 }
 
 cmd_sandbox_probes() {
-    build_capdl_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
+    build_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
     cd "$REPO_ROOT"
     python3 evaluation/boundary_probes.py sel4-qemu "$@"
 }
@@ -519,21 +503,19 @@ cmd_sandbox_bench() {
     # that is checked out when it runs.
     commit="$(git -c safe.directory='*' -C "$REPO_ROOT" describe --always --dirty --abbrev=40 --exclude='*')"
     for name in revoke tool-call; do
-        build_capdl_image "sandbox-bench-$name" -DAGENTIC_BENCHMARK="$name"
+        build_image "sandbox-bench-$name" -DAGENTIC_BENCHMARK="$name"
         echo "$commit" > "$(build_dir "$(image_name "sandbox-bench-$name")")/commit"
     done
     python3 "$REPO_ROOT/benchmarks/sandbox/run_sel4.py" "$@"
 }
 
 # The kernel's own list for AArch64 stops at one of its assertions, so this is for pc99.
-# The loader's code is the same on both.
+# The descriptions of the images (sandbox/system/capdl/) are the same on both.
 cmd_sandbox_capabilities() {
     if [ "$SEL4_PLAT:$SEL4_KERNEL" != pc99:debug ]; then
         die "sandbox-capabilities needs SEL4_PLAT=pc99 and SEL4_KERNEL=debug"
     fi
     build_image snapshot-sandbox -DAGENTIC_SNAPSHOT=ON
-    build_capdl_image snapshot-sandbox-capdl -DAGENTIC_SNAPSHOT=ON
-    build_capdl_image snapshot-agent-capdl -DAGENTIC_SNAPSHOT=ON "${AGENT_OPTIONS[@]}"
     build_image snapshot-agent -DAGENTIC_SNAPSHOT=ON "${AGENT_OPTIONS[@]}"
     python3 "$REPO_ROOT/evaluation/capabilities.py" "$@"
 }
@@ -562,7 +544,7 @@ main() {
     local cmd="${1:-help}"
     case "$cmd" in
         help | -h | --help) usage; return 0 ;;
-        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-capdl | sandbox-scenarios | sandbox-probes | sandbox-agent | sandbox-bench | sandbox-capabilities | clean) ;;
+        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-probes | sandbox-agent | sandbox-bench | sandbox-capabilities | clean) ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac
 
