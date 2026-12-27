@@ -41,6 +41,7 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Step.thy` | One [step of the C monitor](#a-step-of-the-monitor) is one step of the model |
 | `Agentic_C_Observe.thy` | A domain’s taint, what it holds and whether it runs, [read from the C state](#a-step-of-the-monitor) |
 | `Agentic_C_Start.thy` | `agentic_set_up`, which does the whole set-up [from a table](#setting-up-from-a-table) |
+| `Agentic_C_Boot.thy` | The states in which the monitor starts stand for [a model booted with the same table](#the-start-in-the-model) |
 
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
 
@@ -237,9 +238,27 @@ In the model, only a server’s domain exists before the first request, and `add
 The monitor’s start, [`start.c`](../../sandbox/system/src/start.c), calls one function, `agentic_set_up`, with a table of the objects in the [description of the system](../../docs/spec/sandbox.md#starting-from-a-capdl-specification). It stops the system if it returns false.
 
 * `agentic_set_up'_does` proves that the function makes exactly the calls that the table describes, and returns true only if none is refused.
-* `set_up_establishes_state_rel` proves what follows if it returns true. The monitor has the domains and objects of the table, with their kinds, labels and servers, and no others. It satisfies `state_rel` as soon as the platform is ready. This is stated about the table (`ready_table`), so it can be compared with the description that the table comes from.
+* `set_up_establishes_state_rel` proves what follows if it returns true. The monitor has the domains and objects of the table, with everything that the table says about them, and no others. No badge has been used. It satisfies `state_rel` as soon as the platform is ready. This is stated about the table (`ready_table`), so it can be compared with the description that the table comes from.
 * `set_up_within_taint` adds the [property that holds whatever the platform calls return](#when-a-platform-call-fails), for any sequence of requests from then on.
 * `set_up_witness` gives a table with a buffer and a sanitiser that meets the assumptions and is accepted.
+
+### The start in the model
+
+The main theorem starts from a model that has just booted, with the secret data as a parameter. `Agentic_C_Boot.thy` builds that model from the same table that `start.c` passes to `agentic_set_up`.
+
+| Definition | Meaning |
+| --- | --- |
+| `described` | The model’s object for one row of the table |
+| `tools` | What `core.c` does not know: how each tool answers, and what each sanitiser lets through and where it puts it. This cannot depend on the secret data |
+| `secrets` | The secret data: what the memory objects contain at first, and what each tool server holds |
+| `c_boot`, `c_config` | The booted model, and its fixed configuration |
+| `c_starts` | The states in which the C monitor can start to wait for requests. The set-up has accepted the table, the platform is ready (`ready_table`), domains can be suspended, and the memory objects contain the secret data |
+
+* `c_starts_rel` proves that every such state stands for the booted model (`c_rel`), whatever the tools do. This is `init_rel` of the main theorem.
+* `c_starts_some` proves that there is such a state for any secret data, if the monitor accepts the table (`init_some`).
+* `c_starts_witness` gives a table for which all of this holds, and whose configuration meets the conditions of the confidentiality theorems (`tight_config`). So some state satisfies `c_rel`.
+
+### What the set-up proofs leave out
 
 The rest of `start.c` is not proved. It makes kernel calls, which these proofs do not model. These are the reasons to believe that it meets the assumptions:
 

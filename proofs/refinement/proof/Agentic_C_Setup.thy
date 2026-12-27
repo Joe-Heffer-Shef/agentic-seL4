@@ -906,7 +906,7 @@ lemma start_state_rel:
   assumes start: "zeroed cfg m s" and kinds: "\<forall>r \<in> set rs. kind_ok r"
   defines "t \<equiv> fold (c_setup_call m) rs (c_init m s)"
   shows "phantom_machine_state_'' t = phantom_machine_state_'' s"
-    and "ready_plat m t ps \<Longrightarrow> \<exists>st. reachable st \<and> state_rel cfg m (put_plat ps t) st"
+    and "ready_plat m t ps \<Longrightarrow> \<exists>st. set_up st \<and> state_rel cfg m (put_plat ps t) st"
 proof -
   let ?t = "fold (c_setup_call m) rs (c_init m s)"
   have plat: "phantom_machine_state_'' (fold (c_setup_call m) rs t) = phantom_machine_state_'' t" for t
@@ -919,14 +919,14 @@ proof -
     case (Cons r rs)
     then show ?case by (cases r) simp_all
   qed simp
-  have ready: "\<exists>st. reachable st \<and> state_rel cfg m (put_plat ps ?t) st" if r: "ready_plat m ?t ps" for ps
+  have ready: "\<exists>st. set_up st \<and> state_rel cfg m (put_plat ps ?t) st" if r: "ready_plat m ?t ps" for ps
   proof -
     define old where "old = ps\<lparr>plat_running := \<lambda>_. True, plat_queue := \<lambda>_. [], plat_inflight := \<lambda>_. [], plat_access := \<lambda>_ _. 0\<rparr>"
     have b: "before_setup cfg m (put_plat old s)"
       using start unfolding before_setup_def zeroed_def by (simp add: idle_plat_def old_def)
     obtain st where "setup_rel cfg m (put_plat old ?t) st"
       using setup_calls_rel[OF c_init_rel[OF b] kinds] by (auto simp: c_init_put_plat c_setup_calls_put_plat)
-    then have st: "reachable st" "state_rel cfg m (put_plat old ?t) st" using setup_relD(1,3) by blast+
+    then have st: "set_up st" "state_rel cfg m (put_plat old ?t) st" using setup_relD(1,2) by blast+
     have cnt: "pd_cnt ?t m \<le> 16"
       using op_state_relD(7)[OF base_state_rel_op[OF state_rel_base[OF st(2)]]] by simp
     have slots: "slots_C (get_c_pd ?t m pd) = 0" if "pd < pd_cnt ?t m" for pd
@@ -940,7 +940,7 @@ proof -
     then show ?thesis using st(1) by blast
   qed
   show "phantom_machine_state_'' t = phantom_machine_state_'' s" unfolding t_def by (simp add: plat)
-  show "\<exists>st. reachable st \<and> state_rel cfg m (put_plat ps t) st" if "ready_plat m t ps"
+  show "\<exists>st. set_up st \<and> state_rel cfg m (put_plat ps t) st" if "ready_plat m t ps"
     using ready that unfolding t_def by blast
 qed
 
@@ -965,7 +965,7 @@ proof -
     using setup_calls_does[OF _ _ _ kinds, of "c_init m s"] mv apply (auto split: exception_or_result_splits)
     done
   show ?thesis
-    by (rule runs_to_weaken[OF run]) (use start_state_rel[OF start kinds] in \<open>auto split: exception_or_result_splits\<close>)
+    by (rule runs_to_weaken[OF run]) (use start_state_rel[OF start kinds] set_up_reachable in \<open>fastforce split: exception_or_result_splits\<close>)
 qed
 
 section \<open>A set-up from start to finish\<close>
