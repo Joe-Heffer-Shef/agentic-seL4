@@ -27,8 +27,10 @@ bool agentic_plat_resume(agentic_pd_id_t pd);
 bool agentic_plat_install(agentic_pd_id_t holder, uint32_t slot, agentic_object_id_t object,
                           uint32_t rights, uint32_t badge);
 
-/* Remove the capability, everything derived from it, and messages that the
- * kernel holds from senders still blocked on an endpoint. */
+/* Remove the capability and everything derived from it. The kernel may still hold a
+ * message from a sender that is blocked on an endpoint. Suspending the sender removes it,
+ * so the core suspends the holder before it takes away `write` or `call`, here and in the
+ * next two functions. */
 bool agentic_plat_revoke(agentic_pd_id_t holder, uint32_t slot);
 
 /* Remove everything derived from the capability, and reduce its rights. */

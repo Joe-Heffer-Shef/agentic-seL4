@@ -443,6 +443,31 @@ static void cut_off(void)
            !e.fault && e.value == 1000 + seL4_InvalidCapability);
 }
 
+/* The monitor's own capabilities can lack receive and grant, and the first capability to
+ * the endpoint can be gone. */
+static void revoke_without_grant(seL4_CapRights_t call)
+{
+    vka_object_t tool;
+    OK(vka_alloc_endpoint(&vka, &tool));
+    seL4_CPtr receive = copy(tool.cptr, seL4_CanRead);
+    seL4_CPtr kept = copy(tool.cptr, call);
+    OK(seL4_CNode_Delete(ROOT, tool.cptr, DEPTH));
+    seL4_CPtr middle = badged(kept, call, 7);
+
+    give(SLOT_A, middle, call);
+    start(CMD_SEND, SLOT_A, 1);
+    let_run();
+    result("M10", "without grant, a badged copy still sends", poll(receive) == 7);
+    wait_probe();
+    start(CMD_SEND, SLOT_A, 1);
+    let_run();
+    suspend();
+    revoke(middle);
+    result("M11", "left after revoking the intermediate that lacks grant", probe_has(SLOT_A));
+    result("M12", "message from the suspended sender arrives", poll(receive) == 7);
+    restart_probe();
+}
+
 /* M: messages, queues and calls. */
 static void messages(void)
 {
@@ -518,6 +543,7 @@ static void messages(void)
     api_reply(reply_object.cptr, seL4_MessageInfo_new(0, 0, 0, 1));
     result("M9", "without suspension a revoked caller still gets its reply",
            wait_probe().value == 99);
+    revoke_without_grant(call);
 }
 
 static UNUSED void set_priority(seL4_Word priority)

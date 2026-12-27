@@ -52,7 +52,8 @@ OWN = {"supervisor": "0x8: 0x90_ep (WP, badge: 1)\n0x9: 0x91_ep (R)\n",
 MONITOR = {1: 12, 2: 10, 3: 4, 4: 1}
 
 
-def listing(supervisor: str = "", agent: str = "", private: str = "0x2000", monitor=MONITOR) -> str:
+def listing(supervisor: str = "", agent: str = "", private: str = "0x2000", monitor=MONITOR,
+            left: str = "snapshot: left 3 of kind 4\n") -> str:
     frames = "".join(f"frame_0xe{n}_0001 = frame (4k, paddr: {paddr})\n"
                      f"frame_0xe{n}_0005 = frame (4k, paddr: 0x9000)\n"
                      for n, paddr in ((1, "0x1000"), (2, private)))
@@ -61,7 +62,7 @@ def listing(supervisor: str = "", agent: str = "", private: str = "0x2000", moni
             + DOMAIN.format(n=1, caps=OWN["supervisor"] + supervisor, rights="RWX"))
     own = "".join(f"snapshot: monitor slot {slot:#x} kind {kind}\n" for slot, kind in monitor.items())
     return ("snapshot: domain supervisor\nsnapshot: domain agent\narch x86_64\nobjects {\n"
-            f"{frames}}}\ncaps {{\n{caps}}}\nirq maps {{\n}}\n{own}{c.END}\n")
+            f"{frames}}}\ncaps {{\n{caps}}}\nirq maps {{\n}}\n{own}{left}{''.join(c.ENDS)}")
 
 
 class ReadingTests(unittest.TestCase):
@@ -73,7 +74,8 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual(agent.pages, {0x401000: ("0x2000", "RWX"), 0x60005000: ("0x9000", "R")})
 
     def test_refuses_what_is_not_complete(self):
-        for text in (listing().replace(c.END, ""), listing().replace("snapshot: domain agent\n", ""),
+        for text in (listing().replace(c.ENDS[0], ""), listing().replace(c.ENDS[1], ""),
+                     listing().replace("snapshot: domain agent\n", ""),
                      listing().replace("irq maps", ""), listing().replace("pt_0xd2_0002 {", "x {")):
             with self.assertRaises(c.SnapshotError):
                 c.parse(text)
@@ -104,6 +106,15 @@ class RuleTests(unittest.TestCase):
                              ("frame_0xe1_0005 (RW)", "of kind")):
             with self.subTest(cap):
                 found = self.found(agent=f"0x20: {cap}\n")
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(problem, found[0])
+
+    def test_what_the_integrity_theorem_does_not_allow(self):
+        for left, problem in (("snapshot: left 1 of kind 20\n", "control of the scheduler's domains"),
+                              ("snapshot: every right left in slot 0x1a\n", "every right is left in slot 0x1a"),
+                              ("snapshot: every right held in slot 0x3\n", "every right is held in slot 0x3")):
+            with self.subTest(left):
+                found = self.found(left=left)
                 self.assertEqual(len(found), 1, found)
                 self.assertIn(problem, found[0])
 
