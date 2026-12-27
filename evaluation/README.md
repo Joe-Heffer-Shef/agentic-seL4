@@ -194,6 +194,25 @@ python3 evaluation/run_scenarios.py --backend container   # lists every scenario
 
 A scenario that was not run has no result. It is left out of every count, and `G11` fails `evaluate.py --check-gates` for a backend that has any unrun scenario or step. An attack that hits a step the backend cannot carry out is never reported as contained, though an escape already seen still stands.
 
+### Who holds what
+
+`make sandbox-capabilities` lists every capability of every domain, the pages that domains share, and the kinds of capability that the monitor holds, at the moment when the monitor takes its first request. The lists come from the kernel’s debug calls, so they do not rely on what the loader says it did. They are recorded in [`results/capabilities/`](results/capabilities), and CI fails if an image differs. After an intended change, record them again and review the difference:
+
+```sh
+make sandbox-capabilities
+make sandbox-capabilities ARGS=--record
+```
+
+[`capabilities.py`](capabilities.py) also refuses an image, recorded or not, in which:
+
+* a domain can pass capabilities on, or anyone but the supervisor can reach the monitor’s endpoint;
+* a domain holds a thread, an address space, a page, free memory or control of the system, or a device that is not the network domain’s;
+* a domain holds a CSpace. The scripted supervisor of the sandbox image is the exception, to [count capabilities](../sandbox/README.md#structure);
+* two domains share a page of their code, data or stack;
+* the monitor holds anything but threads, address spaces, CNodes, endpoints, notifications and pages.
+
+**What the lists leave out.** They do not show which pages the monitor can grant, the monitor’s own page tables, or which notification is bound to a thread. They cover x86-64 only, because the kernel’s list for AArch64 stops at one of its own assertions. The loader’s code is the same on both, and the monitor’s count is checked on every platform.
+
 ### Results on seL4
 
 `make sandbox-scenarios` runs every scenario on the seL4 monitor in QEMU. It boots a fresh system for each, on the same monitor and loader as the [sandbox image](../sandbox/README.md#the-sandbox-image). The results are the same for `pc99` and `bcm2711`, and on the [verified configuration](../docs/running-sel4.md#on-the-verified-configuration). It fails if any step differs from the recorded run in [`results/sel4-qemu.json`](results/sel4-qemu.json), which is also where [`progress.md`](../docs/project/progress.md) gets its seL4 figures. After an intended change, record the run again and review the difference:

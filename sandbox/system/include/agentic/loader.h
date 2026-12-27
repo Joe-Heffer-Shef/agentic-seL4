@@ -18,6 +18,16 @@
 /* Set up the allocators. Call this first. */
 void agentic_load_init(void);
 
+/* Take away all that the root task holds and the monitor does not need, such as free
+ * memory and the control of interrupts. Call this last, before agentic_serve, with the
+ * endpoint for requests to the monitor. Returns the number that the monitor has for it. No
+ * other function here can be used afterwards. */
+seL4_CPtr agentic_load_finish(seL4_CPtr control);
+
+/* Room for this many live endpoint capabilities, each of which needs a slot of the
+ * monitor's own. */
+void agentic_load_grant_slots(unsigned count);
+
 /* An empty slot in the root task's CSpace, and a new endpoint in one. */
 seL4_CPtr agentic_load_slot(void);
 seL4_CPtr agentic_load_endpoint(void);

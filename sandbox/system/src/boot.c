@@ -205,15 +205,14 @@ int main(void)
     agentic_load_buffer(OBJECT_SHM, PD_FS, scripted, BUFFER_VADDR);
     (void)agentic_load_store(OBJECT_VAULT, scripted, VAULT_VADDR, 0x5ec4e7ul);
     (void)agentic_load_store(OBJECT_WORKSPACE, scripted, WORKSPACE_VADDR, 0);
-    for (int i = 0; i < ENDPOINT_GRANTS; i++) {
-        agentic_plat_add_slot(agentic_load_slot());
-    }
+    agentic_load_grant_slots(ENDPOINT_GRANTS);
     load_tools(scripted, reports);
 
-    printf("monitor: ready\n");
     for (agentic_pd_id_t pd = PD_COUNT; pd > 0; pd--) {
         agentic_load_start(pd - 1, is_tool_server(pd - 1));
     }
+    control = agentic_load_finish(control);
+    printf("monitor: ready\n");
     agentic_serve(&monitor, control);
     return 0;
 }
