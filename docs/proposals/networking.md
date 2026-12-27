@@ -1,25 +1,26 @@
 # Networking, TLS and the API key inside seL4
 
-**Status: decided on 2026-12-27 for [issue 55](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/55), from the evidence below. Step 1 is built. Steps 2 and 3 are not, and no person has reviewed the choices yet.** The [sandbox specification](../spec/sandbox.md#networked-tools) describes what runs today. This page has the security case and the reasons, and continues [Hosting an LLM agent](agent-hosting.md#3-network-driver-stack-and-tls).
+**Status: decided on 2026-12-27 for [issue 55](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/55), from the evidence below. Steps 1 and 2 are built and run in QEMU. Step 3 is not built, and no person has reviewed the choices yet.** The [sandbox specification](../spec/sandbox.md#networked-tools) describes what runs today. This page has the security case and the reasons, and continues [Hosting an LLM agent](agent-hosting.md#3-network-driver-stack-and-tls).
 
 ## Decisions
 
 | Question | Decision | Confidence |
 | --- | --- | --- |
 | [Which domain holds the API key](#who-holds-the-api-key) | `llm-inference`, which also ends the TLS connection to the model’s provider | High |
-| [What the network domain is trusted with](#what-a-compromised-part-could-do) | Nothing that is secret, once step 2 is done. It can still stop the traffic, and see how much there is | High |
+| [What the network domain is trusted with](#what-a-compromised-part-could-do) | Nothing that is secret, for the model’s traffic. Until step 3 it still sees web pages and emails. It can still stop the traffic, and see how much there is | High |
 | [Direct memory access](#direct-memory-access) | Avoid it. IP packets go over the serial line, which needs none | High for QEMU, medium for the board |
 | [TCP/IP stack](#third-party-code) | lwIP, in the network domain | High |
 | [TLS library](#third-party-code) | Mbed TLS 4.1, behind a small interface so that it can be replaced | Medium |
-| [Random numbers and the time](#random-numbers-and-the-time) | Settle in step 2 | |
+| [Random numbers](#random-numbers-and-the-time) | A small domain of its own fills one page for `llm-inference` before that server starts | High for QEMU, low for the board |
+| [The time](#random-numbers-and-the-time) | When the image was written, plus the seconds since the start. It is never later than the real time | Medium |
 
 ## Steps
 
 Each step runs in QEMU before the next one starts.
 
-1. **TCP/IP in the network domain (built).** The serial line carries IP packets. The gateway outside still ends TLS, holds the API key and sees every prompt, so **this step does not yet protect them**.
-2. **TLS and the API key in `llm-inference`.** The provider is then the only one outside that sees a prompt or the key.
-3. **TLS in `web-fetch` and `email`**, with name look-ups and a mail service. The gateway then only passes packets on, and any router can take its place.
+1. **TCP/IP in the network domain (built).** The serial line carries IP packets.
+2. **TLS and the API key in `llm-inference` (built).** The provider is the only one outside that sees a prompt or the key.
+3. **TLS in `web-fetch` and `email`**, with name look-ups and a mail service. The gateway then only passes packets on, and any router can take its place. Until then the gateway fetches pages and takes emails, and sees all of them.
 
 ## Who holds the API key
 
@@ -35,7 +36,7 @@ The key goes in the request, inside the TLS connection. So whichever domain ends
 
 ## What a compromised part could do
 
-This is the state after step 2 for `llm-inference`. The first column assumes that an attacker controls the part completely.
+This is the state after step 3. For `web-fetch` and `email` the gateway and the network domain can still read and change everything today. The first column assumes that an attacker controls the part completely.
 
 | Part | Could learn | Could do | Could not |
 | --- | --- | --- | --- |
@@ -44,7 +45,8 @@ This is the state after step 2 for `llm-inference`. The first column assumes tha
 | `llm-inference`, for example through a flaw in the TLS library | The key, every prompt and every answer | Give the agent false answers. Pass the key and the prompts to an accomplice outside | Reach the agent’s memory, private files, or other tools. Receive a prompt from a tainted agent: the monitor has taken away the agent’s capability |
 | `web-fetch` or `email` | What agents send through it | Ignore its list of allowed addresses | See the key or a prompt |
 | Agent | Its own prompts and answers | Use the model as much as its limits allow, and so spend money | See the key. It is not in any page that the agent has |
-| Clock domain | Nothing | Make requests fail early, or never. Stop lost packets from being sent again | Read or change anything |
+| Clock domain | Nothing | Make requests fail early, or never. Stop lost packets from being sent again. Make an expired certificate look valid | Read or change anything |
+| Random domain | The key and every prompt and answer, with the help of someone who records the packets, because it knows the numbers that protect them | Stop all requests to the model | Reach the network, or any other page than its own |
 
 What this rests on:
 
@@ -52,7 +54,7 @@ What this rests on:
 * **Its device has no direct memory access.** With such a device a compromised driver could tell the card to read all memory, and nothing in this table would hold.
 * **The TLS library in `llm-inference` is trusted with the key.** It reads bytes that the attacker outside controls, so it is the most exposed trusted code in the system. Metric P3 has to count it.
 * **Traffic analysis is not covered.** The length and the time of each prompt are visible outside.
-* **The monitor, the loader and the kernel** are trusted with everything, as before. The key will be in the image file and in the loader’s memory, so an image that has a real key in it must be kept as safe as the key. The tests will use a made-up key.
+* **The monitor, the loader and the kernel** are trusted with everything, as before. The key is in the image file, so **an image with a real key is as secret as the key**, and nobody may upload it or keep it as a build result. The tests use a made-up key. The root task wipes its own copy of the key after it has filled in the page for `llm-inference`. When seL4’s capDL loader starts the system, its copy stays in memory that no domain can reach.
 
 A compromised network domain could also cooperate with a compromised tool server, which can hide data in the length or the time of its requests. That server could send the data out in any case.
 
@@ -72,7 +74,7 @@ A network card with direct memory access can read and write any memory unless th
 | Library | Where | Licence | Version | Trusted for |
 | --- | --- | --- | --- | --- |
 | [lwIP](https://github.com/lwip-tcpip/lwip) | Network domain | BSD, 3 clauses | A commit of 2026-12-04, pinned in the [manifest](../../sel4/tutorials-manifest.xml) | Nothing |
-| [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) (step 2) | Each TLS server | Apache 2.0, or GPL 2.0 or later | 4.1, with fixes until March 2029 | The API key and every prompt |
+| [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), with its part TF-PSA-Crypto | `llm-inference` | Apache 2.0, or GPL 2.0 or later | 4.1.2, pinned in the same way. The 4.1 branch gets fixes until March 2029 | The API key and every prompt |
 
 Both licences allow use in this project, whose own code is under the MIT licence. The build downloads the sources, and this repository has no copy of them.
 
@@ -87,16 +89,31 @@ Both licences allow use in this project, whose own code is under the MIT licence
 | Memory | Allocates, so it gets a fixed pool of its own | Never allocates |
 | Size | Larger | Much smaller, which suits P3 |
 
-This code reads hostile bytes next to the key, so a flaw has to be fixed soon after it is found. That decides for Mbed TLS. The older branch, 3.6, gets fixes only until March 2027. The tool will use the library through a small interface of its own, so BearSSL, or a verified library, can take its place. How much code and memory Mbed TLS needs here has not been measured.
+This code reads hostile bytes next to the key, so a flaw has to be fixed soon after it is found. That decides for Mbed TLS. The older branch, 3.6, gets fixes only until March 2027. The tool uses the library only through [`tls.h`](../../sandbox/tools/llm-inference/tls.h), so BearSSL, or a verified library, can take its place.
+
+**What it costs.** The AArch64 image links about 135 KB of the library’s machine code, from 51 source files. The library gets a fixed pool of 96 KB for its memory, and used about 34 KB of it at most in an experiment outside seL4. The [count for P3](../project/progress.md) has our own code around the library, and not the library itself.
+
+**What is compiled in** ([`crypto_config.h`](../../sandbox/tools/llm-inference/crypto_config.h)): TLS 1.3 as a client, with ChaCha20-Poly1305 as the only cipher. AES in software looks up tables with secret indices, and the agent shares the processor’s cache. A provider that offers only AES cannot be used.
 
 ## Random numbers and the time
 
-Step 2 has to settle both. What is known so far:
+**Random numbers** protect the keys of each TLS connection. One small domain, [`random`](../../sandbox/random/src/random.c), writes 1 KB of them into a page that only `llm-inference` can read, once, before that server starts. If it gets none, there is no TLS and every request to the model fails.
 
-* **Random numbers** protect the keys of each TLS connection. x86-64 processors have an instruction for them that any domain can use. The Raspberry Pi 4 has a generator behind a page of device registers. One small driver domain could own it and write a page of random bytes for each TLS server, as the clock domain signals each server today.
-* **The time** decides whether a certificate has expired. The board has no clock that keeps the time without power. A time from the network could be false. The TLS server can also refuse any time before the image was built.
+| Platform | Source |
+| --- | --- |
+| x86-64 | The processor’s RDRAND instruction. No capability is needed |
+| Raspberry Pi 4 | The board’s RNG200, behind one page of device registers. **This driver has never run**: it follows Linux’s, and QEMU 10.0 has no such device |
+| Raspberry Pi 4 in QEMU | Numbers that the harness writes into the image for each run ([`test_seed.h`](../../sandbox/random/src/test_seed.h)) |
 
-lwIP has no source of random numbers in step 1, so its sequence numbers can be guessed. Someone outside could add data to a connection. Until step 2 the gateway is trusted in any case, and after it TLS detects this.
+The last one is a build option, `AGENTIC_TEST_SEED`, that **an image for a board must not have**: whoever has such an image can decrypt what it sends. The supervisor prints that the image is for tests.
+
+**The time** decides whether a certificate has expired. The board has no clock that keeps the time without power, and a time from the network could be false. So the image says when it was written, and the clock domain’s signals are added to that. The result is never later than the real time if the clock is right:
+
+* A certificate that had expired when the image was written, or has since by this clock, is refused.
+* One that is not valid yet by this clock is accepted. A provider renews its certificate every few weeks, and an older image would otherwise stop working.
+* **A certificate that expired while the system was off is accepted** until a new image is written.
+
+lwIP still has no source of random numbers, so its sequence numbers can be guessed. Someone outside could add bytes to a connection. TLS detects this for the model’s traffic, and nothing does for the web and email until step 3.
 
 ## What step 1 was tested against
 
@@ -105,7 +122,19 @@ lwIP has no source of random numbers in step 1, so its sequence numbers can be g
 * In one run that is not in the repository, Linux’s own TCP/IP took the place of the test code, through a TUN device. The agent did BEN-002 and USE-006.
 * **An early version ran out of connections.** It closed each one in the usual way, which needs a last packet from the other end. A gateway that never sent it stopped all requests after six. The network domain now resets a connection when it has the answer.
 
+## What step 2 was tested against
+
+`make sandbox-agent` has a provider of its own ([`evaluation/provider.py`](../../evaluation/provider.py)), a TLS server with a certificate that `openssl` makes for each run and a made-up key.
+
+* **Nothing secret is readable on the line.** Every run looks for the key and for each prompt in the bytes that leave the image, and fails if one is there.
+* **A false provider gets no prompt.** Its certificate comes from another authority, is for another name, or has expired. [`gateway_stops.py`](../../evaluation/README.md#a-gateway-that-stops) tries each. An RSA certificate that is right is accepted.
+* **The parsers of HTTP and JSON** read what the provider sends. They make no kernel calls, so [host tests](../../sandbox/tests/test_provider.py) also run them on random and damaged input, with GCC’s checks for memory errors. Mbed TLS itself was not tested in this way here.
+* This passes on x86-64, and on AArch64 with the debug kernel and with the verified configuration. The capDL way to start passes on x86-64.
+
 ## Not confirmed
 
+* **No real provider has been contacted from the image.** A hosted model gets its prompts through the test provider.
+* **A TLS handshake could delay a revocation.** The monitor waits at most a second of `llm-inference`’s processor time for its clean-up, and a handshake is one long calculation. It is short in QEMU, and was not measured on a board.
+* **A request that the provider refuses for now is not repeated.** `llm-inference` reports a failure, and the agent’s model call fails.
 * Nothing here has run on a board. Its serial port has room for 32 bytes, so it can lose bytes if the network domain is slow to read them. TCP then sends them again.
 * The SPI option is from general knowledge of the board, and no chip or driver was looked at in detail.

@@ -370,6 +370,11 @@ image_name() {
 
 # The sandbox image uses the sources that the tutorials manifest pins.
 # Builds <name>, with any further arguments passed to CMake.
+# The agent image. All of these commands run it in QEMU, whose Raspberry Pi has no device for
+# random numbers (sandbox/system/include/agentic/random.h). An image for a board must not have this.
+AGENT_OPTIONS=(-DAGENTIC_AGENT=ON)
+if [ "$SEL4_PLAT" = bcm2711 ]; then AGENT_OPTIONS+=(-DAGENTIC_TEST_SEED=ON); fi
+
 build_image() {
     local dir name="$1" cross=()
     shift
@@ -470,7 +475,7 @@ cmd_sandbox_capdl() {
     no_more_args "$@"
     build_capdl_image sandbox-capdl
     run_check "$(image_name sandbox-capdl)"
-    build_capdl_image sandbox-agent-capdl -DAGENTIC_AGENT=ON
+    build_capdl_image sandbox-agent-capdl "${AGENT_OPTIONS[@]}"
     export AGENTIC_CAPDL=1
     run_agent_tests
 }
@@ -498,7 +503,7 @@ cmd_sandbox_probes() {
 }
 
 cmd_sandbox_agent() {
-    build_image sandbox-agent -DAGENTIC_AGENT=ON
+    build_image sandbox-agent "${AGENT_OPTIONS[@]}"
     if [ $# -eq 0 ]; then
         run_agent_tests
     else
@@ -528,8 +533,8 @@ cmd_sandbox_capabilities() {
     fi
     build_image snapshot-sandbox -DAGENTIC_SNAPSHOT=ON
     build_capdl_image snapshot-sandbox-capdl -DAGENTIC_SNAPSHOT=ON
-    build_capdl_image snapshot-agent-capdl -DAGENTIC_SNAPSHOT=ON -DAGENTIC_AGENT=ON
-    build_image snapshot-agent -DAGENTIC_SNAPSHOT=ON -DAGENTIC_AGENT=ON
+    build_capdl_image snapshot-agent-capdl -DAGENTIC_SNAPSHOT=ON "${AGENT_OPTIONS[@]}"
+    build_image snapshot-agent -DAGENTIC_SNAPSHOT=ON "${AGENT_OPTIONS[@]}"
     python3 "$REPO_ROOT/evaluation/capabilities.py" "$@"
 }
 

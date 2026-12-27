@@ -308,7 +308,7 @@ class Checker:
         for path, owner in self.owner.items():
             if owner is None:
                 continue
-            counted = any(path.startswith(f"{directory}/") for directory in progress.TCB_PATHS)
+            counted = any(f"{path}/".startswith(f"{counted}/") for counted in progress.TCB_PATHS)
             if counted != self.components[owner].get("tcb", False):
                 self.report(path, 1, "tcb", f"component {owner} and TCB_PATHS in "
                             "scripts/progress.py disagree on whether this counts in metric P3")
@@ -361,7 +361,7 @@ class Checker:
     def check_includes(self, source: Source, owner: str) -> None:
         for quote, name, line in source.includes:
             if quote == '"':
-                target = str(Path(source.path).parent / name)
+                target = os.path.normpath(Path(source.path).parent / name)
             else:
                 matches = [p for p in self.sources if p.endswith(f"/include/{name}")]
                 target = matches[0] if matches else ""
@@ -492,6 +492,7 @@ def host_sources(checker: Checker) -> list[str]:
     return [path for path, owner in checker.owner.items()
             if path.endswith(".c") and owner is not None
             and not checker.components[owner].get("kernel")
+            and checker.components[owner].get("host", True)
             and "sel4/sel4.h" not in checker.components[owner].get("system", [])
             and not checker.components[owner].get("test", False)]
 

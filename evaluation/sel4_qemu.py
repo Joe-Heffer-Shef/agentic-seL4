@@ -82,8 +82,9 @@ KERNEL = os.environ.get("SEL4_KERNEL", "debug")
 ARM = PLATFORM == "bcm2711"
 QEMU = "qemu-system-aarch64" if ARM else "qemu-system-x86_64"
 IMAGE_FILES = ("monitor-image-arm-bcm2711",) if ARM else ("kernel-x86_64-pc99", "monitor-image-x86_64-pc99")
-# As the simulate script that seL4's build system generates.
-CPU = "Nehalem,-vme,+pdpe1gb,-xsave,-xsaveopt,-xsavec,-fsgsbase,-invpcid,+syscall,+lm,enforce"
+# As the simulate script that seL4's build system generates, and the instruction for random
+# numbers, which the processors that seL4 supports have had since 2012.
+CPU = "Nehalem,+rdrand,-vme,+pdpe1gb,-xsave,-xsaveopt,-xsavec,-fsgsbase,-invpcid,+syscall,+lm,enforce"
 MEMORY = "2G" if ARM else "512M"
 
 

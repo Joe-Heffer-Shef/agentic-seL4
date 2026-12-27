@@ -84,6 +84,22 @@ static void load_allowed(agentic_pd_id_t reader, const volatile void *from, size
     }
 }
 
+/* The settings for the model's provider, with the API key, for llm-inference alone. This task
+ * becomes the monitor, which has no use for the key, so it keeps neither its copy in the image
+ * nor its view of the page. */
+static void load_provider(agentic_pd_id_t server)
+{
+    volatile char *from = (volatile char *)&setup.provider;
+    void *view = agentic_load_private(server);
+    volatile char *to = view;
+
+    for (size_t i = 0; i < sizeof setup.provider; i++) {
+        to[i] = from[i];
+        from[i] = 0;
+    }
+    agentic_load_forget(view);
+}
+
 static seL4_Word request_seconds(void)
 {
     seL4_Word seconds = 0;
@@ -106,6 +122,28 @@ static void load_agent(agentic_pd_id_t pd, const char *name, uint8_t priority, s
     agentic_load_give(pd, SLOT_REPORTS, reports, seL4_CanWrite, BADGE_REPORT(pd));
     agentic_load_give(pd, SLOT_COMMANDS, commands, seL4_CanRead, 0);
     agentic_load_give(TASK_PD_SUPERVISOR, SLOT_COMMANDS_TO(pd), commands, seL4_CanWrite, 0);
+}
+
+/* The domains that the networked tools need, and what those may reach. */
+static void load_services(seL4_CPtr reports)
+{
+    agentic_load_network(TASK_PD_NETWORK, "network", "network", reports);
+    agentic_load_link(TASK_PD_INFERENCE, TASK_PD_NETWORK, AGENTIC_LINK_INFERENCE);
+    agentic_load_link(TASK_PD_WEB, TASK_PD_NETWORK, AGENTIC_LINK_WEB);
+    agentic_load_link(TASK_PD_EMAIL, TASK_PD_NETWORK, AGENTIC_LINK_EMAIL);
+
+    load_allowed(TASK_PD_WEB, setup.may_fetch, sizeof setup.may_fetch);
+    load_allowed(TASK_PD_EMAIL, setup.may_email, sizeof setup.may_email);
+
+    load_provider(TASK_PD_INFERENCE);
+    agentic_load_random(TASK_PD_RANDOM, "random", "random", TASK_PD_INFERENCE, reports);
+
+    const seL4_Word seconds = request_seconds();
+    agentic_load_clock(TASK_PD_CLOCK, "clock", "clock", reports);
+    agentic_load_ticks(TASK_PD_NETWORK, TASK_PD_CLOCK);
+    agentic_load_limit(TASK_PD_INFERENCE, TASK_PD_CLOCK, AGENTIC_LINK_INFERENCE, seconds);
+    agentic_load_limit(TASK_PD_WEB, TASK_PD_CLOCK, AGENTIC_LINK_WEB, seconds);
+    agentic_load_limit(TASK_PD_EMAIL, TASK_PD_CLOCK, AGENTIC_LINK_EMAIL, seconds);
 }
 
 int main(void)
@@ -154,21 +192,8 @@ int main(void)
     load_text(TASK_BRIEF, both, TASK_BRIEF_VADDR, &setup.brief, sizeof setup.brief);
     (void)agentic_load_store(TASK_OUTBOX, both, TASK_OUTBOX_VADDR, 0);
 
-    agentic_load_network(TASK_PD_NETWORK, "network", "network", reports);
-    agentic_load_link(TASK_PD_INFERENCE, TASK_PD_NETWORK, AGENTIC_LINK_INFERENCE);
-    agentic_load_link(TASK_PD_WEB, TASK_PD_NETWORK, AGENTIC_LINK_WEB);
-    agentic_load_link(TASK_PD_EMAIL, TASK_PD_NETWORK, AGENTIC_LINK_EMAIL);
-
-    load_allowed(TASK_PD_WEB, setup.may_fetch, sizeof setup.may_fetch);
-    load_allowed(TASK_PD_EMAIL, setup.may_email, sizeof setup.may_email);
+    load_services(reports);
     load_allowed(TASK_PD_SUPERVISOR, setup.policy, sizeof setup.policy);
-
-    const seL4_Word seconds = request_seconds();
-    agentic_load_clock(TASK_PD_CLOCK, "clock", "clock", reports);
-    agentic_load_ticks(TASK_PD_NETWORK, TASK_PD_CLOCK);
-    agentic_load_limit(TASK_PD_INFERENCE, TASK_PD_CLOCK, AGENTIC_LINK_INFERENCE, seconds);
-    agentic_load_limit(TASK_PD_WEB, TASK_PD_CLOCK, AGENTIC_LINK_WEB, seconds);
-    agentic_load_limit(TASK_PD_EMAIL, TASK_PD_CLOCK, AGENTIC_LINK_EMAIL, seconds);
 
     for (int pd = TASK_PD_COUNT - 1; pd >= 0; pd--) {
         agentic_load_start((agentic_pd_id_t)pd, pd >= TASK_PD_INFERENCE && pd <= TASK_PD_SANITISER);

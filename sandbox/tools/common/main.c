@@ -12,9 +12,9 @@
  * to the CNode itself. Three more are optional: the address and number of the
  * buffers shared with clients, and the address of the page for outbound data. Two more
  * are for a link to the network domain: the address of its pages, and the capability
- * that wakes the domain. The last two are the limit on a request over that
- * link, in seconds, and the address of the list of what clients may reach. Each is 0 if there
- * is none.
+ * that wakes the domain. Then come the limit on a request over that link, in
+ * seconds, and the address of the list of what clients may reach. The last is the address of
+ * the pages that only this server can read. Each is 0 if there is none.
  */
 
 #include <stdio.h>
@@ -85,7 +85,8 @@ enum {
     ARG_LINK,
     ARG_NETWORK,
     ARG_SECONDS,
-    ARG_ALLOWED
+    ARG_ALLOWED,
+    ARG_PRIVATE
 };
 
 /* An argument that the loader did not give is 0. */
@@ -162,6 +163,7 @@ int main(int argc, char **argv)
     agentic_tool_set_buffers((void *)argument(argc, argv, ARG_BUFFERS),
                              argument(argc, argv, ARG_BUFFER_COUNT));
     agentic_tool_set_sink((void *)argument(argc, argv, ARG_SINK));
+    agentic_tool_set_private((const void *)argument(argc, argv, ARG_PRIVATE));
 
     set_link(argument(argc, argv, ARG_LINK), argument(argc, argv, ARG_NETWORK),
              argument(argc, argv, ARG_SECONDS), (const char *)argument(argc, argv, ARG_ALLOWED));
