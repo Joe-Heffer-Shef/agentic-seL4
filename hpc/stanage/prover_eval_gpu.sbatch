@@ -22,6 +22,8 @@
 #
 # Required env var:
 #   LLM_MODEL=<hf-repo-id pre-downloaded via 00_setup.sh --model <repo-id>>
+# To serve a directory under STANAGE_MODELS_DIR instead, such as one pinned to a revision, also
+# set MODEL_PATH=/models/<directory>. LLM_MODEL is then only the name recorded in the results.
 
 set -euo pipefail
 export SLURM_EXPORT_ENV=ALL
@@ -38,11 +40,19 @@ LLM_MODEL="${LLM_MODEL:-}"
 
 SUITE="${SUITE:-benchmarks/proving/dev_suite.toml}"
 NUM_WORKERS="${NUM_WORKERS:-4}"
-BASE_PORT="${BASE_PORT:-19200}"
-VLLM_PORT="${VLLM_PORT:-18000}"
+# Jobs that share a node share its loopback ports, so derive them from the job number.
+PORT_SLOT="$(( ${SLURM_JOB_ID:-0} % 400 ))"
+BASE_PORT="${BASE_PORT:-$((20000 + 50 * PORT_SLOT))}"
+VLLM_PORT="${VLLM_PORT:-$((BASE_PORT + 49))}"
 VLLM_MAX_MODEL_LEN="${VLLM_MAX_MODEL_LEN:-8192}"
 VLLM_EXTRA_ARGS="${VLLM_EXTRA_ARGS:-}"
 ISABELLE_SESSION="${ISABELLE_SESSION:-Agentic_seL4}"
+# Where that session's ROOT is inside the container. For the held-out suite:
+#   ISABELLE_SESSION=Lib ISABELLE_SESSION_DIR=/opt/agentic-sel4/l4v
+ISABELLE_SESSION_DIR="${ISABELLE_SESSION_DIR:-/work/proofs/theories}"
+# More options for `python3 -m proofs.prover eval`, separated by spaces.
+EVAL_ARGS="${EVAL_ARGS:-}"
+read -r -a eval_args <<< "$EVAL_ARGS"
 WORKER_WAIT_S="${WORKER_WAIT_S:-180}"
 VLLM_WAIT_S="${VLLM_WAIT_S:-600}"
 
@@ -69,7 +79,9 @@ cleanup() {
         fi
     done
     if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ]; then
-        rm -rf "$JOB_TMP"
+        # A container that is still stopping can hold files open. Slurm clears this directory anyway,
+        # so that must not turn a finished run into a failed job.
+        rm -rf "$JOB_TMP" 2>/dev/null || printf 'warning: could not remove all of %s\n' "$JOB_TMP" >&2
     fi
 }
 trap cleanup EXIT
@@ -77,7 +89,8 @@ trap cleanup EXIT
 # 1. Start offline vLLM OpenAI-compatible server on loopback.
 mkdir -p "${JOB_TMP}/vllm_tmp" "${JOB_TMP}/vllm_cache"
 VLLM_ARGS=(
-    --model "$LLM_MODEL"
+    --model "${MODEL_PATH:-$LLM_MODEL}"
+    --served-model-name "$LLM_MODEL"
     --host 127.0.0.1
     --port "$VLLM_PORT"
     --max-model-len "$VLLM_MAX_MODEL_LEN"
@@ -87,9 +100,22 @@ if [ -n "$VLLM_EXTRA_ARGS" ]; then
     VLLM_ARGS+=("${extra_tokens[@]}")
 fi
 
+# Other users of the node can reach its loopback ports, so the server asks for a key. It is
+# passed in the environment, because they can also read command lines.
+LLM_API_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export LLM_API_KEY
+# A directory of Python packages that replace those in the image, such as the torchcodec that
+# stanage-llm installs for the CUDA 12.9 builds of vLLM.
+VLLM_OVERLAY_DIR="${VLLM_OVERLAY_DIR:-}"
+OVERLAY_ARGS=()
+if [ -n "$VLLM_OVERLAY_DIR" ]; then
+    OVERLAY_ARGS=(--bind "${VLLM_OVERLAY_DIR}:/overlay:ro" --env "PYTHONPATH=/overlay")
+fi
+
 printf 'step starting offline vLLM server for %s on 127.0.0.1:%s\n' "$LLM_MODEL" "$VLLM_PORT"
-apptainer exec \
+APPTAINERENV_VLLM_API_KEY="$LLM_API_KEY" apptainer exec \
     --nv \
+    "${OVERLAY_ARGS[@]}" \
     --containall \
     --cleanenv \
     --cwd /tmp \
@@ -101,6 +127,7 @@ apptainer exec \
     --env "TRANSFORMERS_OFFLINE=1" \
     --env "XDG_CACHE_HOME=/cache" \
     --env "TRITON_CACHE_DIR=/cache/triton" \
+    --env "TIKTOKEN_ENCODINGS_BASE=/models/tiktoken" \
     "$VLLM_SIF" \
     vllm serve "${VLLM_ARGS[@]}" > "${OUT_DIR}/vllm.log" 2>&1 &
 VLLM_PID="$!"
@@ -116,30 +143,7 @@ SERVER_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
 for ((i = 0; i < NUM_WORKERS; i++)); do
     worker_dir="${JOB_TMP}/worker-${i}"
     mkdir -p "${worker_dir}/isabelle_home/heaps" "${worker_dir}/tmp"
-    listen_port="$((BASE_PORT + 2 * i))"
-    internal_port="$((BASE_PORT + 2 * i + 1))"
-
-    apptainer exec \
-        --containall \
-        --cleanenv \
-        --cwd /tmp \
-        --bind "${REPO_ROOT}:/work:ro" \
-        --bind "${REPO_ROOT}/proofs/docker/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro" \
-        --bind "${worker_dir}/isabelle_home:/home/isabelle/.isabelle" \
-        --bind "${STANAGE_HEAPS_DIR}:/home/isabelle/.isabelle/heaps:ro" \
-        --bind "${SCRATCH_DIR}:/scratch:ro" \
-        --bind "${INFO_DIR}:/info" \
-        --bind "${worker_dir}/tmp:/tmp" \
-        --env "HOME=/home/isabelle" \
-        --env "ISABELLE_HOME_USER=/home/isabelle/.isabelle" \
-        --env "ISABELLE_SERVER_NAME=worker-${i}" \
-        --env "ISABELLE_LISTEN_HOST=127.0.0.1" \
-        --env "ISABELLE_SERVER_PORT=${listen_port}" \
-        --env "ISABELLE_INTERNAL_PORT=${internal_port}" \
-        --env "ISABELLE_SERVER_PASSWORD=${SERVER_PASSWORD}" \
-        --env "ISABELLE_INFO_FILE=/info/worker-${i}.json" \
-        "$ISABELLE_SIF" \
-        /usr/local/bin/entrypoint.sh > "${OUT_DIR}/worker-${i}.log" 2>&1 &
+    stanage_isabelle_worker "$i" "$worker_dir" "$((BASE_PORT + 2 * i))" "${OUT_DIR}/worker-${i}.log" &
     PIDS+=("$!")
 done
 
@@ -167,7 +171,7 @@ printf 'ok   all %s Isabelle worker(s) ready\n' "$NUM_WORKERS"
 printf 'step waiting for vLLM health endpoint\n'
 vllm_deadline="$(( $(date +%s) + VLLM_WAIT_S ))"
 until python3 -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=2)' \
-    "http://127.0.0.1:${VLLM_PORT}/v1/models" >/dev/null 2>&1; do
+    "http://127.0.0.1:${VLLM_PORT}/health" >/dev/null 2>&1; do
     if ! kill -0 "$VLLM_PID" 2>/dev/null; then
         stanage_die "vLLM exited before becoming ready; inspect ${OUT_DIR}/vllm.log"
     fi
@@ -185,13 +189,14 @@ printf 'ok   vLLM ready on 127.0.0.1:%s\n' "$VLLM_PORT"
         --suite "$SUITE" \
         --isabelle-info-dir "$INFO_DIR" \
         --isabelle-session "$ISABELLE_SESSION" \
-        --isabelle-session-dir /work/proofs/theories \
+        --isabelle-session-dir "$ISABELLE_SESSION_DIR" \
         --scratch-dir "$SCRATCH_DIR" \
         --container-scratch-dir /scratch \
         --llm-base-url "http://127.0.0.1:${VLLM_PORT}/v1" \
         --llm-model "$LLM_MODEL" \
-        --llm-api-key-env "" \
-        --output "$OUT_DIR"
+        --llm-api-key-env LLM_API_KEY \
+        --output "$OUT_DIR" \
+        "${eval_args[@]}"
 )
 
 stanage_record_manifest "$REPO_ROOT" "$OUT_DIR"

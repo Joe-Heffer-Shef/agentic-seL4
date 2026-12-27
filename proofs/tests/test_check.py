@@ -86,6 +86,7 @@ class ParsingTests(unittest.TestCase):
     def test_suggestion_drops_timing(self):
         self.assertEqual(parse_suggestion("metis: Try this: by (metis f) (5 ms)"), "by (metis f)")
         self.assertEqual(parse_suggestion("cvc5: Try this: by simp (> 1.0 s, timed out)"), "by simp")
+        self.assertEqual(parse_suggestion("cvc5: Try this:\n  using a b\n    by auto (21 ms)"), "using a b by auto")
         self.assertIsNone(parse_suggestion("metis found a proof..."))
 
     def test_offsets_count_symbols(self):

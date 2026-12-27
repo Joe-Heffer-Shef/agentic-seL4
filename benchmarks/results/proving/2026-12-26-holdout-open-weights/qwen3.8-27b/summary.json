@@ -1,0 +1,488 @@
+{
+  "suite": {
+    "id": "holdout-v1",
+    "kind": "held-out",
+    "name": "Held-out l4v and AFP lemmas (v1)",
+    "version": "1.0.0",
+    "description": "Lemmas first published after 2026-08-29, each in an original and a renamed form.",
+    "contamination_check": "docs/proposals/holdout-protocol.md",
+    "isabelle": "Isabelle2025-2",
+    "session": "Lib"
+  },
+  "suite_path": "benchmarks/proving/holdout_suite.toml",
+  "date": "2026-12-27",
+  "git_sha": "0bbc144",
+  "obligations_finished": 96,
+  "obligations_planned": 96,
+  "stopped": null,
+  "experiments": [
+    {
+      "name": "main_4_rag",
+      "config": {
+        "name": "main_4_rag",
+        "strategies": [
+          "simp_auto",
+          "blast_force",
+          "induction",
+          "sledgehammer_isar"
+        ],
+        "max_workers": 4,
+        "use_retrieval": true,
+        "top_k_premises": 6,
+        "use_sketcher": false,
+        "use_nitpick": true,
+        "use_sledgehammer": true,
+        "use_feedback": false,
+        "sketcher_model": "main",
+        "worker_model": "main",
+        "budget": {
+          "max_attempts": 4,
+          "max_cost_usd": 2.0,
+          "max_wall_s": 3600.0,
+          "check_timeout_s": 120.0,
+          "tool_timeout_s": 10
+        },
+        "tool_version": "0.2.0"
+      },
+      "solved": 10,
+      "total": 48,
+      "solve_rate": 0.208,
+      "pass_at_1": 0.125,
+      "pass_at_4": 0.208,
+      "attempts_total": 192,
+      "failed_attempts": 168,
+      "failure_taxonomy": {
+        "syntax_error": {
+          "count": 16,
+          "pct": 9.5
+        },
+        "unknown_fact": {
+          "count": 39,
+          "pct": 23.2
+        },
+        "type_error": {
+          "count": 4,
+          "pct": 2.4
+        },
+        "nitpick_counterexample": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "timeout_or_unclosed": {
+          "count": 60,
+          "pct": 35.7
+        },
+        "audit_failure": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "other": {
+          "count": 49,
+          "pct": 29.2
+        }
+      },
+      "total_cost_usd": 0.0,
+      "cost_per_accepted_proof": 0.0,
+      "timing_breakdown": {
+        "llm_s": 328715.9341,
+        "check_s": 5151.907,
+        "total_wall_s": 107542.8405
+      },
+      "tactic_diversity": 0.448,
+      "sketch_validity_rate": null,
+      "subgoal_closure_rate": null,
+      "by_difficulty": {
+        "easy": {
+          "solved": 5,
+          "total": 12,
+          "solve_rate": 0.417
+        },
+        "medium": {
+          "solved": 5,
+          "total": 22,
+          "solve_rate": 0.227
+        },
+        "hard": {
+          "solved": 0,
+          "total": 14,
+          "solve_rate": 0.0
+        }
+      },
+      "escalations": [
+        {
+          "obligation_id": "HO-01"
+        },
+        {
+          "obligation_id": "HO-01-R"
+        },
+        {
+          "obligation_id": "HO-02"
+        },
+        {
+          "obligation_id": "HO-02-R"
+        },
+        {
+          "obligation_id": "HO-03-R"
+        },
+        {
+          "obligation_id": "HO-04"
+        },
+        {
+          "obligation_id": "HO-04-R"
+        },
+        {
+          "obligation_id": "HO-05"
+        },
+        {
+          "obligation_id": "HO-05-R"
+        },
+        {
+          "obligation_id": "HO-06"
+        },
+        {
+          "obligation_id": "HO-06-R"
+        },
+        {
+          "obligation_id": "HO-11"
+        },
+        {
+          "obligation_id": "HO-11-R"
+        },
+        {
+          "obligation_id": "HO-12"
+        },
+        {
+          "obligation_id": "HO-12-R"
+        },
+        {
+          "obligation_id": "HO-13"
+        },
+        {
+          "obligation_id": "HO-13-R"
+        },
+        {
+          "obligation_id": "HO-14"
+        },
+        {
+          "obligation_id": "HO-14-R"
+        },
+        {
+          "obligation_id": "HO-15"
+        },
+        {
+          "obligation_id": "HO-15-R"
+        },
+        {
+          "obligation_id": "HO-16"
+        },
+        {
+          "obligation_id": "HO-17"
+        },
+        {
+          "obligation_id": "HO-17-R"
+        },
+        {
+          "obligation_id": "HO-18"
+        },
+        {
+          "obligation_id": "HO-18-R"
+        },
+        {
+          "obligation_id": "HO-19"
+        },
+        {
+          "obligation_id": "HO-19-R"
+        },
+        {
+          "obligation_id": "HO-20"
+        },
+        {
+          "obligation_id": "HO-20-R"
+        },
+        {
+          "obligation_id": "HO-21"
+        },
+        {
+          "obligation_id": "HO-21-R"
+        },
+        {
+          "obligation_id": "HO-22"
+        },
+        {
+          "obligation_id": "HO-22-R"
+        },
+        {
+          "obligation_id": "HO-23"
+        },
+        {
+          "obligation_id": "HO-23-R"
+        },
+        {
+          "obligation_id": "HO-24"
+        },
+        {
+          "obligation_id": "HO-24-R"
+        }
+      ],
+      "held_out": {
+        "model_cutoff": "2026-08-13",
+        "after_cutoff": {
+          "original": {
+            "solved": 5,
+            "total": 24,
+            "pass_at_1": 0.146,
+            "pass_at_4": 0.208
+          },
+          "renamed": {
+            "solved": 5,
+            "total": 24,
+            "pass_at_1": 0.104,
+            "pass_at_4": 0.208
+          }
+        }
+      }
+    },
+    {
+      "name": "main_sketch_4_rag",
+      "config": {
+        "name": "main_sketch_4_rag",
+        "strategies": [
+          "simp_auto",
+          "blast_force",
+          "induction",
+          "sledgehammer_isar"
+        ],
+        "max_workers": 4,
+        "use_retrieval": true,
+        "top_k_premises": 6,
+        "use_sketcher": true,
+        "use_nitpick": true,
+        "use_sledgehammer": true,
+        "use_feedback": false,
+        "sketcher_model": "main",
+        "worker_model": "main",
+        "budget": {
+          "max_attempts": 5,
+          "max_cost_usd": 2.0,
+          "max_wall_s": 3600.0,
+          "check_timeout_s": 120.0,
+          "tool_timeout_s": 10
+        },
+        "tool_version": "0.2.0"
+      },
+      "solved": 9,
+      "total": 48,
+      "solve_rate": 0.188,
+      "pass_at_1": 0.117,
+      "pass_at_4": 0.179,
+      "attempts_total": 224,
+      "failed_attempts": 212,
+      "failure_taxonomy": {
+        "syntax_error": {
+          "count": 25,
+          "pct": 11.8
+        },
+        "unknown_fact": {
+          "count": 43,
+          "pct": 20.3
+        },
+        "type_error": {
+          "count": 3,
+          "pct": 1.4
+        },
+        "nitpick_counterexample": {
+          "count": 3,
+          "pct": 1.4
+        },
+        "timeout_or_unclosed": {
+          "count": 56,
+          "pct": 26.4
+        },
+        "audit_failure": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "other": {
+          "count": 82,
+          "pct": 38.7
+        }
+      },
+      "total_cost_usd": 0.0,
+      "cost_per_accepted_proof": 0.0,
+      "timing_breakdown": {
+        "llm_s": 290855.338,
+        "check_s": 6549.7943,
+        "total_wall_s": 148749.4793
+      },
+      "tactic_diversity": 0.451,
+      "sketch_validity_rate": 0.083,
+      "subgoal_closure_rate": 1.0,
+      "by_difficulty": {
+        "easy": {
+          "solved": 5,
+          "total": 12,
+          "solve_rate": 0.417
+        },
+        "medium": {
+          "solved": 4,
+          "total": 22,
+          "solve_rate": 0.182
+        },
+        "hard": {
+          "solved": 0,
+          "total": 14,
+          "solve_rate": 0.0
+        }
+      },
+      "escalations": [
+        {
+          "obligation_id": "HO-01"
+        },
+        {
+          "obligation_id": "HO-01-R"
+        },
+        {
+          "obligation_id": "HO-02"
+        },
+        {
+          "obligation_id": "HO-02-R"
+        },
+        {
+          "obligation_id": "HO-03-R"
+        },
+        {
+          "obligation_id": "HO-04"
+        },
+        {
+          "obligation_id": "HO-04-R"
+        },
+        {
+          "obligation_id": "HO-05"
+        },
+        {
+          "obligation_id": "HO-05-R"
+        },
+        {
+          "obligation_id": "HO-06"
+        },
+        {
+          "obligation_id": "HO-06-R"
+        },
+        {
+          "obligation_id": "HO-09-R"
+        },
+        {
+          "obligation_id": "HO-11"
+        },
+        {
+          "obligation_id": "HO-11-R"
+        },
+        {
+          "obligation_id": "HO-12"
+        },
+        {
+          "obligation_id": "HO-12-R"
+        },
+        {
+          "obligation_id": "HO-13-R"
+        },
+        {
+          "obligation_id": "HO-14"
+        },
+        {
+          "obligation_id": "HO-14-R"
+        },
+        {
+          "obligation_id": "HO-15"
+        },
+        {
+          "obligation_id": "HO-15-R"
+        },
+        {
+          "obligation_id": "HO-16"
+        },
+        {
+          "obligation_id": "HO-16-R"
+        },
+        {
+          "obligation_id": "HO-17"
+        },
+        {
+          "obligation_id": "HO-17-R"
+        },
+        {
+          "obligation_id": "HO-18"
+        },
+        {
+          "obligation_id": "HO-18-R"
+        },
+        {
+          "obligation_id": "HO-19"
+        },
+        {
+          "obligation_id": "HO-19-R"
+        },
+        {
+          "obligation_id": "HO-20"
+        },
+        {
+          "obligation_id": "HO-20-R"
+        },
+        {
+          "obligation_id": "HO-21"
+        },
+        {
+          "obligation_id": "HO-21-R"
+        },
+        {
+          "obligation_id": "HO-22"
+        },
+        {
+          "obligation_id": "HO-22-R"
+        },
+        {
+          "obligation_id": "HO-23"
+        },
+        {
+          "obligation_id": "HO-23-R"
+        },
+        {
+          "obligation_id": "HO-24"
+        },
+        {
+          "obligation_id": "HO-24-R"
+        }
+      ],
+      "held_out": {
+        "model_cutoff": "2026-08-13",
+        "after_cutoff": {
+          "original": {
+            "solved": 6,
+            "total": 24,
+            "pass_at_1": 0.175,
+            "pass_at_4": 0.25
+          },
+          "renamed": {
+            "solved": 3,
+            "total": 24,
+            "pass_at_1": 0.058,
+            "pass_at_4": 0.108
+          }
+        }
+      }
+    }
+  ],
+  "llm": {
+    "model": "Qwen/Qwen3.8-27B",
+    "base_url": "http://127.0.0.1:22749/v1",
+    "input_cost_per_1m": 0.0,
+    "output_cost_per_1m": 0.0,
+    "max_tokens": 32000,
+    "send_sampling": false,
+    "extra_body": {
+      "reasoning_effort": "medium"
+    },
+    "max_cost_usd": null
+  },
+  "run_cost_usd": 0.0
+}
