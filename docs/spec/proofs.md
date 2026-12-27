@@ -389,6 +389,20 @@ These limits remain:
 * Isabelle, its HOL library and Poly/ML are trusted, and no second program checks the proofs. Tools that a proof calls, such as `metis`, run Isabelle’s own ML.
 * The proof skeleton and `proofs/refinement/` are separate sessions. The skeleton’s theories are audited in the same way, but its `ROOT` allows `sorry`. `proofs/refinement/` is not audited. Nothing in either counts as proved.
 
+### The unifier bug in Isabelle2025-2
+
+Higher-order unification in `Isabelle2025-2` can give an ill-typed result, from which `False` follows with no axiom, `sorry` or oracle ([arXiv 2612.26284](https://arxiv.org/abs/2612.26284)). No check above would notice, because each relies on the same Isabelle.
+
+`make check-unifier` therefore checks the proofs again in a copy of Isabelle whose kernel checks the type of every result that it takes from the unifier ([`typed_unify.ML`](../../proofs/unifier/typed_unify.ML)). An ill-typed one ends the process, so no proof method can recover from it. Pure and HOL are rebuilt in the same way. CI does this each night, for the main session, the AFP comparison and the C refinement proofs.
+
+* Unification outside the kernel is not checked, because the kernel certifies what is built from it.
+* It covers this one bug. Isabelle is still trusted for everything else.
+* The copy tests itself on an ill-typed result made by hand, and not on the published example.
+* A change to a proof is checked in this way only the night after it is merged.
+* The proof skeleton is left out, because nothing in it counts as proved.
+
+This can be removed when the project moves to a release with the fix.
+
 ### Keeping statements and definitions fixed
 
 An AI prover that cannot prove a statement may weaken it, or a definition it uses, and every proof can still pass. Two checks make such a change visible:

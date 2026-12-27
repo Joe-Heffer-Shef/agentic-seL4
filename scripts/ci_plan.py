@@ -76,6 +76,12 @@ PATTERNS: dict[str, list[str]] = {
         ".github/workflows/refinement.yml",
         "!**/*.md",
     ],
+    # Checks the proofs again, slowly, so a change to the proofs waits for the nightly run.
+    "unifier": [
+        "proofs/unifier/**",
+        ".github/workflows/unifier.yml",
+        "!**/*.md",
+    ],
     "sel4": [
         "scripts/sel4.sh",
         "scripts/check_run.py",

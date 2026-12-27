@@ -1,7 +1,8 @@
 # Container image for checking proofs/refinement/ with AutoCorres2.
 # Adds only the C preprocessor/compiler and standard C headers on top of the
 # pinned Isabelle2025-2 image (proofs/docker/Dockerfile stays unchanged).
-FROM makarius/isabelle:Isabelle2025-2
+ARG ISABELLE_IMAGE=makarius/isabelle:Isabelle2025-2
+FROM $ISABELLE_IMAGE
 
 USER root
 RUN apt-get update \
