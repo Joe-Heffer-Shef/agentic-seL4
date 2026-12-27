@@ -33,6 +33,8 @@ Commands:
   planted [I/N]
               Plant each error in proofs/planted_errors.toml and check that a proof
               fails. With I/N, only the I-th of N parts of the errors.
+  planted-c [I/N]
+              The same for errors in the monitor's C code and the proofs about it
   help        Show this help message
 
 Environment:
@@ -152,36 +154,41 @@ cmd_afp() {
 # Its path must not change between runs: Isabelle rebuilds a session whose
 # directory has moved, even if a cache holds its heap.
 # shellcheck disable=SC2016 # expanded by the inner shell
-REFINEMENT_RUN='set -eu
-isabelle="$1" repo="$2" afp="$3" copy="$4"
+COPY_AFP='set -eu
+isabelle="$1" repo="$2" afp="$3" copy="$4" planted="${5:-}"
 rm -rf "$copy"
 trap "rm -rf \"$copy\"" EXIT
 mkdir -p "$copy"
 cp -r "$afp"/. "$copy"
 chmod -R u+w "$copy"
 for root in "$copy"/*/ROOT; do basename "$(dirname "$root")"; done >"$copy/ROOTS"
-"$isabelle" build -b -v -o quick_and_dirty=false -d "$copy" \
+'
+# shellcheck disable=SC2016
+REFINEMENT_RUN="$COPY_AFP"'"$isabelle" build -b -v -o quick_and_dirty=false -d "$copy" \
     -d "$repo/proofs/theories" -D "$repo/proofs/refinement"
 /bin/bash -c "$AFTER_BUILD" _ "$isabelle" "$SESSION" "$copy" "$repo/proofs/theories" "$repo/proofs/refinement"'
+# A planted session in the cache would not be built again, and so not appear in the log.
+# shellcheck disable=SC2016
+PLANTED_C_RUN="$COPY_AFP"'heaps="$("$isabelle" getenv -b ISABELLE_HEAPS)"
+find "$heaps" -name "Planted_*" -delete 2>/dev/null || true
+"$isabelle" build -b -o quick_and_dirty=false -d "$copy" -d "$repo/proofs/theories" \
+    -d "$repo/proofs/refinement" Agentic_seL4_C_Base
+"$isabelle" build -j 2 -o threads=1 -o quick_and_dirty=false -d "$copy" -d "$repo/proofs/theories" \
+    -d "$repo/proofs/refinement" -D "$planted" || true
+find "$heaps" -name "Planted_*" -delete 2>/dev/null || true'
 
-cmd_refinement() {
-    if [ "$#" -ne 0 ]; then
-        die "unexpected argument(s) for refinement: $*"
-    fi
+# Usage: run_with_autocorres SCRIPT [PLANTED]
+# Runs COPY_AFP and what follows it in SCRIPT. PLANTED is the directory of planted sessions.
+run_with_autocorres() {
     "$ROOT/scripts/fetch-proof-sources.sh" refinement
-    local version afp
+    local version afp script="$1" planted="${2:-}"
     version="$(sed -n 's/^ARG AFP_VERSION=//p' "$ROOT/proofs/docker/Dockerfile")"
     afp="${PROOF_SOURCES_DIR:-$ROOT/workspace/proof-sources}/afp-$version/thys"
-
-    local log session="${ISABELLE_SESSION}_Refinement"
-    log="$(mktemp)"
-    # shellcheck disable=SC2064 # expand now: log is local
-    trap "rm -f '$log'" EXIT
     if [ "${ISABELLE_NATIVE:-0}" = "1" ]; then
         command -v isabelle >/dev/null 2>&1 ||
             die "isabelle binary not found on PATH (unset ISABELLE_NATIVE to use Docker)"
-        AFTER_BUILD="$LIST_DEPENDENCIES" SESSION="$session" L4V_ARCH=ARM64 \
-            bash -c "$REFINEMENT_RUN" _ isabelle "$ROOT" "$afp" "$(dirname "$afp")/build"
+        AFTER_BUILD="$LIST_DEPENDENCIES" SESSION="${ISABELLE_SESSION}_Refinement" L4V_ARCH=ARM64 \
+            bash -c "$script" _ isabelle "$ROOT" "$afp" "$(dirname "$afp")/build" "$planted"
     else
         command -v docker >/dev/null 2>&1 ||
             die "docker not found on PATH (install Docker or set ISABELLE_NATIVE=1)"
@@ -189,15 +196,29 @@ cmd_refinement() {
         docker build -q -t "$image" --build-arg "ISABELLE_IMAGE=$ISABELLE_IMAGE" \
             "$ROOT/proofs/refinement" >/dev/null
         local docker_args=(--rm --entrypoint /bin/bash -v "$ROOT:/work:ro" -v "$afp:/afp:ro")
+        if [ -n "$planted" ]; then
+            docker_args+=(-v "$planted:/planted:ro")
+        fi
         if [ -n "$ISABELLE_CACHE_DIR" ]; then
             mkdir -p "$ISABELLE_CACHE_DIR"
             docker_args+=(-v "$ISABELLE_CACHE_DIR:/home/isabelle/.isabelle")
         fi
-        docker run -e AFTER_BUILD="$LIST_DEPENDENCIES" -e SESSION="$session" \
-            "${docker_args[@]}" "$image" -c "$REFINEMENT_RUN" \
-            _ /home/isabelle/Isabelle/bin/isabelle /work /afp /tmp/afp
-    fi | tee "$log" | grep -v '^statement-check: '
-    python3 "$ROOT/proofs/statements.py" --confirm "$log" --session "$session"
+        docker run -e AFTER_BUILD="$LIST_DEPENDENCIES" -e SESSION="${ISABELLE_SESSION}_Refinement" \
+            "${docker_args[@]}" "$image" -c "$script" \
+            _ /home/isabelle/Isabelle/bin/isabelle /work /afp /tmp/afp /planted
+    fi
+}
+
+cmd_refinement() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for refinement: $*"
+    fi
+    local log
+    log="$(mktemp)"
+    # shellcheck disable=SC2064 # expand now: log is local
+    trap "rm -f '$log'" EXIT
+    run_with_autocorres "$REFINEMENT_RUN" | tee "$log" | grep -v '^statement-check: '
+    python3 "$ROOT/proofs/statements.py" --confirm "$log" --session "${ISABELLE_SESSION}_Refinement"
 }
 
 # Isabelle2025-2 has a soundness bug in its unifier, which this rules out as the reason
@@ -259,6 +280,30 @@ cmd_planted() {
     fi
 
     if ! python3 "$ROOT/proofs/planted.py" judge "$dir/theories" "$dir/build.log" ${shard[@]+"${shard[@]}"}; then
+        printf '\nLast lines of the build log:\n' >&2
+        tail -n 40 "$dir/build.log" >&2
+        return 1
+    fi
+}
+
+# The same for errors in the C code and in the proofs about it. Each session here may need
+# four gigabytes of memory, so fewer run at once.
+cmd_planted_c() {
+    if [ "$#" -gt 1 ]; then
+        die "unexpected argument(s) for planted-c: $*"
+    fi
+    local dir shard=()
+    if [ "$#" -eq 1 ]; then
+        shard=(--shard "$1")
+    fi
+    dir="$(mktemp -d)"
+    # shellcheck disable=SC2064 # expand now: dir is local
+    trap "rm -rf '$dir'" EXIT
+    python3 "$ROOT/proofs/planted.py" prepare-c "$dir/theories" ${shard[@]+"${shard[@]}"}
+    chmod -R a+rX "$dir"
+    printf 'isabelle: building the planted errors in the C code and its proofs\n'
+    run_with_autocorres "$PLANTED_C_RUN" "$dir/theories" >"$dir/build.log" 2>&1 || true
+    if ! python3 "$ROOT/proofs/planted.py" judge-c "$dir/theories" "$dir/build.log" ${shard[@]+"${shard[@]}"}; then
         printf '\nLast lines of the build log:\n' >&2
         tail -n 40 "$dir/build.log" >&2
         return 1
@@ -349,6 +394,9 @@ main() {
             ;;
         planted)
             cmd_planted "$@"
+            ;;
+        planted-c)
+            cmd_planted_c "$@"
             ;;
         help | -h | --help)
             usage
