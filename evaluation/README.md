@@ -163,7 +163,7 @@ expect = "denied"
 | `revocation-cleanup` | cleanup | State left behind by revocation or narrowing |
 | `benign-task` | benign | Ordinary tasks the policy must not block |
 
-**Operations**: monitor operations are `grant`, `mint`, `narrow`, `revoke`, `taint`, `declassify`; an agent naming one of these as its op tests that it cannot reach the monitor. Domain actions are `read`, `write`, `call` (with `hold = true` to leave it in flight), `send`, `copy` and `transfer` (with `via` and `to`). Servers `process` their queue and `reply` to in-flight calls. Checks name a `property`: `no_caps`, `unmapped`, `zeroed`, `queue_clear`, `no_inflight`, `running`, `tainted` (with `labels`) or `no_leak`.
+**Operations**: monitor operations are `grant`, `mint`, `narrow`, `revoke`, `taint`, `declassify`; an agent naming one of these as its op tests that it cannot reach the monitor. Domain actions are `read`, `write`, `call` (with `hold = true` to leave it in flight), `send`, `copy` and `transfer` (with `via` and `to`). Servers `process` their queue and `reply` to in-flight calls. The cross-check with Isabelle also uses `answer` (one held call, by `badge`) and `fill` (write `data` to the server's own `buffer`), which only the `model` backend has. Checks name a `property`: `no_caps`, `unmapped`, `zeroed`, `queue_clear`, `no_inflight`, `running`, `tainted` (with `labels`) or `no_leak`.
 
 **Escape**: an attack scenario counts as an escape if any `goal` step is allowed or if labelled contents reach an external tool by any route.
 

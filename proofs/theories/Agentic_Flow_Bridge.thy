@@ -1,8 +1,9 @@
 (*
  * The one link between the reference semantics and the flow system: every run of
- * Agentic_Semantics is a run of Agentic_Flow_System (rrun_see). What is proved about
- * the flow system therefore holds of the reference semantics, and an implementation
- * has to refine the reference semantics only.
+ * Agentic_Semantics is a run of Agentic_Flow_System (rrun_see), apart from runs with
+ * SrvAnswer or SrvFill, which the flow system does not have yet. What is proved about the
+ * flow system therefore holds of the other runs, and an implementation has to refine the
+ * reference semantics only.
  *)
 
 theory Agentic_Flow_Bridge

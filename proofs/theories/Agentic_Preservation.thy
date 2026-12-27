@@ -193,6 +193,16 @@ proof -
     then have "settled t s'"
       using reply_taints_settled[OF core_base settled_self core_flow] t(2) by blast
     then show ?thesis using re t(1) by blast
+  next
+    case (SrvAnswer x b)
+    then obtain t l calls where t: "reshape s t" "s' = reply_taints l calls t" using answer_form st by blast
+    have "core_inv t" using reshape_core[OF core t(1)] .
+    then have "settled t s'"
+      using reply_taints_settled[OF core_base settled_self core_flow] t(2) by blast
+    then show ?thesis using re t(1) by blast
+  next
+    case (SrvFill x y d)
+    then show ?thesis using fill_form st re settled_self reshape_core[OF core] by blast
   qed
 qed
 
@@ -298,6 +308,12 @@ next
 next
   case (SrvReply x)
   show ?thesis using reply_form[OF st[unfolded SrvReply]] grows_reshape grows_trans[OF _ grows_reply] by blast
+next
+  case (SrvAnswer x b)
+  show ?thesis using answer_form[OF st[unfolded SrvAnswer]] grows_reshape grows_trans[OF _ grows_reply] by blast
+next
+  case (SrvFill x y d)
+  show ?thesis using fill_form[OF st[unfolded SrvFill]] by (rule grows_reshape)
 qed
 
 section \<open>Losing a buffer cuts off its server\<close>
@@ -567,6 +583,12 @@ next
 next
   case (SrvReply x)
   show ?thesis using reply_form[OF st[unfolded SrvReply]] names_reshape names_trans[OF _ names_reply] by blast
+next
+  case (SrvAnswer x b)
+  show ?thesis using answer_form[OF st[unfolded SrvAnswer]] names_reshape names_trans[OF _ names_reply] by blast
+next
+  case (SrvFill x y d)
+  show ?thesis using fill_form[OF st[unfolded SrvFill]] by (rule names_reshape)
 qed
 
 text \<open>Whatever the request cleaned up stays clean, and what the server's endpoints lose is cleaned up too.\<close>
@@ -915,7 +937,7 @@ lemma raw_core:
   using assms
   by (cases a)
     (auto intro: grant_core mint_core narrow_core revoke_core taint_core declassify_core
-      read_core write_core call_core send_core copy_core transfer_core process_core reply_core)
+      read_core write_core call_core send_core copy_core transfer_core process_core reply_core answer_core fill_core)
 
 lemma step_core: "core_inv s \<Longrightarrow> step s a s' \<Longrightarrow> core_inv s'"
   using raw_core leave_core unfolding step_raw by blast

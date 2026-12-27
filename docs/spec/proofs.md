@@ -13,7 +13,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * `Agentic_Preservation.thy` proves that I1 to I7 hold in every state the monitor can reach (`THM-01` to `THM-07`). It rests on `Agentic_Core_Invariant.thy` and `Agentic_Actions.thy`. See [Capability invariants](#capability-invariants-thm-01-to-thm-07).
 * `Agentic_Selected.thy` proves that a badge which selects a buffer works only for a domain that has the buffer (I9, `THM-15`). See [Badges and buffers](#badges-and-buffers-thm-15).
-* `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it. See [One authority, two views](#one-authority-two-views).
+* `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it, apart from two actions of tool servers (`SrvAnswer` and `SrvFill`) that it does not have yet. See [One authority, two views](#one-authority-two-views).
 * `Agentic_Flow_Cleanup.thy` proves that an observer learns nothing from the clean-up, including the cut-off of a domain that lost a buffer. The confidentiality theorems share it.
 * `Agentic_Declassification.thy` proves that a domain above an observer can show it only what a sanitiser accepted (`THM-08`). See [Declassification](#declassification-o8).
 * `Agentic_Confidentiality.thy` proves confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and that revocation is not a covert channel (`THM-10`, `THM-13`, `THM-14`). See [End-to-end confidentiality](#end-to-end-confidentiality-thm-09) and [Revocation as a covert channel](#revocation-as-a-covert-channel-thm-10-thm-13-thm-14).
@@ -82,7 +82,7 @@ The comparison does not cover:
 
 ## Searching for leaks
 
-[`leak_search.py`](../../sandbox/model/leak_search.py) tests confidentiality on the reference model before anyone tries to prove it. It compares pairs of random runs. The two systems differ only in the contents that an observer may not see, the supervisor’s requests are the same, and each domain chooses its actions from what it can see. If the observer’s views ever differ, that is a leak. Every clearance is within its object’s label (the [`tight` condition](#configuration-condition)). A pair ends when the sanitiser releases different messages, because the observer may then tell the runs apart.
+[`leak_search.py`](../../sandbox/model/leak_search.py) tests confidentiality on the reference model before anyone tries to prove it. It compares pairs of random runs. The two systems differ only in the contents that an observer may not see, the supervisor’s requests are the same, and each domain chooses its actions from what it can see. If the observer’s views ever differ, that is a leak. Every clearance is within its object’s label (the [`tight` condition](#configuration-condition)). Tool servers are treated like domains: a server decides from all that its tool has seen whether to take in its queue, answer one of the calls that it holds, or write to one of its buffers. It writes only to a buffer whose label covers the tool’s own, which the search takes as given. A pair ends when the sanitiser releases different messages, because the observer may then tell the runs apart.
 
 No leak is known. The search includes calls whose capability [another domain also holds](#shared-call-capabilities), which the confidentiality theorems leave out.
 
@@ -100,7 +100,7 @@ The skeleton covers the proofs only. The other success criteria (a running syste
 
 The reference model decides what the monitor does. `Agentic_Semantics.thy` mirrors it, and `THM-01` to `THM-07` are about those semantics. `THM-08` to `THM-10`, `THM-13` and `THM-14` compare two systems, which is easier in a different form, so they use `Agentic_Flow_System.thy`. There, domains are programs, each domain numbers its own capabilities, and what a domain has observed is recorded.
 
-`Agentic_Flow_System.thy` is not a second design. `Agentic_Flow_Bridge.thy` proves `rrun_see`: map a state of the semantics to the flow system, and any run of the semantics becomes the run of the flow system with the same events. The proof has no `sorry`. A theorem about the flow system therefore holds of the semantics, and an implementation has to match the semantics only.
+`Agentic_Flow_System.thy` is not a second design. `Agentic_Flow_Bridge.thy` proves `rrun_see`: map a state of the semantics to the flow system, and any run of the semantics becomes the run of the flow system with the same events. The proof has no `sorry`. A theorem about the flow system therefore holds of the semantics, and an implementation has to match the semantics only. The events do not include `SrvAnswer` and `SrvFill`, so the confidentiality theorems say nothing yet about a server that answers one of several held calls or writes to its own buffer.
 
 Both follow the reference model on these points:
 
@@ -131,7 +131,7 @@ Cleaning up by the capability that made the call would remove the leak without a
 
 ## Capability invariants (`THM-01` to `THM-07`)
 
-A state is `reachable` if it follows from registering objects and then taking any sequence of the actions in `Agentic_Semantics.thy`, by any domain. `THM-01` to `THM-05` say that I1 to I5 hold in every such state. `THM-06` says that no run lowers a taint, and `THM-07` that every step cleans up after the rights it takes away.
+A state is `reachable` if it follows from registering objects and then taking any sequence of the actions in `Agentic_Semantics.thy`, by any domain. `THM-01` to `THM-05` say that I1 to I5 hold in every such state. `THM-06` says that no run lowers a taint, and `THM-07` that every step cleans up after the rights it takes away. The actions of a tool server are among them: it can take in its queue, answer one held call or all of them, and write anything to its own buffers.
 
 I1 to I5 are not inductive on their own, so the proof carries a stronger invariant, `core_inv`, through every action. It adds:
 
@@ -279,7 +279,7 @@ Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, t
 
 * **Refinement (`THM-11`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. An implementation is compared with `Agentic_Semantics.thy` alone. The abstract monitor policy theorems (`THM-01` to `THM-10`, `THM-13` and `THM-14`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology. The assumptions of its locale are in these groups:
   * **`monitor_step` and `monitor_safe`** cover the six requests that `core.c` handles, and are to be proved from the C code.
-  * **`outside_step` and `outside_safe`** cover what `core.c` does not contain: agents’ actions, the kernel and the tool servers. They need a separate argument. `outside_step` does not hold for the current tool servers yet, because the model has no event for a server that writes to its own buffer, and `SReply` answers every held call at once with one reply.
+  * **`outside_step` and `outside_safe`** cover what `core.c` does not contain: agents’ actions, the kernel and the tool servers. They need a separate argument. `outside_step` does not hold for the current tool servers yet, because the flow system, which its events come from, has no event for a server that writes to its own buffer or answers one of its held calls. The semantics have both (`SrvFill` and `SrvAnswer`).
   * **`rel_taint`, `rel_held`, `rel_received` and `safe_held`** connect the relation with a domain’s taint, the capabilities it holds, whether it runs and what a tool has received. The conclusion is about these. Isabelle cannot check that they are defined from the C monitor, the kernel and the tool servers, so a person has to.
 
   A step has to match only if it `fits`: no copies ([seL4 has none](sandbox.md#copies)), no `grant` right, only rights that seL4 can give, and room within the C monitor’s limits.

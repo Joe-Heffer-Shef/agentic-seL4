@@ -1035,6 +1035,23 @@ proof -
   ultimately show ?thesis by blast
 qed
 
+lemma answer_form:
+  assumes "raw_step s (SrvAnswer x b) s'"
+  shows "\<exists>t l calls. reshape s t \<and> s' = reply_taints l calls t"
+proof -
+  obtain ob held where ob: "m_objects s x = Some ob" and held: "find (\<lambda>(b', _, _). b' = b) (o_inflight ob) = Some held"
+    using assms by (auto simp: raw_step_def exec_raw_def split: option.split_asm)
+  let ?ob = "ob\<lparr>o_received := o_received ob @ [snd (snd held)], o_inflight := remove1 held (o_inflight ob)\<rparr>"
+  have "s' = reply_taints (o_label ob) [held] (s\<lparr>m_objects := (m_objects s)(x \<mapsto> ?ob)\<rparr>)"
+    using assms ob held by (cases held) (auto simp: step_simps reply_taints_def split: if_split_asm)
+  moreover have "reshape s (s\<lparr>m_objects := (m_objects s)(x \<mapsto> ?ob)\<rparr>)"
+    using set_remove1_subset[of held "o_inflight ob"] by (intro reshapeI[OF ob]) (auto simp: shape_def)
+  ultimately show ?thesis by blast
+qed
+
+lemma fill_form: "raw_step s (SrvFill x y d) s' \<Longrightarrow> reshape s s'"
+  by (auto simp: step_simps shape_def split: if_split_asm option.split_asm intro!: reshapeI)
+
 section \<open>Every action keeps the invariant\<close>
 
 lemma reshape_core:
@@ -1394,5 +1411,11 @@ qed (simp add: reply_taints_def)
 
 lemma reply_core: "\<lbrakk> core_inv s; raw_step s (SrvReply x) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   using reply_form reshape_core reply_taints_settled[OF _ settled_refl] settledD(1) unfolding core_inv_def by metis
+
+lemma answer_core: "\<lbrakk> core_inv s; raw_step s (SrvAnswer x b) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+  using answer_form reshape_core reply_taints_settled[OF _ settled_refl] settledD(1) unfolding core_inv_def by metis
+
+lemma fill_core: "\<lbrakk> core_inv s; raw_step s (SrvFill x y d) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+  using fill_form reshape_core by blast
 
 end

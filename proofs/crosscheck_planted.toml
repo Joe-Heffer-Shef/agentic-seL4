@@ -14,6 +14,18 @@ find = 'o_received obj @ map (\<lambda>(_, _, d). d) infl, o_inflight'
 replace = 'o_received obj, o_inflight'
 
 [[error]]
+id = "answer_ends_every_call"
+description = "Answering one call ends every other call that the tool holds"
+find = 'o_inflight := remove1 held (o_inflight obj) \<rparr>;'
+replace = 'o_inflight := [] \<rparr>;'
+
+[[error]]
+id = "fill_any_buffer"
+description = "A server can write to the buffers of other servers"
+find = 'o_kind bo \<noteq> Buffer \<or> o_server obj = None \<or> o_server bo \<noteq> o_server obj then None'
+replace = 'o_kind bo \<noteq> Buffer then None'
+
+[[error]]
 id = "grant_to_the_monitor"
 description = "The monitor can be given a capability like any other domain"
 find = 'if req \<noteq> monitor_pd \<or> holder = monitor_pd \<or> rs = {} then None'

@@ -368,18 +368,37 @@ class Monitor:
         o.queue.clear()
         return handled
 
-    def reply(self, tool: str) -> int:
-        """The server completes every in-flight call."""
+    def answer(self, tool: str, badge: int) -> str:
+        """The server completes the oldest call that it holds with this badge, and no other."""
         o = self._object(tool)
-        # Tainting a caller can cut it off, and the clean-up then edits
-        # o.inflight, so the calls are completed before anyone is tainted.
-        calls = list(o.inflight)
-        o.received.extend(data for _, _, data in calls)
-        o.inflight.clear()
-        for _, caller, _ in calls:
-            if caller in self.pds:
-                self._taint(caller, o.label)
-        return len(calls)
+        held = next((c for c in o.inflight if c[0] == badge), None)
+        if held is None:
+            raise Denied(f"{tool} holds no call with badge {badge}")
+        _, caller, data = held
+        o.received.append(data)
+        o.inflight.remove(held)
+        answer = o.reply()
+        if caller in self.pds:
+            self._taint(caller, o.label)
+        return answer
+
+    def reply(self, tool: str) -> int:
+        """The server completes every call that it holds, one after another."""
+        o = self._object(tool)
+        answered = 0
+        # Tainting a caller can cut it off, and the clean-up then removes calls.
+        while o.inflight:
+            self.answer(tool, o.inflight[0][0])
+            answered += 1
+        return answered
+
+    def fill(self, tool: str, buffer: str, data: str) -> None:
+        """The server writes to a buffer of its own. It has the buffer mapped for good, so
+        the monitor cannot refuse this."""
+        o, b = self._object(tool), self._object(buffer)
+        if b.kind != "buffer" or o.server is None or b.server != o.server:
+            raise Denied(f"the server of {tool} does not have {buffer}")
+        b.contents = data
 
     # ------------------------------------------------------------------
     # Observations used by tests and scenario checks

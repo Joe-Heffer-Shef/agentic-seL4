@@ -118,7 +118,7 @@ export_code
   Read Write Call Grant
   OpRevoke OpDeclassify
   ActRead ActWrite ActCall ActSend ActTransfer
-  SrvProcess SrvReply
+  SrvProcess SrvReply SrvAnswer SrvFill
   RetUnit RetDenied RetCap RetStr RetStrOpt RetLabel RetNat
   monitor_pd
   in SML module_name Agentic_Monitor file_prefix "agentic_monitor"
