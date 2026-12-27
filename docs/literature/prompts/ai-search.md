@@ -1,6 +1,6 @@
 # AI search prompts
 
-For tools such as Elicit, Undermind or Consensus. P1, P7 and P8 have been run (see [`reports/`](../reports/)). The others have not, so expect to adjust them after the first results.
+For tools such as Elicit, Undermind or Consensus. P1, P5, P7 and P8 have been run (see [`reports/`](../reports/)). The others have not, so expect to adjust them after the first results.
 
 ## P1: Sandboxing AI agents
 
@@ -26,10 +26,12 @@ What has been formally proved about seL4 since the 2009 functional correctness p
 What formal models and machine-checked proofs exist for delegating and revoking capabilities in operating systems or hardware, including seL4, CHERI and other capability systems? Focus on transitive revocation, shared memory, and clearing data before reuse.
 ```
 
-## P5: Information flow security with declassification
+## P5: Confidentiality and refinement to C code
+
+This replaced a broader prompt about information flow security with declassification, which was never run.
 
 ```text
-What methods exist for proving information flow security in Isabelle/HOL or similar proof assistants when some information may be deliberately released? Include bounded-deducibility security, intransitive noninterference and dynamic policies. For each, describe the system verified and whether the property is preserved by refinement.
+Under what conditions is information flow security preserved by refinement from an abstract model to an implementation, such as C code? Focus on machine-checked work where the policy changes at run time or some information is deliberately released, including bounded-deducibility security, intransitive noninterference and dynamic policies. For each paper, state the security property, how nondeterminism is handled, the conditions on the refinement relation, and the system verified.
 ```
 
 ## P6: AI-assisted theorem proving for systems code

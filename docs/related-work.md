@@ -54,6 +54,7 @@ The research that this project’s design builds on or resembles, and what the p
 | Carrying confidentiality from the flow system to the semantics (`Agentic_Flow_Bridge.thy`) | Non-interference for kernels [19] and information-flow enforcement [20] carry an abstract result down to the seL4 kernel by refinement | Both sides are abstract models of the monitor and the match is exact. The step to C code is not proved |
 | Proving that the monitor’s C code follows the abstract model (`proofs/refinement/`) | AutoCorres2 [56], which abstracts C code that has been given a meaning in Simpl [57], using the machine words of Word_Lib [58] | Unfinished. The code is the monitor’s policy core, which runs on seL4 and is not part of the kernel |
 | A proof about the whole system in which untrusted parts need no proof of their own (`THM-11`) | The framework of Andronick and Klein [68] for systems on a verified kernel. We read the abstract, and the text through a tool | Unfinished. Theirs is for invariants of one run, and ours has to cover confidentiality |
+| Confidentiality carried from a model to C code (`THM-11`) | seL4 [19, 20], where refinement is enough because the model leaves no visible choice open. mCertiKOS [69] and Nickel [70] also ask that states which look the same in the model look the same in the code. We read these through a tool | Unfinished. Permissions change at run time, and sanitisers release data. Nickel allows release but fixes which label may flow to which. The proof about mCertiKOS covers isolation only |
 | Policies that change at run time | Eggert and van der Meyden [21] | A machine-checked proof about this monitor’s requests. Their definitions of security are not used |
 | The leak through a raised label (`label_upgrade_leaks`) | Austin and Flanagan [22] study the related problem of leaks through dynamically updated labels | The `tight` condition rules out label raises by configuration |
 | Bounds on what a sanitiser releases (`THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | `THM-08` bounds what one step may show by the message released, and `THM-09` bounds a run by the list of them. Not yet connected to the AFP framework |
@@ -147,6 +148,8 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 66. R. Marchand et al. Quantifying frontier LLM capabilities for container sandbox escape. 2026. [arXiv:2603.02277](https://arxiv.org/abs/2603.02277)
 67. B. Dongol. On the relative security of prompt injection: mechanised definitions, defences and verdicts for LLM agents (extended version). 2026. [arXiv:2611.11506](https://arxiv.org/abs/2611.11506)
 68. J. Andronick and G. Klein. Formal system verification - extension 2. NICTA, 2012. [doi:10.21236/ADA570949](https://doi.org/10.21236/ADA570949)
+69. D. Costanzo et al. End-to-end verification of information-flow security for C and assembly programs. *Programming Language Design and Implementation*, 2016. [doi:10.1145/2908080.2908100](https://doi.org/10.1145/2908080.2908100)
+70. H. Sigurbjarnarson et al. Nickel: a framework for design and verification of information flow control systems. *USENIX Symposium on Operating Systems Design and Implementation*, 2018. [PDF](https://unsat.cs.washington.edu/papers/sigurbjarnarson-nickel.pdf)
 
 <!-- references:end -->
 
