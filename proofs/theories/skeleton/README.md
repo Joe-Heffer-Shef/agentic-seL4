@@ -25,11 +25,12 @@ flowchart BT
     S --> R
     D --> C["THM-09, THM-10, THM-13, THM-14<br/>(proved in Agentic_seL4)"]
     P --> R["THM-11"]
+    A["What is held does not depend on data<br/>(proved in Agentic_seL4)"] --> R
     C --> R
     I["C monitor refines the semantics<br/>(locale assumptions)"] -.-> R
 ```
 
-`Agentic_Refinement.thy` has no `sorry` because its missing part is not a lemma. The [proofs about the C code](../../refinement/README.md) do not yet cover every operation, so the refinement proof is a list of locale assumptions. Some are to be proved about the C code, and others concern the kernel and the tool servers ([specification](../../../docs/spec/proofs.md#refinement-microkit-and-upstream-l4v-c6-c7)). `THM-11` stays `planned` until then.
+`Agentic_Refinement.thy` has no `sorry` because its missing part is not a lemma. The [proofs about the C code](../../refinement/README.md) are not yet joined to it, so the refinement proof is a list of locale assumptions. Some are to be proved about the C code, and others concern the kernel and the tool servers ([specification](../../../docs/spec/proofs.md#refinement-microkit-and-upstream-l4v-c6-c7)). `THM-11` stays `planned` until then.
 
 ## Filling in a blank
 

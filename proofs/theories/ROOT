@@ -12,6 +12,7 @@ session Agentic_seL4 = HOL +
     Agentic_Preservation
     Agentic_Selected
     Agentic_Flow_System
+    Agentic_Authority
     Agentic_Flow_Cleanup
     Agentic_Declassification
     Agentic_Flow_View
