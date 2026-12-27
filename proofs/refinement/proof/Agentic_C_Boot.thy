@@ -325,7 +325,7 @@ section \<open>The start\<close>
 text \<open>
   The states in which the monitor can start to wait for requests, if memory was in the state \<open>s\<close>.
   The set-up has accepted the table. What the boot task then has to ensure about the platform is
-  \<open>ready_table\<close>, that domains can be suspended, and that the memory objects hold the secret data. No
+  \<open>ready_table\<close>, that domains can be suspended, and that the memory objects and the tools hold the secret data. No
   domain has read anything, and no tool has acted.
 \<close>
 
@@ -334,7 +334,8 @@ definition c_starts :: "c_cfg \<Rightarrow> agentic_monitor_C ptr \<Rightarrow> 
   "c_starts cf m pds rows n labels s v c \<longleftrightarrow> (\<exists>r t ps. can_end (agentic_set_up' m pds rows n labels) s r t \<and> r \<noteq> 0 \<and>
     ready_table pds (row s rows) n ps \<and> plat_can_stop ps \<and>
     (\<forall>i < unat n. plat_contents ps (of_nat i) = v_contents v (c_obj_name cf (of_nat i))) \<and>
-    c = \<lparr>c_mem = put_plat ps t, c_seen = \<lambda>_. [], c_recv = \<lambda>_. []\<rparr>)"
+    c = \<lparr>c_mem = put_plat ps t, c_seen = \<lambda>_. [], c_recv = \<lambda>_. [],
+      c_resp = \<lambda>x. if \<exists>i < unat n. x = c_obj_name cf (of_nat i) then v_response v x else ''''\<rparr>)"
 
 theorem c_starts_rel:
   assumes start: "zeroed cf m s" and rows: "rows_ok s rows n" and c: "c_starts cf m pds rows n labels s v c"
@@ -346,7 +347,8 @@ proof -
   obtain r t ps where t: "can_end (agentic_set_up' m pds rows n labels) s r t" "r \<noteq> 0"
     and ps: "ready_table pds ?f n ps" "plat_can_stop ps"
       "\<And>i. i < ?n \<Longrightarrow> plat_contents ps (of_nat i) = v_contents v (c_obj_name cf (of_nat i))"
-    and c: "c = \<lparr>c_mem = put_plat ps t, c_seen = \<lambda>_. [], c_recv = \<lambda>_. []\<rparr>"
+    and c: "c = \<lparr>c_mem = put_plat ps t, c_seen = \<lambda>_. [], c_recv = \<lambda>_. [],
+      c_resp = \<lambda>x. if \<exists>i < ?n. x = c_obj_name cf (of_nat i) then v_response v x else ''''\<rparr>"
     using c unfolding c_starts_def by blast
   have cf: "c_cfg_ok cf" using start unfolding zeroed_def by blast
   have "r \<noteq> 0 \<longrightarrow> holds_rows m labels pds ?f ?n t \<and>
@@ -425,6 +427,18 @@ proof -
   moreover have "cfg (?b v) = c_config cf labels ?f ?n T" by (rule c_config_any[OF cf n32])
   moreover have "y_taint (see (?b v) (\<lambda>_. [])) monitor_pd = {}" "y_recv (see (?b v) (\<lambda>_. [])) = (\<lambda>_. [])"
     unfolding blink(2) by (simp_all add: yboot_def)
+  moreover have "obj_field (?b v) '''' o_response x = (if \<exists>i < ?n. x = c_obj_name cf (of_nat i) then v_response v x else '''')" for x
+  proof (cases "\<exists>i < ?n. x = c_obj_name cf (of_nat i)")
+    case True
+    then obtain i where i: "i < ?n" "x = c_obj_name cf (of_nat i)" by blast
+    show ?thesis using boot(3)[OF i(1), of v] i by (auto simp: obj_field_def described_def Let_def)
+  next
+    case False
+    then have "m_objects (?b v) x = None" using boot(2)[of v] by blast
+    then show ?thesis unfolding if_not_P[OF False] by (simp add: obj_field_def)
+  qed
+  then have "y_resp (see (?b v) (\<lambda>_. [])) = c_resp c" unfolding blink(2) c by (simp add: yboot_def fun_eq_iff)
+  moreover have "Agentic_Authority.plain (c_config cf labels ?f ?n T) (see (?b v) (\<lambda>_. []))" unfolding blink(2) by (rule plain_boot)
   ultimately show ?thesis unfolding c_rel_def c using blink(1) link(1) rel ps(2) cnt by auto
 qed
 

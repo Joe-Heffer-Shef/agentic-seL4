@@ -16,14 +16,15 @@ section \<open>The state\<close>
 
 text \<open>
   The memory that core.c works on and the state of the platform, which the C theories keep together
-  in \<open>c_mem\<close>, with what each domain has been told or has read and what each tool has acted on.
-  core.c holds neither of the last two. The kernel, agents and tool servers change them.
+  in \<open>c_mem\<close>, with what each domain has been told or has read, what each tool has acted on and
+  what each tool held at the start. core.c holds none of the last three. The kernel, agents and tool servers change them.
 \<close>
 
 record c_state =
   c_mem :: lifted_globals
   c_seen :: seen
   c_recv :: "obj_id \<Rightarrow> string list"
+  c_resp :: "obj_id \<Rightarrow> string"
 
 abbreviation c_plat :: "c_state \<Rightarrow> plat_state" where "c_plat c \<equiv> phantom_machine_state_'' (c_mem c)"
 
@@ -67,14 +68,16 @@ definition c_limits :: "c_cfg \<Rightarrow> 32 word \<Rightarrow> 32 word \<Righ
 text \<open>
   The C state stands for \<open>x\<close>, a state of the model and what each domain has observed. \<open>state_rel\<close> need
   not hold for \<open>x\<close> itself. It holds for a state that looks the same to every domain. The model that has
-  just booted knows only the domains that serve something, and the C monitor knows them all.
+  just booted knows only the domains that serve something, and the C monitor knows them all. Whoever can
+  read memory or call a tool already carries its label (\<open>plain\<close>), so an agent's own steps never have to taint it.
 \<close>
 
 definition c_rel :: "Agentic_Flow_System.config \<Rightarrow> c_cfg \<Rightarrow> agentic_monitor_C ptr \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> c_state \<Rightarrow> monitored \<Rightarrow> bool" where
   "c_rel g cf m np no c x \<longleftrightarrow> linked (fst x) (snd x) \<and> cfg (fst x) = g \<and> plat_can_stop (c_plat c) \<and>
     np \<le> pd_cnt (c_mem c) m \<and> no \<le> obj_cnt (c_mem c) m \<and>
     (\<exists>st. state_rel cf m (c_mem c) st \<and> linked st (c_seen c) \<and> cfg st = g \<and> see st (c_seen c) = see_run x) \<and>
-    c_recv c = y_recv (see_run x) \<and> y_taint (see_run x) monitor_pd = {}"
+    c_recv c = y_recv (see_run x) \<and> c_resp c = y_resp (see_run x) \<and> y_taint (see_run x) monitor_pd = {} \<and>
+    Agentic_Authority.plain g (see_run x)"
 
 section \<open>The model's step\<close>
 
@@ -341,6 +344,20 @@ proof -
   then show ?thesis by (simp add: sup_step_def leave_parts)
 qed
 
+lemma sup_resp: "y_resp (ystep g prog (Ask q) s) = y_resp s"
+proof -
+  have r: "y_resp (Agentic_Flow_System.raise g p l t) = y_resp t" for p l t by (simp add: Agentic_Flow_System.raise_def)
+  have "y_resp (sup_raw g q s) = y_resp s"
+    by (cases q) (simp_all add: r Let_def issue_kcap_def mint_kcap_def add_kcap_def use_kbadge_def take_back_def drop_below_def
+        set_kcap_def split: option.splits)
+  then show ?thesis by (simp add: sup_step_def leave_parts)
+qed
+
+lemma sup_plain:
+  assumes "Agentic_Authority.plain g s" "plain_request q"
+  shows "Agentic_Authority.plain g (ystep g prog (Ask q) s)"
+  using plain_step[OF assms(1), of "\<lambda>_ _ _ _. DIdle" "Ask q"] assms(2) by (simp add: never_copies_def)
+
 lemma sup_monitor: "y_taint (ystep g prog (Ask q) s) monitor_pd = y_taint s monitor_pd"
 proof -
   have r: "y_taint (Agentic_Flow_System.raise g p l t) monitor_pd = y_taint t monitor_pd" for p l t
@@ -359,7 +376,8 @@ proof -
   obtain q where e: "e = Ask q" using step unfolding c_step_def by blast
   obtain s h where x: "x = (s, h)" by (cases x)
   have L: "linked s h" and g: "cfg s = g" and np: "np \<le> pd_cnt (c_mem c) m" and no: "no \<le> obj_cnt (c_mem c) m"
-    and recv: "c_recv c = y_recv (see s h)" and mon: "y_taint (see s h) monitor_pd = {}"
+    and recv: "c_recv c = y_recv (see s h)" and resp: "c_resp c = y_resp (see s h)" and mon: "y_taint (see s h) monitor_pd = {}"
+    and pl: "Agentic_Authority.plain g (see s h)"
     using rel unfolding c_rel_def x by simp_all
   obtain st where st: "state_rel cf m (c_mem c) st" "linked st (c_seen c)" "cfg st = g" "see st (c_seen c) = see s h"
     using rel unfolding c_rel_def x by auto
@@ -369,11 +387,14 @@ proof -
     and new' = rstep_see[OF st(2), of prog e] rstep_linked[OF st(2), of prog e]
   have r1: "y_recv (see_run (rstep prog e x)) = c_recv c" unfolding x new(1) recv unfolding e sup_recv ..
   have r2: "y_taint (see_run (rstep prog e x)) monitor_pd = {}" unfolding x new(1) unfolding e sup_monitor by (rule mon)
+  have r3: "y_resp (see_run (rstep prog e x)) = c_resp c" unfolding x new(1) resp unfolding e sup_resp ..
+  have r4: "Agentic_Authority.plain g (see_run (rstep prog e x))"
+    unfolding x new(1) g unfolding e by (rule sup_plain[OF pl]) (use fit fits_plain in \<open>simp add: e x\<close>)
   have seen: "snd (rstep prog e (st, ?h)) = ?h" unfolding e by (simp split: option.splits prod.splits)
   have same: "see_run (rstep prog e (st, ?h)) = see_run (rstep prog e x)"
     unfolding x new(1) new'(1) st(3,4) g ..
   have fin: "c_rel g cf m np no c' (rstep prog e x)"
-    if mem: "state_rel cf m (c_mem c') (fst (rstep prog e (st, ?h)))" and c': "c_seen c' = ?h" "c_recv c' = c_recv c"
+    if mem: "state_rel cf m (c_mem c') (fst (rstep prog e (st, ?h)))" and c': "c_seen c' = ?h" "c_recv c' = c_recv c" "c_resp c' = c_resp c"
       and up: "safe_inv True m (c_mem c')"
   proof -
     have grow: "dom (m_pds st) \<subseteq> dom (m_pds (fst (rstep prog e (st, ?h))))"
@@ -394,7 +415,7 @@ proof -
     qed
     have "linked (fst (rstep prog e x)) (snd (rstep prog e x))" "cfg (fst (rstep prog e x)) = g"
       using new(3,4) g unfolding x by simp_all
-    then show ?thesis unfolding c_rel_def using cnt stop ex r1 r2 c'(2) by (intro conjI) (assumption | simp)+
+    then show ?thesis unfolding c_rel_def using cnt stop ex r1 r2 r3 r4 c'(2,3) by (intro conjI) (assumption | simp)+
   qed
   show ?thesis
   proof (cases "\<exists>r. asks cf r q")
