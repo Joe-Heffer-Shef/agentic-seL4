@@ -29,3 +29,4 @@ session Agentic_seL4_Refinement in proof = Agentic_seL4_C_Base +
     Agentic_C_Requests
     Agentic_C_Observe
     Agentic_C_Start
+    Agentic_C_Boot

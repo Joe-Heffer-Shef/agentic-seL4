@@ -204,15 +204,22 @@ section \<open>The tables that an accepted set-up leaves\<close>
 
 text \<open>
   The boot task stops the system unless @{const agentic_set_up'} returns true. Then the monitor has
-  exactly the domains and objects of the table.
+  exactly the domains and objects of the table, and no badge has been used.
 \<close>
+
+definition holds_row :: "8 word \<Rightarrow> agentic_object_setup_C \<Rightarrow> agentic_object_C \<Rightarrow> bool" where
+  "holds_row labels r ob \<equiv> kind_C ob = agentic_object_setup_C.kind_C r \<and> label_C ob = row_label labels r \<and>
+    clearance_C ob = (if agentic_object_setup_C.kind_C r = AGENTIC_KIND_SANITISER then -1 else agentic_object_setup_C.clearance_C r) \<and>
+    server_C ob = agentic_object_setup_C.server_C r \<and>
+    badge_range (badge_first_C ob) (badge_last_C ob) =
+      badge_range (agentic_object_setup_C.badge_first_C r) (agentic_object_setup_C.badge_last_C r)"
 
 definition holds_rows :: "agentic_monitor_C ptr \<Rightarrow> 8 word \<Rightarrow> 32 word \<Rightarrow> (nat \<Rightarrow> agentic_object_setup_C) \<Rightarrow> nat \<Rightarrow>
     lifted_globals \<Rightarrow> bool" where
   "holds_rows m labels pds f n t \<equiv> pd_cnt t m = pds \<and> n \<le> 32 \<and> obj_cnt t m = of_nat n \<and>
-    (\<forall>i < n. let ob = get_c_obj t m (of_nat i) in
-      kind_C ob = agentic_object_setup_C.kind_C (f i) \<and> label_C ob = row_label labels (f i) \<and>
-      server_C ob = agentic_object_setup_C.server_C (f i))"
+    (\<forall>i < n. holds_row labels (f i) (get_c_obj t m (of_nat i))) \<and>
+    (\<forall>ob < 32. (\<forall>b < 256. badge_used_C (get_c_obj t m ob).[b] = 0) \<and>
+      (of_nat n \<le> ob \<longrightarrow> badge_first_C (get_c_obj t m ob) = 0))"
 
 lemma added_domains:
   assumes "all_accepted m (replicate k Add_PD) s" "pd_cnt s m = 0" "obj_cnt s m = 0"
@@ -239,13 +246,21 @@ lemma holds_rows_step:
   assumes t: "holds_rows m labels pds f n t" and acc: "all_accepted m (row_calls labels n (f n)) t"
   shows "holds_rows m labels pds f (Suc n) (fold (c_setup_call m) (row_calls labels n (f n)) t)"
 proof -
-  let ?r = "f n"
+  let ?r = "f n" and ?w = "fold (c_setup_call m) (row_calls labels n (f n)) t"
+  let ?new = "c_new_object (agentic_object_setup_C.kind_C ?r) (row_label labels ?r)
+    (agentic_object_setup_C.clearance_C ?r) (agentic_object_setup_C.server_C ?r) (get_c_obj t m (of_nat n))"
   let ?u = "c_add_object m (agentic_object_setup_C.kind_C ?r) (row_label labels ?r)
     (agentic_object_setup_C.clearance_C ?r) (agentic_object_setup_C.server_C ?r) t"
-  have cnt: "obj_cnt t m = of_nat n" "n \<le> 32" and room: "obj_cnt t m < 32"
+  let ?lo = "agentic_object_setup_C.badge_first_C ?r" and ?hi = "agentic_object_setup_C.badge_last_C ?r"
+  have cnt: "pd_cnt t m = pds" "obj_cnt t m = of_nat n" "n \<le> 32" and room: "obj_cnt t m < 32"
     and srv: "known_server m t (agentic_object_setup_C.server_C ?r)"
     using t acc unfolding holds_rows_def row_calls_def by simp_all
+  have old: "holds_row labels (f i) (get_c_obj t m (of_nat i))" if "i < n" for i
+    using t that unfolding holds_rows_def by blast
+  have blank: "badge_used_C (get_c_obj t m ob).[b] = 0" "of_nat n \<le> ob \<Longrightarrow> badge_first_C (get_c_obj t m ob) = 0"
+    if "ob < 32" "b < 256" for ob b using t that unfolding holds_rows_def by blast+
   have n: "n < 32" using room cnt by (cases "n = 32") auto
+  have n32: "(of_nat n :: 32 word) < 32" using room cnt by simp
   have lt: "(of_nat i :: 32 word) < 32" and eq: "(of_nat i :: 32 word) = of_nat n \<longleftrightarrow> i = n" if "i < Suc n" for i
   proof -
     have u: "unat (of_nat i :: 32 word) = i" "unat (of_nat n :: 32 word) = n"
@@ -253,39 +268,45 @@ proof -
     show "(of_nat i :: 32 word) < 32" unfolding word_less_nat_alt u using that n by simp
     show "(of_nat i :: 32 word) = of_nat n \<longleftrightarrow> i = n" using u by metis
   qed
-  have u: "holds_rows m labels pds f (Suc n) ?u"
-    unfolding holds_rows_def Let_def
-  proof (intro conjI allI impI)
-    fix i assume i: "i < Suc n"
-    have at: "get_c_obj ?u m (of_nat i) = (if i = n then c_new_object (agentic_object_setup_C.kind_C ?r) (row_label labels ?r)
-        (agentic_object_setup_C.clearance_C ?r) (agentic_object_setup_C.server_C ?r) (get_c_obj t m (of_nat i))
-        else get_c_obj t m (of_nat i))"
-      using c_add_object_objs[OF room lt[OF i]] eq[OF i] cnt(1) by simp
-    show "kind_C (get_c_obj ?u m (of_nat i)) = agentic_object_setup_C.kind_C (f i)"
-      "label_C (get_c_obj ?u m (of_nat i)) = row_label labels (f i)"
-      "server_C (get_c_obj ?u m (of_nat i)) = agentic_object_setup_C.server_C (f i)"
-      unfolding at using t i unfolding holds_rows_def Let_def by (auto simp: c_new_object_def)
-  qed (use t n in \<open>simp_all add: holds_rows_def\<close>)
+  have beyond: "of_nat n \<le> ob \<and> ob \<noteq> of_nat n" if "of_nat (Suc n) \<le> ob" for ob :: "32 word"
+    using that less_one_more(1)[OF n32 order_refl, of ob] by (auto simp: not_less[symmetric] add.commute)
+  have first: "badge_first_C (get_c_obj t m (of_nat n)) = 0" using blank(2)[OF n32, of 0] by simp
   have add: "c_setup_call m (Add_Object (sint (agentic_object_setup_C.kind_C ?r)) (row_label labels ?r)
       (agentic_object_setup_C.clearance_C ?r) (agentic_object_setup_C.server_C ?r)) t = ?u"
     using room srv by simp
-  show ?thesis
-  proof (cases "agentic_object_setup_C.badge_first_C ?r = 0")
+  have u: "get_c_obj ?u m ob = (if ob = of_nat n then ?new else get_c_obj t m ob)" if "ob < 32" for ob
+    using c_add_object_objs[OF room that] cnt(2) by simp
+  obtain new where new: "holds_row labels ?r new" "badge_used_C new = badge_used_C (get_c_obj t m (of_nat n))"
+    and w: "pd_cnt ?w m = pds" "obj_cnt ?w m = of_nat n + 1"
+      "\<And>ob. ob < 32 \<Longrightarrow> get_c_obj ?w m ob = (if ob = of_nat n then new else get_c_obj t m ob)"
+  proof (cases "?lo = 0")
     case True
-    then show ?thesis using u add unfolding row_calls_def by (simp del: c_setup_call.simps)
+    then have w: "?w = ?u" using add unfolding row_calls_def by (simp del: c_setup_call.simps)
+    show ?thesis
+      by (rule that[of ?new]) (use u True first cnt in \<open>simp_all add: w holds_row_def c_new_object_def\<close>)
   next
     case False
-    let ?lo = "agentic_object_setup_C.badge_first_C ?r" and ?hi = "agentic_object_setup_C.badge_last_C ?r"
     have ok: "badges_ok m ?u (of_nat n) ?lo ?hi" using acc False add unfolding row_calls_def by (simp del: c_setup_call.simps)
-    have "holds_rows m labels pds f (Suc n) (c_set_badges m (of_nat n) ?lo ?hi ?u)"
-      using u c_set_badges_objs[OF lt[OF lessI] lt, of _ m ?lo ?hi ?u]
-      unfolding holds_rows_def Let_def by (auto simp: eq)
-    then show ?thesis using ok add False unfolding row_calls_def by (simp del: c_setup_call.simps(1,2))
+    then have w: "?w = c_set_badges m (of_nat n) ?lo ?hi ?u" using add False unfolding row_calls_def
+      by (simp del: c_setup_call.simps(1,2))
+    show ?thesis
+      by (rule that[of "badge_last_C_update (\<lambda>_. ?hi) (badge_first_C_update (\<lambda>_. ?lo) ?new)"])
+        (use u n32 cnt in \<open>simp_all add: w holds_row_def c_new_object_def c_set_badges_objs\<close>)
   qed
+  show ?thesis
+    unfolding holds_rows_def
+  proof (intro conjI allI impI)
+    show "holds_row labels (f i) (get_c_obj ?w m (of_nat i))" if "i < Suc n" for i
+      using w(3)[OF lt[OF that]] eq[OF that] new(1) old[of i] that by (cases "i = n") auto
+    show "badge_used_C (get_c_obj ?w m ob).[b] = 0" if "ob < 32" "b < 256" for ob b
+      using w(3)[OF that(1)] new(2) blank(1)[OF _ that(2)] that(1) n32 by simp
+    show "badge_first_C (get_c_obj ?w m ob) = 0" if "ob < 32" "of_nat (Suc n) \<le> ob" for ob
+      using w(3)[OF that(1)] beyond[OF that(2)] blank(2)[OF that(1), of 0] by simp
+  qed (use w n in simp_all)
 qed
 
 lemma accepted_tables:
-  assumes acc: "all_accepted m (table_calls labels pds f n) (c_init m s)"
+  assumes start: "zeroed cfg m s" and acc: "all_accepted m (table_calls labels pds f n) (c_init m s)"
   shows "pds \<le> 16 \<and> holds_rows m labels pds f (unat n) (fold (c_setup_call m) (table_calls labels pds f n) (c_init m s))"
 proof -
   let ?t = "fold (c_setup_call m) (replicate (unat pds) Add_PD) (c_init m s)"
@@ -296,7 +317,10 @@ proof -
     using that
   proof (induction k)
     case 0
-    then show ?case using d by (simp add: holds_rows_def)
+    have "heap_agentic_object_C (fold (c_setup_call m) (replicate k Add_PD) u) = heap_agentic_object_C u" for k u
+      by (induction k arbitrary: u) simp_all
+    then have "heap_agentic_object_C ?t = heap_agentic_object_C s" by simp
+    then show ?case using d start by (simp add: holds_rows_def zeroed_def unused_obj_def del: fold_replicate)
   next
     case (Suc k)
     then show ?case using holds_rows_step[of m labels pds f k] by simp
@@ -332,7 +356,7 @@ proof -
       "plat_queue ps x = [] \<and> plat_inflight ps x = [] \<and> (\<forall>pd < pds. agentic_object_setup_C.kind_C (f (unat x)) =
         AGENTIC_KIND_BUFFER \<and> pd \<noteq> agentic_object_setup_C.server_C (f (unat x)) \<longrightarrow> plat_access ps x pd = 0)"
       "named_kind (sint (agentic_object_setup_C.kind_C (f (unat x))))"
-      using t ps kinds unfolding holds_rows_def ready_table_def Let_def by (auto dest!: spec[of _ "unat x"])
+      using t ps kinds unfolding holds_rows_def ready_table_def holds_row_def by (auto dest!: spec[of _ "unat x"])
   qed
   have buffer: "to_kind k = Buffer \<longleftrightarrow> k = AGENTIC_KIND_BUFFER" if "named_kind (sint k)" for k
     using that unfolding named_kind_def by (auto simp: to_kind_def)
@@ -344,19 +368,19 @@ theorem set_up_establishes_state_rel:
   assumes start: "zeroed cfg m s" and rows: "rows_ok s rows n"
   shows "agentic_set_up' m pds rows n labels \<bullet> s \<lbrace> \<lambda>Res r t. r \<noteq> 0 \<longrightarrow>
     holds_rows m labels pds (row s rows) (unat n) t \<and> phantom_machine_state_'' t = phantom_machine_state_'' s \<and>
-    (\<forall>ps. ready_table pds (row s rows) n ps \<longrightarrow> (\<exists>st. reachable st \<and> state_rel cfg m (put_plat ps t) st)) \<rbrace>"
+    (\<forall>ps. ready_table pds (row s rows) n ps \<longrightarrow> (\<exists>st. set_up st \<and> state_rel cfg m (put_plat ps t) st)) \<rbrace>"
 proof -
   let ?cs = "table_calls labels pds (row s rows) n"
   let ?t = "fold (c_setup_call m) ?cs (c_init m s)"
   have mv: "mon_valid s m" using start unfolding zeroed_def by blast
   have from_calls: "phantom_machine_state_'' ?t = phantom_machine_state_'' s \<and>
-      (\<forall>ps. ready_plat m ?t ps \<longrightarrow> (\<exists>st. reachable st \<and> state_rel cfg m (put_plat ps ?t) st))"
+      (\<forall>ps. ready_plat m ?t ps \<longrightarrow> (\<exists>st. set_up st \<and> state_rel cfg m (put_plat ps ?t) st))"
     using start_state_rel[OF start table_kinds[OF rows]] by blast
   have kinds: "named_kind (sint (agentic_object_setup_C.kind_C (row s rows i)))" if "i < unat n" for i
     using rows that unfolding rows_ok_def by blast
   show ?thesis
     by (rule runs_to_weaken[OF agentic_set_up'_does[OF mv rows]])
-      (use from_calls accepted_tables[of m labels pds "row s rows" n s] ready_table_plat[OF _ _ kinds] in
+      (use from_calls accepted_tables[OF start, of labels pds "row s rows" n] ready_table_plat[OF _ _ kinds] in
         \<open>auto simp: Let_def split: exception_or_result_splits\<close>)
 qed
 
@@ -444,10 +468,12 @@ proof -
     by (rule core.root_ptr_valid_ptr_valid) (use foot guard in \<open>simp add: root_ptr_valid_def\<close>)
 qed
 
-theorem set_up_witness:
-  "\<exists>cfg m s rows ps. zeroed cfg m s \<and> rows_ok s rows 2 \<and> ready_table 2 (row s rows) 2 ps \<and> plat_access ps 0 1 \<noteq> 0 \<and>
-    (agentic_set_up' m 2 rows 2 1 \<bullet> s \<lbrace> \<lambda>Res r t. r \<noteq> 0 \<and> pd_cnt t m = 2 \<and> obj_cnt t m = 2 \<and>
-      (\<exists>st. reachable st \<and> state_rel cfg m (put_plat ps t) st) \<rbrace>)"
+lemma t_table:
+  shows "zeroed w_cfg w_mon t_state" and "rows_ok t_state t_rows 2"
+    and "row t_state t_rows 0 = agentic_object_setup_C AGENTIC_KIND_BUFFER 1 (-1) 1 1 8"
+    and "row t_state t_rows 1 = agentic_object_setup_C AGENTIC_KIND_SANITISER 0 0 1 0 0"
+    and "ready_table 2 (row t_state t_rows) 2 z_ready"
+    and "all_accepted w_mon (table_calls 1 2 (row t_state t_rows) 2) (c_init w_mon t_state)"
 proof -
   have two: "(\<forall>i < unat (2 :: 32 word). P i) \<longleftrightarrow> P 0 \<and> P 1" for P by (auto simp: less_2_cases_iff)
   have r0: "row t_state t_rows 0 = agentic_object_setup_C AGENTIC_KIND_BUFFER 1 (-1) 1 1 8"
@@ -474,10 +500,25 @@ proof -
     unfolding badges_ok_def by (simp only:) (simp add: c_new_object_def)
   then have acc: "all_accepted w_mon (table_calls 1 2 (row t_state t_rows) 2) (c_init w_mon t_state)"
     unfolding calls by (simp add: known_server_def)
+  show "zeroed w_cfg w_mon t_state" "rows_ok t_state t_rows 2"
+    "row t_state t_rows 0 = agentic_object_setup_C AGENTIC_KIND_BUFFER 1 (-1) 1 1 8"
+    "row t_state t_rows 1 = agentic_object_setup_C AGENTIC_KIND_SANITISER 0 0 1 0 0"
+    "ready_table 2 (row t_state t_rows) 2 z_ready"
+    "all_accepted w_mon (table_calls 1 2 (row t_state t_rows) 2) (c_init w_mon t_state)"
+    using z rows r0 r1 ready acc by blast+
+qed
+
+theorem set_up_witness:
+  "\<exists>cfg m s rows ps. zeroed cfg m s \<and> rows_ok s rows 2 \<and> ready_table 2 (row s rows) 2 ps \<and> plat_access ps 0 1 \<noteq> 0 \<and>
+    (agentic_set_up' m 2 rows 2 1 \<bullet> s \<lbrace> \<lambda>Res r t. r \<noteq> 0 \<and> pd_cnt t m = 2 \<and> obj_cnt t m = 2 \<and>
+      (\<exists>st. set_up st \<and> state_rel cfg m (put_plat ps t) st) \<rbrace>)"
+proof -
+  have mv: "mon_valid t_state w_mon" using t_table(1) unfolding zeroed_def by blast
+  note z = t_table(1) and rows = t_table(2) and ready = t_table(5) and acc = t_table(6)
   have holds: "pd_cnt t w_mon = 2 \<and> obj_cnt t w_mon = 2" if "holds_rows w_mon 1 2 f (unat (2 :: 32 word)) t" for f t
     using that unfolding holds_rows_def by simp
   have "agentic_set_up' w_mon 2 t_rows 2 1 \<bullet> t_state \<lbrace> \<lambda>Res r t. r \<noteq> 0 \<and> pd_cnt t w_mon = 2 \<and> obj_cnt t w_mon = 2 \<and>
-      (\<exists>st. reachable st \<and> state_rel w_cfg w_mon (put_plat z_ready t) st) \<rbrace>"
+      (\<exists>st. set_up st \<and> state_rel w_cfg w_mon (put_plat z_ready t) st) \<rbrace>"
     by (rule runs_to_weaken[OF runs_to_conj[THEN iffD2, OF conjI[OF agentic_set_up'_does[OF mv rows, of 2 1] set_up_establishes_state_rel[OF z rows, of 2 1]]]])
       (use acc ready holds in \<open>auto simp: Let_def split: exception_or_result_splits\<close>)
   moreover have "plat_access z_ready 0 1 \<noteq> 0" by (simp add: z_ready_def)
