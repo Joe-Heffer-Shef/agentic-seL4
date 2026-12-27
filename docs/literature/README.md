@@ -4,7 +4,7 @@ Searches of the research literature behind the project: what was asked, what cam
 
 | Path | Contents |
 | --- | --- |
-| [`prompts/ai-search.md`](prompts/ai-search.md) | Prompts P1 to P6 for AI search tools such as Elicit, Undermind or Consensus |
+| [`prompts/ai-search.md`](prompts/ai-search.md) | Prompts P1 to P7 for AI search tools such as Elicit, Undermind or Consensus |
 | [`prompts/scopus.md`](prompts/scopus.md) | Search strings S1 to S3 for Scopus |
 | [`reports/`](reports/) | One file per search run, from the [report template](reports/_template.md) |
 | [`papers/`](papers/) | One file per paper, from the [paper template](papers/_template.md) |
