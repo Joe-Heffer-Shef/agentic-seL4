@@ -30,7 +30,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py`, `make check-proofs` and `make check-refinement` |
 | `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`) | Working |
 | [`theories/skeleton/`](theories/skeleton/README.md) | Theorems that are stated before they are proved | Empty at present |
-| [`afp/`](afp/README.md) | The run bound of `THM-08` as an instance of the AFP’s bounded-deducibility security | Working; the only session that imports it |
+| [`afp/`](afp/README.md) | `THM-09` and the run bound of `THM-08` as instances of the AFP’s bounded-deducibility security | Working; the only session that imports it |
 | [`refinement/`](refinement/README.md) | Proofs about the monitor’s C code, abstracted by AutoCorres2 (`THM-11`, `THM-16`, `THM-17`), with checks like those of `Agentic_Checks.thy` | Proved from [stated assumptions](refinement/README.md#the-main-theorems) |
 | `unifier/` | Isabelle with a type check on what its kernel takes from the unifier, which has a soundness bug ([why](../docs/spec/proofs.md#the-unifier-bug-in-isabelle2025-2)) | Working; CI checks the proofs with it each night |
 | `crosscheck_scenarios.py`, `crosscheck_generate.py` | Comparison of the exported semantics with [`sandbox/model`](../sandbox/model), and its random scenarios | Working |

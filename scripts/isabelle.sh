@@ -23,7 +23,7 @@ Usage: scripts/isabelle.sh <command>
 Commands:
   build       Build and check the ${ISABELLE_SESSION} Isabelle/HOL session (quick_and_dirty=false)
   skeleton    Check the proof skeleton (${ISABELLE_SESSION}_Skeleton), where sorry is allowed
-  afp         Check the run bound of THM-08 against the AFP's definition (proofs/afp)
+  afp         Check THM-09 and the run bound of THM-08 against the AFP's definition (proofs/afp)
   refinement  Check the C refinement proofs in proofs/refinement. The first run also
               builds AutoCorres2; set ISABELLE_CACHE_DIR to keep it
   typed-unifier [build|afp|refinement ...]

@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prover.extraction import mask_source  # noqa: E402
 
 THEORY = "Agentic_BD_Security"
-IMPORTS = "Agentic_seL4.Agentic_Declassification Bounded_Deducibility_Security.Abstract_BD_Security"
+IMPORTS = "Agentic_seL4.Agentic_Confidentiality Bounded_Deducibility_Security.Abstract_BD_Security"
 LIBRARY_FILE = "Abstract_BD_Security.thy"
 # The whole of ROOT, apart from comments, white space and the description.
 SESSION = (
