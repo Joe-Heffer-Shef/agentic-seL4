@@ -27,8 +27,8 @@ Commands:
   refinement  Check the C refinement proofs in proofs/refinement. The first run also
               builds AutoCorres2; set ISABELLE_CACHE_DIR to keep it
   typed-unifier [build|afp|refinement ...]
-              Check the proofs again in an Isabelle whose unifier checks the types of its
-              results (proofs/unifier). Default: build and afp. Needs Docker
+              Check the proofs again in an Isabelle whose kernel checks the types of its
+              unifier's results (proofs/unifier). Default: build and afp. Needs Docker
   crosscheck  Compare the semantics with the reference model, on scenarios and planted errors
   planted [I/N]
               Plant each error in proofs/planted_errors.toml and check that a proof

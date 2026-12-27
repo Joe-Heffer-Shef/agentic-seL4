@@ -2,15 +2,17 @@
 
     Isabelle2025-2's higher-order unifier can give an ill-typed result, from which False can
     be proved with no axiom, sorry or oracle (arXiv 2612.26284). The kernel does not check
-    the result, and neither can anything built on it. This checks every one.
+    the result, and neither can anything built on it. This checks every one that the kernel
+    uses: the Dockerfile makes src/Pure/thm.ML call Kernel_Unify instead of Unify.
+
+    Other code may call Unify on terms that have no type of their own, such as the body of
+    a quantifier, and AutoCorres2 does. The kernel certifies whatever is built from those.
 
     An ill-typed result ends the process, because a proof method could catch an exception.
 *)
 
-structure Unify : UNIFY =
+structure Kernel_Unify =
 struct
-
-open Unify;
 
 exception ILL_TYPED of string;
 
