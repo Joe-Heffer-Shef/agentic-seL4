@@ -28,6 +28,10 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Revoke_Narrow.thy` | `agentic_revoke` and `agentic_narrow` match `OpRevoke` and `OpNarrow`, when every platform call succeeds |
 | `Agentic_C_Mint.thy` | `agentic_mint` and `agentic_declassify` match `OpMint` and `OpDeclassify`, when every platform call succeeds and the holder has a free slot |
 | `Agentic_C_Setup.thy` | `agentic_init`, `agentic_add_pd` and `agentic_add_object` [set up a state that satisfies `state_rel`](#setting-up-the-monitor) |
+| `Agentic_C_Failure_View.thy` | [What must stay true when a platform call fails](#when-a-platform-call-fails), stated about a summary of the C state. It does not mention the C code |
+| `Agentic_C_Failure_Helpers.thy`, `Agentic_C_Failure_Slot.thy` | The helpers of `core.c` up to `clean_up`, and `cut_off`, keep it true |
+| `Agentic_C_Failure_Taint.thy`, `Agentic_C_Failure_Issue.thy` | `raise_taint`, then `agentic_taint`, `agentic_narrow`, `agentic_revoke`, `agentic_mint` and `agentic_declassify` keep it true |
+| `Agentic_C_Failure_Evict.thy`, `Agentic_C_Failure.thy` | `evict`, `agentic_grant`, and then any sequence of requests from start-up |
 
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
 
@@ -47,7 +51,7 @@ CI runs this on every pull request that changes `core.c`, a header it includes, 
 The proof assumes that each function in `platform.h` does what `Agentic_C_Plat.thy` says. Those functions make the kernel calls and talk to tool servers, so they need a separate argument based on the seL4 proofs. The main assumptions are:
 
 * **Capabilities.** The theory records the object, rights and badge that the kernel holds for each slot, and the state relation requires them to match the monitor’s own table.
-* **Failure.** A failed call may leave less access than before, as `platform.h` allows, but never more.
+* **Failure.** A failed call may leave less access than before, as `platform.h` allows, but never more. A failed `suspend` changes nothing. [One result](#when-a-platform-call-fails) also needs `suspend` never to fail (`plat_can_stop`).
 * **Waiting for a server.** While the monitor waits in `agentic_plat_ask_server`, the server only drops messages with the given badge. On seL4 it can also serve other clients in that time, which the theory leaves out.
 
 It also assumes the sizes of C types on AArch64 as `c-include/stdint.h` gives them, with `L4V_ARCH=ARM64`. AutoCorres2 assumes 32-bit ARM if that is not set, and a build for the wrong size stops at `target_is_64_bit`.
@@ -144,5 +148,32 @@ What the buffers contain does not matter. The set-up does not wipe them, and the
 * `setup_witness` runs the whole set-up from zeroed memory, with a client, a server, a buffer and a sanitiser. It then issues the sanitiser to the client with `agentic_declassify`.
 
 In the model, only a server’s domain exists before the first request, and `add_object` creates it. The C monitor also counts domains that serve nothing. `set_up_reachable` proves that the model can still reach the state, because a taint with no labels creates a domain and changes nothing else.
+
+## When a platform call fails
+
+After a platform call fails, the monitor may stop a domain for good, and the model no longer describes the state. One property is proved for every run, whatever the calls return: a domain that can run does not hold `write` or `call` on an object that its taint rules out. `within_taint` states it about what the kernel and the page tables really give the domain, and not about what the monitor has recorded.
+
+* `requests_within_taint` starts from any state that satisfies `state_rel` and allows any sequence of the six requests, with any arguments. These include requests that the monitor refuses and rights that seL4 cannot give.
+* `start_within_taint` proves the same from the moment the monitor starts, for any domains and objects that the caller adds.
+
+Both have two conclusions:
+
+| Which domains | What it needs |
+| --- | --- |
+| Every domain that the monitor has not marked as failed | Nothing about failures. Any call may fail at any time |
+| Every domain that can run | `suspend` never fails (`plat_can_stop`). Every other call may |
+
+The second needs its assumption. If changing a domain’s access and then suspending it both fail, nothing can stop the domain. `failed_domain_must_stop` gives a state that the proof’s invariant allows, in which such a domain runs with a right that its taint rules out. It shows that the invariant is not enough without the assumption, and does not show a run that ends in that state.
+
+`start_within_taint_witness` proves that the assumptions of `start_within_taint` can be met on a platform where calls do fail.
+
+What the property leaves out:
+
+* The access of a buffer’s own server, which is set up at boot. `kernel_rel` leaves it out too.
+* Confidentiality. It is claimed only for runs in which every platform call succeeds.
+* Capabilities outside the monitor’s slots, such as those that `boot.c` gives a domain.
+* A domain’s access while a request is still being handled. The property holds between requests.
+
+The proofs summarise the C state as plain functions (`view`) and keep one invariant (`safe_inv`). A domain that has not failed is within its taint, and each of its writable mappings has a grant behind it. A domain that has failed is stopped.
 
 Work is tracked in issue #30 and its sub-issues.
