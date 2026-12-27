@@ -5,6 +5,9 @@
 way that ``holdout.py`` cuts out a held-out lemma: a proof may use what the
 theory and its imports state before the theorem, and nothing stated later,
 including the theorem and its recorded proof.
+
+The theorems about the C code are left out, because the prover checks proofs in a
+session without AutoCorres2.
 """
 
 from __future__ import annotations
@@ -41,9 +44,13 @@ def _closure(names: list[str], theories: Path) -> list[str]:
 
 
 def obligations(plan: Path = PLAN, theories: Path = PROJECT_DIR) -> list[Obligation]:
-    """One obligation for each theorem that the plan marks as proved."""
+    """One obligation for each theorem in ``theories`` that the plan marks as proved."""
     with open(plan, "rb") as f:
-        entries = [t for t in tomllib.load(f).get("theorem", []) if t.get("status") == "proved"]
+        entries = [
+            t
+            for t in tomllib.load(f).get("theorem", [])
+            if t.get("status") == "proved" and (theories / f"{t['theory']}.thy").is_file()
+        ]
     if not entries:
         raise LibraryError(f"no proved theorem in {plan}")
     found = []

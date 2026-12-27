@@ -1,4 +1,4 @@
-"""Reject ML in theories, apart from the reviewed checks in Agentic_Checks.thy.
+"""Reject ML in theories, apart from reviewed blocks.
 
 ML is the language Isabelle is written in. ML in a theory can switch off proof
 checking or replace the function that reports oracles, after which a false
@@ -12,8 +12,8 @@ allows no ML at all:
   ``@{ML ...}`` and the proof inside ``@{lemma ...}``.
 * Text that Isabelle may read differently from this script is rejected.
 
-The exception is the ML of ``Agentic_Checks.thy``. Each block must match reviewed
-text, not only be in that file.
+The exceptions are the ML of ``Agentic_Checks.thy`` and ``Agentic_C_Checks.thy``, and the
+setup that AutoCorres2 needs. Each block must match reviewed text, not only be in the right file.
 """
 
 from __future__ import annotations
@@ -23,7 +23,9 @@ import re
 
 from prover.extraction import mask_source
 
-CHECK_THEORY = "Agentic_Checks"
+CHECK_THEORIES = frozenset({"Agentic_Checks", "Agentic_C_Checks"})
+# The one theory that may read C code.
+C_THEORY = "Agentic_C_Monitor"
 
 # ALLOWED and OTHER_COMMANDS are together every command of Main in this version.
 # When it changes, list the commands again, and check each new one before allowing it:
@@ -75,6 +77,21 @@ OTHER_COMMANDS = frozenset(
     typed_print_translation values welcome
     """.split()
 )
+# The commands that AutoCorres2 and what it uses add to those of Main (found as above, in the
+# session Agentic_seL4_C_Base). Those that read C code are allowed only in C_THEORY, which
+# is written for them. Of the others, only "method" is allowed: it combines existing methods.
+C_COMMANDS = frozenset(
+    "autocorres declare_prototype include_C_file init-autocorres install_C_file new_C_include_dir".split()
+)
+OTHER_C_COMMANDS = frozenset(
+    """
+    add_synthesize_pattern array_selectors cond_sorry_modifies_proofs final-autocorres fixed_point
+    hoarestate if_architecture_by if_architecture_context install_C_file_expect_reject
+    install_C_types lazy_named_theorems mllex mlyacc named_bindings named_rules preferT prefers
+    prefersT print_annotated_thm print_synthesize_rules procedures recdef statespace subgoalT
+    subgoals subgoalsT synthesize_rules
+    """.split()
+)
 ML_METHODS = frozenset({"tactic", "raw_tactic"})
 # Formatting, and antiquotations that print a term, type or fact.
 ALLOWED_ANTIQUOTATIONS = frozenset(
@@ -82,7 +99,7 @@ ALLOWED_ANTIQUOTATIONS = frozenset(
 )
 
 # Isabelle needs no space before a command, so 5ML and simp-ML are both read as ML.
-_NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_']*(?:\.[A-Za-z][A-Za-z0-9_']*)*")
+_NAME_RE = re.compile(r"(?:init|final)-autocorres|[A-Za-z][A-Za-z0-9_']*(?:\.[A-Za-z][A-Za-z0-9_']*)*")
 _QUOTED_METHOD_RE = re.compile(r'(?:["`]|\\<open>)\s*(?:[\w\']+\.)*(?:raw_)?tactic\s*(?:["`]|\\<close>)')
 _ANTIQUOTATION_RE = re.compile(
     r'@\{\s*([A-Za-z][\w.\']*(?=[\s\[\}"`]|\\<open>|$))?|\\<\^(\w+)>\s*(?:\[[^\]]*\]\s*)?\\<open>'
@@ -93,12 +110,17 @@ _NON_ASCII_RE = re.compile(r"[^\x00-\x7f]")
 
 _FACTS = r"@\{thms(?:\s+[A-Za-z][A-Za-z0-9_']*)+\s*\}"
 _FACTS_RE = re.compile(_FACTS)
-_ML_BLOCK_RE = re.compile(r'^ML ("[^"]*")', re.MULTILINE)
-# The two fixed blocks of Agentic_Checks.thy, with the names inside @{thms ...} left
+_ML_BLOCK_RE = re.compile(r'^(ML|setup) ("[^"]*")', re.MULTILINE)
+# The two fixed blocks of each check theory, with the names inside @{thms ...} left
 # out. A new value here means that a person must review the new ML.
 REVIEWED_ML = {
     "36b5c1fcce3517d389c1cd3f05820229d8673d67026b436658f7ed905de3b04d": "the oracle check",
-    "3f7f4e4aa4bb27911440eae73073a25e55d2c560c0c48ccb2ee98dfa34e6a3b0": "check_statement",
+    "c56e00427d9bafc608f666e5b2971d96f9caff167c9a6f50faeb1b224df17894": "check_statement",
+}
+# AutoCorres2 needs this after a theory imports two others that extend it.
+C_SETUP = "Cached_Theory_Simproc.init_thy"
+REVIEWED_C_SETUP = {
+    "aa9e1c9a541a60b40001080232dd5ad893fd9f738a9103a93482ae1f37e6ea52": "which C functions change the platform's state",
 }
 # The last block may only call check_statement on named facts.
 _CALLS_RE = re.compile(rf'\s*(?:check_statement\s+"[A-Z]+-\d+"(?:\s+(?:{_FACTS}|\[\])){{3}};?\s*)+')
@@ -108,36 +130,45 @@ def ml_digest(body: str) -> str:
     return hashlib.sha256(_FACTS_RE.sub("@{thms}", body).encode()).hexdigest()
 
 
-def _without_reviewed_ml(clean: str, mask: str) -> tuple[str, str]:
-    """Blank the ML blocks whose text has been reviewed."""
+def _without_reviewed_ml(clean: str, mask: str, theory: str, c_proofs: bool) -> tuple[str, str]:
+    """Blank the ML blocks whose text has been reviewed for this theory."""
     for m in _ML_BLOCK_RE.finditer(mask):
-        start, end = m.span(1)
+        start, end = m.span(2)
         body = clean[start:end]
         if not (body.startswith("\\<open>") and body.endswith("\\<close>")):
             continue
         body = body[len("\\<open>") : -len("\\<close>")]
-        if ml_digest(body) in REVIEWED_ML or _CALLS_RE.fullmatch(body):
+        if m.group(1) == "ML":
+            reviewed = theory in CHECK_THEORIES and (ml_digest(body) in REVIEWED_ML or _CALLS_RE.fullmatch(body))
+        else:
+            reviewed = c_proofs and (body == C_SETUP or (theory == C_THEORY and ml_digest(body) in REVIEWED_C_SETUP))
+        if reviewed:
             blank = re.sub(r"[^\n]", " ", clean[m.start() : end])
             clean = clean[: m.start()] + blank + clean[end:]
             mask = mask[: m.start()] + blank + mask[end:]
     return clean, mask
 
 
-def ml_errors(theory: str, raw: str) -> list[tuple[int, str]]:
-    """The line and description of everything in a theory that could run ML."""
+def ml_errors(theory: str, raw: str, *, c_proofs: bool = False) -> list[tuple[int, str]]:
+    """The line and description of everything in a theory that could run ML.
+
+    ``c_proofs`` is for theories in ``proofs/refinement/``, which build on AutoCorres2.
+    """
     clean, mask = mask_source(raw)
     found: list[tuple[int, str]] = []
     # Checked first and everywhere: Isabelle reads the character for \<open> as ordinary
     # text, so using it could make this script take a command for part of a comment.
     for m in _NON_ASCII_RE.finditer(clean):
         found.append((m.start(), f"write symbols as \\<name>, not as the character {m.group()!r}"))
-    if theory == CHECK_THEORY:
-        clean, mask = _without_reviewed_ml(clean, mask)
+    clean, mask = _without_reviewed_ml(clean, mask, theory, c_proofs)
+    rejected = OTHER_COMMANDS
+    if c_proofs:
+        rejected |= OTHER_C_COMMANDS if theory == C_THEORY else OTHER_C_COMMANDS | C_COMMANDS
     for m in _NAME_RE.finditer(mask):
         name = m.group()
-        if name in OTHER_COMMANDS:
+        if name in rejected:
             why = "is not on the list of commands known not to run ML"
-            if name == "ML" and theory == CHECK_THEORY:
+            if name == "ML" and theory in CHECK_THEORIES:
                 why = "does not match the reviewed ML in proofs/ml_guard.py"
             found.append((m.start(), f"{name!r} {why}"))
         elif name.rpartition(".")[2] in ML_METHODS:

@@ -46,6 +46,7 @@ class LintTests(unittest.TestCase):
         theories = {"T.thy": 'theory T imports Main begin\nlemma a: "True" by simp\nlemma b: "True" by (rule a)\n'
                              'lemma c [simp]: "True" by simp\nlemma d: "True" by simp\nend\n'}
         self.assertEqual(lint.unused_lemmas(theories, {"d"}), ["T.thy:3: lemma 'b' is not used"])
+        self.assertEqual(lint.unused_lemmas(theories, {"d"}, "`b` is for readers."), [])
 
 
 if __name__ == "__main__":

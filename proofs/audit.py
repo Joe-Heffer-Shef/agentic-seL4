@@ -5,21 +5,22 @@ Checks six invariants without requiring Isabelle to be installed:
 
 1. No trust-bypassing constructs (``axiomatization``, ``oracle``,
    ``quick_and_dirty``, ``Skip_Proof``) appear outside comments, strings or
-   cartouches in ``proofs/theories/*.thy``.
+   cartouches in ``proofs/theories/`` and ``proofs/refinement/``.
 2. ``sorry`` and ``oops`` placeholders are accurately counted (for metric V2).
 3. Every ``[[theorem]]`` entry in ``project/plan.toml`` matches what is in the
    ``.thy`` files, dynamic-policy proved theorems have a proved non-vacuity
    witness, and AI-generated proofs have a valid provenance TOML record in
    ``proofs/provenance/`` (metric AI5).
-4. Every proved theorem is in a theory that the ``Agentic_seL4`` session builds,
-   is restated in ``Agentic_Checks.thy``, is denied there without each of its
-   hypotheses, and matches its snapshot in ``proofs/statements/``.
+4. Every proved theorem is in a theory that the ``Agentic_seL4`` session or the sessions
+   for the C code build, is restated in ``Agentic_Checks.thy`` or ``Agentic_C_Checks.thy``,
+   is denied there without each of its hypotheses, and matches its snapshot in
+   ``proofs/statements/``.
 5. No theorem or witness in the proof skeleton (``proofs/theories/skeleton/``)
    counts as proved. Its own text may contain no ``sorry`` while the lemmas it
    rests on still do.
-6. No theory runs ML, apart from the reviewed blocks of ``Agentic_Checks.thy``
-   (see ``proofs/ml_guard.py``).
-7. The session in ``proofs/afp/`` is as ``proofs/afp_import.py`` allows, and meets 1 and 6.
+6. No theory runs ML, apart from reviewed blocks (see ``proofs/ml_guard.py``).
+7. No theory in ``proofs/refinement/`` has a ``sorry`` or ``oops``.
+8. The session in ``proofs/afp/`` is as ``proofs/afp_import.py`` allows, and meets 1 and 6.
 
 Usage:
     audit.py [--strict] [--json]
@@ -34,6 +35,7 @@ import sys
 import tomllib
 from dataclasses import asdict, dataclass, field
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -461,6 +463,7 @@ def scan_theory_full(
     *,
     theories_root: Path | None = None,
     root: Path | None = None,
+    c_proofs: bool = False,
 ) -> tuple[list[Finding], list[Finding], list[TheoremDecl], list[str]]:
     """Scan a theory file, its embedded ML blocks, and any referenced ML_file targets."""
     raw = path.read_text(encoding="utf-8")
@@ -487,8 +490,12 @@ def scan_theory_full(
         for m in _QUOTED_CONFIG_RE.finditer(span_clean):
             axioms.append(Finding(rel_path, _line_number(raw, bracket.start() + m.start(1)), m.group(1)))
 
-    theory_name = path.stem if path.parent.resolve() == base_dir else ""
-    ml_errors = [f"{rel_path}:{line}: {message}" for line, message in ml_guard.ml_errors(theory_name, raw)]
+    # Only a theory in its proper place may have reviewed ML.
+    places = [base_dir, base_dir / "proof"] if c_proofs else [base_dir]
+    theory_name = path.stem if path.parent.resolve() in places else ""
+    ml_errors = [
+        f"{rel_path}:{line}: {message}" for line, message in ml_guard.ml_errors(theory_name, raw, c_proofs=c_proofs)
+    ]
 
     for inner_start, inner_text in ml_spans:
         cleaned = _strip_sml_comments(inner_text)
@@ -582,42 +589,42 @@ def audit_meaning(plan: dict, root: Path) -> list[str]:
     from prover.extraction import _LEMMA_KINDS, _lemma_names, scan_commands
     from statements import StatementError, Theories, denied, parse_statement, stale, without
 
-    theories_dir = root / "proofs" / "theories"
-    theories = Theories(theories_dir)
+    refinement = root / "proofs" / "refinement"
+    theories = Theories(root / "proofs" / "theories", refinement if refinement.is_dir() else None)
     errors = list(theories.errors)
-    check_path = theories_dir / f"{CHECK_THEORY}.thy"
-    check_proofs: dict[str, str] = {}
-    if check_path.is_file():
-        raw = check_path.read_text(encoding="utf-8")
-        check_ml = "\n".join(_strip_sml_comments(ml) for _, ml in _scan_isabelle_lex(raw)[2])
+
+    @lru_cache
+    def checks_in(theory: str) -> tuple[dict[str, str], str, set[str]]:
+        """The proof of each lemma in a check theory, its ML, and the facts whose oracles it checks."""
+        if theory not in theories.built:
+            errors.append(f"{theory}.thy is not built, and must check the proved theorems")
+            return {}, "", set()
+        raw = theories.source(theory)
+        proofs: dict[str, str] = {}
         for cmd in scan_commands(raw):
             if cmd.kind in _LEMMA_KINDS:
                 full_end = cmd.segment.end
                 names = _lemma_names(cmd.segment)
                 proof = cmd.segment.clean[cmd.segment.end : full_end].strip()
-                for lemma_name in names:
-                    check_proofs[lemma_name] = proof
-    else:
-        check_ml = ""
-    if CHECK_THEORY not in theories.built:
-        errors.append(f"proofs/theories/{CHECK_THEORY}.thy is not built by proofs/theories/ROOT")
+                proofs.update(dict.fromkeys(names, proof))
+        ml = "\n".join(_strip_sml_comments(text) for _, text in _scan_isabelle_lex(raw)[2])
+        oracle_checked: set[str] = set()
+        if re.search(r"\bThm_Deps\.all_oracles\s+checked\b", ml):
+            for m in re.finditer(r"\bval\s+checked\s*=\s*@\{thms\b([^}]*)\}", ml):
+                oracle_checked.update(m.group(1).split())
+        for m in re.finditer(r"\bThm_Deps\.all_oracles\s+@\{thms\b([^}]*)\}", ml):
+            oracle_checked.update(m.group(1).split())
+        return proofs, ml, oracle_checked
 
-    oracle_checked_names: set[str] = set()
-    if re.search(r"\bThm_Deps\.all_oracles\s+checked\b", check_ml):
-        for m in re.finditer(r"\bval\s+checked\s*=\s*@\{thms\b([^}]*)\}", check_ml):
-            oracle_checked_names.update(m.group(1).split())
-    for m in re.finditer(r"\bThm_Deps\.all_oracles\s+@\{thms\b([^}]*)\}", check_ml):
-        oracle_checked_names.update(m.group(1).split())
-
-    def oracle_checked(name: str) -> bool:
-        return name in oracle_checked_names
-
+    checks_in(CHECK_THEORY)  # always needed: scripts/isabelle.sh build relies on what it exports
     for thm in proved:
         tid, name, theory = thm.get("id", "<unknown>"), thm.get("name", "<unknown>"), thm.get("theory", "")
         label = f"theorem {tid} ({name})"
         if theory not in theories.built:
-            errors.append(f"{label}: proofs/theories/{theory}.thy is not built by proofs/theories/ROOT")
+            errors.append(f"{label}: {theory}.thy is not built by proofs/theories/ROOT or proofs/refinement/ROOT")
             continue
+        check_theory = theories.check_theory(theory)
+        check_proofs, check_ml, oracle_checked = checks_in(check_theory)
         decl = theories.lemma(theory, name)
         if decl is None:
             continue  # reported by audit()
@@ -626,15 +633,15 @@ def audit_meaning(plan: dict, root: Path) -> list[str]:
 
         for original in (name, *([thm["witness"]] if thm.get("witness") else [])):
             check = f"check_{original}"
-            if theories.lemma(CHECK_THEORY, check) is None:
-                errors.append(f"{label}: {CHECK_THEORY}.thy has no lemma {check}")
+            if theories.lemma(check_theory, check) is None:
+                errors.append(f"{label}: {check_theory}.thy has no lemma {check}")
             elif not re.fullmatch(
                 rf"by\s*\(\s*fact\s+{re.escape(original)}(?:\[[^\]]*\])?\s*\)\+?",
                 check_proofs.get(check, ""),
             ):
                 errors.append(f"{label}: {check} must be proved by (fact {original}...)")
-            elif not oracle_checked(check):
-                errors.append(f"{label}: {check} is missing from the oracle check in {CHECK_THEORY}.thy")
+            elif check not in oracle_checked:
+                errors.append(f"{label}: {check} is missing from the oracle check in {check_theory}.thy")
 
         try:
             assumed, conclusions = parse_statement(decl.text)
@@ -650,17 +657,17 @@ def audit_meaning(plan: dict, root: Path) -> list[str]:
             if lemma is None:
                 errors.append(f"{label}: no counterexample registered for hypothesis {hypothesis!r}")
                 continue
-            found = theories.lemma(CHECK_THEORY, lemma)
+            found = theories.lemma(check_theory, lemma)
             expected = without(assumed, conclusions, i)
             if found is None:
-                errors.append(f"{label}: counterexample {lemma!r} not found in {CHECK_THEORY}.thy")
+                errors.append(f"{label}: counterexample {lemma!r} not found in {check_theory}.thy")
             elif denied(found) != expected:
                 errors.append(
                     f"{label}: counterexample {lemma!r} must say "
                     f'"\\<not> (\\<forall>variables. {expected})", which is the theorem without {hypothesis!r}'
                 )
-            elif not oracle_checked(lemma):
-                errors.append(f"{label}: {lemma} is missing from the oracle check in {CHECK_THEORY}.thy")
+            elif lemma not in oracle_checked:
+                errors.append(f"{label}: {lemma} is missing from the oracle check in {check_theory}.thy")
 
         def facts(*names: str) -> str:
             return f"@{{thms {' '.join(names)}}}" if names else "[]"
@@ -672,7 +679,7 @@ def audit_meaning(plan: dict, root: Path) -> list[str]:
             f"{facts(*(needed.get(h, '<counterexample>') for h in assumed))}"
         )
         if call not in " ".join(check_ml.split()):
-            errors.append(f"{label}: {CHECK_THEORY}.thy must run {call}")
+            errors.append(f"{label}: {check_theory}.thy must run {call}")
 
     for name in stale(plan, theories, root):
         errors.append(
@@ -699,6 +706,21 @@ def _audit_afp(result: AuditResult, root: Path) -> None:
         result.errors.extend(ml_errors)
 
 
+def _audit_refinement(result: AuditResult, root: Path) -> None:
+    """Check the proofs about the C code, which have no skeleton: a sorry in them is an error."""
+    directory = root / "proofs" / "refinement"
+    for thy in sorted(directory.rglob("*.thy")):
+        rel = str(thy.relative_to(root))
+        result.theory_files.append(rel)
+        sorries, axioms, decls, ml_errors = scan_theory_full(
+            thy, rel, theories_root=directory, root=root, c_proofs=True
+        )
+        result.errors.extend(f"{f.file}:{f.line}: {f.token!r} is not allowed" for f in sorries)
+        result.axioms.extend(axioms)
+        result.errors.extend(ml_errors)
+        result.theorems_found.setdefault(thy.stem, []).extend(decls)
+
+
 def audit(plan: dict | None = None, root: Path = ROOT) -> AuditResult:
     result = AuditResult()
     theories_dir = root / "proofs" / "theories"
@@ -714,8 +736,8 @@ def audit(plan: dict | None = None, root: Path = ROOT) -> AuditResult:
             result.sorries.extend(sorries)
             result.axioms.extend(axioms)
             result.errors.extend(ml_errors)
-            theory_key = thy.stem
-            result.theorems_found.setdefault(theory_key, []).extend(decls)
+            result.theorems_found.setdefault(thy.stem, []).extend(decls)
+    _audit_refinement(result, root)
     _audit_afp(result, root)
 
     prov_data_by_rel: dict[str, dict] = {}
@@ -754,7 +776,7 @@ def audit(plan: dict | None = None, root: Path = ROOT) -> AuditResult:
             if name not in decls:
                 result.errors.append(
                     f"theorem {tid} ({name}): marked {status!r} but not found in "
-                    f"proofs/theories/{theory}.thy"
+                    f"{theory}.thy"
                 )
             elif status == "proved" and decls[name].has_sorry:
                 result.errors.append(
@@ -771,7 +793,7 @@ def audit(plan: dict | None = None, root: Path = ROOT) -> AuditResult:
             if witness not in decls:
                 result.errors.append(
                     f"theorem {tid} ({name}): dynamic_policy witness {witness!r} "
-                    f"not found in proofs/theories/{theory}.thy"
+                    f"not found in {theory}.thy"
                 )
             elif decls[witness].has_sorry:
                 result.errors.append(

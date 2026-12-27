@@ -657,6 +657,101 @@ class SessionTests(unittest.TestCase):
         )
 
 
+class CProofTests(unittest.TestCase):
+    """The sessions in proofs/refinement/, which build on AutoCorres2."""
+
+    ROOT_FILE = (
+        "session Agentic_seL4_C_Core = AutoCorres2_Main +\n  options [timeout = 9]\n  sessions Agentic_seL4\n"
+        "  theories Agentic_C_Monitor\n"
+        "session Agentic_seL4_C_Base in base = Agentic_seL4_C_Core +\n  theories Base\n"
+        "session Agentic_seL4_Refinement in proof = Agentic_seL4_C_Base +\n  theories Agentic_C_Checks\n"
+    )
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.plan = {
+            "theorem": [
+                {"id": "THM-01", "name": "main", "theory": "T", "status": "proved", "proved_by": "human"},
+                {"id": "THM-02", "name": "c_main", "theory": "C", "status": "proved", "proved_by": "human"},
+            ]
+        }
+        _make_tree(
+            self.root,
+            {"T.thy": 'theory T imports Main begin\nlemma main: "True"\n  by simp\nend\n', "Agentic_Checks.thy": _checks("THM-01", "main")},
+        )
+        c_checks = _checks("THM-02", "c_main", theory="C").replace("theory Agentic_Checks", "theory Agentic_C_Checks")
+        for name, text in {
+            "ROOT": self.ROOT_FILE,
+            "Agentic_C_Monitor.thy": (
+                "theory Agentic_C_Monitor imports AutoCorres2_Main.AutoCorres_Main Agentic_seL4.T begin\n"
+                'install_C_file "core.c"\ninit-autocorres "core.c"\nautocorres "core.c"\nend\n'
+            ),
+            "base/Base.thy": "theory Base imports Agentic_seL4_C_Core.Agentic_C_Monitor begin\nend\n",
+            "proof/C.thy": 'theory C imports Agentic_seL4_C_Base.Base begin\nlemma c_main: "True"\n  by (rule main)\nend\n',
+            "proof/Agentic_C_Checks.thy": c_checks,
+        }.items():
+            path = self.root / "proofs" / "refinement" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        self.write_statements()
+
+    def theories(self) -> statements.Theories:
+        return statements.Theories(self.root / "proofs" / "theories", self.root / "proofs" / "refinement")
+
+    def write_statements(self) -> None:
+        out = self.root / "proofs" / "statements"
+        out.mkdir(exist_ok=True)
+        for name, text in statements.expected(self.plan, self.theories()).items():
+            (out / name).write_text(text, encoding="utf-8")
+
+    def errors_after(self, name: str, old: str, new: str) -> str:
+        """The audit's errors after one change, which is then undone."""
+        path = self.root / "proofs" / name
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new), encoding="utf-8")
+        found = "\n".join(audit.audit(self.plan, self.root).errors)
+        path.write_text(text, encoding="utf-8")
+        return found
+
+    def test_accepts_a_theorem_that_meets_every_rule(self):
+        self.assertEqual(audit.audit(self.plan, self.root).errors, [])
+        self.assertIn('install_C_file "core.c"', (self.root / "proofs/statements/thm-02.txt").read_text(encoding="utf-8"))
+        self.assertNotIn("core.c", (self.root / "proofs/statements/thm-01.txt").read_text(encoding="utf-8"))
+
+    def test_each_rule(self):
+        proof = "refinement/proof/"
+        for name, old, new, message in (
+            (proof + "C.thy", "by (rule main)", "sorry", "'sorry' is not allowed"),
+            (proof + "C.thy", "begin\n", "begin\nML \\<open>evil ()\\<close>\n", "'ML' is not on the list"),
+            (proof + "C.thy", "begin\n", 'begin\ninstall_C_file "x.c"\n', "'install_C_file' is not on the list"),
+            (proof + "C.thy", '"True"', '"True \\<and> True"', "thm-02.txt is out of date"),
+            (proof + "C.thy", "Base.Base", 'Base.Base "HOL-ex.Cartouche_Examples"', "imports 'HOL-ex.Cartouche_Examples'"),
+            (proof + "Agentic_C_Checks.thy", "check_statement", "check_stetement", "Agentic_C_Checks.thy must run"),
+            (proof + "Agentic_C_Checks.thy", "lemma check_c_main", "lemma other", "Agentic_C_Checks.thy has no lemma check_c_main"),
+            ("refinement/Agentic_C_Monitor.thy", '"core.c"\nend', '"other.c"\nend', "thm-02.txt is out of date"),
+            ("refinement/ROOT", "timeout = 9", "quick_and_dirty", "must not set 'quick_and_dirty'"),
+            ("refinement/ROOT", "= AutoCorres2_Main", "= Other", "must extend AutoCorres2_Main"),
+            ("refinement/ROOT", "Agentic_C_Checks", "C", "Agentic_C_Checks.thy is not built"),
+            ("theories/T.thy", "imports Main", "imports AutoCorres2_Main.AutoCorres_Main", "Only project theories"),
+        ):  # fmt: skip
+            with self.subTest(f"{name}: {new}"):
+                self.assertIn(message, self.errors_after(name, old, new))
+
+    def test_each_session_confirms_its_own_theorems(self):
+        line = "statement-check: {} {} {} const x\n"
+        plan, theories = self.plan, self.theories()
+        self.assertEqual(statements.confirm(plan, theories, "", "Agentic_seL4_Refinement"), ["THM-02: Isabelle reported no dependencies"])
+        self.assertEqual(statements.confirm(plan, theories, ""), ["THM-01: Isabelle reported no dependencies"])
+        # Line 2 reads the C code. AutoCorres2 gives some constants a line beyond the end of the theory.
+        for where, ok in (("Agentic_C_Monitor 2", True), ("Agentic_C_Monitor 900", True), ("Agentic_C_Monitor 1", False), ("C 900", False)):
+            with self.subTest(where):
+                log = line.format("THM-02", *where.split())
+                self.assertEqual(not statements.confirm(plan, theories, log, "Agentic_seL4_Refinement"), ok)
+
+
 class SnapshotTests(unittest.TestCase):
     """Which definitions a snapshot shows."""
 

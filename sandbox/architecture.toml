@@ -44,7 +44,7 @@ files = ["sandbox/monitor/include/agentic/monitor.h"]
 system = ["stdint.h"]
 tcb = true
 
-# Decides every request. THM-11 is to cover it, so it keeps to the C that the
+# Decides every request. THM-11 covers it, so it keeps to the C that the
 # l4v parser accepts.
 [component.monitor-core]
 files = [
