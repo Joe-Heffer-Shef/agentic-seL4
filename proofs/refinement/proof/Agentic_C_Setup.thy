@@ -900,21 +900,15 @@ proof -
   then show ?thesis using rel unfolding state_rel_def base_state_rel_def by blast
 qed
 
-text \<open>
-  The monitor starts from zeroed memory. The caller adds domains, objects and badges in any order, and
-  some of those calls may be refused. The platform can be in any state meanwhile, and afterwards in any
-  state that is ready. The monitor then satisfies @{const state_rel} with an abstract state that the
-  model can reach.
-\<close>
+text \<open>The state that the calls leave, for any platform that is ready afterwards.\<close>
 
-theorem start_establishes_state_rel:
+lemma start_state_rel:
   assumes start: "zeroed cfg m s" and kinds: "\<forall>r \<in> set rs. kind_ok r"
-  shows "(do { _ \<leftarrow> agentic_init' m; setup_calls m rs }) \<bullet> s
-    \<lbrace> \<lambda>Res _ s'. s' = fold (c_setup_call m) rs (c_init m s) \<and> phantom_machine_state_'' s' = phantom_machine_state_'' s \<and>
-      (\<forall>ps. ready_plat m s' ps \<longrightarrow> (\<exists>st. reachable st \<and> state_rel cfg m (put_plat ps s') st)) \<rbrace>"
+  defines "t \<equiv> fold (c_setup_call m) rs (c_init m s)"
+  shows "phantom_machine_state_'' t = phantom_machine_state_'' s"
+    and "ready_plat m t ps \<Longrightarrow> \<exists>st. reachable st \<and> state_rel cfg m (put_plat ps t) st"
 proof -
   let ?t = "fold (c_setup_call m) rs (c_init m s)"
-  have mv: "mon_valid s m" using start unfolding zeroed_def by blast
   have plat: "phantom_machine_state_'' (fold (c_setup_call m) rs t) = phantom_machine_state_'' t" for t
   proof (induction rs arbitrary: t)
     case (Cons r rs)
@@ -925,11 +919,6 @@ proof -
     case (Cons r rs)
     then show ?case by (cases r) simp_all
   qed simp
-  have run: "(do { _ \<leftarrow> agentic_init' m; setup_calls m rs }) \<bullet> s \<lbrace> \<lambda>Res _ s'. s' = ?t \<rbrace>"
-    apply (rule runs_to_bind)
-    apply (rule runs_to_weaken[OF agentic_init'_does[OF mv]])
-    using setup_calls_does[OF _ _ _ kinds, of "c_init m s"] mv apply (auto split: exception_or_result_splits)
-    done
   have ready: "\<exists>st. reachable st \<and> state_rel cfg m (put_plat ps ?t) st" if r: "ready_plat m ?t ps" for ps
   proof -
     define old where "old = ps\<lparr>plat_running := \<lambda>_. True, plat_queue := \<lambda>_. [], plat_inflight := \<lambda>_. [], plat_access := \<lambda>_ _. 0\<rparr>"
@@ -950,8 +939,33 @@ proof -
       by (rule state_rel_put_plat[OF st(2) slots]) (use r in \<open>auto simp: ready_plat_def old_def\<close>)
     then show ?thesis using st(1) by blast
   qed
+  show "phantom_machine_state_'' t = phantom_machine_state_'' s" unfolding t_def by (simp add: plat)
+  show "\<exists>st. reachable st \<and> state_rel cfg m (put_plat ps t) st" if "ready_plat m t ps"
+    using ready that unfolding t_def by blast
+qed
+
+text \<open>
+  The monitor starts from zeroed memory. The caller adds domains, objects and badges in any order, and
+  some of those calls may be refused. The platform can be in any state meanwhile, and afterwards in any
+  state that is ready. The monitor then satisfies @{const state_rel} with an abstract state that the
+  model can reach.
+\<close>
+
+theorem start_establishes_state_rel:
+  assumes start: "zeroed cfg m s" and kinds: "\<forall>r \<in> set rs. kind_ok r"
+  shows "(do { _ \<leftarrow> agentic_init' m; setup_calls m rs }) \<bullet> s
+    \<lbrace> \<lambda>Res _ s'. s' = fold (c_setup_call m) rs (c_init m s) \<and> phantom_machine_state_'' s' = phantom_machine_state_'' s \<and>
+      (\<forall>ps. ready_plat m s' ps \<longrightarrow> (\<exists>st. reachable st \<and> state_rel cfg m (put_plat ps s') st)) \<rbrace>"
+proof -
+  let ?t = "fold (c_setup_call m) rs (c_init m s)"
+  have mv: "mon_valid s m" using start unfolding zeroed_def by blast
+  have run: "(do { _ \<leftarrow> agentic_init' m; setup_calls m rs }) \<bullet> s \<lbrace> \<lambda>Res _ s'. s' = ?t \<rbrace>"
+    apply (rule runs_to_bind)
+    apply (rule runs_to_weaken[OF agentic_init'_does[OF mv]])
+    using setup_calls_does[OF _ _ _ kinds, of "c_init m s"] mv apply (auto split: exception_or_result_splits)
+    done
   show ?thesis
-    by (rule runs_to_weaken[OF run]) (use ready in \<open>auto simp: plat split: exception_or_result_splits\<close>)
+    by (rule runs_to_weaken[OF run]) (use start_state_rel[OF start kinds] in \<open>auto split: exception_or_result_splits\<close>)
 qed
 
 section \<open>A set-up from start to finish\<close>

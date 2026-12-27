@@ -50,7 +50,7 @@ PROGRAM_HEADER = 56  # the size of one, in a 64-bit file
 # ----------------------------------------------------------------------------
 
 def _rows(kind: str, name: str, rows: list[str]) -> str:
-    return f"static const struct agentic_start_{kind} {name}[] = {{\n" + "".join(
+    return f"static const struct agentic_{kind} {name}[] = {{\n" + "".join(
         f"    {{{row}}},\n" for row in rows) + "};\n"
 
 
@@ -68,16 +68,19 @@ def tables(system: System, entries: dict[str, int]) -> str:
     c = system.c
     domains = [f"{thread}, {cnode}, {entries[domain.program]:#x}" for thread, cnode, domain
                in zip(system.threads, system.cnodes, system.domains)]
-    objects = [", ".join((o.kind, o.label, o.clearance,
-                          "AGENTIC_NO_SERVER" if o.server is None else str(o.server),
-                          str(o.badges[0]), str(o.badges[1]), str(o.endpoint), str(o.signal),
-                          f"{o.box:#x}", f"{o.view:#x}")) for o in system.objects]
+    setups = [", ".join((o.kind, o.label, o.clearance,
+                         "AGENTIC_NO_SERVER" if o.server is None else str(o.server),
+                         str(o.badges[0]), str(o.badges[1]))) for o in system.objects]
+    objects = [f"{o.endpoint}, {o.signal}, {o.box:#x}, {o.view:#x}" for o in system.objects]
     windows = [f"{w.object}, {w.domain}, {w.frame}, {w.vspace}, {w.vaddr:#x}, {str(w.for_server).lower()}"
                for w in system.windows]
-    arrays, where = [_rows("object", "objects", objects), _rows("window", "windows", windows)], ["objects", "windows"]
+    arrays = {"setups": _rows("object_setup", "setups", setups),
+              "windows": _rows("start_window", "windows", windows)}
+    where = {name: name for name in arrays}
     if system.rows is not None:
-        arrays, where = [], [f"(const struct agentic_start_{kind} *){at:#x}ul"
-                             for kind, at in zip(("object", "window"), system.rows)]
+        arrays = {}
+        where = {name: f"(const struct agentic_{kind} *){at:#x}ul" for name, kind, at
+                 in zip(where, ("object_setup", "start_window"), system.rows)}
     first, count = system.grant_slots
     summary = {
         "domain_count": len(domains), "object_count": len(objects), "window_count": len(windows),
@@ -95,9 +98,11 @@ def tables(system: System, entries: dict[str, int]) -> str:
         *(f'#include "{name}"\n' for name in system.headers),
         "/* The headers mean the same to the compiler as to the script that read them. */",
         *checks, "",
-        _rows("domain", "domains", domains), *arrays,
+        _rows("start_domain", "domains", domains), _rows("start_object", "objects", objects),
+        *arrays.values(),
         "const struct agentic_start agentic_start = {",
-        "    .domains = domains,", f"    .objects = {where[0]},", f"    .windows = {where[1]},",
+        "    .domains = domains,", "    .objects = objects,",
+        *(f"    .{name} = {value}," for name, value in where.items()),
         *(f"    .{name} = {value}," for name, value in summary.items()), "};", ""))
 
 
