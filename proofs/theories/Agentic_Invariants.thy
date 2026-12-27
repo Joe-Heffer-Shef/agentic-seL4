@@ -3,7 +3,7 @@
  * Session Agentic_seL4 is checked with Isabelle2025-2 (quick_and_dirty=false).
  * THM-01 to THM-07 are proved in Agentic_Preservation.thy, THM-15 in
  * Agentic_Selected.thy, and THM-12 in Agentic_Dynamic_Flow.thy. THM-08 to THM-10, THM-13 and THM-14 use
- * Agentic_Flow_System.thy. The directory skeleton/ holds the start of THM-11.
+ * Agentic_Flow_System.thy. THM-11 is in Agentic_Refinement.thy.
  *)
 
 theory Agentic_Invariants

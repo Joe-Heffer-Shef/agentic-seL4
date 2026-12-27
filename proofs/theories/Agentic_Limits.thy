@@ -1,5 +1,5 @@
 (*
- * What the C monitor and seL4 can carry out of what the model allows. THM-11 (skeleton/)
+ * What the C monitor and seL4 can carry out of what the model allows. Agentic_Refinement.thy
  * and the proofs about the C code (proofs/refinement/) both use it.
  *)
 
