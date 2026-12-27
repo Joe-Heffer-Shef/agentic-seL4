@@ -22,7 +22,7 @@ Read [`sandbox/README.md`](../../../sandbox/README.md) for the layout and [`docs
 | A policy decision | `sandbox/monitor/src/core.c`, after the reference model |
 | A kernel call | `sandbox/monitor/src/platform_sel4.c` |
 | A tool | `sandbox/tools/<name>/tool.c` |
-| What starts, and with which capabilities | `sandbox/system/src/boot.c`, and the same in `sandbox/system/capdl/sandbox.py`. For the agent image, `boot_agent.c` and `agent.py` |
+| What starts, and with which capabilities | `sandbox/system/src/boot.c`, and the same in `sandbox/system/capdl/sandbox.py`. For the agent image, `boot_agent.c` and `agent.py`. For the scenario image, only `scenario.py` |
 
 ## Rules
 

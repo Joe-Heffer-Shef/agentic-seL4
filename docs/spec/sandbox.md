@@ -86,16 +86,18 @@ The rules do not depend on which tools, buffers and stores the monitor has grant
 
 #### Starting from a capDL specification
 
-The sandbox image and the agent image can also be started by seL4’s capDL loader, which `make sandbox-capdl` tests. This is meant to replace the custom root task, and [the steps that are left](../proposals/kernel-design.md#1-boot-method) are to move the scenario and benchmark images and the start-up proofs. Until then `boot.c` and `boot_agent.c` start the images that everything else uses, and a change to either has to be made in its description too.
+seL4’s capDL loader starts the scenario image, and can start the sandbox image and the agent image, which `make sandbox-capdl` tests. This is meant to replace the custom root task, and [the steps that are left](../proposals/kernel-design.md#1-boot-method) are to move the benchmark images and the start-up proofs. Until then `boot.c` and `boot_agent.c` start the sandbox image and the agent image by default, and a change to either has to be made in its description too.
 
-* [`sandbox.py`](../../sandbox/system/capdl/sandbox.py) and [`agent.py`](../../sandbox/system/capdl/agent.py) each describe a system: domains, objects, capabilities and pages, and for the agent image also the devices with their interrupts. They take their numbers from the C headers, and the compiler checks that they read them correctly.
+* [`sandbox.py`](../../sandbox/system/capdl/sandbox.py), [`agent.py`](../../sandbox/system/capdl/agent.py) and [`scenario.py`](../../sandbox/system/capdl/scenario.py) each describe a system: domains, objects, capabilities and pages, and for the agent image also the devices with their interrupts. They take their numbers from the C headers, and the compiler checks that they read them correctly.
 * [`write_spec.py`](../../sandbox/system/capdl/write_spec.py) turns that into the specification for the loader and into tables that tell the monitor which capability is in which slot.
 * [`start.c`](../../sandbox/system/src/start.c) is the start of the monitor, which is then a program like the others. It never holds free memory or any other capability that it does not use. It counts what it holds and stops if the number is not the one in the description, or if any domain has run.
 * [`capdl_finish.c`](../../sandbox/system/src/capdl_finish.c) runs at the end of the loader and deletes what the integrity theorem does not allow. The build adds the call to seL4’s source, and stops if that has changed.
 
 The harness writes each task for the agent into the finished image. The loader copies the parts to where they belong: the stores, the brief, the lists of allowed sites and recipients, and the time limit. The monitor can read only the page with the flags, one of which starts the system without labels, to measure what the policy changes.
 
-Two checks compare each description with the record of who holds what. A host test does so without booting anything, and `make sandbox-capabilities` asks the kernel after the loader has finished.
+One scenario image serves every [scenario](../../evaluation/README.md#results-on-sel4). Its domains and capabilities are fixed, and a scenario leaves some of them unused. The harness writes the rest into a copy of the image: the labels, which domain serves each buffer, and the contents of the stores. In this image the monitor therefore reads its tables of objects from the setup, and not from its own program. In the other two the harness cannot change them.
+
+Two checks compare the descriptions of the sandbox image and the agent image with the record of who holds what. A host test does so without booting anything, and `make sandbox-capabilities` asks the kernel after the loader has finished.
 
 ### Kernel configuration
 
@@ -475,7 +477,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
-| The scenario and benchmark images have no [capDL specification](#starting-from-a-capdl-specification), and for the other two it is not the default | The custom loader stays in the trusted code. The monitor keeps only [what it uses](#starting-the-system), and the result is recorded and checked, but only on x86-64 |
+| The benchmark images have no [capDL specification](#starting-from-a-capdl-specification), and for the sandbox and agent images it is not the default | The custom loader stays in the trusted code. The monitor keeps only [what it uses](#starting-the-system), and the result is recorded and checked, but only on x86-64 |
 
 ## What the model leaves out
 

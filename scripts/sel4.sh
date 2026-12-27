@@ -474,7 +474,7 @@ cmd_sandbox_capdl() {
 }
 
 cmd_sandbox_scenarios() {
-    build_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
+    build_capdl_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
     cd "$REPO_ROOT"
     if [ $# -gt 0 ]; then
         python3 evaluation/run_scenarios.py --backend sel4-qemu "$@"
@@ -490,7 +490,7 @@ cmd_sandbox_scenarios() {
 }
 
 cmd_sandbox_probes() {
-    build_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
+    build_capdl_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
     cd "$REPO_ROOT"
     python3 evaluation/boundary_probes.py sel4-qemu "$@"
 }

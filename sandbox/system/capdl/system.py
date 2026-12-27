@@ -28,11 +28,13 @@ HEADERS = [SANDBOX / path for path in (
     "system/include/agentic/clock.h",
     "tools/include/agentic/link.h",
 )]
-KERNEL = {"seL4_MaxPrio": 255, "seL4_CapInitThreadTCB": 1, "seL4_CapInitThreadCNode": 2}
+KERNEL = {"seL4_MaxPrio": 255, "seL4_CapInitThreadTCB": 1, "seL4_CapInitThreadCNode": 2,
+          "seL4_PageBits": 12}
 
 
-def constants() -> Constants:
-    return Constants(HEADERS, KERNEL)
+def constants(*more: Path) -> Constants:
+    """From the headers that every image has, and any of its own."""
+    return Constants([*HEADERS, *more], KERNEL)
 
 
 PAGE = 4096
@@ -180,6 +182,9 @@ class System:
         # A block that a harness replaces in the finished image, and C that checks its layout.
         self.setup = b""
         self.checks: list[str] = []
+        self.headers: list[str] = []  # that the checks need, beside those that every image has
+        # Where the monitor sees the rows for its objects and windows, if they are in the block.
+        self.rows: tuple[int, int] | None = None
         # A flag in the block, and its C expression, with which no object has a label.
         self.no_labels = "0"
         self._vectors = 0
@@ -289,9 +294,20 @@ class System:
             if vaddr in domain.pages or vaddr in domain.windows:
                 raise ValueError(f"address {vaddr:#x} of {domain.name} is in use")
             domain.windows.append(vaddr)
-            self.windows.append(Window(number, pd, self._keep(Cap(frame, READ_WRITE)),
-                                       self.vspaces[pd], vaddr, pd == self.objects[number].server))
+            self.window(number, frame, pd, vaddr)
         return frame
+
+    def window(self, number: int, frame: Object, pd: int, vaddr: int) -> None:
+        """Let the monitor map a page for a domain, which has page tables for the address."""
+        self.windows.append(Window(number, pd, self._keep(Cap(frame, READ_WRITE)),
+                                   self.vspaces[pd], vaddr, pd == self.objects[number].server))
+
+    def badges(self, index: int) -> tuple[int, int]:
+        """The first and the last badge that select a server's buffer. Badge 0 is not valid, so
+        the first buffer has one badge fewer."""
+        c = self.c
+        return (c.AGENTIC_TOOL_BUF_BADGE(index, 1 if index == 0 else 0),
+                c.AGENTIC_TOOL_BUF_BADGE(index, c.AGENTIC_TOOL_BUF_BADGES))
 
     def buffer(self, number: int, domains: list[int], vaddr: int) -> Object:
         """A buffer is wiped when it is revoked, for which the monitor has a view of it."""
@@ -312,9 +328,7 @@ class System:
         frame = self.buffer(number, domains, vaddr)
         self.domains[pd].map(c.TOOL_BUFFERS_VADDR + index * PAGE, Cap(frame, READ_WRITE))
         self.domains[pd].arguments[BUFFER_COUNT] = index + 1
-        # Badge 0 is not valid, so the first buffer has one badge fewer.
-        self.objects[number].badges = (c.AGENTIC_TOOL_BUF_BADGE(index, 1 if index == 0 else 0),
-                                       c.AGENTIC_TOOL_BUF_BADGE(index, c.AGENTIC_TOOL_BUF_BADGES))
+        self.objects[number].badges = self.badges(index)
 
     def store(self, number: int, domains: list[int], vaddr: int, data: bytes | Setup = b"") -> None:
         """The monitor never looks into a store."""

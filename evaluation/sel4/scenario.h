@@ -1,11 +1,10 @@
 /*
- * What the parts of the scenario image share: the system description, the commands,
+ * What the parts of the scenario image share: the numbers of its parts, the commands,
  * and the serial port that the host sends them over. evaluation/sel4_qemu.py is the
  * other end and repeats the numbers; evaluation/tests/test_sel4_qemu.py compares them.
  *
  * Every line is a list of hexadecimal numbers. A line can end in ":" and a payload,
- * also in hexadecimal. The first lines describe the system (boot.c). The rest are
- * requests (driver.c), each with a one-line reply.
+ * also in hexadecimal. It is a request (driver.c), and has a one-line reply.
  */
 
 #ifndef SCENARIO_H
@@ -23,10 +22,25 @@
 #include <agentic/tool.h>
 #include <agentic/uart.h>
 
+/* The system is the same for every scenario, which may leave a part of it unused
+ * (sandbox/system/capdl/scenario.py). Tools, by the server that each has: scripted ones,
+ * and one for each of the project's own servers. */
+#define SCENARIO_SCRIPTED 2
+enum {
+    SERVER_SANITISER = SCENARIO_SCRIPTED,
+    SERVER_FILE_STORE,
+    SERVER_CREDENTIAL_STORE,
+    SERVER_CODE_EXEC,
+    /* The driver is at the other end of the links of these. */
+    SERVER_LLM_INFERENCE,
+    SERVER_WEB_FETCH,
+    SERVER_EMAIL,
+    SCENARIO_TOOLS
+};
+
 /* Domains: the driver, scripted domains that play the agent and others, a scripted
  * domain of the lowest priority, and one server for each tool. */
 #define SCENARIO_DOMAINS 4
-#define SCENARIO_TOOLS 4
 #define SCENARIO_BUFFERS 4
 #define SCENARIO_STORES 4
 enum { PD_DRIVER, PD_FIRST, PD_PROBE = PD_FIRST + SCENARIO_DOMAINS, PD_FIRST_TOOL };
@@ -36,26 +50,12 @@ enum { PD_DRIVER, PD_FIRST, PD_PROBE = PD_FIRST + SCENARIO_DOMAINS, PD_FIRST_TOO
  * tool, shared with its client. `n` counts memory only. */
 #define SCENARIO_MEMORY_VADDR(n) (BUFFER_VADDR + ((n) << seL4_PageBits))
 
-/* What a tool server runs: a script, or one of the servers in sandbox/tools. */
-enum {
-    PROGRAM_SCRIPTED,
-    PROGRAM_SANITISER, /* at most one */
-    PROGRAM_FILE_STORE,
-    PROGRAM_CREDENTIAL_STORE,
-    PROGRAM_CODE_EXEC,
-    /* At most one of each: the link to its service decides what it is. */
-    PROGRAM_LLM_INFERENCE,
-    PROGRAM_WEB_FETCH,
-    PROGRAM_EMAIL,
-    PROGRAM_COUNT
-};
-
 /* The driver's CSpace. It also has NETWORK_SLOT_WAKE, from 12 up. */
 #define SLOT_UART 11
 #define SLOT_TCB(pd) (32 + (pd))
 #define SLOT_CSPACE(pd) (40 + (pd))
 #define SLOT_TOOL(object) (48 + (object))
-#define SLOT_SINK(object) (56 + (object)) /* of a networked tool */
+#define SLOT_SINK(object) (64 + (object)) /* of a networked tool */
 #define DRIVER_UART UART_HANDLE(SLOT_UART)
 /* A tool server's CSpace: the I/O port of its sink, if it is external. */
 #define TOOL_SLOT_SINK 3

@@ -257,6 +257,7 @@ static void carry_out(seL4_Word kind, const seL4_Word *args, seL4_Word length)
 int main(void)
 {
     agentic_console_open(CONSOLE_VADDR);
+    uart_init(DRIVER_UART, false);
     uart_puts(DRIVER_UART, "ready\n");
     for (;;) {
         seL4_Word args[6] = {0};

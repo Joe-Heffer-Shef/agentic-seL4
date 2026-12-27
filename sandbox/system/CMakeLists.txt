@@ -19,7 +19,8 @@ util_libs_import_libraries()
 sel4_libs_import_libraries()
 
 # Let seL4's capDL loader create the system from a specification (capdl/), in place of
-# loader.c. Only the sandbox image and the agent image have a description for this.
+# loader.c. The benchmark images have no description for this, and the scenario image has
+# no other way to start.
 option(AGENTIC_CAPDL "Start the image from a capDL specification" OFF)
 if(AGENTIC_CAPDL)
   find_package(capdl REQUIRED)
@@ -93,12 +94,14 @@ function(add_process name)
   use_warnings(${name} ${PROCESS_LIBS})
 endfunction()
 
-# The scenario image (evaluation/sel4) and the agent image have the same monitor and
-# loader. Only the root task's system description and the other domains differ.
+# The scenario image (evaluation/sel4) and the agent image have the same monitor. Only the
+# description of the system and the other domains differ.
 option(AGENTIC_SCENARIOS "Build the image that runs evaluation scenarios" OFF)
 option(AGENTIC_AGENT "Build the image in which a language model drives the agent" OFF)
-if(AGENTIC_CAPDL AND (AGENTIC_SCENARIOS OR AGENTIC_BENCHMARK))
-  message(FATAL_ERROR "AGENTIC_CAPDL is only for the sandbox image and the agent image")
+if(AGENTIC_CAPDL AND AGENTIC_BENCHMARK)
+  message(FATAL_ERROR "the benchmark images have no capDL specification")
+elseif(AGENTIC_SCENARIOS AND NOT AGENTIC_CAPDL)
+  message(FATAL_ERROR "the scenario image needs AGENTIC_CAPDL. If this build directory is from before it did, run `make clean`")
 endif()
 set(TOOL_RUNTIME ${SANDBOX}/tools/common/main.c ${SANDBOX}/tools/common/dispatch.c)
 
@@ -145,20 +148,14 @@ elseif(AGENTIC_AGENT)
   endforeach()
 elseif(AGENTIC_SCENARIOS)
   set(SCENARIO ${SANDBOX}/../evaluation/sel4)
-  set(BOOT ${SCENARIO}/boot.c)
   add_process(driver ${SCENARIO}/driver.c)
   add_process(domain ${SCENARIO}/domain.c)
   add_process(tool ${SCENARIO}/tool.c ${TOOL_RUNTIME})
-  set(images "$<TARGET_FILE:driver>;$<TARGET_FILE:domain>;$<TARGET_FILE:tool>")
   # The project's own servers, for the scenarios that name them.
   foreach(tool sanitiser file-store credential-store code-exec)
     add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${TOOL_RUNTIME})
-    list(APPEND images "$<TARGET_FILE:${tool}>")
   endforeach()
   add_networked_processes()
-  foreach(tool ${NETWORKED_TOOLS})
-    list(APPEND images "$<TARGET_FILE:${tool}>")
-  endforeach()
 else()
   set(BOOT src/boot.c)
   add_process(supervisor ${SANDBOX}/supervisor/src/main.c)

@@ -8,6 +8,10 @@ list(APPEND DESCRIPTION_FILES ${DESCRIPTION_HEADERS})
 if(AGENTIC_AGENT)
   set(IMAGE agent)
   set(PROGRAMS supervisor-task agent-loop ${NETWORKED_TOOLS} sanitiser network clock)
+elseif(AGENTIC_SCENARIOS)
+  set(IMAGE scenario)
+  set(PROGRAMS driver domain tool sanitiser file-store credential-store code-exec ${NETWORKED_TOOLS})
+  list(APPEND DESCRIPTION_FILES ${SCENARIO}/scenario.h)
 else()
   set(IMAGE sandbox)
   set(PROGRAMS supervisor agent file-store sanitiser credential-store code-exec)
@@ -31,25 +35,38 @@ add_custom_command(
 add_process(monitor src/start.c ${TABLES} ${SANDBOX}/monitor/src/core.c
             ${SANDBOX}/monitor/src/serve.c ${MONITOR_PLATFORM} ${SNAPSHOT})
 
+if(AGENTIC_SCENARIOS)
+  target_include_directories(monitor PRIVATE ${SCENARIO}) # the tables check its numbers
+endif()
+
 list(APPEND PROGRAMS monitor)
+
+# The loader contains the programs, and every page of it takes a slot of its CSpace. Without
+# their debugging information there are enough slots left for the system.
+set(STRIPPED ${CMAKE_BINARY_DIR}/programs)
+file(MAKE_DIRECTORY ${STRIPPED})
+set(files "")
+foreach(program ${PROGRAMS})
+  add_custom_command(
+    OUTPUT ${STRIPPED}/${program}
+    COMMAND ${CMAKE_OBJCOPY} --strip-debug $<TARGET_FILE:${program}> ${STRIPPED}/${program}
+    DEPENDS ${program})
+  list(APPEND files ${STRIPPED}/${program})
+endforeach()
+
 set(SPEC ${CMAKE_BINARY_DIR}/${IMAGE}.cdl)
 set(PAGES ${CMAKE_BINARY_DIR}/start-pages)
 add_custom_command(
   OUTPUT ${SPEC} ${PAGES}
   COMMAND
     ${CMAKE_COMMAND} -E env PYTHONPATH=${PYTHON_CAPDL_PATH} ${WRITE_SPEC} spec ${KernelSel4Arch}
-    $<TARGET_PROPERTY:object_sizes,FILE_PATH> ${CMAKE_BINARY_DIR} ${SPEC} ${PAGES} ${CONSOLE_PAGE}
+    $<TARGET_PROPERTY:object_sizes,FILE_PATH> ${STRIPPED} ${SPEC} ${PAGES} ${CONSOLE_PAGE}
     ${PLAIN_CSPACES}
-  DEPENDS ${DESCRIPTION_FILES} ${PROGRAMS} object_sizes)
-add_custom_target(spec DEPENDS ${SPEC} ${PAGES})
+  DEPENDS ${DESCRIPTION_FILES} ${files} object_sizes)
+add_custom_target(spec DEPENDS ${SPEC} ${PAGES} ${files})
 CapDLToolCFileGen(
   spec_c ${CMAKE_BINARY_DIR}/spec.c FALSE $<TARGET_PROPERTY:object_sizes,FILE_PATH> ${SPEC}
   ${CAPDL_TOOL} DEPENDS spec)
-
-set(files ${PAGES})
-foreach(program ${PROGRAMS})
-  list(APPEND files $<TARGET_FILE:${program}>)
-endforeach()
 
 # The loader's main function, with one more call before it suspends itself.
 get_target_property(LOADER_MAIN capdl_app_properties C_FILES)
@@ -70,7 +87,7 @@ file(WRITE ${CMAKE_BINARY_DIR}/capdl_loader_main.c "${text}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${LOADER_MAIN})
 set_property(TARGET capdl_app_properties PROPERTY C_FILES ${CMAKE_BINARY_DIR}/capdl_loader_main.c)
 
-BuildCapDLApplication(C_SPEC ${CMAKE_BINARY_DIR}/spec.c ELF ${files} DEPENDS spec_c ${PROGRAMS}
+BuildCapDLApplication(C_SPEC ${CMAKE_BINARY_DIR}/spec.c ELF ${PAGES} ${files} DEPENDS spec_c
                       OUTPUT ${ROOT_TASK})
 target_sources(${ROOT_TASK} PRIVATE src/capdl_finish.c ${SNAPSHOT})
 target_include_directories(${ROOT_TASK} PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
