@@ -1,5 +1,5 @@
 /*
- * Kernel experiments for issue #62. The root task plays the monitor and the tool
+ * Kernel experiments for issue Joe-Heffer/agentic-seL4#62. The root task plays the monitor and the tool
  * server; probe.c plays a compromised agent. Each line of output that starts
  * with "result" is an observation that docs/proposals/ cites. run.sh compares
  * them with check_texts.py.

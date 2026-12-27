@@ -1,4 +1,6 @@
-# Contamination checks for the held-out proving benchmark (#32)
+# Contamination checks for the held-out proving benchmark
+
+Issue numbers on this page are in the [earlier repository](https://github.com/Joe-Heffer/agentic-seL4/issues), unless they link to this one.
 
 **Status: Joe settled the [decisions](#decisions) on 2026-12-25, as recommended.** This document answers [#32](https://github.com/Joe-Heffer/agentic-seL4/issues/32): how to tell whether a model that proves a held-out lemma had seen it before. The [first runs](../../benchmarks/results/proving/2026-12-26-holdout-open-weights/notes.md) on the suite were on 26 December 2026.
 

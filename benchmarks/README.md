@@ -2,7 +2,7 @@
 
 Performance measurements for metrics P1 (revocation latency) and P2 (IPC and end-to-end overhead against Firecracker and gVisor). Methods are defined in [metrics.md](../docs/project/metrics.md#performance).
 
-There are no measurements yet. The programs that take them work in QEMU and wait for a [Raspberry Pi 4](../docs/proposals/performance-hardware.md), which has not been bought yet (issue #70). [`sandbox/README.md`](sandbox/README.md) says how to run them and what they time. What is here:
+There are no measurements yet. The programs that take them work in QEMU and wait for a [Raspberry Pi 4](../docs/proposals/performance-hardware.md), which has been ordered and has not arrived ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)). [`sandbox/README.md`](sandbox/README.md) says how to run them and what they time. What is here:
 
 | Path | Contents |
 | --- | --- |

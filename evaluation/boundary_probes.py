@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What each sandbox exposes to an agent that it did not grant (issue #69).
+"""What each sandbox exposes to an agent that it did not grant (issue Joe-Heffer/agentic-seL4#69).
 
     evaluation/boundary_probes.py container gvisor   # needs Docker
     make sandbox-probes                              # the seL4 image, in QEMU
