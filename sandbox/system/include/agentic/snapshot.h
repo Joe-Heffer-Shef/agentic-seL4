@@ -15,7 +15,7 @@
  * cannot run afterwards. */
 void agentic_snapshot_domain(const char *name, seL4_CPtr tcb, seL4_CPtr cnode, seL4_CPtr vspace);
 
-/* Print every domain but the root task, which the kernel leaves out. */
+/* Print every domain, without the caller. */
 void agentic_snapshot_domains(void);
 
 /* Print the kind of each capability in the caller's first `slots` slots. Does not return. */

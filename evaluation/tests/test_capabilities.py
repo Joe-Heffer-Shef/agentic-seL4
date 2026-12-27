@@ -127,6 +127,21 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(len(self.found(monitor={3: 4})), 1)
 
 
+class SpecificationTests(unittest.TestCase):
+    RECORD = "Title\n\nmonitor\n\nmonitor\n  1 x page\n\nfs\n  slot 1: x\n\nnext client\n"
+
+    def test_names_come_from_the_specification_and_the_record(self):
+        spec = '.name = "domain_fs_tcb",\n.name = "monitor_tcb",\n.name = "domain_next_client_tcb",\n.name = "fs_ep",\n'
+        self.assertEqual(c.names_in_specification(spec, self.RECORD),
+                         (["fs", "next client"], ["fs", "next client"]))
+
+    def test_a_missing_or_extra_thread_is_an_error(self):
+        for spec in ('.name = "domain_fs_tcb",\n', '.name = "domain_fs_tcb",\n.name = "monitor_tcb",\n'
+                     '.name = "domain_next_client_tcb",\n.name = "domain_other_tcb",\n'):
+            with self.assertRaises(c.SnapshotError):
+                c.names_in_specification(spec, self.RECORD)
+
+
 class RecordedTests(unittest.TestCase):
     def test_every_image_is_recorded(self):
         self.assertEqual({p.stem for p in c.RESULTS.glob("*.txt")}, set(c.IMAGES))

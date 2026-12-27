@@ -79,6 +79,8 @@ The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, wh
 
 `make sandbox-capabilities` builds the sandbox and agent images once more, so that they print [who holds what](../evaluation/README.md#who-holds-what) instead of starting, and compares the result with the record.
 
+`make sandbox-capdl` runs the check of `make sandbox-check` on a sandbox image that seL4’s [capDL loader starts](spec/sandbox.md#starting-from-a-capdl-specification). The first run also builds the capDL tool, which takes about half a minute. The specification is in `workspace/sandbox-capdl_build/sandbox.cdl`. It works on every platform and kernel below.
+
 ### On AArch64
 
 `SEL4_PLAT=bcm2711` builds the same three images for the board of the [reference design](spec/sandbox.md#kernel-configuration), a Raspberry Pi 4, and boots them on QEMU’s `raspi4b` machine:
