@@ -35,13 +35,16 @@
 #define AGENTIC_TOOL_LINK_BADGE (AGENTIC_TOOL_CLIENTS << 1)
 #define AGENTIC_TOOL_CLOCK_BADGE (AGENTIC_TOOL_CLIENTS << 2) /* once a second */
 
-/* Per-client shared buffers are 4 KiB pages. The monitor does not check that a badge
- * matches the buffer that its holder was granted (docs/spec/sandbox.md, "Local tool
- * protection domains"). The top 2 bits of an 8-bit badge
- * select buffer 0..3 (1..63 -> 0, 64..127 -> 1, 128..191 -> 2, 192..255 -> 3). */
+/* Per-client shared buffers are 4 KiB pages. The top 2 bits of an 8-bit badge
+ * select buffer 0..3 (1..63 -> 0, 64..127 -> 1, 128..191 -> 2, 192..255 -> 3). The
+ * loader tells the monitor, which issues such a badge only to a domain that has the
+ * buffer (agentic_set_badges in core.h). */
 #define AGENTIC_TOOL_BUF_SIZE 4096u
 #define AGENTIC_TOOL_BUF_SHIFT 6u
 #define AGENTIC_TOOL_BUFFERS (AGENTIC_TOOL_CLIENTS >> AGENTIC_TOOL_BUF_SHIFT)
+/* The nth badge that selects a buffer, from 1 to AGENTIC_TOOL_BUF_BADGES. */
+#define AGENTIC_TOOL_BUF_BADGE(buffer, n) (((buffer) << AGENTIC_TOOL_BUF_SHIFT) + (n))
+#define AGENTIC_TOOL_BUF_BADGES ((1u << AGENTIC_TOOL_BUF_SHIFT) - 1u)
 
 typedef enum agentic_tool_op {
     AGENTIC_TOOL_REQUEST = 1, /* client: what the tool defines, request number */

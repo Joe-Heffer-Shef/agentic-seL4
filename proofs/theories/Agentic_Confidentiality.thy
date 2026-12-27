@@ -482,7 +482,7 @@ proof -
   let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>"
   have badges: "y_badges t = y_badges s" using assms(1) by (simp add: ylow_def)
   note used = badge_same[OF assms(1), of x b]
-  let ?go = "\<lambda>u. p \<noteq> monitor_pd \<and> g_kind g x = Some Tool \<and> \<not> unsafe g u p x R"
+  let ?go = "\<lambda>u. p \<noteq> monitor_pd \<and> g_kind g x = Some Tool \<and> holds_selected g u p x (Some b) \<and> \<not> unsafe g u p x R"
   have "sole_caller (use_kbadge x b u) = sole_caller u" for u
     by (simp add: sole_caller_def holds_def use_kbadge_def)
   then have sole: "sole_caller (use_kbadge x b s)" "sole_caller (use_kbadge x b t)" using assms(4,5) by simp_all
@@ -491,7 +491,8 @@ proof -
   show ?thesis
   proof (cases "y_taint s p \<subseteq> L")
     case True
-    then have "unsafe g t p x R = unsafe g s p x R" using ylow_dom(1)[OF assms(1)] by (simp add: unsafe_def)
+    then have "unsafe g t p x R = unsafe g s p x R" "holds_selected g t p x (Some b) = holds_selected g s p x (Some b)"
+      using ylow_dom(1)[OF assms(1)] ylow_client[OF assms(1)] by (simp_all add: unsafe_def holds_selected_def)
     moreover have "ylow g L (mint_kcap g p ?c (use_kbadge x b s)) (mint_kcap g p ?c (use_kbadge x b t))"
       if "?go s" "?go t"
       using issue_consistent(2)[OF used _ _ sole assms(6) add add] assms(2,3) that by simp
@@ -515,8 +516,26 @@ lemma declassify_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
   shows "ylow g L (sup_raw g (SDeclassify p x b) s) (sup_raw g (SDeclassify p x b) t)"
 proof -
-  have "y_badges t = y_badges s" using assms(1) by (simp add: ylow_def)
-  then show ?thesis using assms(1) add_same[OF badge_same[OF assms(1)]] by simp
+  let ?c = "\<lparr>k_obj = x, k_rights = {Call}, k_issued = {Call}, k_badge = Some b, k_line = []\<rparr>"
+  have badges: "y_badges t = y_badges s" using assms(1) by (simp add: ylow_def)
+  note used = badge_same[OF assms(1), of x b]
+  show ?thesis
+  proof (cases "y_taint s p \<subseteq> L")
+    case True
+    then have "holds_selected g t p x (Some b) = holds_selected g s p x (Some b)"
+      using ylow_client[OF assms(1)] by (simp add: holds_selected_def)
+    then show ?thesis using assms(1) badges used add_same[OF used] by simp
+  next
+    case False
+    then have t: "\<not> y_taint t p \<subseteq> L" using ylow_high[OF assms(1)] by blast
+    have "ylow g L (use_kbadge x b s) (add_kcap p ?c (use_kbadge x b s))"
+      "ylow g L (use_kbadge x b t) (add_kcap p ?c (use_kbadge x b t))"
+      using high_add False t by simp_all
+    then have "ylow g L u v" if "u = use_kbadge x b s \<or> u = add_kcap p ?c (use_kbadge x b s)"
+        "v = use_kbadge x b t \<or> v = add_kcap p ?c (use_kbadge x b t)" for u v
+      using that used by (blast intro: ylow_sym ylow_trans)
+    then show ?thesis using assms(1) badges by simp
+  qed
 qed
 
 lemma take_back_same:
@@ -587,7 +606,7 @@ proof -
     case True
     then have "refused_quietly g t p q c = refused_quietly g s p q c"
       using ylow_dom(1)[OF low p] ylow_dom(1)[OF low True] ylow_client[OF low True]
-      by (simp add: refused_quietly_def unsafe_def)
+      by (simp add: refused_quietly_def unsafe_def holds_selected_def)
     then show ?thesis unfolding after_def
       using low issue_consistent[OF low ok sole tight sys_ok_give[OF ok(1) c _ q] sys_ok_give[OF ok(2) c' _ q]] by simp
   next

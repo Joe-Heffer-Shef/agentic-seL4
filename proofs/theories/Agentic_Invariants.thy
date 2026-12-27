@@ -1,8 +1,8 @@
 (*
- * Invariant predicates corresponding to I2-I6 in docs/spec/sandbox.md.
+ * Invariant predicates corresponding to I2-I6 and I9 in docs/spec/sandbox.md.
  * Session Agentic_seL4 is checked with Isabelle2025-2 (quick_and_dirty=false).
- * THM-01 to THM-07 are proved in Agentic_Preservation.thy, and THM-12 in
- * Agentic_Dynamic_Flow.thy. THM-08 to THM-10, THM-13 and THM-14 use
+ * THM-01 to THM-07 are proved in Agentic_Preservation.thy, THM-15 in
+ * Agentic_Selected.thy, and THM-12 in Agentic_Dynamic_Flow.thy. THM-08 to THM-10, THM-13 and THM-14 use
  * Agentic_Flow_System.thy. The directory skeleton/ holds the start of THM-11.
  *)
 
@@ -20,7 +20,7 @@ inductive descends :: "monitor_state \<Rightarrow> cap_id \<Rightarrow> cap_id \
     "\<lbrakk> m_caps s cid = Some c; c_parent c = Some pid; descends s pid root \<rbrakk>
      \<Longrightarrow> descends s cid root"
 
-section \<open>Invariant predicates (I2 to I6)\<close>
+section \<open>Invariant predicates (I2 to I6, I9)\<close>
 
 (* I2: Every non-monitor capability descends from the monitor's original. *)
 definition inv_cdt_revocable :: "monitor_state \<Rightarrow> bool" where
@@ -80,5 +80,18 @@ definition inv_taint_monotonic :: "monitor_state \<Rightarrow> monitor_state \<R
   "inv_taint_monotonic s s' \<equiv>
     \<forall>pd_name p. m_pds s pd_name = Some p \<longrightarrow>
       (\<exists>p'. m_pds s' pd_name = Some p' \<and> p_taint p \<subseteq> p_taint p')"
+
+(* I9: A domain with Write or Call on an endpoint has every buffer that the endpoint's
+   server would use for the badge. The server itself needs none. *)
+definition inv_selected_held :: "monitor_state \<Rightarrow> bool" where
+  "inv_selected_held s \<equiv>
+    \<forall>cid c b obj srv x buf.
+      m_caps s cid = Some c \<and> c_holder c \<noteq> monitor_pd \<and>
+      (Write \<in> c_rights c \<or> Call \<in> c_rights c) \<and> c_badge c = Some b \<and>
+      m_objects s (c_obj c) = Some obj \<and> (o_kind obj = Tool \<or> o_kind obj = Sanitiser) \<and>
+      o_server obj = Some srv \<and> c_holder c \<noteq> srv \<and>
+      m_objects s x = Some buf \<and> o_kind buf = Buffer \<and> o_server buf = Some srv \<and>
+      b \<in> o_selected_by buf \<longrightarrow>
+        c_holder c \<in> o_mapped buf"
 
 end

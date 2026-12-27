@@ -8,10 +8,11 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 
 * `Agentic_Model.thy` defines the abstract datatypes (`right`, `obj_kind`), state records (`cap`, `obj_state`, `pd_state`, `monitor_state`), and `admits`.
 * `Agentic_Semantics.thy` defines the six operations, the actions of domains and tool servers, and set-up, as executable functions that mirror `monitor.py`.
-* `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
+* `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 and I9 from [sandbox.md](sandbox.md#invariants).
 * `Agentic_Unwinding.thy` shows once, for any system, that if each step preserves an invariant and what an observer sees, so does a whole run. The step may release something to the observer, and then the two runs must release the same. `THM-12` uses it. `THM-09` follows the same argument in a proof of its own.
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * `Agentic_Preservation.thy` proves that I1 to I7 hold in every state the monitor can reach (`THM-01` to `THM-07`). It rests on `Agentic_Core_Invariant.thy` and `Agentic_Actions.thy`. See [Capability invariants](#capability-invariants-thm-01-to-thm-07).
+* `Agentic_Selected.thy` proves that a badge which selects a buffer works only for a domain that has the buffer (I9, `THM-15`). See [Badges and buffers](#badges-and-buffers-thm-15).
 * `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it. See [One authority, two views](#one-authority-two-views).
 * `Agentic_Flow_Cleanup.thy` proves that an observer learns nothing from the clean-up, including the cut-off of a domain that lost a buffer. The confidentiality theorems share it.
 * `Agentic_Declassification.thy` proves that a domain above an observer can show it only what a sanitiser accepted (`THM-08`). See [Declassification](#declassification-o8).
@@ -26,6 +27,8 @@ flowchart LR
     Sem --> Exp["Agentic_Export.thy<br/>(scenario cross-check)"]
     Sem --> Pres["Agentic_Preservation.thy<br/>(THM-01 to THM-07)"]
     Inv --> Pres
+    Pres --> Sel["Agentic_Selected.thy<br/>(THM-15 &amp; witness)"]
+    Sel --> Audit
     Pres --> Bridge["Agentic_Flow_View.thy,<br/>Agentic_Flow_Bridge.thy<br/>(every run of the semantics<br/>is a run of the flow system)"]
     Dyn --> Flow["Agentic_Flow_System.thy"]
     Flow --> Bridge
@@ -36,7 +39,7 @@ flowchart LR
     Conf --> Skel
     Bridge --> Skel["skeleton/<br/>(THM-11)"]
     Pres --> Audit
-    Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6)"]
+    Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6, I9)"]
     HOL --> Unw["Agentic_Unwinding.thy"]
     Unw --> Dyn
     Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
@@ -143,6 +146,15 @@ The second mapping rule is needed for `THM-07`. Suppose an untainted domain held
 
 * The clean-up is complete for each capability that existed before the step (`cleaned`). A buffer is unmapped and wiped, and messages and calls that relied on the lost right are gone. If the client’s taint is above the buffer’s label, the wipe waits for the next grant.
 * After a `revoke`, the capability named and everything derived from it no longer exist (`revoked`).
+
+### Badges and buffers (`THM-15`)
+
+`selected_buffers_held` proves I9 for every reachable state: a domain with `write` or `call` on an endpoint has every buffer mapped that the endpoint’s server uses for its badge. It follows from two facts.
+
+* **A new use of a badge was checked.** Only `mint`, `declassify` and `transfer` can give a domain a badge that it could not use before, and each checks `has_selected` in the state before the step (`raw_uses`).
+* **A lost buffer ends the old uses.** A domain that loses a buffer is cut off from its server in the same step (`leave_servers`).
+
+The proof assumes that the ranges in the model (`o_selected_by`) are the ones that the tools use. The loader sets them from the constants that the tools read (`tool.h`). No proof covers that step.
 
 ### Limits of these theorems
 

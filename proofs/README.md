@@ -10,10 +10,11 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/Agentic_Model.thy` | Datatypes, state records and `admits` mirroring [`sandbox/model`](../sandbox/model) | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Semantics.thy` | Executable monitor operations and domain actions mirroring `monitor.py` | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Export.thy` | Export of the semantics as Standard ML, for the scenario cross-check | Checked by `Isabelle2025-2` |
-| `theories/Agentic_Invariants.thy` | Pure predicates for invariants I2 to I6 | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Invariants.thy` | Pure predicates for invariants I2 to I6 and I9 | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Core_Invariant.thy` | The invariant that is carried through every step, and what clean-up after a lost right does to it | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Actions.thy` | Every action keeps that invariant | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Preservation.thy` | The invariants I1 to I7 hold in every reachable state (`THM-01` to `THM-07`), with witnesses | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Selected.thy` | A badge that selects a buffer works only for a domain that has the buffer (`THM-15`), with its witness | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Unwinding.thy` | A locale that extends a one-step non-interference argument to whole runs | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Dynamic_Flow.thy` | Non-interference while permissions change after boot (`THM-12`), with its witness and a proved counterexample | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Flow_System.thy` | The same rules in the form that `THM-08` to `THM-10`, `THM-13` and `THM-14` use | Checked by `Isabelle2025-2` |
@@ -30,7 +31,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `crosscheck_cases/`, `crosscheck_planted.toml` | Extra edge-case scenarios, and deliberate errors that the comparison must catch | Working |
 | `docker/` | Containerised headless `isabelle server` worker pool with pre-built heaps | Working |
 | `../hpc/stanage/` | Reproducible Slurm + Apptainer workflows for University of Sheffield Stanage HPC (heap builds, CPU/GPU prover pools) | Working |
-| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | `THM-01` to `THM-10`, and `THM-12` to `THM-14` |
+| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | `THM-01` to `THM-10`, and `THM-12` to `THM-15` |
 | `prover/` | Snippet checker, premise search, proof orchestrator, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses, session membership, statements, hypotheses and provenance | Working |
 | `ml_guard.py` | The part of the audit that rejects ML in theories, apart from the reviewed blocks of `Agentic_Checks.thy` | Working |
@@ -176,6 +177,6 @@ Search matches words, symbols and operators, so it does well when the query name
 
 ## Starting points from strand 1
 
-* The invariants I1 to I8 in [the sandbox specification](../docs/spec/sandbox.md#invariants) map to theorems `THM-01` to `THM-14` in [`project/plan.toml`](../project/plan.toml).
+* The invariants I1 to I9 in [the sandbox specification](../docs/spec/sandbox.md#invariants) map to theorems `THM-01` to `THM-15` in [`project/plan.toml`](../project/plan.toml).
 * The reference model in [`sandbox/model`](../sandbox/model) is the executable statement of the monitor’s operations; `Agentic_Model.thy` follows its structure, and the scenario suite cross-checks the two.
 * The `proof` column of the operations table and the planned theorems table in [progress.md](../docs/project/progress.md) track verification progress.

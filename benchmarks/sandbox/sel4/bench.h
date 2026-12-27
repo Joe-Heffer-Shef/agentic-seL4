@@ -48,7 +48,7 @@ enum { BENCH_TOOL, BENCH_BUFFER, BENCH_OBJECT_COUNT };
 
 /* Badges for the tool. The client's selects the server's only buffer. */
 #define BENCH_BADGE_CLIENT 1u
-#define BENCH_BADGE_OTHER 2u /* and up */
+#define BENCH_BADGE_OTHER 64u /* and up: these select no buffer */
 #define BENCH_BADGE_DRIVER (AGENTIC_TOOL_CLIENTS - 1u)
 
 /* A request to the monitor that only this image answers: holder, tool, badge. It

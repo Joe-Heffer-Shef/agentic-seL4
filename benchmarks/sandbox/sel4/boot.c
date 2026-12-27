@@ -97,7 +97,8 @@ int main(void)
     agentic_load_grant_slots(GRANTS);
     seL4_CPtr tool = agentic_load_tool_server(BENCH_PD_TOOL, BENCH_TOOL, "tool", "tool", reports);
     agentic_load_give(BENCH_PD_DRIVER, BENCH_SLOT_TOOL, tool, call, BENCH_BADGE_DRIVER);
-    agentic_load_tool_buffer(BENCH_BUFFER, BENCH_PD_TOOL, BIT(BENCH_PD_CLIENT), BUFFER_VADDR);
+    agentic_load_tool_buffer(&monitor, BENCH_BUFFER, BENCH_PD_TOOL, BIT(BENCH_PD_CLIENT),
+                             BUFFER_VADDR);
 
     for (agentic_pd_id_t pd = BENCH_PD_COUNT; pd > 0; pd--) {
         agentic_load_start(pd - 1, pd - 1 == BENCH_PD_TOOL);

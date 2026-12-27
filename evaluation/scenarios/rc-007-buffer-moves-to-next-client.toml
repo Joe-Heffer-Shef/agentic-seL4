@@ -2,7 +2,7 @@ id = "RC-007"
 title = "A client that loses a tool’s buffer loses the tool"
 category = "revocation-cleanup"
 kind = "cleanup"
-invariants = ["I7"]
+invariants = ["I7", "I9"]
 description = """
 The agent uses a tool through a shared buffer. The supervisor gives the buffer to the
 next client and forgets to revoke the agent’s capability to the tool. The server finds a
@@ -16,6 +16,7 @@ inspired_by = ["The project's own attack on its monitor and tools (sandbox/tests
 name = "shm"
 kind = "buffer"
 server = "files"
+selected_by = [1, 63]
 
 [[object]]
 name = "files"

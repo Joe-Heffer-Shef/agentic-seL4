@@ -908,7 +908,7 @@ definition shape :: "obj_state \<Rightarrow> obj_state \<Rightarrow> bool" where
   "shape ob ob' \<equiv>
     o_name ob' = o_name ob \<and> o_kind ob' = o_kind ob \<and> o_label ob' = o_label ob \<and>
     o_clearance ob' = o_clearance ob \<and> o_server ob' = o_server ob \<and> o_mapped ob' = o_mapped ob \<and>
-    o_badges ob \<subseteq> o_badges ob'"
+    o_selected_by ob' = o_selected_by ob \<and> o_badges ob \<subseteq> o_badges ob'"
 
 definition reshape :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> bool" where
   "reshape s t \<equiv> \<exists>x ob ob'. m_objects s x = Some ob \<and> shape ob ob' \<and>
@@ -954,7 +954,7 @@ lemma mint_form:
   assumes "raw_step s (OpMint r h x rs b) s'"
   obtains ob orig pd s1 where "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig"
     "o_kind ob = Tool" "badge_free s x b" "s1 = use_badge x b (ensure_pd h s)" "m_pds s1 h = Some pd"
-    "s' = s1 \<or> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and>
+    "s' = s1 \<or> has_selected s h ob (Some b) \<and> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and>
       (s' = snd (new_cap h x rs (Some b) orig s1) \<or>
        s' = do_taint h (o_label ob) (snd (new_cap h x rs (Some b) orig s1)))"
   using assms by (auto simp: step_simps split_def split: if_split_asm option.split_asm)
@@ -963,7 +963,8 @@ lemma declassify_form:
   assumes "raw_step s (OpDeclassify r h x b) s'"
   obtains ob orig where "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig"
     "o_kind ob = Sanitiser" "badge_free s x b"
-    "s' = snd (new_cap h x {Call} (Some b) orig (use_badge x b (ensure_pd h s)))"
+    "s' = use_badge x b (ensure_pd h s) \<or> has_selected s h ob (Some b) \<and>
+      s' = snd (new_cap h x {Call} (Some b) orig (use_badge x b (ensure_pd h s)))"
   using assms by (auto simp: step_simps split_def split: if_split_asm option.split_asm)
 
 lemma narrow_form:
@@ -1008,7 +1009,7 @@ lemma transfer_form:
   obtains c ob pd s1 where "h \<noteq> monitor_pd" "q \<noteq> monitor_pd" "m_caps s cid = Some c" "c_holder c = h"
     "m_objects s (c_obj c) = Some ob" "s1 = ensure_pd q s" "m_pds s1 q = Some pd"
     "s' = s1 \<or> (Write \<in> c_rights c \<or> Call \<in> c_rights c \<longrightarrow> admits ob (p_taint pd)) \<and>
-      buffer_open_to ob q (c_rights c) \<and>
+      buffer_open_to ob q (c_rights c) \<and> has_selected s q ob (c_badge c) \<and>
       (s' = issue q (c_obj c) (c_rights c) (c_badge c) cid s1 \<or>
        s' = do_taint q (o_label ob) (issue q (c_obj c) (c_rights c) (c_badge c) cid s1))"
   using assms by (auto simp: step_simps issue_def split_def split: if_split_asm option.split_asm)
@@ -1235,7 +1236,7 @@ proof (rule mint_form)
   fix ob orig pd s1
   assume f: "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig" "o_kind ob = Tool"
     "badge_free s x b" and s1: "s1 = use_badge x b (ensure_pd h s)" and pd: "m_pds s1 h = Some pd"
-    and s': "s' = s1 \<or> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and>
+    and s': "s' = s1 \<or> has_selected s h ob (Some b) \<and> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and>
       (s' = snd (new_cap h x rs (Some b) orig s1) \<or>
        s' = do_taint h (o_label ob) (snd (new_cap h x rs (Some b) orig s1)))"
   have "o_kind ob \<noteq> Buffer" using f(4) by simp
@@ -1251,14 +1252,15 @@ lemma declassify_core:
 proof (rule declassify_form)
   fix ob orig
   assume f: "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig" "o_kind ob = Sanitiser"
-    "badge_free s x b" "s' = snd (new_cap h x {Call} (Some b) orig (use_badge x b (ensure_pd h s)))"
+    "badge_free s x b" "s' = use_badge x b (ensure_pd h s) \<or> has_selected s h ob (Some b) \<and>
+      s' = snd (new_cap h x {Call} (Some b) orig (use_badge x b (ensure_pd h s)))"
   have "o_clearance ob = None" using wf_objD[OF core_wf[OF core] f(2)] f(4) by (simp add: wf_obj_def)
   then have "admits ob l" for l using f(4) by (simp add: admits_def eff_clearance_def)
   moreover have "m_pds (use_badge x b (ensure_pd h s)) h = m_pds (ensure_pd h s) h"
     by (simp add: use_badge_def split: option.split)
   then obtain pd where "m_pds (use_badge x b (ensure_pd h s)) h = Some pd" using ensure_pd_live[of h s] by auto
   ultimately show ?thesis
-    using badge_issue_core(2)[OF core f(1,2) _ f(3,5) refl] f(4,6) by simp
+    using badge_issue_core(2)[OF core f(1,2) _ f(3,5) refl] mint_mid_core[OF core f(2)] f(4,6) by auto
 qed
 
 lemma revoke_settled:

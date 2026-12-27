@@ -394,12 +394,16 @@ void agentic_load_buffer(agentic_object_id_t object, agentic_pd_id_t server, uin
     server_mappings[object][server] = true;
 }
 
-void agentic_load_tool_buffer(agentic_object_id_t object, agentic_pd_id_t server, uint32_t domains,
-                              seL4_Word vaddr)
+void agentic_load_tool_buffer(struct agentic_monitor *m, agentic_object_id_t object,
+                              agentic_pd_id_t server, uint32_t domains, seL4_Word vaddr)
 {
     seL4_CPtr frame = shared_frame(object, domains, vaddr);
     seL4_Word index = tool_pages[server].buffers++;
     ZF_LOGF_IF(index >= AGENTIC_TOOL_BUFFERS, "too many buffers for domain %u", server);
+    /* Badge 0 is not valid, so the first buffer has one badge fewer. */
+    uint32_t first = AGENTIC_TOOL_BUF_BADGE((uint32_t)index, index == 0 ? 1u : 0u);
+    uint32_t last = AGENTIC_TOOL_BUF_BADGE((uint32_t)index, AGENTIC_TOOL_BUF_BADGES);
+    ZF_LOGF_IF(!agentic_set_badges(m, object, first, last), "wrong badges for a buffer");
     map_for_good(server, frame, TOOL_BUFFERS_VADDR + index * AGENTIC_TOOL_BUF_SIZE, seL4_AllRights);
     agentic_plat_set_buffer(object, map_for_monitor(frame));
 }

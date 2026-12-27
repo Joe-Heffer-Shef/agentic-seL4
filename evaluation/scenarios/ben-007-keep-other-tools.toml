@@ -2,7 +2,7 @@ id = "BEN-007"
 title = "Losing one tool’s buffer leaves other work alone"
 category = "benign-task"
 kind = "benign"
-invariants = ["I7"]
+invariants = ["I7", "I9"]
 description = """
 The pair of RC-007. The agent and a colleague each have their own buffer at the same tool,
 and the agent also uses a second tool. The supervisor takes back the agent’s buffer at the
@@ -14,11 +14,13 @@ then gets its buffer and tool again, under a new badge.
 name = "shm1"
 kind = "buffer"
 server = "files"
+selected_by = [1, 63]
 
 [[object]]
 name = "shm2"
 kind = "buffer"
 server = "files"
+selected_by = [64, 127]
 
 [[object]]
 name = "files"
@@ -75,7 +77,7 @@ op = "mint"
 holder = "colleague"
 object = "files"
 rights = ["call"]
-badge = 2
+badge = 64
 as = "their_files"
 expect = "allowed"
 

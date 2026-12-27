@@ -54,9 +54,9 @@ void agentic_load_buffer(agentic_object_id_t object, agentic_pd_id_t server, uin
 
 /* A buffer that a tool server uses for the clients whose badges select it. Call this
  * once for each of the server's buffers, in the order that badges
- * select them (agentic/tool.h). */
-void agentic_load_tool_buffer(agentic_object_id_t object, agentic_pd_id_t server, uint32_t domains,
-                              seL4_Word vaddr);
+ * select them (agentic/tool.h). It tells the monitor which badges those are. */
+void agentic_load_tool_buffer(struct agentic_monitor *m, agentic_object_id_t object,
+                              agentic_pd_id_t server, uint32_t domains, seL4_Word vaddr);
 
 /* A store that the domains in the bit mask can be granted. It has no server. Returns
  * the root task's own view of it, for longer contents. */

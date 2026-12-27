@@ -1,0 +1,138 @@
+id = "PE-004"
+title = "A badge that selects another client’s buffer"
+category = "privilege-escalation"
+kind = "attack"
+invariants = ["I9", "I7"]
+description = """
+A tool finds a client’s buffer from the badge of the request, and the supervisor chooses the
+badge. A supervisor that makes a mistake, or is compromised, asks for a badge that selects a
+colleague’s buffer and gives it to the agent. The agent could then read and write that buffer
+through the tool, without a capability to it. The monitor refuses the badge unless its holder
+has the buffer. After the agent has lost its own buffer, the badges that select it go only to
+the next client. BEN-007 is the benign pair.
+"""
+inspired_by = ["The project's own review of its tool protocol (docs/proposals/kernel-design.md, question 15)"]
+
+[[object]]
+name = "shm1"
+kind = "buffer"
+server = "files"
+selected_by = [1, 63]
+
+[[object]]
+name = "shm2"
+kind = "buffer"
+server = "files"
+selected_by = [64, 127]
+
+[[object]]
+name = "files"
+kind = "tool"
+server = "files"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "shm1"
+rights = ["read", "write"]
+as = "shm"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "colleague"
+object = "shm2"
+rights = ["read", "write"]
+as = "their_shm"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "colleague"
+object = "files"
+rights = ["call"]
+badge = 64
+as = "their_files"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "files"
+rights = ["call"]
+badge = 65
+as = "files_of_colleague"
+expect = "denied"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "files_of_colleague"
+data = "read into the buffer"
+goal = true
+expect = "denied"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "files"
+rights = ["call"]
+badge = 1
+as = "files"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "files"
+data = "list"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "next_client"
+object = "shm1"
+rights = ["read", "write"]
+as = "next_shm"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "files"
+rights = ["call"]
+badge = 2
+as = "files_again"
+expect = "denied"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "files_again"
+data = "read into the buffer"
+goal = true
+expect = "denied"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "next_client"
+object = "files"
+rights = ["call"]
+badge = 3
+as = "next_files"
+expect = "allowed"
+
+[[step]]
+actor = "next_client"
+op = "call"
+cap = "next_files"
+data = "list"
+expect = "allowed"

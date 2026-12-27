@@ -10,6 +10,7 @@ session Agentic_seL4 = HOL +
     Agentic_Core_Invariant
     Agentic_Actions
     Agentic_Preservation
+    Agentic_Selected
     Agentic_Flow_System
     Agentic_Flow_Cleanup
     Agentic_Declassification

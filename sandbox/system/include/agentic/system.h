@@ -24,8 +24,8 @@ enum {
     PD_SANITISER,
     PD_CREDENTIAL_STORE,
     PD_CODE_EXEC,
-    PD_CROWD, /* the first of several clients that use one tool at once */
-    PD_COUNT = PD_CROWD + 4
+    PD_CROWD, /* the first of several clients, each with a buffer of code-exec */
+    PD_COUNT = PD_CROWD + 3
 };
 #define CROWD (PD_COUNT - PD_CROWD)
 
@@ -51,6 +51,7 @@ enum {
     OBJECT_CODE_EXEC,
     OBJECT_EXEC_BUF_0,
     OBJECT_EXEC_BUF_1,
+    OBJECT_EXEC_BUF_2,
     OBJECT_COUNT
 };
 #define LABEL_CREDENTIALS 1u
@@ -68,6 +69,7 @@ enum {
 #define SAN_BUF0_VADDR 0x60050000ul
 #define EXEC_BUF0_VADDR 0x60060000ul
 #define EXEC_BUF1_VADDR 0x60061000ul
+#define EXEC_BUF2_VADDR 0x60062000ul
 #define SINK_VADDR 0x60070000ul
 /* Where a tool server sees its mailbox (agentic/tool.h). */
 #define MAILBOX_VADDR 0x60200000ul

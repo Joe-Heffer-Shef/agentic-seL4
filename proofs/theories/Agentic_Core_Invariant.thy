@@ -113,6 +113,25 @@ lemma has_rw_cap_iff:
       (Read \<in> c_rights c \<or> Write \<in> c_rights c))"
   unfolding has_rw_cap_def using set_live_caps by blast
 
+text \<open>The monitor holds an original for every object, so the live capabilities name them all.\<close>
+
+lemma every_object:
+  assumes "wf_state s"
+  shows "(\<forall>c \<in> set (live_caps s). case m_objects s (c_obj c) of None \<Rightarrow> True | Some ob \<Rightarrow> P (c_obj c) ob) \<longleftrightarrow>
+    (\<forall>y ob. m_objects s y = Some ob \<longrightarrow> P y ob)" (is "?L \<longleftrightarrow> ?R")
+proof
+  assume L: ?L
+  show ?R
+  proof (intro allI impI)
+    fix y ob assume ob: "m_objects s y = Some ob"
+    obtain orig oc where oc: "m_caps s orig = Some oc" "is_original y oc"
+      using wf_objD[OF assms ob] unfolding wf_obj_def by blast
+    then have "oc \<in> set (live_caps s)" "c_obj oc = y"
+      using set_live_caps[OF wf_bounded[OF assms]] by (auto simp: is_original_def)
+    then show "P y ob" using L ob by fastforce
+  qed
+qed (simp split: option.split)
+
 lemma has_badge_right_iff:
   "bounded s \<Longrightarrow> has_badge_right s oid b r \<longleftrightarrow>
     (\<exists>cid c. m_caps s cid = Some c \<and> c_obj c = oid \<and> c_badge c = Some b \<and> r \<in> c_rights c)"
@@ -225,6 +244,7 @@ definition sim :: "obj_state \<Rightarrow> obj_state \<Rightarrow> bool" where
   "sim ob ob' \<equiv>
     o_name ob' = o_name ob \<and> o_kind ob' = o_kind ob \<and> o_label ob' = o_label ob \<and>
     o_clearance ob' = o_clearance ob \<and> o_server ob' = o_server ob \<and> o_badges ob' = o_badges ob \<and>
+    o_selected_by ob' = o_selected_by ob \<and>
     o_mapped ob' \<subseteq> o_mapped ob \<and> set (o_queue ob') \<subseteq> set (o_queue ob) \<and>
     set (o_inflight ob') \<subseteq> set (o_inflight ob) \<and> o_contents ob' \<in> {o_contents ob, ''''}"
 

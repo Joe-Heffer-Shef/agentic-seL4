@@ -507,6 +507,7 @@ def _sml_check_expr(step: dict[str, Any]) -> str:
 
 
 def _sml_object_expr(obj: dict[str, Any]) -> str:
+    first, last = obj.get("selected_by", (1, 0))
     clearance = f"SOME ({sml_isa_string_list(obj['clearance'])})" if "clearance" in obj else "NONE"
     return (
         f"M.mk_obj (isa_str {sml_escape(obj['name'])}) {_KIND_MAP[obj['kind']]} "
@@ -514,7 +515,8 @@ def _sml_object_expr(obj: dict[str, Any]) -> str:
         f"{'true' if obj.get('external', False) else 'false'} "
         f"(isa_str {sml_escape(obj.get('contents', ''))}) (isa_str {sml_escape(obj.get('response', ''))}) "
         f"({sml_opt_isa_string(obj.get('server'))}) ({sml_opt_isa_string(obj.get('sink'))}) "
-        f"{sml_filter_expr(obj.get('block_patterns', []))}"
+        f"{sml_filter_expr(obj.get('block_patterns', []))} "
+        f"[{', '.join(f'nat_of_int {b}' for b in range(first, last + 1))}]"
     )
 
 

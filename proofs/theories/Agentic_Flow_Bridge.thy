@@ -183,7 +183,7 @@ lemma plain_set_obj:
 lemma cfg_set_obj:
   assumes "m_objects s x = Some ob" "o_kind ob' = o_kind ob" "o_label ob' = o_label ob"
     "o_clearance ob' = o_clearance ob" "o_server ob' = o_server ob" "o_sink ob' = o_sink ob" "o_filter ob' = o_filter ob"
-    "o_answer ob' = o_answer ob"
+    "o_selected_by ob' = o_selected_by ob" "o_answer ob' = o_answer ob"
   shows "cfg (set_obj s x ob') = cfg s"
   by (rule cfg_same) (use assms in \<open>simp add: option.rel_refl\<close>)
 
@@ -519,6 +519,43 @@ next
   qed
 qed
 
+lemma selected_see:
+  assumes core: "core_inv s" and ob: "m_objects s x = Some ob" and p: "p \<noteq> monitor_pd"
+  shows "holds_selected (cfg s) (see s h) p x b \<longleftrightarrow> has_selected s p ob b"
+proof (cases "o_server ob")
+  case None
+  then show ?thesis by (simp add: holds_selected_def has_selected_def cfg_some[OF ob])
+next
+  case (Some srv)
+  have mapped: "client (cfg s) (see s h) y p \<longleftrightarrow> p \<in> o_mapped o1"
+    if "m_objects s y = Some o1" "o_kind o1 = Buffer" "o_server o1 = Some srv" "srv \<noteq> p" for y o1
+    using client_mapped[OF core_base[OF core] that(1,2), of h p] that p by (simp add: server_set_def)
+  have live: "(\<forall>c \<in> set (live_caps s). case m_objects s (c_obj c) of None \<Rightarrow> True | Some o1 \<Rightarrow> P (c_obj c) o1)
+      \<longleftrightarrow> (\<forall>y o1. m_objects s y = Some o1 \<longrightarrow> P y o1)" for P
+    using every_object[OF core_wf[OF core], of P] .
+  show ?thesis
+  proof (cases b)
+    case (Some n)
+    have "has_selected s p ob b \<longleftrightarrow> p = srv \<or> (\<forall>y o1. m_objects s y = Some o1 \<longrightarrow>
+        o_kind o1 = Buffer \<and> o_server o1 = Some srv \<and> n \<in> o_selected_by o1 \<longrightarrow> p \<in> o_mapped o1)"
+      using \<open>o_server ob = Some srv\<close> Some
+        live[of "\<lambda>_ o1. o_kind o1 = Buffer \<and> o_server o1 = Some srv \<and> n \<in> o_selected_by o1 \<longrightarrow> p \<in> o_mapped o1"]
+      by (simp add: has_selected_def)
+    moreover have "holds_selected (cfg s) (see s h) p x b \<longleftrightarrow> p = srv \<or> (\<forall>y o1. m_objects s y = Some o1 \<longrightarrow>
+        o_kind o1 = Buffer \<and> o_server o1 = Some srv \<and> n \<in> o_selected_by o1 \<longrightarrow> client (cfg s) (see s h) y p)"
+    proof -
+      have buf: "g_kind (cfg s) y = Some Buffer \<and> g_server (cfg s) y = Some srv \<and> n \<in> g_selected (cfg s) y \<longleftrightarrow>
+          (\<exists>o1. m_objects s y = Some o1 \<and> o_kind o1 = Buffer \<and> o_server o1 = Some srv \<and> n \<in> o_selected_by o1)" for y
+        by (cases "m_objects s y") (simp_all add: cfg_def obj_field_def)
+      have "holds_selected (cfg s) (see s h) p x b \<longleftrightarrow> p = srv \<or> (\<forall>y. g_kind (cfg s) y = Some Buffer \<and>
+          g_server (cfg s) y = Some srv \<and> n \<in> g_selected (cfg s) y \<longrightarrow> client (cfg s) (see s h) y p)"
+        using \<open>o_server ob = Some srv\<close> Some by (auto simp: holds_selected_def cfg_some[OF ob])
+      then show ?thesis unfolding buf by blast
+    qed
+    ultimately show ?thesis using mapped by blast
+  qed (simp add: holds_selected_def has_selected_def split: option.split)
+qed
+
 lemma see_give:
   assumes L: "linked s h"
   shows "dom_ok s h p (DGive k via q)"
@@ -559,7 +596,7 @@ next
       have tq: "taint_of s q = p_taint qd"
         using fun_cong[OF taint_of_ensure[of q s], of q] qd by (simp add: taint_of_def)
       let ?quiet = "\<not> p_taint pd \<subseteq> p_taint qd \<or> ((Write \<in> c_rights c \<or> Call \<in> c_rights c) \<and> \<not> admits ob (p_taint qd)) \<or>
-        \<not> buffer_open_to ob q (c_rights c)"
+        \<not> buffer_open_to ob q (c_rights c) \<or> \<not> has_selected s q ob (c_badge c)"
       let ?i = "issue q (c_obj c) (c_rights c) (c_badge c) cid ?e"
       let ?t = "if Read \<in> c_rights c then do_taint q (o_label ob) ?i else ?i"
       have a: "?a = Some (RetUnit, if ?quiet then ?e else ?t)"
@@ -569,6 +606,8 @@ next
         have "o_kind ob = Buffer \<Longrightarrow> client (cfg s) (see s h') (c_obj c) q \<longleftrightarrow> q \<in> o_mapped ob - server_set ob"
           using client_mapped[OF linkedD(4)[OF L] c(7)] go by blast
         moreover have "o_server ob \<noteq> Some q \<longleftrightarrow> q \<notin> server_set ob" by (auto simp: server_set_def split: option.split)
+        moreover have "holds_selected (cfg s) (see s h') q (c_obj c) (c_badge c) \<longleftrightarrow> has_selected s q ob (c_badge c)"
+          using selected_see[OF linkedD(1)[OF L] c(7)] go by blast
         ultimately show ?thesis using c(9) tq
           by (auto simp: refused_quietly_def unsafe_def outbound_def buffer_open_to_def cfg_some[OF c(7)])
       qed
@@ -768,12 +807,13 @@ proof -
     have free: "badge_free s x b" using good badge_free_see by blast
     let ?n = "snd (new_cap p x R (Some b) orig u)"
     let ?t = "if Call \<in> R then do_taint p (o_label ob) ?n else ?n"
-    let ?no = "(Write \<in> R \<or> Call \<in> R) \<and> \<not> admits ob (p_taint pd)"
+    let ?no = "\<not> has_selected s p ob (Some b) \<or> (Write \<in> R \<or> Call \<in> R) \<and> \<not> admits ob (p_taint pd)"
     have a: "?a = Some (if ?no then (RetDenied, u) else (RetCap (m_next_id u), ?t))"
       using good ob orig(1) pd kind free unfolding u_def
       by (simp add: attempt_raw_def exec_raw_def Let_def split_def cong: if_cong split del: if_split) (simp only: if_distrib[of Some])
-    have us: "unsafe (cfg s) (see s h) p x R \<longleftrightarrow> ?no"
-      using tnt by (simp add: unsafe_def outbound_def cfg_some(3)[OF ob])
+    have us: "\<not> holds_selected (cfg s) (see s h) p x (Some b) \<or> unsafe (cfg s) (see s h) p x R \<longleftrightarrow> ?no"
+      using tnt selected_see[OF linkedD(1)[OF L] ob] good
+      by (simp add: unsafe_def outbound_def cfg_some(3)[OF ob])
     show ?thesis
     proof (cases ?no)
       case True
@@ -798,7 +838,9 @@ proof -
       have "see ?t h = mint_kcap (cfg s) p ?c (use_kbadge x b (see s h))"
         unfolding mint_kcap_def U(1)[symmetric] S[symmetric] using T(1) P(2) cfg_some(2)[OF ob] by simp
       moreover have "plain ?t" "cfg ?t = cfg s" using T(2,3) P by simp_all
-      ultimately show ?thesis using a good us False by (simp add: answered_def)
+      moreover have "holds_selected (cfg s) (see s h) p x (Some b)" "\<not> unsafe (cfg s) (see s h) p x R"
+        using us False by blast+
+      ultimately show ?thesis using a[unfolded if_not_P[OF False]] good by (simp add: answered_def)
     qed
   qed
 qed
@@ -827,9 +869,11 @@ proof -
     have free: "badge_free s x b" using good badge_free_see by blast
     have p: "p \<noteq> monitor_pd" using good by blast
     let ?t = "snd (new_cap p x {Call} (Some b) orig u)"
-    have a: "?a = Some (RetCap (m_next_id u), ?t)"
+    have a: "?a = Some (if has_selected s p ob (Some b) then (RetCap (m_next_id u), ?t) else (RetDenied, u))"
       using good ob orig(1) kind free unfolding u_def
       by (simp add: attempt_raw_def exec_raw_def Let_def split_def)
+    have sel: "holds_selected (cfg s) (see s h) p x (Some b) \<longleftrightarrow> has_selected s p ob (Some b)"
+      using selected_see[OF linkedD(1)[OF L] ob p] .
     have "o_kind ob \<noteq> Buffer" using kind by simp
     note C = badge_issue_core[OF linkedD(1)[OF L] p ob this orig(1) free u_def pd, of "{Call}"]
     have "o_clearance ob = None" using wf_objD[OF linkedD(5)[OF L] ob] kind by (simp add: wf_obj_def)
@@ -841,7 +885,7 @@ proof -
       using see_new_cap[OF core_wf[OF C(1)] core_wf[OF ct] p U(6), of oc h] orig(2,3) U(5) \<open>admits ob (p_taint pd)\<close> by simp
     moreover have "plain ?t" "cfg ?t = cfg s"
       using plain_issue[OF U(2) p, of x "{Call}" "Some b" orig] cfg_issue[of p x "{Call}" "Some b" orig u] U(3) unfolding it by simp_all
-    ultimately show ?thesis using a good U(1) by (simp add: answered_def)
+    ultimately show ?thesis using a good U(1-3) sel by (simp add: answered_def)
   qed
 qed
 

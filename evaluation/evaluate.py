@@ -205,7 +205,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         ("attack_categories", "Attack categories"),
         ("cleanup_properties", "Clean-up properties"),
         ("operations", "Monitor operations"),
-        ("invariants", "Invariants (I1-I8)"),
+        ("invariants", "Invariants (I1-I9)"),
     ):
         d = cov[key]
         missing = ", ".join(d["uncovered"]) if d["uncovered"] else "none"

@@ -146,6 +146,11 @@ bool fake_add_object(uint32_t kind, uint64_t label, uint64_t clearance, uint32_t
     return agentic_add_object(&monitor, (agentic_kind_t)kind, label, clearance, server);
 }
 
+bool fake_set_badges(uint32_t object, uint32_t first, uint32_t last)
+{
+    return agentic_set_badges(&monitor, object, first, last);
+}
+
 uint32_t fake_request(uint64_t op, const uint64_t *args, uint32_t count, uint64_t *value)
 {
     struct agentic_reply r = agentic_dispatch(&monitor, op, args, count);

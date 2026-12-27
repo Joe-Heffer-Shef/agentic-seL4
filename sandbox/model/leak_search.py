@@ -95,6 +95,11 @@ def build(rng: random.Random, secret: str, observer: frozenset, monitor_class=Mo
         m.add_object(Obj(f"quiet{i}", "tool", label=label, clearance=label, server=rng.choice(DOMAINS)))
     # Rejects every message that does not start with "ok".
     m.add_object(Obj(SANITISER, "sanitiser", sink="tool0", block_patterns=(r"\A(?!ok)",)))
+    # In half of the systems, some of the badges that request() uses select a buffer. The
+    # last badge selects two.
+    if rng.random() < 0.5:
+        for i in range(len(LEVELS)):
+            m.objects[f"buffer{i}"].selected_by = (1 + 8 * i, 9 + 8 * i)
     return System(m)
 
 

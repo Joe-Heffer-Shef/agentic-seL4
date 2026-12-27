@@ -339,6 +339,52 @@ class TaintAndDeclassify(unittest.TestCase):
             m.call("helper", web, "hello")
             self.assertEqual(m.objects["web"].received, ["hello"])
 
+    def test_a_badge_that_selects_a_buffer_needs_the_buffer(self):
+        for op in ("mint", "declassify"):
+            with self.subTest(op):
+                m = system()
+                m.add_object(Obj("clean", "sanitiser", server="fs", sink="web"))
+                m.objects["shm"].selected_by = (1, 9)
+
+                def ask(holder, badge):
+                    if op == "mint":
+                        return m.mint(holder, "fs", {"call"}, badge)
+                    return m.declassify(holder, "clean", badge)
+
+                m.grant("agent", "shm", {"read"})
+                with self.assertRaisesRegex(Denied, "does not have"):
+                    ask("helper", 1)
+                with self.assertRaisesRegex(Denied, "already"):  # whatever the first answer was
+                    ask("agent", 1)
+                ask("helper", 10)
+                ask("fs", 2)  # the server has all its buffers
+                cap = ask("agent", 9)
+                m.assert_invariants()
+                m.grant("helper", "shm", {"read"})
+                self.assertEqual(m.caps[cap].rights, frozenset())
+                with self.assertRaises(Denied):
+                    ask("agent", 3)
+                m.assert_invariants()
+
+    def test_a_badge_that_selects_a_buffer_cannot_be_transferred(self):
+        # seL4 lets no domain do this. In the model the recipient gets nothing, and the
+        # sender is not told.
+        for selected_by, arrives in (((1, 9), False), ((2, 9), True)):
+            m = system()
+            m.objects["shm"].selected_by = selected_by
+            m.add_object(Obj("pipe", "tool", server="helper"))
+            m.grant("agent", "shm", {"read"})
+            cap = m.mint("agent", "fs", {"call"}, badge=1)
+            via = m.mint("agent", "pipe", {"grant"}, badge=1)
+            m.transfer("agent", cap, via, "helper")
+            self.assertEqual(len(m.pds["helper"].inbox), arrives)
+            m.assert_invariants()
+
+    def test_only_a_buffer_has_badges_that_select_it(self):
+        for kind, selected_by in (("store", (1, 2)), ("buffer", (0, 2)), ("buffer", (3, 2))):
+            with self.assertRaises(ValueError):
+                Monitor().add_object(Obj("x", kind, selected_by=selected_by))
+
     def test_sanitiser_is_the_only_way_out(self):
         m = system()
         m.grant("agent", "secrets", {"read"})

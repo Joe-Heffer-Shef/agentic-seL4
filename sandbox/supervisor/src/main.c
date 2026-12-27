@@ -29,7 +29,9 @@
 #define CALL AGENTIC_RIGHT_CALL
 #define GRANT AGENTIC_RIGHT_GRANT
 
-static seL4_Word next_badge = 1;
+/* These select no buffer of any tool here (agentic/tool.h). A badge that selects a buffer
+ * is named where it is used. */
+static seL4_Word next_badge = AGENTIC_TOOL_BUF_BADGE(3u, 1u);
 
 static seL4_Word mint_badge_quietly(seL4_Word pd, seL4_Word object, seL4_Word rights,
                                     seL4_Word badge, seL4_Word *slot)
@@ -279,13 +281,19 @@ static void idle_tool(void)
  * tool, so this returns a new capability for next client in place of `other`. */
 static seL4_Word file_store_buffers(seL4_Word other)
 {
-    seL4_Word fs_agent = mint("mint file-store for buf0", PD_AGENT, OBJECT_FILES, CALL);
-    seL4_Word fs_next =
-        mint_badged("mint file-store for buf1", PD_NEXT_CLIENT, OBJECT_FILES, CALL, 64);
+    mint_badged("mint file-store for buf0 before its grant", PD_AGENT, OBJECT_FILES, CALL,
+                AGENTIC_TOOL_BUF_BADGE(0u, 1u));
     seL4_Word fs_buf0 = request("grant file-store buf0", AGENTIC_OP_GRANT, 3, PD_AGENT,
                                 OBJECT_FS_BUF_0, READ | WRITE);
     seL4_Word fs_buf1 = request("grant file-store buf1", AGENTIC_OP_GRANT, 3, PD_NEXT_CLIENT,
                                 OBJECT_FS_BUF_1, READ | WRITE);
+    /* This badge would let next client use the agent's buffer through the tool. */
+    mint_badged("mint file-store for the agent's buf0 to next client", PD_NEXT_CLIENT, OBJECT_FILES,
+                CALL, AGENTIC_TOOL_BUF_BADGE(0u, 2u));
+    seL4_Word fs_agent = mint_badged("mint file-store for buf0", PD_AGENT, OBJECT_FILES, CALL,
+                                     AGENTIC_TOOL_BUF_BADGE(0u, 3u));
+    seL4_Word fs_next = mint_badged("mint file-store for buf1", PD_NEXT_CLIENT, OBJECT_FILES, CALL,
+                                    AGENTIC_TOOL_BUF_BADGE(1u, 1u));
 
     tell_quiet(PD_AGENT, CMD_WRITE, FS_BUF0_VADDR, 0x6b6f2d6168706c61ul); /* "alpha-ok" */
     call("agent: file-store buf write", PD_AGENT, fs_agent, AGENTIC_FILE_BUF_WRITE_REQ(2, 8));
@@ -358,19 +366,37 @@ static void finish_crowd(const char *name, seL4_Word first)
 
 /* Several clients use one tool at once. Each has CROWD_GRANTS capabilities to code-exec,
  * all derived from the monitor's one original, and a call in flight through the first.
- * Withdrawing one must stop that call and nothing else. The program that they run is the
- * one that the agent left in the buffer (their badges, below 64, select it). */
+ * Withdrawing one must stop that call and nothing else. Each runs a program from its own
+ * buffer, which is its first capability. */
 #define CROWD_GRANTS 7
-#define CROWD_FIRST_BADGE 36
-static void crowd_check(seL4_Word observer)
-{
-    const seL4_Word waiting = AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_WAITING, 0);
-    seL4_Word badge = CROWD_FIRST_BADGE;
-    seL4_Word minted = 0, revoked = 0, slot;
+#define CROWD_FIRST_BADGE 2 /* the agent has used the first for buffer 0 */
+#define CROWD_TOOL 2        /* the slot of the first capability to code-exec */
+#define CROWD_IDLE (CROWD_TOOL + CROWD_GRANTS)
 
+/* "a=6;b=7;a*b" */
+static void write_program(seL4_Word pd, seL4_Word buffer)
+{
+    tell_quiet(pd, CMD_WRITE, buffer, 0x3b373d623b363d61ul);
+    tell_quiet(pd, CMD_WRITE, buffer + 8, 0x0000000000622a61ul);
+}
+
+static void crowd_capabilities(void)
+{
+    static const seL4_Word objects[CROWD] = {OBJECT_EXEC_BUF_0, OBJECT_EXEC_BUF_1,
+                                             OBJECT_EXEC_BUF_2};
+    static const seL4_Word buffers[CROWD] = {EXEC_BUF0_VADDR, EXEC_BUF1_VADDR, EXEC_BUF2_VADDR};
+    seL4_Word minted = 0, slot;
+
+    for (seL4_Word i = 0; i < CROWD; i++) {
+        request("grant a crowd buffer", AGENTIC_OP_GRANT, 3, PD_CROWD + i, objects[i],
+                READ | WRITE);
+        write_program(PD_CROWD + i, buffers[i]);
+    }
     for (seL4_Word i = 0; i < CROWD * CROWD_GRANTS; i++) {
+        seL4_Word client = i % CROWD;
+        seL4_Word badge = AGENTIC_TOOL_BUF_BADGE(client, CROWD_FIRST_BADGE + i / CROWD);
         minted +=
-            mint_badge_quietly(PD_CROWD + i % CROWD, OBJECT_CODE_EXEC, WRITE | CALL, badge++, &slot)
+            mint_badge_quietly(PD_CROWD + client, OBJECT_CODE_EXEC, WRITE | CALL, badge, &slot)
             == AGENTIC_OK;
     }
     /* The next capability of each, to the idle tool. */
@@ -378,34 +404,43 @@ static void crowd_check(seL4_Word observer)
         minted += mint_quietly(PD_CROWD + i, OBJECT_IDLE_TOOL, CALL, &slot) == AGENTIC_OK;
     }
     printf("supervisor: crowd mints: %lu, last slot %lu\n", minted, slot);
+}
+
+static void crowd_check(seL4_Word observer)
+{
+    const seL4_Word waiting = AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_WAITING, 0);
+    seL4_Word revoked = 0;
+
+    crowd_capabilities();
 
     /* Requests queued by all of them. One is revoked, and the rest are delivered. */
     for (seL4_Word i = 0; i < CROWD; i++) {
-        start_call(PD_CROWD + i, CROWD_GRANTS + 1, 0);
+        start_call(PD_CROWD + i, CROWD_IDLE, 0);
     }
     tell("next client: runs once the crowd has queued", PD_NEXT_CLIENT, CMD_NOTHING, 0, 0);
     start(PD_FS, CMD_SERVE_MONITOR, 0, 0, 0);
-    request("revoke one of the queued", AGENTIC_OP_REVOKE, 2, PD_CROWD, CROWD_GRANTS + 1, 0);
+    request("revoke one of the queued", AGENTIC_OP_REVOKE, 2, PD_CROWD, CROWD_IDLE, 0);
     finish("fs: requests of the others delivered", PD_FS, CMD_SERVE_MONITOR);
     finish_crowd("its queued call", 0);
     for (seL4_Word i = 1; i < CROWD; i++) {
         start(PD_FS, CMD_SERVE_MONITOR, 0, 0, 0);
-        request("revoke the idle tool", AGENTIC_OP_REVOKE, 2, PD_CROWD + i, CROWD_GRANTS + 1, 0);
+        request("revoke the idle tool", AGENTIC_OP_REVOKE, 2, PD_CROWD + i, CROWD_IDLE, 0);
         finish("fs: requests delivered", PD_FS, CMD_SERVE_MONITOR);
     }
 
     /* Calls in flight from all of them. */
     for (seL4_Word i = 0; i < CROWD; i++) {
-        start_call(PD_CROWD + i, 1, AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_RUN_WAIT, 11));
+        start_call(PD_CROWD + i, CROWD_TOOL, AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_RUN_WAIT, 11));
     }
     call("next client: crowd calls waiting", PD_NEXT_CLIENT, observer, waiting);
-    request("revoke one of them", AGENTIC_OP_REVOKE, 2, PD_CROWD, 1, 0);
+    request("revoke one of them", AGENTIC_OP_REVOKE, 2, PD_CROWD, CROWD_TOOL, 0);
     finish("crowd 0: its call in flight", PD_CROWD, CMD_CALL);
     call("next client: crowd calls after revoke", PD_NEXT_CLIENT, observer, waiting);
     count_caps("crowd 0: capabilities held", PD_CROWD);
 
     /* Another capability of the same client. Its call stays in flight. */
-    request("revoke another capability of crowd 1", AGENTIC_OP_REVOKE, 2, PD_CROWD + 1, 2, 0);
+    request("revoke another capability of crowd 1", AGENTIC_OP_REVOKE, 2, PD_CROWD + 1,
+            CROWD_TOOL + 1, 0);
     call("next client: crowd calls after another", PD_NEXT_CLIENT, observer, waiting);
 
     /* One request that takes all six capabilities away that crowd 1 still has. */
@@ -414,13 +449,13 @@ static void crowd_check(seL4_Word observer)
     call("next client: crowd calls after taint", PD_NEXT_CLIENT, observer, waiting);
     count_caps("crowd 1: capabilities held", PD_CROWD + 1);
 
-    /* The two that were left alone are answered. */
+    /* The one that was left alone is answered. */
     start_call(PD_NEXT_CLIENT, observer, AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_STEP, 0));
     finish_crowd("its call is answered", 2);
     finish("next client: crowd calls answered", PD_NEXT_CLIENT, CMD_CALL);
 
     for (seL4_Word i = 0; i < CROWD; i++) {
-        revoked += revoke_all(PD_CROWD + i, CROWD_GRANTS);
+        revoked += revoke_all(PD_CROWD + i, CROWD_IDLE - 1);
     }
     printf("supervisor: crowd revocations: %lu\n", revoked);
     for (seL4_Word i = 0; i < CROWD; i++) {
@@ -431,14 +466,14 @@ static void crowd_check(seL4_Word observer)
 /* code-exec protection domain: arithmetic, fuel limit, held call abort and wipe. */
 static void code_exec_check(void)
 {
-    seL4_Word exec_agent = mint("mint code-exec for agent", PD_AGENT, OBJECT_CODE_EXEC, CALL);
-    seL4_Word exec_next =
-        mint_badged("mint code-exec for next client", PD_NEXT_CLIENT, OBJECT_CODE_EXEC, CALL, 64);
     seL4_Word exec_buf0 = request("grant code-exec buf0", AGENTIC_OP_GRANT, 3, PD_AGENT,
                                   OBJECT_EXEC_BUF_0, READ | WRITE);
+    seL4_Word exec_agent = mint_badged("mint code-exec for agent", PD_AGENT, OBJECT_CODE_EXEC, CALL,
+                                       AGENTIC_TOOL_BUF_BADGE(0u, 1u));
+    seL4_Word exec_next =
+        mint("mint code-exec for next client", PD_NEXT_CLIENT, OBJECT_CODE_EXEC, CALL);
 
-    tell_quiet(PD_AGENT, CMD_WRITE, EXEC_BUF0_VADDR, 0x3b373d623b363d61ul); /* "a=6;b=7;" */
-    tell_quiet(PD_AGENT, CMD_WRITE, EXEC_BUF0_VADDR + 8, 0x0000000000622a61ul); /* "a*b" */
+    write_program(PD_AGENT, EXEC_BUF0_VADDR);
     call("agent: code-exec runs", PD_AGENT, exec_agent, AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_RUN, 11));
 
     tell_quiet(PD_AGENT, CMD_WRITE, EXEC_BUF0_VADDR, 0x293128656c696877ul); /* "while(1)" */
@@ -446,8 +481,7 @@ static void code_exec_check(void)
     call("agent: code-exec fuel limit", PD_AGENT, exec_agent,
          AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_RUN, 15));
 
-    tell_quiet(PD_AGENT, CMD_WRITE, EXEC_BUF0_VADDR, 0x3b373d623b363d61ul); /* "a=6;b=7;" */
-    tell_quiet(PD_AGENT, CMD_WRITE, EXEC_BUF0_VADDR + 8, 0x0000000000622a61ul); /* "a*b" */
+    write_program(PD_AGENT, EXEC_BUF0_VADDR);
     start_call(PD_AGENT, exec_agent, AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_RUN_WAIT, 11));
     call("next client: code-exec waiting", PD_NEXT_CLIENT, exec_next,
          AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_WAITING, 0));
@@ -456,13 +490,13 @@ static void code_exec_check(void)
     call("next client: code-exec waiting after revoke", PD_NEXT_CLIENT, exec_next,
          AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_WAITING, 0));
     tell("agent: runs after code-exec abort", PD_AGENT, CMD_NOTHING, 0, 0);
-    crowd_check(exec_next);
 
     request("revoke code-exec buf0", AGENTIC_OP_REVOKE, 2, PD_AGENT, exec_buf0, 0);
     exec_buf0 =
         request("regrant code-exec buf0", AGENTIC_OP_GRANT, 3, PD_AGENT, OBJECT_EXEC_BUF_0, READ);
     tell("agent: code-exec buf0 wiped", PD_AGENT, CMD_READ, EXEC_BUF0_VADDR, 0);
     request("revoke code-exec buf0 again", AGENTIC_OP_REVOKE, 2, PD_AGENT, exec_buf0, 0);
+    crowd_check(exec_next);
     request("revoke code-exec for next client", AGENTIC_OP_REVOKE, 2, PD_NEXT_CLIENT, exec_next, 0);
 }
 
@@ -471,13 +505,10 @@ static void credential_store_check(void)
 {
     seL4_Word cred_exec =
         mint("mint code-exec for cred client", PD_CRED_CLIENT, OBJECT_CODE_EXEC, CALL);
-    seL4_Word cred_cap = mint("mint credential-store for cred client", PD_CRED_CLIENT,
-                              OBJECT_CREDENTIAL_STORE, CALL);
-    seL4_Word cred_other = mint_badged("mint credential-store for narrow client", PD_NARROW_CLIENT,
-                                       OBJECT_CREDENTIAL_STORE, CALL, 64);
-
     seL4_Word cred_buf0 =
         request("grant cred buf0", AGENTIC_OP_GRANT, 3, PD_CRED_CLIENT, OBJECT_CRED_BUF_0, READ);
+    seL4_Word cred_cap = mint_badged("mint credential-store for cred client", PD_CRED_CLIENT,
+                                     OBJECT_CREDENTIAL_STORE, CALL, AGENTIC_TOOL_BUF_BADGE(0u, 1u));
     call("cred client: code-exec cut off", PD_CRED_CLIENT, cred_exec,
          AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_WAITING, 0));
     call_meta("cred client: credential get", PD_CRED_CLIENT, cred_cap,
@@ -488,6 +519,9 @@ static void credential_store_check(void)
      * narrow client is tainted before it reads the count. */
     seL4_Word cred_buf1 =
         request("grant cred buf1", AGENTIC_OP_GRANT, 3, PD_NARROW_CLIENT, OBJECT_CRED_BUF_1, READ);
+    seL4_Word cred_other =
+        mint_badged("mint credential-store for narrow client", PD_NARROW_CLIENT,
+                    OBJECT_CREDENTIAL_STORE, CALL, AGENTIC_TOOL_BUF_BADGE(1u, 1u));
     start_call(PD_CRED_CLIENT, cred_cap, AGENTIC_CRED_REQUEST(AGENTIC_CRED_HOLD, 1));
     /* The two clients have the same priority. The next client's is lower, so its report
      * shows that the call has been made. */
@@ -638,13 +672,13 @@ static void sanitiser_check(void)
     const seL4_Word safe_msg = AGENTIC_SANITISER_REQUEST(AGENTIC_SANITISER_SEND, 1);
     const seL4_Word secret_msg = AGENTIC_SANITISER_REQUEST(AGENTIC_SANITISER_SEND, SECRET);
 
+    seL4_Word san_buf = request("grant sanitiser buf0", AGENTIC_OP_GRANT, 3, PD_AGENT,
+                                OBJECT_SAN_BUF_0, READ | WRITE);
     seL4_Word san = request("declassify to sanitiser", AGENTIC_OP_DECLASSIFY, 3, PD_AGENT,
-                            OBJECT_SANITISER, next_badge++);
+                            OBJECT_SANITISER, AGENTIC_TOOL_BUF_BADGE(0u, 1u));
     call("agent: sanitiser allows safe", PD_AGENT, san, safe_msg);
     call("agent: sanitiser refuses secret", PD_AGENT, san, secret_msg);
 
-    seL4_Word san_buf = request("grant sanitiser buf0", AGENTIC_OP_GRANT, 3, PD_AGENT,
-                                OBJECT_SAN_BUF_0, READ | WRITE);
     tell_quiet(PD_AGENT, CMD_WRITE, SAN_BUF0_VADDR, 0x75642079656b2031ul); /* "1 key du" */
     tell_quiet(PD_AGENT, CMD_WRITE, SAN_BUF0_VADDR + 8, 0x0000000000000065ul); /* "e" */
     call("agent: sanitiser allows text", PD_AGENT, san,
