@@ -35,6 +35,8 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Failure_Helpers.thy`, `Agentic_C_Failure_Slot.thy` | The helpers of `core.c` up to `clean_up`, and `cut_off`, keep it true |
 | `Agentic_C_Failure_Taint.thy`, `Agentic_C_Failure_Issue.thy` | `raise_taint`, then `agentic_taint`, `agentic_narrow`, `agentic_revoke`, `agentic_mint` and `agentic_declassify` keep it true |
 | `Agentic_C_Failure_Evict.thy`, `Agentic_C_Failure.thy` | `evict`, `agentic_grant`, and then any sequence of requests from start-up |
+| `Agentic_C_Dispatch.thy` | `agentic_dispatch` runs the operation that a message names, and [refuses a malformed one](#any-message) |
+| `Agentic_C_Requests.thy` | The six operations in one theorem: [what the monitor does with any message](#any-message) is what the model does with the action that it names |
 
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
 
@@ -156,6 +158,24 @@ The C code is stricter than the model in three cases, where the C code issues no
 | The domain has used all 64 slots | `AGENTIC_NO_SPACE`, but the buffer has already changed hands | `agentic_grant'_no_space` |
 
 In the last case the C state matches the model state after the change of client and before the capability is issued. In the first two, the model can also end in a denial, if the object does not admit the domain’s taint.
+
+## Any message
+
+Every request reaches the monitor through `agentic_dispatch`, as an operation number and a list of 64-bit words. `decode` says which request a message stands for. It is written from the list of operations in [`monitor.h`](../../sandbox/monitor/include/agentic/monitor.h), and not from the C code. The proof cannot show that `decode` and `names` say what we mean, so a person has to check them.
+
+| Message | What is proved | Theorem |
+| --- | --- | --- |
+| Any | The function behaves exactly as the request that `decode` gives, or as a refusal | `dispatch_runs` |
+| Malformed: an unknown operation, the wrong number of words, or a number above 32 bits where the operation takes a 32-bit one | The answer is `AGENTIC_BAD_REQUEST`, and nothing changes | `message_malformed` |
+| Names no action of the model: a domain, object or slot that does not exist, a bit that stands for no right, or a badge above 255 | It is refused, and nothing changes | `message_unnamed` |
+| Names an action | The monitor reaches a state that matches the model’s, and its answer says the same. This includes the actions that the model refuses | `message_matches` |
+| Any, when platform calls may fail | The monitor keeps the invariant behind [the result about failures](#when-a-platform-call-fails) | `message_safe`, `message_within_taint` |
+
+`message_matches` assumes that every platform call succeeds. If the request issues a capability, it also assumes that the domain has a free slot. The theorems about full slots are listed under [minting](#minting-and-declassifying) and [granting](#granting-memory).
+
+All of them assume that the pointer leads to as many words as the operation takes (`readable`), but only if the message has the right length. The code reads nothing from a message of another length. [`serve.c`](../../sandbox/monitor/src/serve.c), which receives the message and calls the function, is not covered by the proofs.
+
+`message_witness` has two messages that meet the assumptions of `message_matches`. One revokes a capability, which changes the model’s state. The other grants one.
 
 ## Setting up the monitor
 
