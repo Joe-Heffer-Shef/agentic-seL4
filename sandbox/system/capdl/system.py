@@ -188,7 +188,7 @@ class System:
         self.setup = b""
         self.checks: list[str] = []
         self.headers: list[str] = []  # that the checks need, beside those that every image has
-        # Where the monitor sees the rows for its objects and windows, if they are in the block.
+        # Where the monitor sees the rows about its objects and windows, if they are in the block.
         self.rows: tuple[int, int] | None = None
         # A flag in the block, and its C expression, with which no object has a label.
         self.no_labels = "0"

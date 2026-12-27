@@ -687,6 +687,37 @@ bool agentic_set_badges(struct agentic_monitor *m, agentic_object_id_t object, u
     return true;
 }
 
+static bool add_described(struct agentic_monitor *m, const struct agentic_object_setup *o,
+                          agentic_object_id_t id, bool labels)
+{
+    agentic_label_t label = labels ? o->label : 0;
+    bool ok = agentic_add_object(m, o->kind, label, o->clearance, o->server);
+
+    if (o->badge_first != 0 && !agentic_set_badges(m, id, o->badge_first, o->badge_last)) {
+        ok = false;
+    }
+    return ok;
+}
+
+bool agentic_set_up(struct agentic_monitor *m, uint32_t pd_count,
+                    const struct agentic_object_setup *objects, uint32_t object_count, bool labels)
+{
+    bool ok = true;
+
+    agentic_init(m);
+    for (agentic_pd_id_t pd = 0; pd < pd_count; pd++) {
+        if (!agentic_add_pd(m)) {
+            ok = false;
+        }
+    }
+    for (agentic_object_id_t id = 0; id < object_count; id++) {
+        if (!add_described(m, objects + id, id, labels)) {
+            ok = false;
+        }
+    }
+    return ok;
+}
+
 /* How many arguments an operation takes, or 0 if there is no such operation. */
 static uint32_t argument_count(uint64_t op)
 {

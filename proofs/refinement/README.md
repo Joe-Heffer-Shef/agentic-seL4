@@ -35,6 +35,7 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Failure_Helpers.thy`, `Agentic_C_Failure_Slot.thy` | The helpers of `core.c` up to `clean_up`, and `cut_off`, keep it true |
 | `Agentic_C_Failure_Taint.thy`, `Agentic_C_Failure_Issue.thy` | `raise_taint`, then `agentic_taint`, `agentic_narrow`, `agentic_revoke`, `agentic_mint` and `agentic_declassify` keep it true |
 | `Agentic_C_Failure_Evict.thy`, `Agentic_C_Failure.thy` | `evict`, `agentic_grant`, and then any sequence of requests from start-up |
+| `Agentic_C_Start.thy` | `agentic_set_up`, which does the whole set-up [from a table](#setting-up-from-a-table) |
 
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
 
@@ -182,6 +183,24 @@ What the buffers contain does not matter. The set-up does not wipe them, and the
 * `setup_witness` runs the whole set-up from zeroed memory, while no domain can run. The boot task then fills the buffer, starts the domains and maps the buffer for its server. There is a client, a server, a buffer and a sanitiser. The badges 1 to 8 select the buffer. `agentic_declassify` issues the sanitiser to the client with badge 9, and denies badge 5 because the client does not have the buffer.
 
 In the model, only a server’s domain exists before the first request, and `add_object` creates it. The C monitor also counts domains that serve nothing. `set_up_reachable` proves that the model can still reach the state, because a taint with no labels creates a domain and changes nothing else.
+
+### Setting up from a table
+
+An image that starts [from a capDL specification](../../docs/spec/sandbox.md#starting-from-a-capdl-specification) calls one function, `agentic_set_up`, with a table of its objects. [`start.c`](../../sandbox/system/src/start.c) stops the system if it returns false.
+
+* `agentic_set_up'_does` proves that the function makes exactly the calls that the table describes, and returns true only if none is refused.
+* `set_up_establishes_state_rel` proves what follows if it returns true. The monitor has the domains and objects of the table, with their kinds, labels and servers, and no others. It satisfies `state_rel` as soon as the platform is ready. This is stated about the table (`ready_table`), so it can be compared with the description that the table comes from.
+* `set_up_within_taint` adds the [property that holds whatever the platform calls return](#when-a-platform-call-fails), for any sequence of requests from then on.
+* `set_up_witness` gives a table with a buffer and a sanitiser that meets the assumptions and is accepted.
+
+The rest of `start.c` is not proved. It makes kernel calls, which these proofs do not model. These are the reasons to believe that it meets the assumptions:
+
+| Assumption | Evidence |
+| --- | --- |
+| The monitor’s memory is zero, and the table is valid memory (`zeroed`, `rows_ok`) | The monitor is a static variable. The table is a constant of the program or a page that only the harness writes, before the system starts |
+| Every kind is one of those in `core.h` (`rows_ok`) | A host test checks the description of each image. The scenario harness writes the kinds from the same description |
+| Every domain can run, and no message is waiting | `check_nothing_ran`, as in the custom loader. The monitor has the highest priority and is started last |
+| No buffer is mapped for a client | A host test checks for each image that the specification maps a buffer only for its server, and that `map_for_servers` does the same. For the sandbox and agent images, `make sandbox-capabilities` asks the kernel |
 
 ## When a platform call fails
 

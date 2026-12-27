@@ -39,6 +39,16 @@ typedef enum agentic_kind {
     AGENTIC_KIND_SANITISER,
 } agentic_kind_t;
 
+/* An object as a table describes it: what agentic_set_up is told about it. */
+struct agentic_object_setup {
+    agentic_kind_t kind;
+    agentic_label_t label;
+    agentic_label_t clearance;
+    agentic_pd_id_t server;
+    uint32_t badge_first; /* 0 if no badge selects it */
+    uint32_t badge_last;
+};
+
 struct agentic_object {
     agentic_kind_t kind;
     agentic_label_t label;
@@ -89,6 +99,11 @@ bool agentic_add_object(struct agentic_monitor *m, agentic_kind_t kind, agentic_
  * select this buffer, so that no other domain is given one of them. */
 bool agentic_set_badges(struct agentic_monitor *m, agentic_object_id_t object, uint32_t first,
                         uint32_t last);
+
+/* All of the above in one call. `labels` is false for a system without labels, which is
+ * for measurements only. Returns false if any part was refused. */
+bool agentic_set_up(struct agentic_monitor *m, uint32_t pd_count,
+                    const struct agentic_object_setup *objects, uint32_t object_count, bool labels);
 
 struct agentic_reply agentic_grant(struct agentic_monitor *m, agentic_pd_id_t holder,
                                    agentic_object_id_t object, uint32_t rights);
