@@ -1,6 +1,6 @@
 /*
  * The system description: which domains and objects exist, and what the loader
- * puts in each domain's CSpace. boot.c, the supervisor and the agent share it.
+ * puts in each domain's CSpace. capdl/sandbox.py, the supervisor and the agent share it.
  */
 
 #ifndef AGENTIC_SYSTEM_H
@@ -31,6 +31,12 @@ enum {
 
 /* Endpoint capabilities that can be live at once, for the whole system. */
 #define ENDPOINT_GRANTS 40
+
+/* The tool servers have AGENTIC_PRIORITY_TOOL (agentic/serve.h). */
+#define PRIORITY_SUPERVISOR (AGENTIC_PRIORITY_TOOL + 1)
+#define PRIORITY_AGENT (AGENTIC_PRIORITY_TOOL - 1)
+/* Below every domain that can block, for one that never does. */
+#define PRIORITY_POLL (AGENTIC_PRIORITY_TOOL - 3)
 
 /* Objects. Each carries a fixed label. It is empty for every tool here, since none
  * returns labelled data in a reply: credential-store delivers secrets solely

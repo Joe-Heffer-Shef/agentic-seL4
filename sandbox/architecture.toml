@@ -272,70 +272,18 @@ tcb = true
 # Test equipment: prints who holds what. Only an image that never starts has it.
 [component.snapshot]
 files = ["sandbox/system/include/agentic/snapshot.h", "sandbox/system/src/snapshot.c"]
-uses = ["system-description"]
 system = ["stdbool.h", "stdio.h", "sel4/sel4.h", "sel4utils/sel4_zf_logif.h", "utils/util.h"]
 kernel = [
     "seL4_CNode_CancelBadgedSends",
-    "seL4_CNode_CapData_new",
     "seL4_DebugCapIdentify",
     "seL4_DebugNameThread",
     "seL4_DebugSnapshot",
-    "seL4_TCB_SetSpace",
     "seL4_TCB_Suspend",
 ]
 tcb = true
 
-# Creates the domains at boot, with the whole of the root task's authority.
-[component.system-loader]
-files = [
-    "sandbox/system/include/agentic/loader.h",
-    "sandbox/system/src/boot.c",
-    "sandbox/system/src/boot_agent.c",
-    "sandbox/system/src/loader.c",
-]
-uses = [
-    "monitor-core",
-    "monitor-platform",
-    "tool-protocol",
-    "system-description",
-    "serial-port",
-    "clock-device",
-    "random-device",
-    "console",
-    "snapshot",
-]
-system = [
-    "stdio.h",
-    "allocman/*",
-    "sel4/sel4.h",
-    "sel4platsupport/bootinfo.h",
-    "sel4utils/*",
-    "simple-default/*",
-    "simple/*",
-    "utils/*",
-    "vka/*",
-    "vspace/*",
-]
-kernel = [
-    "seL4_CNode_CapData_new",
-    "seL4_CNode_Copy",
-    "seL4_CNode_Delete",
-    "seL4_CNode_Mint",
-    "seL4_CNode_Move",
-    "seL4_CapRights_new",
-    "seL4_IRQControl_GetIOAPIC",
-    "seL4_IRQControl_GetTrigger",
-    "seL4_IRQHandler_SetNotification",
-    "seL4_TCB_BindNotification",
-    "seL4_TCB_ReadRegisters",
-    "seL4_TCB_SetSpace",
-    "seL4_Untyped_Retype",
-    "seL4_X86_IOPortControl_Issue",
-]
-tcb = true
-
-# The monitor's start when seL4's capDL loader has created the system, in place of
-# system-loader. It can look at its own capabilities, and creates nothing.
+# The monitor's start, when seL4's capDL loader has created the system. It can look at its
+# own capabilities, and creates nothing.
 [component.system-start]
 files = ["sandbox/system/include/agentic/start.h", "sandbox/system/src/start.c"]
 uses = ["monitor-core", "monitor-platform", "system-description", "console", "snapshot"]

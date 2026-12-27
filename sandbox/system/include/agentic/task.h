@@ -1,6 +1,6 @@
 /*
  * The system description of the agent image, in which a language model chooses what the
- * agent does. boot_agent.c, supervisor/src/task.c and agent/src/task.c share it. The
+ * agent does. capdl/agent.py, supervisor/src/task.c and agent/src/task.c share it. The
  * CSpace layout and the badges on the reports endpoint are those of system.h.
  */
 

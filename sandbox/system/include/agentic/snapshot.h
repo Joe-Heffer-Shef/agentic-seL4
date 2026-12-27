@@ -11,10 +11,6 @@
 
 #ifdef AGENTIC_SNAPSHOT
 
-/* Call this for each domain, in the order in which their threads were created. The domain
- * cannot run afterwards. */
-void agentic_snapshot_domain(const char *name, seL4_CPtr tcb, seL4_CPtr cnode, seL4_CPtr vspace);
-
 /* Print every domain, without the caller. */
 void agentic_snapshot_domains(void);
 
@@ -26,15 +22,6 @@ void agentic_snapshot_self(seL4_Word slots);
 void agentic_snapshot_leftovers(seL4_Word slots);
 
 #else
-
-static inline void agentic_snapshot_domain(const char *name, seL4_CPtr tcb, seL4_CPtr cnode,
-                                           seL4_CPtr vspace)
-{
-    (void)name;
-    (void)tcb;
-    (void)cnode;
-    (void)vspace;
-}
 
 static inline void agentic_snapshot_domains(void)
 {
