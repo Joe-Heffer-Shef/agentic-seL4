@@ -17,6 +17,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Flow_Cleanup.thy` proves that an observer learns nothing from the clean-up, including the cut-off of a domain that lost a buffer. The confidentiality theorems share it.
 * `Agentic_Declassification.thy` proves that a domain above an observer can show it only what a sanitiser accepted (`THM-08`). See [Declassification](#declassification-o8).
 * `Agentic_Confidentiality.thy` proves confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and that revocation is not a covert channel (`THM-10`, `THM-13`, `THM-14`). See [End-to-end confidentiality](#end-to-end-confidentiality-thm-09) and [Revocation as a covert channel](#revocation-as-a-covert-channel-thm-10-thm-13-thm-14).
+* `Agentic_Integrity_Policy.thy` is about seL4’s own integrity theorem, and stands apart from the others. It proves that a policy the theorem accepts exists if what the parties hold keeps three rules. See [sandbox.md](sandbox.md#conditions-of-sel4s-integrity-theorem).
 * [`skeleton/`](../../proofs/theories/skeleton/) states what is left, which is the refinement theorem (`THM-11`). See [Proof skeleton](#proof-skeleton).
 * `Agentic_Export.thy` exports `Agentic_Semantics.thy` as Standard ML, so that it can be run. See [Scenario cross-check](#scenario-cross-check).
 
@@ -41,6 +42,7 @@ flowchart LR
     Pres --> Audit
     Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6, I9)"]
     HOL --> Unw["Agentic_Unwinding.thy"]
+    HOL --> Pol["Agentic_Integrity_Policy.thy<br/>(conditions of seL4's<br/>integrity theorem)"]
     Unw --> Dyn
     Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
     Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]

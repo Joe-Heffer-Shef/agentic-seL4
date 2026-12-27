@@ -22,6 +22,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/Agentic_Flow_Cleanup.thy` | Clean-up, and the cut-off after a lost buffer, show an observer nothing new | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Declassification.thy` | A domain above an observer can show it only what a sanitiser accepted (`THM-08`), with its witness | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Confidentiality.thy` | Confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and revocation not being a covert channel (`THM-10`, `THM-13`, `THM-14`), with witnesses | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Integrity_Policy.thy` | Three rules about who holds what are enough for a policy that seL4’s integrity theorem accepts. Not a registered theorem | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Checks.thy` | Restates each proved theorem, shows that each hypothesis is needed, and checks that none depends on an oracle | Checked by `Isabelle2025-2` |
 | `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py` and `make check-proofs` |
 | `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`) | Working |

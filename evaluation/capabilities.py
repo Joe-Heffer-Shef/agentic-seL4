@@ -9,7 +9,8 @@ turns each list into a text that can be reviewed and compared, in
 
 It fails if a list breaks one of the rules in :func:`problems`, whatever the recorded
 text says, or if the text differs from the recorded one. ``--record`` replaces the
-recorded texts, unless a rule is broken.
+recorded texts, unless a rule is broken. It also fails if seL4's integrity theorem could
+have no policy for one of the untrusted domains (``integrity.py``).
 
 Both images are also started by seL4's capDL loader, from the descriptions in
 ``sandbox/system/capdl/``. Their lists have to be the recorded ones.
@@ -41,6 +42,7 @@ EVAL_DIR = Path(__file__).resolve().parent
 if str(EVAL_DIR) not in sys.path:
     sys.path.insert(0, str(EVAL_DIR))
 
+from integrity import authority, broken_rules  # noqa: E402
 from sel4_qemu import images, qemu_command  # noqa: E402
 
 RESULTS = EVAL_DIR / "results" / "capabilities"
@@ -78,6 +80,7 @@ class Domain:
     caps: dict[int, tuple[str, str]] = field(default_factory=dict)  # slot: object, attributes
     pages: dict[int, tuple[str, str]] = field(default_factory=dict)  # address: frame, rights
     cspace: str = ""
+    tables: set[str] = field(default_factory=set)  # its page tables
 
 
 @dataclass
@@ -112,9 +115,11 @@ def _blocks(text: str) -> dict[str, list[tuple[str, str]]]:
     return blocks
 
 
-def _pages(blocks: dict, frames: dict[str, str], table: str, shifts: list[int], base: int) -> dict:
-    """The pages below a table, by address."""
+def _pages(blocks: dict, frames: dict[str, str], table: str, shifts: list[int], base: int,
+           tables: set[str]) -> dict:
+    """The pages below a table, by address. Adds the table and those below it to `tables`."""
     pages = {}
+    tables.add(table)
     for key, value in blocks.get(table, []):
         address = base + (int(key, 16) << shifts[0])
         if address >= KERNEL_HALF:
@@ -123,7 +128,7 @@ def _pages(blocks: dict, frames: dict[str, str], table: str, shifts: list[int], 
         if name.startswith("frame_"):
             pages[address] = (frames[name], attributes.strip("()").split(",")[0])
         elif len(shifts) > 1 and name in blocks:
-            pages.update(_pages(blocks, frames, name, shifts[1:], address))
+            pages.update(_pages(blocks, frames, name, shifts[1:], address, tables))
         else:
             raise SnapshotError(f"{name} is not listed")
     return pages
@@ -158,7 +163,7 @@ def parse(text: str, names: list[str] | None = None) -> Snapshot:
         for slot, value in blocks[domain.cspace]:
             target, _, attributes = value.partition(" ")
             domain.caps[int(slot, 16)] = (target, attributes.strip("()"))
-        domain.pages = _pages(blocks, frames, vspace, [39, 30, 21, 12], 0)
+        domain.pages = _pages(blocks, frames, vspace, [39, 30, 21, 12], 0, domain.tables)
         domains.append(domain)
     left = {int(kind): int(count) for count, kind in
             re.findall(r"^snapshot: left (\d+) of kind (\d+)$", text, re.M)}
@@ -342,6 +347,10 @@ def main(argv: list[str] | None = None) -> int:
             failed = True
             continue
         found = problems(snapshot, may_inspect)
+        held = authority(snapshot)
+        untrusted = [domain.name for domain in snapshot.domains if domain.name != SUPERVISOR]
+        found += [f"no integrity policy for {name}: {broken}"
+                  for name in untrusted for broken in broken_rules(held, name)]
         for problem in found:
             print(f"FAIL {image}: {problem}")
         text, path = report(record, snapshot), RESULTS / f"{record}.txt"
@@ -354,7 +363,8 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(difference))
         failed = failed or bool(found or difference)
         if not found and not difference:
-            print(f"ok   {image}: {len(snapshot.domains)} domains and the monitor hold what is recorded")
+            print(f"ok   {image}: {len(snapshot.domains)} domains and the monitor hold what is recorded, "
+                  f"and seL4's integrity theorem has a policy for {len(untrusted)} untrusted ones")
     return int(failed)
 
 
