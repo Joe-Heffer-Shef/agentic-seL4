@@ -26,6 +26,7 @@ HEADERS = [SANDBOX / path for path in (
     "system/include/agentic/task.h",
     "system/include/agentic/uart.h",
     "system/include/agentic/clock.h",
+    "system/include/agentic/random.h",
     "tools/include/agentic/link.h",
 )]
 KERNEL = {"seL4_MaxPrio": 255, "seL4_CapInitThreadTCB": 1, "seL4_CapInitThreadCNode": 2,
@@ -58,7 +59,7 @@ BOXES_VADDR = 0x60900000
 FLAGS_VADDR = 0x60A00000
 
 # A tool server's arguments that are not set for every one, as tools/common/main.c numbers them.
-BUFFER_COUNT, SINK, LINK, NETWORK, SECONDS, ALLOWED = range(4, 10)
+BUFFER_COUNT, SINK, LINK, NETWORK, SECONDS, ALLOWED, PRIVATE = range(4, 11)
 
 
 @dataclass(frozen=True)
@@ -293,7 +294,7 @@ class System:
         server.cspace.put(c.TOOL_SLOT_ENDPOINT, Cap(self.tool(number, pd), RECEIVE))
         server.cspace.put(c.TOOL_SLOT_REPLIES, Cap(replies))
         server.arguments = [c.TOOL_ADDRESS(c.TOOL_SLOT_ENDPOINT), c.TOOL_ADDRESS(c.TOOL_SLOT_REPLIES),
-                            c.MAILBOX_VADDR, c.TOOL_BUFFERS_VADDR, 0, 0, 0, 0, 0, 0]
+                            c.MAILBOX_VADDR, c.TOOL_BUFFERS_VADDR, 0, 0, 0, 0, 0, 0, 0]
 
     # ------------------------------------------------------------------
     # Memory
@@ -437,3 +438,24 @@ class System:
         domain = self.domains[server]
         domain.map(self.c.ALLOWED_VADDR, Cap(Object("frame", f"{domain.name}_allowed", part), READ))
         domain.arguments[ALLOWED] = self.c.ALLOWED_VADDR
+
+    def private(self, server: int, settings: Setup) -> Object:
+        """Two pages for a server alone: settings, and random numbers. Returns the second,
+        which random() fills."""
+        c, domain = self.c, self.domains[server]
+        seed = Object("frame", f"{domain.name}_seed")
+        domain.map(c.PRIVATE_VADDR, Cap(Object("frame", f"{domain.name}_settings", settings), READ))
+        domain.map(c.PRIVATE_VADDR + PAGE, Cap(seed, READ))
+        domain.arguments[PRIVATE] = c.PRIVATE_VADDR
+        return seed
+
+    def random(self, pd: int, name: str, seed: Object, reports: Object) -> None:
+        """The domain that makes the random numbers. It runs before the servers, which have a
+        lower priority."""
+        c = self.c
+        domain = self.domain(pd, name, name, c.PRIORITY_SUPERVISOR, fault=reports)
+        domain.cspace.put(c.RANDOM_SLOT_EVENTS, Cap(Object("notification", name), RECEIVE))
+        domain.map(c.SEED_VADDR, Cap(seed, READ_WRITE))
+        if self.arm:
+            page = Object("frame", "random", paddr=c.RANDOM_PADDR)
+            domain.map(c.RANDOM_VADDR, Cap(page, READ_WRITE))

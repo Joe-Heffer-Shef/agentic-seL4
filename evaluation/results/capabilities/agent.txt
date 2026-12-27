@@ -3,11 +3,11 @@ Written by evaluation/capabilities.py, which explains what is left out.
 
 monitor
   2 x CNode
-  9 x address space
+  10 x address space
   5 x endpoint
   4 x notification
   12 x page
-  10 x thread
+  11 x thread
 
 supervisor
   slot 8: endpoint received by the monitor: send, reply, badge 1
@@ -36,6 +36,8 @@ llm-inference
   page 0x60300000: RW
   page 0x60400000: RW, shared with network (R)
   page 0x60401000: R, shared with network (RW)
+  page 0x60690000: R
+  page 0x60691000: R, shared with random (RW)
 
 web-fetch
   slot 0: endpoint received by supervisor: send, reply, badge 10
@@ -82,6 +84,11 @@ network
   page 0x60403000: RW, shared with web-fetch (R)
   page 0x60404000: R, shared with email (RW)
   page 0x60405000: RW, shared with email (R)
+
+random
+  slot 2: endpoint received by supervisor: send, reply, badge 20
+  slot 10: notification received by random: receive
+  page 0x60620000: RW, shared with llm-inference (R)
 
 clock
   slot 2: endpoint received by supervisor: send, reply, badge 18

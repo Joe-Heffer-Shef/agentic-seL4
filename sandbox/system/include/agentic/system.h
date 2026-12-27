@@ -87,6 +87,11 @@ enum {
 #define ALLOWED_VADDR 0x60680000ul
 /* As UART_VADDR, for the clock domain and its timer. */
 #define CLOCK_VADDR 0x60600000ul
+/* The same for the domain for random numbers, and the page that it fills. */
+#define RANDOM_VADDR 0x60610000ul
+#define SEED_VADDR 0x60620000ul
+/* Where a tool server sees the pages that only it can read (agentic/provider.h). */
+#define PRIVATE_VADDR 0x60690000ul
 
 /* CSpaces. No domain gets a capability to its own CNode, VSpace or thread. */
 #define CSPACE_BITS 8
@@ -117,6 +122,9 @@ enum {
 #define CLOCK_SLOT_EVENTS NETWORK_SLOT_EVENTS
 #define CLOCK_SLOT_TICK(service) NETWORK_SLOT_WAKE(service)
 #define CLOCK_SLOT_TICK_NETWORK CLOCK_SLOT_TICK(AGENTIC_LINK_SERVICES)
+
+/* The CSpace of the domain for random numbers. */
+#define RANDOM_SLOT_EVENTS NETWORK_SLOT_EVENTS
 
 /* A tool server's addresses have more bits, which select a slot in its reply
  * CNode. Slot 0 of the root answers to every address below 2^8, which includes

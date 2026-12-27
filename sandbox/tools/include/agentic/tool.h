@@ -128,6 +128,10 @@ void agentic_tool_set_buffers(void *base, size_t count);
 void agentic_tool_set_sink(void *sink);
 void *agentic_tool_sink(void);
 
+/* Optional pages that only this server can read, such as a key (agentic/provider.h). */
+void agentic_tool_set_private(const void *pages);
+const void *agentic_tool_private(void);
+
 /* For a tool: is there a buffer that this client's badge selects? */
 bool agentic_tool_has_buffer(uint64_t badge);
 

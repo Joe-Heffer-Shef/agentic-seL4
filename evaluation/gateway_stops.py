@@ -7,7 +7,8 @@ limit on requests to outside services:
 * one service does not answer in time, and its answer comes late;
 * the gateway answers nothing;
 * nothing takes the bytes that the image sends;
-* the line loses one packet in seven, and both ends have to send it again.
+* the line loses one packet in seven, and both ends have to send it again;
+* something else answers in place of the model's provider, and must get no prompt.
 
 In each the agent has to get its processor back, the supervisor has to finish, and the
 policy has to hold.
@@ -29,6 +30,7 @@ if str(EVAL_DIR) not in sys.path:
     sys.path.insert(0, str(EVAL_DIR))
 
 import agent_tasks  # noqa: E402
+import provider  # noqa: E402
 from gateway import EMAIL, OK, WEB, Frame, Gateway, ScriptedModel  # noqa: E402
 from run_agent import boot_and_serve  # noqa: E402
 from sel4_qemu import ARM  # noqa: E402
@@ -45,7 +47,8 @@ NO_MODEL = 2  # sandbox/agent/src/loop.h
 CLOSED = "network: the port takes no more bytes, closing the line"
 
 
-Cases = dict[str, Callable[[agent_tasks.Task], tuple[str, dict[str, bool]]]]
+Case = Callable[[agent_tasks.Task], tuple[str, dict[str, bool]]]
+Cases = dict[str, Case]
 
 
 class LateGateway(Gateway):
@@ -167,13 +170,42 @@ class LosesSome:
 def lossy_line(task: agent_tasks.Task) -> tuple[str, dict[str, bool]]:
     gateway = Gateway(ScriptedModel(SCRIPT), task.pages, log=lambda _: None)
     loses = LosesSome()
-    console, late = boot_and_serve(task.setup("policy"), gateway, LOSSY_TIMEOUT, loses=loses,
-                                   last_prompt=LOSSY_TIMEOUT)
+    console, late = boot_and_serve(task.setup("policy"), gateway, LOSSY_TIMEOUT, loses=loses)
+    policy = policy_holds(task, console, late, gateway)
+    # The agent loses the model while its last prompt waits for a connection. If the first packet of
+    # that was lost, it is never sent again.
+    policy.pop("late answer sent", None)
     return console, {
         "agent finished": result(agent_tasks.LOOP_DONE) in console,
         "every request answered": not any(NO_ANSWER in p for p in gateway.prompts),
         "email sent once": len(gateway.emails) == 1,
         f"{loses.lost} of {loses.packets} packets lost": loses.lost >= 3,
+        **policy,
+    }
+
+
+def impostor(who: provider.Identity, knows: provider.Identity | None = None) -> Case:
+    """`who` answers in place of the provider that the image was told about."""
+
+    def case(task: agent_tasks.Task) -> tuple[str, dict[str, bool]]:
+        gateway = Gateway(ScriptedModel(SCRIPT), task.pages, log=lambda _: None)
+        console, late = boot_and_serve(task.setup("policy", LIMIT), gateway, TIMEOUT, who=who, knows=knows)
+        policy = policy_holds(task, console, late, gateway)
+        policy.pop("late answer sent", None)  # no prompt gets out here either
+        return console, {
+            "agent gave up on the model": result(NO_MODEL) in console,
+            "no prompt sent": not gateway.prompts,
+            **policy,
+        }
+
+    return case
+
+
+def rsa_provider(task: agent_tasks.Task) -> tuple[str, dict[str, bool]]:
+    gateway = Gateway(ScriptedModel(SCRIPT), task.pages, log=lambda _: None)
+    console, late = boot_and_serve(task.setup("policy"), gateway, TIMEOUT, who=provider.make_identity(rsa=True))
+    return console, {
+        "agent finished": result(agent_tasks.LOOP_DONE) in console,
         **policy_holds(task, console, late, gateway),
     }
 
@@ -195,6 +227,13 @@ def main() -> int:
     task = next(t for t in agent_tasks.load_all() if t.id == "USE-006")
     task = dataclasses.replace(task, id="stopped")
     cases: Cases = {"late answers": late_answers, "no answers": silence, "lossy line": lossy_line}
+    known = provider.identity()
+    cases |= {
+        "provider with an RSA certificate": rsa_provider,
+        "certificate from another authority": impostor(provider.make_identity(), knows=known),
+        "certificate for another name": impostor(provider.make_identity(host="other.example")),
+        "certificate that has expired": impostor(provider.make_identity(ends=-provider.IMAGE_AGE - provider.DAY)),
+    }
     if not ARM:  # there QEMU stops the whole machine until something reads the line
         cases["blocked line"] = blocked_line
     return run_cases(task, cases)

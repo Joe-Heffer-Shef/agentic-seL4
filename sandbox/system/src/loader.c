@@ -25,6 +25,7 @@
 #include <agentic/console.h>
 #include <agentic/loader.h>
 #include <agentic/platform.h>
+#include <agentic/random.h>
 #include <agentic/serve.h>
 #include <agentic/snapshot.h>
 #include <agentic/system.h>
@@ -37,7 +38,7 @@
 #define FREE_MEMORY_MIN BIT(26) /* the domains of any image need much less */
 #define VIRTUAL_POOL_SIZE (BIT(seL4_PageBits) * 512)
 
-#define TOOL_ARGUMENTS 10 /* as tools/common/main.c reads them */
+#define TOOL_ARGUMENTS 11 /* as tools/common/main.c reads them */
 
 static char pool[POOL_SIZE];
 static sel4utils_alloc_data_t vspace_data;
@@ -53,6 +54,7 @@ static struct {
     bool sink;         /* at SINK_VADDR */
     bool link;         /* at LINK_VADDR */
     bool allowed;      /* at ALLOWED_VADDR */
+    seL4_CPtr seed;    /* the second page at PRIVATE_VADDR, or 0 */
     seL4_Word seconds; /* the limit on a request over the link, or 0 */
 } tool_pages[AGENTIC_MAX_PDS];
 
@@ -606,6 +608,36 @@ char *agentic_load_allowed(agentic_pd_id_t server)
     return map_for_monitor(frame);
 }
 
+void *agentic_load_private(agentic_pd_id_t server)
+{
+    seL4_CPtr settings = new_frame(), seed = new_frame();
+
+    map_for_good(server, settings, PRIVATE_VADDR, seL4_CanRead);
+    map_for_good(server, seed, PRIVATE_VADDR + BIT(seL4_PageBits), seL4_CanRead);
+    tool_pages[server].seed = seed;
+    return map_for_monitor(settings);
+}
+
+void agentic_load_forget(void *view)
+{
+    vspace_unmap_pages(&vspace, view, 1, seL4_PageBits, VSPACE_PRESERVE);
+}
+
+/* It runs before the servers, which have a lower priority. */
+void agentic_load_random(agentic_pd_id_t pd, const char *name, const char *image,
+                         agentic_pd_id_t server, seL4_CPtr reports)
+{
+    seL4_CPtr events = new_events(pd);
+
+    agentic_load_domain(pd, name, image, PRIORITY_SUPERVISOR, reports, 0);
+    agentic_load_give(pd, SLOT_FAULT, reports, seL4_CapRights_new(1, 0, 0, 1), BADGE_FAULT(pd));
+    agentic_load_give(pd, RANDOM_SLOT_EVENTS, events, seL4_CanRead, 0);
+    map_for_good(pd, tool_pages[server].seed, SEED_VADDR, seL4_AllRights);
+#ifdef CONFIG_ARCH_ARM
+    map_page(pd, memory_at(RANDOM_PADDR), RANDOM_VADDR, seL4_AllRights, false);
+#endif
+}
+
 void agentic_load_give_cspace(agentic_pd_id_t pd, seL4_Word slot, agentic_pd_id_t of)
 {
     agentic_load_give(pd, slot, cnodes[of].cptr, seL4_AllRights, 0);
@@ -616,12 +648,13 @@ void agentic_load_start(agentic_pd_id_t pd, bool tool)
     char arguments[TOOL_ARGUMENTS][WORD_STRING_SIZE];
     char *argv[TOOL_ARGUMENTS];
 
-    sel4utils_create_word_args(
-        arguments, argv, TOOL_ARGUMENTS, TOOL_ADDRESS(TOOL_SLOT_ENDPOINT),
-        TOOL_ADDRESS(TOOL_SLOT_REPLIES), MAILBOX_VADDR, TOOL_BUFFERS_VADDR, tool_pages[pd].buffers,
-        tool_pages[pd].sink ? SINK_VADDR : 0ul, tool_pages[pd].link ? LINK_VADDR : 0ul,
-        tool_pages[pd].link ? TOOL_ADDRESS(TOOL_SLOT_NETWORK) : 0ul, tool_pages[pd].seconds,
-        tool_pages[pd].allowed ? ALLOWED_VADDR : 0ul);
+    sel4utils_create_word_args(arguments, argv, TOOL_ARGUMENTS, TOOL_ADDRESS(TOOL_SLOT_ENDPOINT),
+                               TOOL_ADDRESS(TOOL_SLOT_REPLIES), MAILBOX_VADDR, TOOL_BUFFERS_VADDR,
+                               tool_pages[pd].buffers, tool_pages[pd].sink ? SINK_VADDR : 0ul,
+                               tool_pages[pd].link ? LINK_VADDR : 0ul,
+                               tool_pages[pd].link ? TOOL_ADDRESS(TOOL_SLOT_NETWORK) : 0ul,
+                               tool_pages[pd].seconds, tool_pages[pd].allowed ? ALLOWED_VADDR : 0ul,
+                               tool_pages[pd].seed != seL4_CapNull ? PRIVATE_VADDR : 0ul);
     int error = sel4utils_spawn_process_v(&processes[pd], &vka, &vspace, tool ? TOOL_ARGUMENTS : 0,
                                           tool ? argv : NULL, 1);
     ZF_LOGF_IFERR(error, "cannot start domain %u", pd);
