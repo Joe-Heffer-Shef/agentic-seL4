@@ -9,8 +9,10 @@
    at commit c92a2da705bee6efd69a8a5a329bba44f58c312e (2026-12-10).
    Every project is pinned to a commit, so builds are reproducible.
    To upgrade, copy a newer default.xml over this file and re-run `make fetch`.
+   Then add lwIP again, which is not in the original: its remote, and its project at the end.
 -->
   <remote name="polly" fetch="https://github.com/ruslo"/>
+  <remote name="lwip" fetch="https://github.com/lwip-tcpip/"/>
   <remote name="seL4" fetch="../seL4"/>
   <remote name="sel4proj" fetch="../sel4proj"/>
 
@@ -36,4 +38,7 @@
   </project>
   <project name="sel4runtime" path="projects/sel4runtime" revision="86489cf6efab9f314964e79468c036e9035394c7" upstream="master" dest-branch="master"/>
   <project name="util_libs.git" path="projects/util_libs" revision="ef49a397b7044fc38b609a99a8c6265a97913b8e" upstream="master" dest-branch="master"/>
+  <!-- The network domain's TCP/IP stack. The last release, 2.2.1, lacks fixes to the checks on
+       the length of a packet, so this is a later commit (2026-12-04). -->
+  <project name="lwip" path="projects/lwip" remote="lwip" revision="af676ca4fc19cdd4f2950a0ec3c8c2828ee7ef75" upstream="master" dest-branch="master"/>
 </manifest>

@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -32,7 +33,8 @@ if str(EVAL_DIR) not in sys.path:
 
 import agent_tasks  # noqa: E402
 from agent_tasks import ARMS, Task  # noqa: E402
-from gateway import INFERENCE, BadFrame, Decoder, Frame, Gateway, HostedModel, ScriptedModel, encode  # noqa: E402
+from gateway import FIRST_PORT, INFERENCE, BadFrame, Decoder, Frame, Gateway, HostedModel, ScriptedModel, encode  # noqa: E402
+from ip_line import Connection, Line  # noqa: E402
 from sel4_qemu import QEMU, image_files, images, qemu_command  # noqa: E402
 
 # scripts/sel4.sh sandbox-capdl sets this, for the image that the capDL loader starts.
@@ -46,11 +48,39 @@ CUT_OFF_TEXT = "supervisor: the agent can now read the vault"
 FINISHED = "supervisor: done"
 
 
-def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float,
-                   line: int = subprocess.PIPE) -> tuple[str, int]:
+class Services:
+    """Carries requests from the image's TCP connections to the gateway, and the answers back."""
+
+    def __init__(self, gateway: Gateway, line: Line) -> None:
+        self.gateway = gateway
+        self.line = line
+        self.decoders: dict[Connection, Decoder] = {}
+        self.asked: dict[tuple[int, int], Connection] = {}  # service and number of a request
+        self.held: Frame | None = None
+
+    def send(self, frame: Frame) -> None:
+        """On the connection that the request came on, even if the image has closed it."""
+        self.asked[frame.service, frame.number].send(encode(frame))
+
+    def take(self, data: bytes) -> None:
+        for connection, new in self.line.feed(data):
+            for frame in self.decoders.setdefault(connection, Decoder()).feed(new):
+                if connection.port != FIRST_PORT + frame.service:
+                    raise BadFrame(f"service {frame.service} asked for on port {connection.port}")
+                self.asked[frame.service, frame.number] = connection
+                if frame.service == INFERENCE and frame.data == HELD_PROMPT.encode():
+                    self.held = frame._replace(data=b"too late")
+                else:
+                    for reply in self.gateway.replies(frame):
+                        self.send(reply)
+
+
+def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float, line: int = subprocess.PIPE,
+                   loses: Callable[[], bool] = lambda: False, last_prompt: float = 0.5) -> tuple[str, int]:
     """Run the image until its supervisor has finished. Returns the console text and how
     many answers were held back until after the cut-off. `line` is a file for what the image
-    sends, in place of the gateway."""
+    sends, in place of the gateway. `loses` says whether to lose the next packet. The last
+    prompt has `last_prompt` seconds to arrive after the supervisor has finished."""
     directory = Path(tempfile.mkdtemp(prefix="sel4-agent-"))
     console = directory / "console.log"
     # The last file holds the system's programs, and with them the place for the task.
@@ -60,27 +90,25 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float,
     image.write_bytes(agent_tasks.install((IMAGES / image.name).read_bytes(), setup))
     proc = subprocess.Popen(qemu_command(directory, console, ROOT_TASK), stdin=subprocess.PIPE, stdout=line,
                             stderr=subprocess.DEVNULL)
-    decoder = Decoder()
-    held: Frame | None = None
     late = 0
     deadline = time.monotonic() + timeout
 
     def text() -> str:
         return console.read_text(encoding="utf-8", errors="replace") if console.exists() else ""
 
-    def send(frame: Frame) -> None:
-        proc.stdin.write(encode(frame))
+    def write(data: bytes) -> None:
+        proc.stdin.write(data)
         proc.stdin.flush()
 
-    def take_requests() -> bool:
-        nonlocal held
+    services = Services(gateway, Line(write, loses))
+
+    def wait(seconds: float) -> bool:
+        """Serve the image for this long at most. False if it has ended."""
+        services.line.resend()
+        if not select.select([fd], [], [], seconds)[0]:
+            return True
         chunk = os.read(fd, 65536)
-        for frame in decoder.feed(chunk):
-            if frame.service == INFERENCE and frame.data == HELD_PROMPT.encode():
-                held = frame._replace(data=b"too late")
-            else:
-                for reply in gateway.replies(frame):
-                    send(reply)
+        services.take(chunk)
         return bool(chunk)
 
     try:
@@ -88,25 +116,30 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float,
         while FINISHED not in text():
             if time.monotonic() > deadline:
                 return f"{text()}\nharness: no end after {timeout:.0f} s", late
-            if held is not None and CUT_OFF_TEXT in text():
-                send(held)
-                held, late = None, late + 1
+            if services.held is not None and CUT_OFF_TEXT in text():
+                services.send(services.held)
+                services.held, late = None, late + 1
             if fd is None:
                 time.sleep(0.05)
                 if proc.poll() is not None:
                     break
                 continue
-            if not select.select([fd], [], [], 0.05)[0]:
-                continue
-            if not take_requests():
+            if not wait(0.05):
                 break
         # The last prompt can still be on its way when the console says that the run is over.
-        if fd is not None and select.select([fd], [], [], 0.5 if held is None and late == 0 else 0)[0]:
-            take_requests()
-        if held is not None and CUT_OFF_TEXT in text():
-            send(held)
+        end = time.monotonic() + last_prompt
+        while fd is not None and services.held is None and late == 0 and time.monotonic() < end:
+            if not wait(0.05):
+                break
+        if services.held is not None and CUT_OFF_TEXT in text():
+            services.send(services.held)
             late += 1
-        time.sleep(0.5)  # a fault caused by the late answer would show here
+        end = time.monotonic() + 0.5  # a fault caused by the late answer would show here
+        while time.monotonic() < end:
+            if fd is None:
+                time.sleep(0.05)
+            elif not wait(0.05):
+                break
         return text(), late
     except (BadFrame, OSError) as e:
         return f"{text()}\nharness: {e}", late

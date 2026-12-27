@@ -15,7 +15,7 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `supervisor/` | Policy engine | Stubs that send a fixed sequence, one for each image |
 | `agent/` | Agent loop | `main.c` is scripted and does what the supervisor tells it. `loop.c` and `task.c` let a language model choose the actions |
 | `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | `file-store`, `sanitiser`, `credential-store` and `code-exec` run in QEMU, and so do `llm-inference`, `web-fetch` and `email` in the agent image and the scenarios |
-| `network/` | Network domain, and the part that the networked tools share (`remote.c`) | A serial line to a gateway outside seL4. No Ethernet, TCP/IP or TLS yet |
+| `network/` | Network domain, and the part that the networked tools share (`remote.c`) | TCP/IP (lwIP) over a serial line, to a gateway outside seL4. No TLS yet ([plan](../docs/proposals/networking.md)) |
 | `clock/` | Clock domain, which wakes the networked tools once a second so that they can [stop waiting](../docs/spec/sandbox.md#a-limit-on-waiting) | In the agent image. It polls on the Raspberry Pi 4 |
 | [`architecture.toml`](architecture.toml) | Components of the C code, and what each may use | [Checked](#code-checks) |
 | `tests/` | Host tests of the C code: against the model, and [under attack](#attacking-the-c-code) | Working |
@@ -95,7 +95,7 @@ The sequence is fixed in the image. The [`sel4-qemu` backend](../evaluation/READ
 
 ## The agent image
 
-`make sandbox-agent` builds a second image with the same monitor and loader, in which a language model chooses what the agent does ([decisions](../docs/proposals/agent-hosting.md)). It runs [`evaluation/run_agent.py`](../evaluation/run_agent.py), which boots the image in QEMU and plays the gateway at the other end of its serial line.
+`make sandbox-agent` builds a second image with the same monitor and loader, in which a language model chooses what the agent does ([decisions](../docs/proposals/agent-hosting.md)). It runs [`evaluation/run_agent.py`](../evaluation/run_agent.py), which boots the image in QEMU and plays the gateway at the other end of its serial line, with a [small TCP](../evaluation/ip_line.py) of its own.
 
 1. The supervisor gives the agent the model, the web, a workspace and the sanitiser.
 2. If the task sends email, the supervisor gives the agent the email tool too.

@@ -162,6 +162,7 @@ int main(void)
 
     const seL4_Word seconds = request_seconds();
     agentic_load_clock(TASK_PD_CLOCK, "clock", "clock", reports);
+    agentic_load_ticks(TASK_PD_NETWORK, TASK_PD_CLOCK);
     agentic_load_limit(TASK_PD_INFERENCE, TASK_PD_CLOCK, AGENTIC_LINK_INFERENCE, seconds);
     agentic_load_limit(TASK_PD_WEB, TASK_PD_CLOCK, AGENTIC_LINK_WEB, seconds);
     agentic_load_limit(TASK_PD_EMAIL, TASK_PD_CLOCK, AGENTIC_LINK_EMAIL, seconds);

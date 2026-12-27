@@ -1,5 +1,5 @@
-"""The other end of the network domain's serial line (sandbox/network): the services
-that the agent image reaches outside seL4.
+"""The services that the agent image reaches outside seL4. The network domain
+(sandbox/network) opens a TCP connection for each request, to a port for each service.
 
 The model is a fixed script, or a hosted one over HTTPS. TLS ends here and the API key
 is added here, so neither is in the image. Web pages come from the task's file and email
@@ -23,6 +23,7 @@ SERVICES = 3
 MAX_DATA = 4064
 MAGIC = b"A7"
 HEADER = struct.Struct("<2sBBII")
+FIRST_PORT = 4700  # sandbox/network/src/stack.h
 OK, FAILED = 0, 2
 
 OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
@@ -47,7 +48,7 @@ def encode(frame: Frame) -> bytes:
 
 
 class Decoder:
-    """Turns bytes from the line into frames."""
+    """Turns bytes from a connection into frames."""
 
     def __init__(self) -> None:
         self.buffer = b""

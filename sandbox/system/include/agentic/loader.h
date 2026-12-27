@@ -98,6 +98,8 @@ void agentic_load_link(agentic_pd_id_t server, agentic_pd_id_t network,
 void agentic_load_clock(agentic_pd_id_t pd, const char *name, const char *image, seL4_CPtr reports);
 void agentic_load_limit(agentic_pd_id_t server, agentic_pd_id_t clock,
                         enum agentic_link_service service, seL4_Word seconds);
+/* Let the clock signal the network domain once a second too. */
+void agentic_load_ticks(agentic_pd_id_t network, agentic_pd_id_t clock);
 
 /* Limit what the clients of a networked tool may reach (agentic/link.h). Returns the root
  * task's view of the list, which starts empty, so that nothing is allowed. The server can only
