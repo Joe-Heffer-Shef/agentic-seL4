@@ -66,17 +66,18 @@ Move to capDL for the reference design. The capability distribution is then a fi
 
 **Steps to capDL.**
 
-1. Lower the programs’ heap (`LibSel4MuslcSysMorecoreBytes`). Done on 2026-12-27: it is 64 KB. No domain allocates memory, but `loader.c` does, and needs more than 16 KB.
+1. Lower the programs’ heap (`LibSel4MuslcSysMorecoreBytes`). Done on 2026-12-27: it is 64 KB. No domain allocates memory, but `loader.c` did, and needed more than 16 KB.
 2. Write one description of the system in Python, and generate from it the specification and the slot numbers that `platform_sel4.c` needs. Done on 2026-12-27 for the sandbox image and the agent image, in [`sandbox/system/capdl/`](../../sandbox/system/capdl/system.py).
 3. Give the monitor its own program, which starts with its capabilities in place and calls no allocator. Done on the same day for the same images ([`start.c`](../../sandbox/system/src/start.c)). They pass the whole of `make sandbox-check` and `make sandbox-agent` on both debug kernels and on the verified configuration, in QEMU. On x86-64 the kernel lists for them exactly the [recorded distributions](../../evaluation/README.md#who-holds-what).
 4. Describe the scenario image and the benchmark images in the same way. Done on the same day, and these images have no other way to start now. For the scenario image, one description covers every scenario, and the harness writes what differs into a copy of the image. All scenarios give the recorded results, step by step, on the three kernels. An image for each scenario would describe each system exactly, but would take one build for each of the 38. The benchmark images complete their dry run in QEMU.
-5. Prove the start-up conditions for `start.c`, then remove `boot.c` and `loader.c`.
+5. Prove the start-up conditions for `start.c`. Done on the same day for the part that [sets up the core](../../proofs/refinement/README.md#setting-up-from-a-table). The kernel calls around it are checked and not proved.
+6. Remove `boot.c`, `boot_agent.c` and `loader.c`. Done on the same day.
 
 The start-up proofs assume that when the monitor first waits, every domain is started and none has run, no message is waiting, and only a buffer’s own server has it mapped. The new start-up has to keep all three. The loader and the monitor have the highest priority, and every domain is below them, so none can run before the monitor waits. The loader starts threads in the order of their names, and the specification names them so that the monitor is last: every domain has then been started when it waits.
 
-**What it gains and costs.** The specification can be reviewed before anything runs, and `loader.c` leaves the trusted code, with the allocator libraries that only it uses. The capDL loader joins it, with about 2,000 non-blank lines of C that have no proof, and so do the tools that write and translate the specification. Checking the result against the kernel’s own list reduces the trust in those tools.
+**What it gains and costs.** The specification can be reviewed before anything runs, and `loader.c` has left the trusted code, with the allocator libraries that only it uses. The capDL loader joins it, with about 2,000 non-blank lines of C that have no proof, and so do the tools that write and translate the specification. Checking the result against the kernel’s own list reduces the trust in those tools.
 
-**Confidence.** High for both, which experiments ran. The sandbox image and the agent image, with its devices and interrupts, start both ways.
+**Confidence.** High for both, which experiments ran. The sandbox image and the agent image, with its devices and interrupts, started both ways before the custom root task was removed.
 
 **Effect on the model and theorems.** None. This supports I1 and the assumption that agents act only through capabilities they were given. Metric P3 should count the loader code that stays resident. `libsel4utils`, `libsel4allocman`, `libsel4vspace`, `libsel4vka` and `libsel4simple-default` total about 16,000 non-blank lines, of which the image links a part.
 

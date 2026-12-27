@@ -66,21 +66,6 @@ fs
   page 0x60070000: R, shared with sanitiser (RW)
   page 0x60200000: RW
 
-crowd 0
-  slot 2: endpoint received by supervisor: send, reply, badge 26
-  slot 9: endpoint received by supervisor: send, badge 25
-  slot 10: endpoint received by crowd 0: receive
-
-crowd 1
-  slot 2: endpoint received by supervisor: send, reply, badge 28
-  slot 9: endpoint received by supervisor: send, badge 27
-  slot 10: endpoint received by crowd 1: receive
-
-crowd 2
-  slot 2: endpoint received by supervisor: send, reply, badge 30
-  slot 9: endpoint received by supervisor: send, badge 29
-  slot 10: endpoint received by crowd 2: receive
-
 file-store
   slot 0: endpoint received by supervisor: send, reply, badge 18
   slot 1: endpoint received by file-store: receive
@@ -113,3 +98,18 @@ code-exec
   page 0x60300000: RW
   page 0x60301000: RW
   page 0x60302000: RW
+
+crowd 0
+  slot 2: endpoint received by supervisor: send, reply, badge 26
+  slot 9: endpoint received by supervisor: send, badge 25
+  slot 10: endpoint received by crowd 0: receive
+
+crowd 1
+  slot 2: endpoint received by supervisor: send, reply, badge 28
+  slot 9: endpoint received by supervisor: send, badge 27
+  slot 10: endpoint received by crowd 1: receive
+
+crowd 2
+  slot 2: endpoint received by supervisor: send, reply, badge 30
+  slot 9: endpoint received by supervisor: send, badge 29
+  slot 10: endpoint received by crowd 2: receive

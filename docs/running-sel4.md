@@ -67,9 +67,9 @@ The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, wh
 
 ## The sandbox image
 
-`make sandbox-check` builds the project’s own system from [`sandbox/`](../sandbox/README.md#the-sandbox-image) with the same container and pinned sources, boots it in QEMU and checks its output against `sandbox/system/check_texts.py`. `make sandbox-simulate` boots it interactively. Build output is in `workspace/sandbox_build/`.
+`make sandbox-check` builds the project’s own system from [`sandbox/`](../sandbox/README.md#the-sandbox-image) with the same container and pinned sources, boots it in QEMU and checks its output against `sandbox/system/check_texts.py`. `make sandbox-simulate` boots it interactively. Build output is in `workspace/sandbox_build/`. seL4’s capDL loader starts this image and the others below [from a specification](spec/sandbox.md#starting-from-a-capdl-specification), which is `sandbox.cdl` in that directory. The first build also builds the capDL tool, which takes about half a minute.
 
-`make sandbox-scenarios` builds a second image in `workspace/sandbox-scenarios_build/`, with the same monitor, which seL4’s [capDL loader starts](spec/sandbox.md#starting-from-a-capdl-specification), and runs the [escape scenarios](../evaluation/README.md#results-on-sel4) on it. Once built, all of them take about 10 s with 4 CPUs.
+`make sandbox-scenarios` builds a second image in `workspace/sandbox-scenarios_build/`, with the same monitor, and runs the [escape scenarios](../evaluation/README.md#results-on-sel4) on it. Once built, all of them take about 10 s with 4 CPUs.
 
 `make sandbox-probes` uses the same image to report [what an agent can reach](../evaluation/baselines/README.md#boundary-probes) beyond its grants.
 
@@ -79,9 +79,7 @@ The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, wh
 
 `make sandbox-capabilities` builds the sandbox and agent images once more, so that they print [who holds what](../evaluation/README.md#who-holds-what) instead of starting, and compares the result with the record.
 
-`make sandbox-capdl` runs the checks of `make sandbox-check` and `make sandbox-agent` on images that seL4’s [capDL loader starts](spec/sandbox.md#starting-from-a-capdl-specification). The first run also builds the capDL tool, which takes about half a minute. The specifications are in `workspace/sandbox-capdl_build/sandbox.cdl` and `workspace/sandbox-agent-capdl_build/agent.cdl`. It works on every platform and kernel below.
-
-If a build fails with “the scenario and benchmark images need AGENTIC_CAPDL”, the build directory is from before 27 December 2026. Run `make clean` once.
+If a build fails with “no CAPDL_TOOL”, the build directory is from before 27 December 2026. Run `make clean` once.
 
 ### On AArch64
 
@@ -125,7 +123,7 @@ The fixed sequence, the recorded scenario results and the agent task are the sam
 | Printing | The kernel prints for any program | Only the monitor, the supervisor and the scenario driver print, through the port in [`console.h`](../sandbox/system/include/agentic/console.h). Output from every other domain is dropped |
 | Faults and failed kernel calls | The kernel reports them | No report. A failure shows as a check that runs out of time |
 | Regions of memory listed | 230 | 50 |
-| Slots in the root task’s first CSpace | 2<sup>12</sup>, and the loader makes a larger one | The same |
+| Slots in the root task’s CSpace | 2<sup>12</sup> | The same |
 | seL4 scheduling domains | 1 | 16. The system uses only the first |
 | SMC calls | Off | Possible with a capability, which no domain is given |
 | User programs | Debug build | Release build, without the assertions in seL4’s libraries |

@@ -18,18 +18,17 @@ sel4_import_libsel4()
 util_libs_import_libraries()
 sel4_libs_import_libraries()
 
-# Let seL4's capDL loader create the system from a specification (capdl/), in place of
-# loader.c. The scenario image and the benchmark images have no other way to start.
-option(AGENTIC_CAPDL "Start the image from a capDL specification" OFF)
-if(AGENTIC_CAPDL)
-  find_package(capdl REQUIRED)
-  # The loader wants this many free slots, whatever the specification needs. The default,
-  # 4096, is more than the kernel's root CNode has. Only a debug build checks.
-  set(CapDLLoaderMaxObjects 1536 CACHE STRING "" FORCE)
-  # A program's code and data can meet in one page, and a page can take a part of the setup.
-  set(CapDLLoaderFillsPerFrame 4 CACHE STRING "" FORCE)
-  capdl_import_project()
+# seL4's capDL loader creates the system from a specification (capdl/).
+if(NOT CAPDL_TOOL)
+  message(FATAL_ERROR "no CAPDL_TOOL. If this build directory is from before the sandbox needed it, run `make clean`")
 endif()
+find_package(capdl REQUIRED)
+# The loader wants this many free slots, whatever the specification needs. The default,
+# 4096, is more than the kernel's root CNode has. Only a debug build checks.
+set(CapDLLoaderMaxObjects 1536 CACHE STRING "" FORCE)
+# A program's code and data can meet in one page, and a page can take a part of the setup.
+set(CapDLLoaderFillsPerFrame 4 CACHE STRING "" FORCE)
+capdl_import_project()
 
 set(SANDBOX ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(PROCESS_LIBS sel4runtime sel4 muslc utils sel4muslcsys sel4platsupport sel4utils sel4debug)
@@ -101,9 +100,6 @@ option(AGENTIC_TEST_SEED "Take the random numbers from the image, for QEMU (rand
 if(AGENTIC_TEST_SEED)
   add_compile_definitions(AGENTIC_TEST_SEED)
 endif()
-if((AGENTIC_SCENARIOS OR AGENTIC_BENCHMARK) AND NOT AGENTIC_CAPDL)
-  message(FATAL_ERROR "the scenario and benchmark images need AGENTIC_CAPDL. If this build directory is from before they did, run `make clean`")
-endif()
 set(TOOL_RUNTIME ${SANDBOX}/tools/common/main.c ${SANDBOX}/tools/common/dispatch.c)
 
 # The networked tools share the client side of the link to the network domain.
@@ -132,7 +128,6 @@ if(AGENTIC_BENCHMARK)
   add_process(client ${BENCHMARK}/client.c)
   add_process(tool ${BENCHMARK}/tool.c ${TOOL_RUNTIME})
 elseif(AGENTIC_AGENT)
-  set(BOOT src/boot_agent.c)
   add_process(supervisor-task ${SANDBOX}/supervisor/src/task.c)
   add_process(agent-loop ${SANDBOX}/agent/src/task.c ${SANDBOX}/agent/src/loop.c
               ${SANDBOX}/agent/src/plan.c)
@@ -164,10 +159,6 @@ elseif(AGENTIC_AGENT)
   add_process(clock ${SANDBOX}/clock/src/clock.c)
   add_process(random ${SANDBOX}/random/src/random.c)
   add_process(sanitiser ${SANDBOX}/tools/sanitiser/tool.c ${TOOL_RUNTIME})
-  set(images "")
-  foreach(program supervisor-task agent-loop ${NETWORKED_TOOLS} sanitiser network clock random)
-    list(APPEND images "$<TARGET_FILE:${program}>")
-  endforeach()
 elseif(AGENTIC_SCENARIOS)
   set(SCENARIO ${SANDBOX}/../evaluation/sel4)
   add_process(driver ${SCENARIO}/driver.c)
@@ -179,16 +170,12 @@ elseif(AGENTIC_SCENARIOS)
   endforeach()
   add_networked_processes(${NETWORKED_TOOLS})
 else()
-  set(BOOT src/boot.c)
   add_process(supervisor ${SANDBOX}/supervisor/src/main.c)
   add_process(agent ${SANDBOX}/agent/src/main.c)
 
   foreach(tool file-store sanitiser credential-store code-exec)
     add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${TOOL_RUNTIME})
   endforeach()
-  set(images
-      "$<TARGET_FILE:supervisor>;$<TARGET_FILE:agent>;$<TARGET_FILE:file-store>;$<TARGET_FILE:sanitiser>;$<TARGET_FILE:credential-store>;$<TARGET_FILE:code-exec>"
-  )
 endif()
 
 # An image that prints who holds what, instead of starting (agentic/snapshot.h).
@@ -196,23 +183,8 @@ if(AGENTIC_SNAPSHOT)
   set(SNAPSHOT src/snapshot.c)
 endif()
 
-if(AGENTIC_CAPDL)
-  set(ROOT_TASK capdl-loader)
-  include(capdl/capdl.cmake)
-else()
-  set(ROOT_TASK monitor)
-  include(cpio)
-  MakeCPIO(archive.o "${images}")
-
-  add_executable(
-    monitor archive.o ${BOOT} ${CONSOLE} ${SNAPSHOT} src/loader.c ${SANDBOX}/monitor/src/core.c ${SANDBOX}/monitor/src/serve.c
-            ${MONITOR_PLATFORM})
-  target_include_directories(monitor PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
-                                             ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  set(MONITOR_LIBS sel4 muslc utils sel4muslcsys sel4platsupport sel4utils sel4debug sel4allocman)
-  target_link_libraries(monitor ${MONITOR_LIBS})
-  use_warnings(monitor ${MONITOR_LIBS})
-endif()
+set(ROOT_TASK capdl-loader)
+include(capdl/capdl.cmake)
 if(AGENTIC_SNAPSHOT)
   target_compile_definitions(monitor PRIVATE AGENTIC_SNAPSHOT)
 endif()
@@ -228,9 +200,7 @@ DeclareRootserver(${ROOT_TASK})
 configure_file(check_texts.py ${CMAKE_BINARY_DIR}/check COPYONLY)
 if(AGENTIC_PLATFORM STREQUAL "bcm2711")
   # The seL4 build system has no QEMU settings for the Raspberry Pi 4.
-  file(READ simulate_bcm2711.py simulate)
-  string(REPLACE "monitor-image" "${ROOT_TASK}-image" simulate "${simulate}")
-  file(WRITE ${CMAKE_BINARY_DIR}/simulate "${simulate}")
+  configure_file(simulate_bcm2711.py ${CMAKE_BINARY_DIR}/simulate COPYONLY)
 else()
   include(simulation)
   GenerateSimulateScript()

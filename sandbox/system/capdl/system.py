@@ -4,8 +4,6 @@ A description such as sandbox.py builds a :class:`System`. It says which kernel 
 exist, which capabilities and pages each protection domain starts with, and which the
 monitor does. Nothing here needs the capDL library or the seL4 sources: write_spec.py
 turns the result into a capDL specification and into the monitor's tables.
-
-This does for the capDL loader what src/loader.c does for the sandbox's own.
 """
 
 from __future__ import annotations
@@ -22,7 +20,6 @@ HEADERS = [SANDBOX / path for path in (
     "tools/include/agentic/tool.h",
     "system/include/agentic/system.h",
     "system/include/agentic/console.h",
-    "system/include/agentic/loader.h",
     "system/include/agentic/task.h",
     "system/include/agentic/uart.h",
     "system/include/agentic/clock.h",
@@ -188,7 +185,7 @@ class System:
         self.setup = b""
         self.checks: list[str] = []
         self.headers: list[str] = []  # that the checks need, beside those that every image has
-        # Where the monitor sees the rows for its objects and windows, if they are in the block.
+        # Where the monitor sees the rows about its objects and windows, if they are in the block.
         self.rows: tuple[int, int] | None = None
         # A flag in the block, and its C expression, with which no object has a label.
         self.no_labels = "0"

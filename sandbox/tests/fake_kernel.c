@@ -412,7 +412,8 @@ void seL4_Yield(void)
  * --------------------------------------------------------------------- */
 
 static struct agentic_start_domain domains[DOMAINS];
-static struct agentic_start_object objects[OBJECTS] = {
+static struct agentic_start_object objects[OBJECTS];
+static struct agentic_object_setup setups[OBJECTS] = {
     [SCRATCH] = {.kind = AGENTIC_KIND_BUFFER,
                  .clearance = AGENTIC_LABEL_ALL,
                  .server = SERVER_A,
@@ -450,6 +451,7 @@ static uint64_t flags = 1; /* another flag, which start.c has to pass over */
 
 const struct agentic_start agentic_start = {
     .domains = domains,
+    .setups = setups,
     .objects = objects,
     .windows = windows,
     .domain_count = DOMAINS,
@@ -502,7 +504,7 @@ void kernel_load(void)
         objects[o].box = (seL4_Word)&boxes[o];
     }
     for (uint32_t o = 0; o < PAGES; o++) {
-        objects[o].view = objects[o].kind == AGENTIC_KIND_BUFFER ? (seL4_Word)pages[o] : 0;
+        objects[o].view = setups[o].kind == AGENTIC_KIND_BUFFER ? (seL4_Word)pages[o] : 0;
         for (uint32_t d = 0; d < CLIENTS; d++) {
             describe_window(o * CLIENTS + d, o, d, false);
         }
@@ -676,13 +678,13 @@ void kernel_no_labels(void)
 /* Descriptions that the core refuses. */
 void kernel_unknown_server(uint32_t object)
 {
-    objects[object].server = DOMAINS;
+    setups[object].server = DOMAINS;
 }
 
 void kernel_impossible_badges(uint32_t object)
 {
-    objects[object].badge_first = 2;
-    objects[object].badge_last = 1;
+    setups[object].badge_first = 2;
+    setups[object].badge_last = 1;
 }
 
 void kernel_lose_cap(uint32_t slot)

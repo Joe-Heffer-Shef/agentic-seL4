@@ -140,7 +140,7 @@ class SystemTests(unittest.TestCase):
 
     def test_an_image_from_another_description_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for name in sq.image_files(sq.ROOT_TASK):
+            for name in sq.IMAGE_FILES:
                 (Path(tmp) / name).write_bytes(b"old")
             with mock.patch.object(sq, "IMAGES", Path(tmp)), mock.patch.object(sq.shutil, "which"):
                 with self.assertRaisesRegex(NotRun, "not built from this description"):
