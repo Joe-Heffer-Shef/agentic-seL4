@@ -182,12 +182,29 @@ lemma w_grant:
   apply (auto simp: fun_eq_iff)
   done
 
-lemma w_mint: "exec_raw (OpMint monitor_pd ''d'' ''o1'' {Write, Call} 7)
+text \<open>If no badge selects a buffer, a domain needs no buffer for any badge.\<close>
+
+lemma no_badge_selects:
+  assumes "\<And>x ob. m_objects s x = Some ob \<Longrightarrow> o_selected_by ob = {}"
+  shows "has_selected s h endpoint b"
+  using assms by (auto simp: has_selected_def split: option.split)
+
+lemma w_no_range: "o_selected_by (w_buffer x ps c) = {}"
+  by (simp add: w_buffer_def w_object_def a_store_def)
+
+lemma w_mint:
+  assumes b: "o_selected_by b = {}"
+  shows "exec_raw (OpMint monitor_pd ''d'' ''o1'' {Write, Call} 7)
    (w_monitor (Some (w_pd ''d'' {''l''} 1)) b (w_tool {} [] []) wb1 (Some wc1) None None 5) =
   Some (RetCap 5, w_monitor (Some (w_pd ''d'' {''l''} 2)) b (w_tool {7} [] []) wb1 (Some wc1) (Some wc2) None 6)"
-  apply (simp add: w_exec w_defs upt_rec)
-  apply (auto simp: fun_eq_iff)
-  done
+proof -
+  have "\<forall>e bd. has_selected (w_monitor (Some (w_pd ''d'' {''l''} 1)) b (w_tool {} [] []) wb1 (Some wc1) None None 5) ''d'' e bd"
+    by (intro allI no_badge_selects) (auto simp: w_defs b split: if_split_asm)
+  then show ?thesis
+    apply (simp add: w_exec w_defs upt_rec)
+    apply (auto simp: fun_eq_iff)
+    done
+qed
 
 lemma w_grant_out: "exec_raw (OpGrant monitor_pd ''d'' ''o11'' {Write})
    (w_monitor (Some (w_pd ''d'' {''l''} 2)) b t wb1 (Some wc1) (Some wc2) None 6) =
@@ -252,7 +269,7 @@ lemma w_reachable: "reachable w_state"
 proof -
   note r0 = w_boot_reachable[unfolded w_boot_eq]
   note r1 = reachable_exec[OF r0 exec_via[OF w_grant w_leave(1)]]
-  note r2 = reachable_exec[OF r1 exec_via[OF w_mint w_leave(2)]]
+  note r2 = reachable_exec[OF r1 exec_via[OF w_mint[OF w_no_range] w_leave(2)]]
   note r3 = reachable_exec[OF r2 exec_via[OF w_grant_out w_leave(3)]]
   note r4 = reachable_exec[OF reachable_exec[OF r3 w_write] w_write_out]
   show ?thesis unfolding w_state_def by (rule reachable_exec[OF reachable_exec[OF r4 w_send] w_call])
@@ -283,10 +300,10 @@ definition w_plat :: plat_state where
       (2, 2, 0)]) sl else None\<rparr>"
 
 definition w_c_buffer :: agentic_object_C where
-  "w_c_buffer \<equiv> agentic_object_C AGENTIC_KIND_BUFFER 1 (-1) 1 (ARRAY i. if i < 2 then 1 else 0) (ARRAY _. 0)"
+  "w_c_buffer \<equiv> agentic_object_C AGENTIC_KIND_BUFFER 1 (-1) 1 (ARRAY i. if i < 2 then 1 else 0) (ARRAY _. 0) 0 0"
 
 definition w_c_tool :: agentic_object_C where
-  "w_c_tool \<equiv> agentic_object_C AGENTIC_KIND_TOOL 0 (-1) 1 (ARRAY _. 0) (ARRAY i. if i = 7 then 1 else 0)"
+  "w_c_tool \<equiv> agentic_object_C AGENTIC_KIND_TOOL 0 (-1) 1 (ARRAY _. 0) (ARRAY i. if i = 7 then 1 else 0) 0 0"
 
 definition w_c_state :: lifted_globals where
   "w_c_state \<equiv> undefined\<lparr>phantom_machine_state_'' := w_plat,

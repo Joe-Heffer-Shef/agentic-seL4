@@ -22,9 +22,9 @@ abbreviation cap_ptr ::
                              ''caps_C'', replicate (unat sl) CHR ''1''])"
 
 lemma struct_sizes [simp]:
-  "size_of TYPE(agentic_monitor_C) = 30856"
+  "size_of TYPE(agentic_monitor_C) = 31112"
   "size_of TYPE(agentic_pd_C) = 1320"
-  "size_of TYPE(agentic_object_C) = 304"
+  "size_of TYPE(agentic_object_C) = 312"
   "size_of TYPE(agentic_cap_C) = 20"
   by (simp_all add: size_of_def agentic_monitor_C_size_of agentic_pd_C_size_of
       agentic_object_C_size_of agentic_cap_C_size_of)
@@ -52,7 +52,7 @@ lemma fl_objs_at:
   shows "field_lookup (typ_info_t TYPE(agentic_monitor_C)) [''objects_C'', replicate ob CHR ''1''] 0 =
          Some (adjust_ti (adjust_ti (typ_info_t TYPE(agentic_object_C)) (\<lambda>x. x.[ob])
                            (\<lambda>v a. Arrays.update a ob v))
-                 objects_C (objects_C_update \<circ> (\<lambda>x _. x)), 21128 + ob * 304)"
+                 objects_C (objects_C_update \<circ> (\<lambda>x _. x)), 21128 + ob * 312)"
 proof -
   have "field_lookup (typ_info_t TYPE(agentic_monitor_C)) ([''objects_C''] @ [replicate ob CHR ''1'']) 0 =
         field_lookup (adjust_ti (typ_info_t TYPE(agentic_object_C[32])) objects_C (objects_C_update \<circ> (\<lambda>x _. x)))
@@ -60,7 +60,7 @@ proof -
     by (rule field_lookup_prefix_Some''(1)[rule_format]) (simp_all add: fl_Some_simps(6))
   also have "... = Some (adjust_ti (adjust_ti (typ_info_t TYPE(agentic_object_C)) (\<lambda>x. x.[ob])
                            (\<lambda>v a. Arrays.update a ob v))
-                 objects_C (objects_C_update \<circ> (\<lambda>x _. x)), 21128 + ob * 304)"
+                 objects_C (objects_C_update \<circ> (\<lambda>x _. x)), 21128 + ob * 312)"
     by (simp add: fl_update) (subst field_lookup_array, simp_all add: assms)
   finally show ?thesis by simp
 qed
@@ -95,7 +95,7 @@ lemma off_caps_C: "field_offset TYPE(agentic_pd_C) [''caps_C''] = 20"
 lemma off_pds_at: "p < 16 \<Longrightarrow> field_offset TYPE(agentic_monitor_C) [''pds_C'', replicate p CHR ''1''] = 8 + p * 1320"
   by (simp add: field_offset_def field_offset_untyped_def fl_pds_at)
 
-lemma off_objs_at: "ob < 32 \<Longrightarrow> field_offset TYPE(agentic_monitor_C) [''objects_C'', replicate ob CHR ''1''] = 21128 + ob * 304"
+lemma off_objs_at: "ob < 32 \<Longrightarrow> field_offset TYPE(agentic_monitor_C) [''objects_C'', replicate ob CHR ''1''] = 21128 + ob * 312"
   by (simp add: field_offset_def field_offset_untyped_def fl_objs_at)
 
 lemma off_caps_at: "s < 65 \<Longrightarrow> field_offset TYPE(agentic_pd_C) [''caps_C'', replicate s CHR ''1''] = 20 + s * 20"
@@ -158,9 +158,9 @@ proof -
   have ob_nat: "unat ob < 32" using ob by unat_arith
   have fl_arr: "field_lookup (typ_info_t TYPE(agentic_object_C[32])) [replicate (unat ob) CHR ''1''] 0 =
                 Some (adjust_ti (typ_info_t TYPE(agentic_object_C)) (\<lambda>x. x.[unat ob])
-                        (\<lambda>v a. Arrays.update a (unat ob) v), unat ob * 304)"
+                        (\<lambda>v a. Arrays.update a (unat ob) v), unat ob * 312)"
     by (subst field_lookup_array) (simp_all add: ob_nat)
-  have off_arr: "field_offset TYPE(agentic_object_C[32]) [replicate (unat ob) CHR ''1''] = unat ob * 304"
+  have off_arr: "field_offset TYPE(agentic_object_C[32]) [replicate (unat ob) CHR ''1''] = unat ob * 312"
     using field_lookup_export_uinfo_Some[OF fl_arr]
     by (simp add: field_offset_def field_offset_untyped_def typ_uinfo_t_def)
   have "array_ptr_index (PTR(agentic_object_C[32]) &(m\<rightarrow>[''objects_C''])) False (unat ob) =
@@ -254,7 +254,7 @@ proof
   assume "obj_ptr m ob = obj_ptr m ob'"
   then have eq: "ptr_val (obj_ptr m ob) = ptr_val (obj_ptr m ob')" by simp
   have b1: "unat ob < 32" and b2: "unat ob' < 32" using assms by unat_arith+
-  have "21128 + unat ob * 304 = 21128 + unat ob' * 304"
+  have "21128 + unat ob * 312 = 21128 + unat ob' * 312"
     by (rule ptr_val_eq_nat_inj[where p="ptr_val m"])
        (use b1 b2 eq in \<open>simp_all add: field_lvalue_def off_objs_at\<close>)
   then have "unat ob = unat ob'" by simp

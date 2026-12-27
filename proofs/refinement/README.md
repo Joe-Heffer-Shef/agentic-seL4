@@ -30,7 +30,7 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Evict.thy` | `change_client` matches the model’s step of the same name followed by `leave_servers`, when every platform call succeeds |
 | `Agentic_C_Grant_Order.thy` | Facts about the abstract state alone: leaving servers before the capability is issued, and again after the taint, ends in the state that the model reaches |
 | `Agentic_C_Grant.thy` | `agentic_grant` matches `OpGrant`, when every platform call succeeds and the holder has a free slot |
-| `Agentic_C_Setup.thy` | `agentic_init`, `agentic_add_pd` and `agentic_add_object` [set up a state that satisfies `state_rel`](#setting-up-the-monitor) |
+| `Agentic_C_Setup.thy` | `agentic_init`, `agentic_add_pd`, `agentic_add_object` and `agentic_set_badges` [set up a state that satisfies `state_rel`](#setting-up-the-monitor) |
 | `Agentic_C_Failure_View.thy` | [What must stay true when a platform call fails](#when-a-platform-call-fails), stated about a summary of the C state. It does not mention the C code |
 | `Agentic_C_Failure_Helpers.thy`, `Agentic_C_Failure_Slot.thy` | The helpers of `core.c` up to `clean_up`, and `cut_off`, keep it true |
 | `Agentic_C_Failure_Taint.thy`, `Agentic_C_Failure_Issue.thy` | `raise_taint`, then `agentic_taint`, `agentic_narrow`, `agentic_revoke`, `agentic_mint` and `agentic_declassify` keep it true |
@@ -115,15 +115,16 @@ The C code and the model differ on a request to narrow with a bit that stands fo
 
 ## Minting and declassifying
 
-Both operations use up a badge and then issue a capability to a domain. A mint also checks the domain’s taint, and raises it if the capability can call the tool.
+Both operations use up a badge and then issue a capability to a domain. If the badge [selects a buffer](../../docs/spec/proofs.md#badges-and-buffers-thm-15), the domain must have that buffer. A mint also checks the domain’s taint, and raises it if the capability can call the tool.
 
-* `agentic_declassify'_refines` proves that `agentic_declassify` matches the model’s step for `OpDeclassify`.
-* `agentic_mint'_refines` proves that `agentic_mint` matches the model’s step for `OpMint`, if the tool admits the domain’s taint. This includes any capabilities that the new taint cuts off, which can include the new one.
-* `agentic_mint'_not_admitted` covers a tool that does not admit the domain’s taint. Both sides deny the request, and both have used up the badge.
+* `has_buffer_matches` proves that `has_buffer` in the C code and `has_selected` in the model give the same answer. The C code goes through the objects, and the model through the live capabilities.
+* `agentic_declassify'_refines` proves that `agentic_declassify` matches the model’s step for `OpDeclassify`, if the domain has every buffer that the badge selects.
+* `agentic_mint'_refines` proves that `agentic_mint` matches the model’s step for `OpMint`, if the domain also has every such buffer and the tool admits its taint. This includes any capabilities that the new taint cuts off, which can include the new one.
+* `agentic_declassify'_no_buffer` and `agentic_mint'_denied` cover a badge that selects a buffer the domain does not have. The second also covers a tool that does not admit the domain’s taint. Both sides deny the request, and both have used up the badge.
 * `agentic_declassify'_refused` and `agentic_mint'_refused` say which answer the C code gives to every other bad request, and that nothing changes. `declassify_refused_by_both` and `mint_refused_by_both` list the ones that the model refuses too.
-* `mint_and_declassify_witness` applies the first three to a second reachable state, which has a sanitiser. The mint there cuts the domain off from the tool’s server, so the new capability loses its rights at once.
+* `mint_and_declassify_witness` applies the theorems about a success and a denied mint to a second reachable state, which has a sanitiser. The mint there cuts the domain off from the tool’s server, so the new capability loses its rights at once.
 
-The C code is stricter than the model in four cases, where the model issues a capability and the C code does not:
+The C code is stricter than the model in four cases, where the C code issues nothing and the model does not refuse the request:
 
 | Request | Answer of the C code | Theorem |
 | --- | --- | --- |
@@ -132,7 +133,7 @@ The C code is stricter than the model in four cases, where the model issues a ca
 | The domain does not exist. The model creates it | `AGENTIC_NO_SUCH_OBJECT`, and nothing changes | `missing_domain`, `no_domain_name` |
 | The domain has used all 64 slots | `AGENTIC_NO_SPACE`, but the badge is used up | `agentic_declassify'_no_space`, `agentic_mint'_no_space` |
 
-In the last case the C state matches the model state in which only the badge has been used. In the first three, a mint in the model can also end in a denial, if the tool does not admit the domain’s taint.
+In the last case the C state matches the model state in which only the badge has been used. In the first three, the model can also end in a denial, if the badge selects a buffer that the domain does not have or the tool does not admit the domain’s taint.
 
 ## Granting memory
 
@@ -158,7 +159,7 @@ In the last case the C state matches the model state after the change of client 
 
 ## Setting up the monitor
 
-The theorems about the operations assume that `state_rel` holds before the operation. `setup_establishes_state_rel` proves that it holds when the first request arrives. The caller runs `agentic_init` and then adds domains and objects, in any order. The result satisfies `state_rel` with an abstract state that the model can reach, even if some of the calls are refused because a table is full or a server does not exist.
+The theorems about the operations assume that `state_rel` holds before the operation. `setup_establishes_state_rel` proves that it holds when the first request arrives. The caller runs `agentic_init`. It then adds domains and objects, and says with `agentic_set_badges` which badges select a buffer, in any order. The result satisfies `state_rel` with an abstract state that the model can reach, even if some of the calls are refused because a table is full or a server does not exist.
 
 It assumes (`before_setup`, `kind_ok`):
 
@@ -169,8 +170,9 @@ It assumes (`before_setup`, `kind_ok`):
 What the buffers contain does not matter. The set-up does not wipe them, and the model’s objects start with the same contents.
 
 * `agentic_init'_starts`, `agentic_add_pd'_refines` and `agentic_add_object'_refines` prove that each function matches the model: `init_state`, `ensure_pd` and `add_object`.
-* `agentic_add_pd'_full` and `agentic_add_object'_refused` prove that a refused call returns false and changes nothing.
-* `setup_witness` runs the whole set-up from zeroed memory, with a client, a server, a buffer and a sanitiser. It then issues the sanitiser to the client with `agentic_declassify`.
+* `agentic_set_badges'_refines` proves that the state after `agentic_set_badges` is the one that the model reaches when the buffer is added with these badges (`select_by_add_object`). The model has no separate step for them.
+* `agentic_add_pd'_full`, `agentic_add_object'_refused` and `agentic_set_badges'_refused` prove that a refused call returns false and changes nothing.
+* `setup_witness` runs the whole set-up from zeroed memory, with a client, a server, a buffer and a sanitiser. The badges 1 to 8 select the buffer. `agentic_declassify` then issues the sanitiser to the client with badge 9, and denies badge 5 because the client does not have the buffer.
 
 In the model, only a server’s domain exists before the first request, and `add_object` creates it. The C monitor also counts domains that serve nothing. `set_up_reachable` proves that the model can still reach the state, because a taint with no labels creates a domain and changes nothing else.
 
@@ -179,7 +181,7 @@ In the model, only a server’s domain exists before the first request, and `add
 After a platform call fails, the monitor may stop a domain for good, and the model no longer describes the state. One property is proved for every run, whatever the calls return: a domain that can run does not hold `write` or `call` on an object that its taint rules out. `within_taint` states it about what the kernel and the page tables really give the domain, and not about what the monitor has recorded.
 
 * `requests_within_taint` starts from any state that satisfies `state_rel` and allows any sequence of the six requests, with any arguments. These include requests that the monitor refuses and rights that seL4 cannot give.
-* `start_within_taint` proves the same from the moment the monitor starts, for any domains and objects that the caller adds.
+* `start_within_taint` proves the same from the moment the monitor starts, for any domains, objects and buffer badges that the caller sets up.
 
 Both have two conclusions:
 

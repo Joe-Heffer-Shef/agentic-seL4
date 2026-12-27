@@ -457,6 +457,17 @@ definition to_clearance :: "(nat \<Rightarrow> string) \<Rightarrow> obj_kind \<
 definition to_server :: "(32 word \<Rightarrow> pd_id) \<Rightarrow> 32 word \<Rightarrow> pd_id option" where
   "to_server pn srv \<equiv> if srv = 0xFFFFFFFF then None else Some (pn srv)"
 
+text \<open>The badges with which a server uses a buffer. A first badge of 0 means that there are none.\<close>
+
+definition badge_range :: "32 word \<Rightarrow> 32 word \<Rightarrow> badge set" where
+  "badge_range lo hi \<equiv> {b. lo \<noteq> 0 \<and> unat lo \<le> b \<and> b \<le> unat hi}"
+
+lemma badge_range_none [simp]: "badge_range 0 hi = {}"
+  by (simp add: badge_range_def)
+
+lemma unat_in_badge_range: "unat w \<in> badge_range lo hi \<longleftrightarrow> lo \<noteq> 0 \<and> lo \<le> w \<and> w \<le> hi"
+  by (simp add: badge_range_def word_le_nat_alt)
+
 lemma admits_word_iff:
   assumes inj: "inj_on ln {..<64}"
     and k: "valid_kind_word kw"
@@ -465,7 +476,7 @@ lemma admits_word_iff:
          \<longleftrightarrow> admits \<lparr>o_name = nm, o_kind = to_kind kw, o_label = bits_to_label ln lw,
                      o_clearance = to_clearance ln (to_kind kw) cw, o_external = ex,
                      o_contents = ct, o_response = rp, o_answer = an, o_server = sv, o_sink = sk,
-                     o_filter = fl, o_mapped = mp, o_badges = bg, o_queue = q,
+                     o_filter = fl, o_selected_by = sb, o_mapped = mp, o_badges = bg, o_queue = q,
                      o_inflight = infl, o_received = rc\<rparr> (bits_to_label ln tw)"
 proof -
   have m1: "tw AND NOT (-1 :: 64 word) = 0" by simp

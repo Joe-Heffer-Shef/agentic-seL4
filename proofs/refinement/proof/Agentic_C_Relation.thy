@@ -116,6 +116,8 @@ definition obj_rel ::
     o_label ao = bits_to_label (c_lbl_name cfg) (label_C obc) \<and>
     o_clearance ao = to_clearance (c_lbl_name cfg) (to_kind (kind_C obc)) (clearance_C obc) \<and>
     o_server ao = to_server (c_pd_name cfg) (server_C obc) \<and>
+    (badge_first_C obc \<noteq> 0 \<longrightarrow> to_kind (kind_C obc) = Buffer) \<and>
+    o_selected_by ao = badge_range (badge_first_C obc) (badge_last_C obc) \<and>
     o_contents ao = plat_contents ps ob \<and>
     o_queue ao = plat_queue ps ob \<and>
     o_inflight ao = plat_inflight ps ob \<and>
