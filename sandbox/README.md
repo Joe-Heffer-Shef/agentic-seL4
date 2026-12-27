@@ -19,7 +19,7 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `random/` | Random domain, which gives the networked tools their random numbers | In the agent image. The driver for the Raspberry Pi 4 has never run |
 | `clock/` | Clock domain, which wakes the networked tools once a second so that they can [stop waiting](../docs/spec/sandbox.md#a-limit-on-waiting) | In the agent image. It polls on the Raspberry Pi 4 |
 | [`architecture.toml`](architecture.toml) | Components of the C code, and what each may use | [Checked](#code-checks) |
-| `tests/` | Host tests of the C code: against the model, and [under attack](#attacking-the-c-code) | Working |
+| `tests/` | Host tests of the C code: against the model, [with a stand-in for the kernel](#testing-the-kernel-calls), and [under attack](#attacking-the-c-code) | Working |
 
 The [GitHub issues](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues) list what each part still needs.
 
@@ -139,10 +139,25 @@ Missing parts fail rather than pretend to work: a kernel call that is not writte
 * **Malformed input.** `tests/fuzz_tools.c` sends each of the seven servers random requests, texts and network answers, compiled with the address and undefined-behaviour sanitisers.
 * **A weakness that these attacks found**, now closed: [a client that loses a buffer is cut off from its server](../docs/spec/sandbox.md#a-lost-buffer-ends-access-to-its-server). The random attacks include supervisors that forget to revoke the tool first.
 
-Python stands in for the kernel, so these say nothing about `platform_sel4.c`. For a longer search:
+Python stands in for the kernel, so these say nothing about `platform_sel4.c`, which the next section covers. For a longer search:
 
 ```sh
 python3 sandbox/tests/test_attacks.py --runs 1000 --seed 1    # about 30 seconds
+```
+
+## Testing the kernel calls
+
+`tests/test_platform.py` runs the monitor’s real `core.c`, `platform_sel4.c` and `start.c` on the host, for x86-64 and AArch64, as part of `make test`. [`tests/fake_kernel.c`](tests/fake_kernel.c) stands in for seL4: it keeps CSpaces, the derivation tree, mapped pages and threads, and follows the rules of the pinned kernel sources.
+
+* **What each domain can reach** is compared with the core’s records after every random request.
+* **Failures.** Each kernel call fails in turn, and tool servers refuse or answer late. The monitor must report it, and no running domain may keep more than the core records.
+* **Limits.** A domain with all of its slots used, a full monitor, and a domain that has no place for an object.
+* **Start-up.** `start.c` must stop if a domain has already run, if a capability is missing or left over, if the core refuses the description, or if a kernel call fails.
+
+The stand-in could be wrong about seL4 in the same way as the code that it tests, so the checks in QEMU are still needed. For a longer search:
+
+```sh
+python3 sandbox/tests/test_platform.py --runs 1000 --seed 1
 ```
 
 ## The reference model

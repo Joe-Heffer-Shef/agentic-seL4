@@ -163,6 +163,12 @@ void fake_fail_after(uint32_t calls)
     fail_after = calls;
 }
 
+/* Has the call that was to fail not been made yet? */
+bool fake_fail_pending(void)
+{
+    return fail_after != 0;
+}
+
 void fake_write(uint32_t object)
 {
     dirty[object] = true;
