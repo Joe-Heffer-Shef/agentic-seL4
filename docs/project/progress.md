@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including tools with many other grants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 4202 non-blank lines in 30 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 4590 non-blank lines in 33 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -56,7 +56,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
 | AI1 | Share of proof obligations closed automatically by the tooling | 0/13 (0%) | To be agreed |
-| AI2 | pass@k on a held-out seL4 and Archive of Formal Proofs benchmark, with contamination checks | not measured | To be agreed |
+| AI2 | pass@k on a held-out seL4 and Archive of Formal Proofs benchmark, with contamination checks | pass@1 0.083, pass@4 0.167 (renamed: 0.042, 0.167); gpt-oss-120b, holdout-v1, 24 lemmas after the cut-off, kernel proofs not covered (2026-12-26) | To be agreed |
 | AI3 | Human proof-engineer hours per lemma, with and without the tooling | not measured | Measurable reduction with tooling |
 | AI4 | Rate of rejected or misleading proof attempts (hallucinated lemmas, vacuous statements, broken proofs) | 56% of attempts rejected (36 of 64; dev suite, 3 configurations, Claude Opus 5.6) (2026-12-25) | Tracked and minimised |
 | AI5 | Provenance recorded for every generated proof (model, prompt, tool version) | 13/13 (100%) | 100% of generated proofs |
@@ -198,26 +198,29 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/monitor/src/platform_sel4.c` | 396 |
 | `sandbox/monitor/src/serve.c` | 25 |
 | `sandbox/supervisor/src/main.c` | 644 |
-| `sandbox/supervisor/src/task.c` | 209 |
+| `sandbox/supervisor/src/task.c` | 229 |
+| `sandbox/system/include/agentic/clock.h` | 78 |
 | `sandbox/system/include/agentic/console.h` | 22 |
 | `sandbox/system/include/agentic/inspect.h` | 28 |
-| `sandbox/system/include/agentic/loader.h` | 69 |
-| `sandbox/system/include/agentic/system.h` | 122 |
-| `sandbox/system/include/agentic/task.h` | 83 |
+| `sandbox/system/include/agentic/loader.h` | 89 |
+| `sandbox/system/include/agentic/snapshot.h` | 34 |
+| `sandbox/system/include/agentic/system.h` | 132 |
+| `sandbox/system/include/agentic/task.h` | 91 |
 | `sandbox/system/include/agentic/uart.h` | 128 |
-| `sandbox/system/src/boot.c` | 198 |
-| `sandbox/system/src/boot_agent.c` | 123 |
+| `sandbox/system/src/boot.c` | 197 |
+| `sandbox/system/src/boot_agent.c` | 137 |
 | `sandbox/system/src/console.c` | 34 |
-| `sandbox/system/src/loader.c` | 474 |
+| `sandbox/system/src/loader.c` | 618 |
+| `sandbox/system/src/snapshot.c` | 34 |
 | `sandbox/tools/common/dispatch.c` | 162 |
-| `sandbox/tools/common/main.c` | 154 |
+| `sandbox/tools/common/main.c` | 167 |
 | `sandbox/tools/credential-store/tool.c` | 64 |
 | `sandbox/tools/include/agentic/code_exec.h` | 16 |
 | `sandbox/tools/include/agentic/credential_store.h` | 16 |
 | `sandbox/tools/include/agentic/file_store.h` | 23 |
-| `sandbox/tools/include/agentic/link.h` | 44 |
+| `sandbox/tools/include/agentic/link.h` | 49 |
 | `sandbox/tools/include/agentic/sanitiser.h` | 24 |
-| `sandbox/tools/include/agentic/tool.h` | 125 |
+| `sandbox/tools/include/agentic/tool.h` | 134 |
 | `sandbox/tools/sanitiser/tool.c` | 138 |
 
 ## Measurements
@@ -228,6 +231,8 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | V6 | 0 commits behind upstream l4v master (pinned 3f1683ca0e02, 2026-12-18; Isabelle2025-2) | seL4/verification-manifest | 2026-12-20 | docs/spec/proofs.md |
 | AI4 | 56% of attempts rejected (36 of 64; dev suite, 3 configurations, Claude Opus 5.6) | isabelle2025-2-docker | 2026-12-25 | benchmarks/results/proving/2026-12-25-dev-opus-5.6-repeat/summary.json |
 | AI6 | $0.024 to $0.077 in model tokens per solved obligation, by configuration (dev suite, Claude Opus 5.6) | isabelle2025-2-docker | 2026-12-25 | benchmarks/results/proving/2026-12-25-dev-opus-5.6-repeat/summary.json |
+| AI2 | pass@1 0.083, pass@4 0.167 (renamed: 0.042, 0.167); gpt-oss-120b, holdout-v1, 24 lemmas after the cut-off, kernel proofs not covered | isabelle2025-2-stanage | 2026-12-26 | benchmarks/results/proving/2026-12-26-holdout-open-weights/gpt-oss-120b/summary.json |
+| AI2 | pass@1 0.146, pass@4 0.208 (renamed: 0.104, 0.208); Qwen3.8-27B, holdout-v1, 24 lemmas after the cut-off, kernel proofs not covered | isabelle2025-2-stanage | 2026-12-26 | benchmarks/results/proving/2026-12-26-holdout-open-weights/qwen3.8-27b/summary.json |
 
 ## Red-team issues (A4)
 

@@ -13,6 +13,8 @@
 #   sbatch --cpus-per-task=64 --mem=512G --time=08:00:00 hpc/stanage/build_heaps.sbatch
 # To also pre-build AFP Bounded_Deducibility_Security (requires 00_setup.sh --with-afp):
 #   BUILD_AFP=1 sbatch hpc/stanage/build_heaps.sbatch
+# To also build l4v's Lib heap, for the held-out benchmark (requires 00_setup.sh --with-holdout):
+#   BUILD_LIB=1 sbatch hpc/stanage/build_heaps.sbatch
 
 # To run an offline audit-only smoke test without Apptainer or /mnt/parscratch:
 #   BUILD_MOCK=1 OUT_DIR=workspace/heaps sbatch hpc/stanage/build_heaps.sbatch
@@ -69,6 +71,7 @@ THREADS="${SLURM_CPUS_PER_TASK:-4}"
 BUILD_START="$(date +%s)"
 
 # 2. Build Agentic_seL4 heap into fastdata with quick_and_dirty=false.
+# Apptainer ignores --env HOME, and its own home directory is a small tmpfs, so `env` sets it inside.
 # Bind a writable per-job ~/.isabelle in node-local $TMPDIR and persist only heaps/.
 printf 'step building Agentic_seL4 with %s thread(s)\n' "$THREADS"
 apptainer exec \
@@ -79,10 +82,9 @@ apptainer exec \
     --bind "${JOB_TMP}/isabelle_home:/home/isabelle/.isabelle" \
     --bind "${STANAGE_HEAPS_DIR}:/home/isabelle/.isabelle/heaps" \
     --bind "${JOB_TMP}/tmp:/tmp" \
-    --env "HOME=/home/isabelle" \
     --env "ISABELLE_HOME_USER=/home/isabelle/.isabelle" \
     "$ISABELLE_SIF" \
-    /home/isabelle/Isabelle/bin/isabelle build -b -v \
+    env HOME=/home/isabelle /home/isabelle/Isabelle/bin/isabelle build -b -v \
     -D /work/proofs/theories \
     -o quick_and_dirty=false \
     -o "threads=${THREADS}" \
@@ -101,14 +103,37 @@ if [ "${BUILD_AFP:-0}" = "1" ]; then
         --bind "${JOB_TMP}/isabelle_home:/home/isabelle/.isabelle" \
         --bind "${STANAGE_HEAPS_DIR}:/home/isabelle/.isabelle/heaps" \
         --bind "${JOB_TMP}/tmp:/tmp" \
-        --env "HOME=/home/isabelle" \
         --env "ISABELLE_HOME_USER=/home/isabelle/.isabelle" \
         "$ISABELLE_SIF" \
-        /home/isabelle/Isabelle/bin/isabelle build -b -v \
+        env HOME=/home/isabelle /home/isabelle/Isabelle/bin/isabelle build -b -v \
         -d /opt/agentic-sel4/afp/thys \
         -o quick_and_dirty=false \
         -o "threads=${THREADS}" \
         Bounded_Deducibility_Security
+fi
+
+# 4. Optional: l4v's Lib heap, in which the held-out benchmark is checked.
+if [ "${BUILD_LIB:-0}" = "1" ]; then
+    [ -d "$HOLDOUT_L4V_DIR" ] || stanage_die "l4v sources missing at $HOLDOUT_L4V_DIR (run 00_setup.sh --with-holdout)"
+    # l4v asks for PDF documents, which need LaTeX.
+    find "$HOLDOUT_L4V_DIR" -name ROOT -exec sed -i 's/document *= *pdf/document = false/' {} +
+    printf 'step building l4v Lib\n'
+    apptainer exec \
+        --containall \
+        --cleanenv \
+        --cwd /tmp \
+        --bind "${HOLDOUT_L4V_DIR}:/opt/agentic-sel4/l4v:ro" \
+        --bind "${JOB_TMP}/isabelle_home:/home/isabelle/.isabelle" \
+        --bind "${STANAGE_HEAPS_DIR}:/home/isabelle/.isabelle/heaps" \
+        --bind "${JOB_TMP}/tmp:/tmp" \
+        --env "ISABELLE_HOME_USER=/home/isabelle/.isabelle" \
+        --env "L4V_ARCH=AARCH64" \
+        "$ISABELLE_SIF" \
+        env HOME=/home/isabelle /home/isabelle/Isabelle/bin/isabelle build -b -v \
+        -d /opt/agentic-sel4/l4v \
+        -o quick_and_dirty=false \
+        -o "threads=${THREADS}" \
+        Lib
 fi
 
 BUILD_END="$(date +%s)"

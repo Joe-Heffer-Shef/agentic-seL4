@@ -101,9 +101,12 @@ static bool send(uint64_t badge, uint64_t length)
     return r.status == AGENTIC_TOOL_OK || r.status == AGENTIC_TOOL_HELD;
 }
 
-/* The network domain is not trusted either. */
+/* The network domain and the clock are not trusted either. */
 static void answer_link(void)
 {
+    if (agentic_this_tool.tick != NULL && draw(3) == 0) {
+        agentic_this_tool.tick();
+    }
     if (agentic_this_tool.wake == NULL || draw(3) != 0) {
         return;
     }
@@ -137,7 +140,8 @@ int main(int argc, char **argv)
     uint64_t requests = strtoull(argv[2], NULL, 10);
     agentic_tool_set_buffers(buffers, BUFFERS);
     agentic_tool_set_sink(sink);
-    agentic_tool_set_link((struct agentic_tool_link){&request_page, &answer_page, notify});
+    agentic_tool_set_link(
+        (struct agentic_tool_link){&request_page, &answer_page, notify, 2, "https://a/\n*"});
     for (uint64_t i = 0; i < requests; i++) {
         uint64_t buffer = draw(BUFFERS);
         size_t length = fill(buffers + buffer * AGENTIC_TOOL_BUF_SIZE);

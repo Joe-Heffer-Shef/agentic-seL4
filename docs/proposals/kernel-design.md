@@ -52,7 +52,7 @@ The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buff
 4. Create the page tables for the buffer window at boot, and reserve that window. On x86-64 and AArch64, `Page_Map` replaces a page that is already mapped there without reporting an error. The first version of the experiment overwrote the agent’s stack this way. RISC-V returns `seL4_DeleteFirst` instead.
 5. Remove the calls that use `SEL4UTILS_TCB_SLOT` from the agent.
 
-Move to capDL for the reference design. The capability distribution is then a file that can be reviewed, and the monitor holds only what the file lists. A root task that becomes the monitor keeps all untyped memory and every initial capability, unless it deletes them. The proposal for question 3 works under both, so the change does not affect the monitor.
+Move to capDL for the reference design. The capability distribution is then a file that can be reviewed, and the monitor holds only what the file lists. A root task that becomes the monitor keeps all untyped memory and every initial capability, unless it deletes them. (Since 2026-12-26 it [leaves them behind](../spec/sandbox.md#starting-the-system) instead.) The proposal for question 3 works under both, so the change does not affect the monitor.
 
 **Alternatives.**
 

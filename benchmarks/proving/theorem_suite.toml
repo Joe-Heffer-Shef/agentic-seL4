@@ -1,0 +1,9 @@
+# The project's own proved theorems, for metric AI1. The obligations are read from
+# project/plan.toml and proofs/theories/ by proofs/prover/theorems.py.
+[suite]
+id = "theorems-v1"
+kind = "project-theorems"
+name = "Agentic-seL4 proved theorems (v1)"
+version = "1.0.0"
+description = "Each theorem that project/plan.toml marks as proved, with its theory cut just before it."
+contamination_check = "The theory is cut before the theorem, and premise search covers only what is left and its imports. The recorded proofs are public, so a model released after they were published may have seen them."

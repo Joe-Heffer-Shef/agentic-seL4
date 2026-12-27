@@ -24,4 +24,5 @@ const struct agentic_tool agentic_this_tool = {
     .drain = agentic_remote_drain,
     .abort = agentic_remote_abort,
     .wake = agentic_remote_wake,
+    .tick = agentic_remote_tick,
 };

@@ -50,8 +50,9 @@ static int64_t exchange(struct endpoint *e, uint8_t *text, uint64_t length)
     for (uint64_t i = 0; i < length; i++) {
         e->buffer[i] = text[i];
     }
-    if (call(e, length, &answer) != AGENTIC_TOOL_OK) {
-        return -1;
+    seL4_Word status = call(e, length, &answer);
+    if (status != AGENTIC_TOOL_OK) {
+        return status == AGENTIC_TOOL_NO_ANSWER ? LOOP_NO_ANSWER : -1;
     }
     if (answer > LOOP_TEXT) {
         answer = LOOP_TEXT;
@@ -93,7 +94,8 @@ static int64_t email(uint8_t *text, uint64_t length)
     for (at++; at < length; at++) {
         message[used++] = text[at];
     }
-    return exchange(&mail, message, used) < 0 ? -1 : 0;
+    int64_t result = exchange(&mail, message, used);
+    return result < 0 ? result : 0;
 }
 
 static int64_t write(uint8_t *text, uint64_t length)

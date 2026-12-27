@@ -18,7 +18,7 @@ REMOTE = ROOT / "sandbox" / "network" / "src" / "remote.c"  # shared by the netw
 CC = shutil.which("cc")
 REQUEST = 1
 DRAIN, ABORT = 1, 2
-OK, REFUSED, FAILED, UNIMPLEMENTED, HELD = range(5)
+OK, REFUSED, FAILED, UNIMPLEMENTED, HELD, NO_ANSWER = range(6)
 BUF_SIZE = 4096
 
 # file-store ops

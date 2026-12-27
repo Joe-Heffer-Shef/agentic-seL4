@@ -56,6 +56,10 @@ Commands:
   sandbox-bench [args]      Build the benchmark images and dry-run them in QEMU, whose
                             timings mean nothing. Needs SEL4_PLAT=bcm2711.
                             See benchmarks/sandbox/README.md
+  sandbox-capabilities [--record]
+                            List every capability and shared page in the sandbox and
+                            agent images, and compare the lists with the recorded ones.
+                            See evaluation/capabilities.py
   clean [<tut>]             Remove generated tutorial and build directories
 
 Environment:
@@ -407,11 +411,10 @@ check_verified_kernel() {
     dir="$(build_dir "$(image_name sandbox)")"
     reference="$(build_dir reference-kernel)"
     mkdir -p "$reference"
-    if [ ! -f "$reference/build.ninja" ]; then
-        (cd "$reference" && cmake -G Ninja -DCROSS_COMPILER_PREFIX=aarch64-linux-gnu- \
-            -DCMAKE_TOOLCHAIN_FILE="$SEL4_WORKSPACE/kernel/gcc.cmake" -DRPI4_MEMORY=2048 \
-            -C "$SEL4_WORKSPACE/kernel/configs/AARCH64_bcm2711_verified.cmake" "$SEL4_WORKSPACE/kernel")
-    fi
+    # Every time, because an earlier build may have had another size.
+    (cd "$reference" && cmake -G Ninja -DCROSS_COMPILER_PREFIX=aarch64-linux-gnu- \
+        -DCMAKE_TOOLCHAIN_FILE="$SEL4_WORKSPACE/kernel/gcc.cmake" -DRPI4_MEMORY=1024 \
+        -C "$SEL4_WORKSPACE/kernel/configs/AARCH64_bcm2711_verified.cmake" "$SEL4_WORKSPACE/kernel")
     ninja -C "$reference" kernel.elf
     cmp "$reference/kernel.elf" "$dir/kernel/kernel.elf" \
         || die "the kernel differs from the one that seL4's verified configuration gives"
@@ -449,6 +452,12 @@ cmd_sandbox_probes() {
 cmd_sandbox_agent() {
     build_image sandbox-agent -DAGENTIC_AGENT=ON
     python3 "$REPO_ROOT/evaluation/run_agent.py" "$@"
+    if [ $# -eq 0 ]; then
+        log "a gateway that stops"
+        python3 "$REPO_ROOT/evaluation/gateway_stops.py"
+        log "an agent that a web page has taken over"
+        python3 "$REPO_ROOT/evaluation/agent_attack.py"
+    fi
 }
 
 cmd_sandbox_bench() {
@@ -463,6 +472,17 @@ cmd_sandbox_bench() {
         echo "$commit" > "$(build_dir "$(image_name "sandbox-bench-$name")")/commit"
     done
     python3 "$REPO_ROOT/benchmarks/sandbox/run_sel4.py" "$@"
+}
+
+# The kernel's own list for AArch64 stops at one of its assertions, so this is for pc99.
+# The loader's code is the same on both.
+cmd_sandbox_capabilities() {
+    if [ "$SEL4_PLAT:$SEL4_KERNEL" != pc99:debug ]; then
+        die "sandbox-capabilities needs SEL4_PLAT=pc99 and SEL4_KERNEL=debug"
+    fi
+    build_image snapshot-sandbox -DAGENTIC_SNAPSHOT=ON
+    build_image snapshot-agent -DAGENTIC_SNAPSHOT=ON -DAGENTIC_AGENT=ON
+    python3 "$REPO_ROOT/evaluation/capabilities.py" "$@"
 }
 
 cmd_clean() {
@@ -489,7 +509,7 @@ main() {
     local cmd="${1:-help}"
     case "$cmd" in
         help | -h | --help) usage; return 0 ;;
-        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-probes | sandbox-agent | sandbox-bench | clean) ;;
+        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-probes | sandbox-agent | sandbox-bench | sandbox-capabilities | clean) ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac
 

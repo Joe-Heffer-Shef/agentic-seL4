@@ -30,6 +30,7 @@ Start an interactive allocation first:
 Options:
   --with-afp         Download pinned AFP ${AFP_VERSION} sources (for THM-08)
   --with-l4v         Download pinned l4v (${L4V_COMMIT:0:12}) and seL4 (${SEL4_COMMIT:0:12}) sources
+  --with-holdout     Download the pinned l4v and AFP sources of the held-out benchmark
   --with-vllm        Pull pinned vLLM OpenAI-compatible image (${VLLM_IMAGE_URI})
   --model <repo-id>  Pre-download HuggingFace model weights into fastdata (implies --with-vllm)
   --dry-run          Validate directories/permissions and print actions without pulling
@@ -39,6 +40,7 @@ EOF
 
 WITH_AFP=0
 WITH_L4V=0
+WITH_HOLDOUT=0
 WITH_VLLM=0
 MODEL_ID=""
 DRY_RUN=0
@@ -51,6 +53,10 @@ while [ "$#" -gt 0 ]; do
             ;;
         --with-l4v)
             WITH_L4V=1
+            shift
+            ;;
+        --with-holdout)
+            WITH_HOLDOUT=1
             shift
             ;;
         --with-vllm)
@@ -163,6 +169,13 @@ if [ "$WITH_L4V" -eq 1 ]; then
     fi
 fi
 
+if [ "$WITH_HOLDOUT" -eq 1 ]; then
+    run_or_echo env "PROOF_SOURCES_DIR=$PROOF_SOURCES_DIR" "$REPO_ROOT/scripts/fetch-proof-sources.sh" holdout
+    # The harness reads them from the checkout.
+    run_or_echo mkdir -p "$REPO_ROOT/workspace"
+    [ -e "$REPO_ROOT/workspace/proof-sources" ] || run_or_echo ln -s "$PROOF_SOURCES_DIR" "$REPO_ROOT/workspace/proof-sources"
+fi
+
 # 4. Optional vLLM container & offline HuggingFace model weights.
 if [ "$WITH_VLLM" -eq 1 ]; then
     if [ -f "$VLLM_SIF" ]; then
@@ -189,6 +202,16 @@ if [ -n "$MODEL_ID" ]; then
             "$VLLM_SIF" \
             python3 -c 'import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1])' "$MODEL_ID"
     fi
+fi
+
+# gpt-oss models read these files, which vLLM otherwise downloads when it starts.
+if [ "$WITH_VLLM" -eq 1 ]; then
+    run_or_echo mkdir -p "$STANAGE_MODELS_DIR/tiktoken"
+    for encoding in o200k_base cl100k_base; do
+        [ -f "$STANAGE_MODELS_DIR/tiktoken/$encoding.tiktoken" ] || run_or_echo curl -fsSL \
+            -o "$STANAGE_MODELS_DIR/tiktoken/$encoding.tiktoken" \
+            "https://openaipublic.blob.core.windows.net/encodings/$encoding.tiktoken"
+    done
 fi
 
 # 5. Record staging manifest.

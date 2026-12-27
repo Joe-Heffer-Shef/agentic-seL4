@@ -2,7 +2,7 @@
 """Measure P2's tool call on the microVM baseline, with Firecracker.
 
     benchmarks/sandbox/run_microvm.py --firecracker FILE --kernel FILE \\
-        --hardware "Raspberry Pi 4B 8 GB, 1.5 GHz fixed" [--core 0] [--output DIR]
+        --hardware "Raspberry Pi 4B 1 GB, 1.5 GHz fixed" [--core 0] [--output DIR]
 
 A client and a tool that returns at once (baseline/tool_call.c) each run in a microVM of
 their own, which holds a Linux kernel and that program alone. The two are joined by a

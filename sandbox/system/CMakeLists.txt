@@ -121,9 +121,10 @@ elseif(AGENTIC_AGENT)
               ${SANDBOX}/agent/src/plan.c)
   add_networked_processes()
   add_process(network ${SANDBOX}/network/src/network.c ${SANDBOX}/network/src/frames.c)
+  add_process(clock ${SANDBOX}/clock/src/clock.c)
   add_process(sanitiser ${SANDBOX}/tools/sanitiser/tool.c ${TOOL_RUNTIME})
   set(images "")
-  foreach(program supervisor-task agent-loop ${NETWORKED_TOOLS} sanitiser network)
+  foreach(program supervisor-task agent-loop ${NETWORKED_TOOLS} sanitiser network clock)
     list(APPEND images "$<TARGET_FILE:${program}>")
   endforeach()
 elseif(AGENTIC_SCENARIOS)
@@ -158,8 +159,13 @@ endif()
 include(cpio)
 MakeCPIO(archive.o "${images}")
 
+# An image that prints who holds what, instead of starting (agentic/snapshot.h).
+if(AGENTIC_SNAPSHOT)
+  set(SNAPSHOT src/snapshot.c)
+endif()
+
 add_executable(
-  monitor archive.o ${BOOT} ${CONSOLE} src/loader.c ${SANDBOX}/monitor/src/core.c ${SANDBOX}/monitor/src/serve.c
+  monitor archive.o ${BOOT} ${CONSOLE} ${SNAPSHOT} src/loader.c ${SANDBOX}/monitor/src/core.c ${SANDBOX}/monitor/src/serve.c
           ${MONITOR_PLATFORM})
 target_include_directories(monitor PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
                                            ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -169,6 +175,9 @@ if(AGENTIC_BENCHMARK)
 endif()
 target_link_libraries(monitor ${MONITOR_LIBS})
 use_warnings(monitor ${MONITOR_LIBS})
+if(AGENTIC_SNAPSHOT)
+  target_compile_definitions(monitor PRIVATE AGENTIC_SNAPSHOT)
+endif()
 if(AGENTIC_PLATFORM STREQUAL "bcm2711")
   set(PADDING ${CMAKE_CURRENT_SOURCE_DIR}/pad_bcm2711.ld)
   target_link_options(monitor PRIVATE -Wl,-T,${PADDING})

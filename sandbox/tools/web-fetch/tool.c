@@ -2,7 +2,7 @@
  * web-fetch: HTTP GET requests, sent through the network domain.
  *
  * The argument of a request is the length of the address in the client's buffer. The
- * page replaces it. Untrusted, and an external sink: even an address carries data out.
+ * page replaces it. The address has to be one that the policy allows. Untrusted, and an external sink: even an address carries data out.
  */
 
 #include <agentic/link.h>
@@ -32,7 +32,7 @@ static bool accept(const volatile uint8_t *data, uint64_t length)
             return false;
         }
     }
-    return true;
+    return agentic_remote_may_reach(data, length);
 }
 
 static void handle(uint64_t badge, uint64_t arg, struct agentic_tool_reply *reply)
@@ -46,4 +46,5 @@ const struct agentic_tool agentic_this_tool = {
     .drain = agentic_remote_drain,
     .abort = agentic_remote_abort,
     .wake = agentic_remote_wake,
+    .tick = agentic_remote_tick,
 };

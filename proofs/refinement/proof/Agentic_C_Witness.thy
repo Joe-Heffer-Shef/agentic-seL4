@@ -274,7 +274,7 @@ proof -
 qed
 
 definition w_plat :: plat_state where
-  "w_plat \<equiv> \<lparr>plat_ok = True, plat_running = \<lambda>_. True,
+  "w_plat \<equiv> \<lparr>plat_ok = True, plat_can_stop = True, plat_running = \<lambda>_. True,
     plat_contents = (\<lambda>_. '''')(0 := ''a'', 2 := ''b''),
     plat_queue = (\<lambda>_. [])(1 := [(7, ''d'', ''q'')]),
     plat_inflight = (\<lambda>_. [])(1 := [(7, ''d'', ''c'')]),

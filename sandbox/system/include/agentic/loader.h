@@ -14,9 +14,21 @@
 
 #define PRIORITY_SUPERVISOR (AGENTIC_PRIORITY_TOOL + 1)
 #define PRIORITY_AGENT (AGENTIC_PRIORITY_TOOL - 1)
+/* Below every domain that can block, for one that never does. */
+#define PRIORITY_POLL (AGENTIC_PRIORITY_TOOL - 3)
 
 /* Set up the allocators. Call this first. */
 void agentic_load_init(void);
+
+/* Take away all that the root task holds and the monitor does not need, such as free
+ * memory and the control of interrupts. Call this last, before agentic_serve, with the
+ * endpoint for requests to the monitor. Returns the number that the monitor has for it. No
+ * other function here can be used afterwards. */
+seL4_CPtr agentic_load_finish(seL4_CPtr control);
+
+/* Room for this many live endpoint capabilities, each of which needs a slot of the
+ * monitor's own. */
+void agentic_load_grant_slots(unsigned count);
 
 /* An empty slot in the root task's CSpace, and a new endpoint in one. */
 seL4_CPtr agentic_load_slot(void);
@@ -79,6 +91,18 @@ void agentic_load_network(agentic_pd_id_t pd, const char *name, const char *imag
                           seL4_CPtr reports);
 void agentic_load_link(agentic_pd_id_t server, agentic_pd_id_t network,
                        enum agentic_link_service service);
+
+/* The domain that owns the clock (agentic/clock.h) and any interrupt it has. A tool server that is
+ * given a limit gets a signal from it once a second, and stops waiting for an outside
+ * service after that many seconds. */
+void agentic_load_clock(agentic_pd_id_t pd, const char *name, const char *image, seL4_CPtr reports);
+void agentic_load_limit(agentic_pd_id_t server, agentic_pd_id_t clock,
+                        enum agentic_link_service service, seL4_Word seconds);
+
+/* Limit what the clients of a networked tool may reach (agentic/link.h). Returns the root
+ * task's view of the list, which starts empty, so that nothing is allowed. The server can only
+ * read it. */
+char *agentic_load_allowed(agentic_pd_id_t server);
 
 seL4_CPtr agentic_load_tcb(agentic_pd_id_t pd);
 

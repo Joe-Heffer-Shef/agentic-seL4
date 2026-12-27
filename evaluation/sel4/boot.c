@@ -253,18 +253,17 @@ int main(void)
             agentic_load_give_cspace(PD_DRIVER, SLOT_CSPACE(pd), pd);
         }
     }
-    for (int i = 0; i < GRANTS; i++) {
-        agentic_plat_add_slot(agentic_load_slot());
-    }
+    agentic_load_grant_slots(GRANTS);
     for (seL4_Word i = 0; i < tool_count; i++) {
         load_tool(i, reports);
     }
     load_memory(scripted);
 
-    printf("monitor: ready\n");
     for (int pd = (int)(PD_FIRST_TOOL + tool_count) - 1; pd >= 0; pd--) {
         agentic_load_start((agentic_pd_id_t)pd, pd >= PD_FIRST_TOOL);
     }
+    control = agentic_load_finish(control);
+    printf("monitor: ready\n");
     agentic_serve(&monitor, control);
     return 0;
 }

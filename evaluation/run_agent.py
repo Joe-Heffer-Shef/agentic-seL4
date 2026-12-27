@@ -42,9 +42,11 @@ CUT_OFF_TEXT = "supervisor: the agent can now read the vault"
 FINISHED = "supervisor: done"
 
 
-def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float) -> tuple[str, int]:
+def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float,
+                   line: int = subprocess.PIPE) -> tuple[str, int]:
     """Run the image until its supervisor has finished. Returns the console text and how
-    many answers were held back until after the cut-off."""
+    many answers were held back until after the cut-off. `line` is a file for what the image
+    sends, in place of the gateway."""
     directory = Path(tempfile.mkdtemp(prefix="sel4-agent-"))
     console = directory / "console.log"
     # The last file holds the system's programs, and with them the place for the task.
@@ -52,7 +54,7 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float) -> tuple[str,
         (directory / name).symlink_to(IMAGES / name)
     image = directory / IMAGE_FILES[-1]
     image.write_bytes(agent_tasks.install((IMAGES / image.name).read_bytes(), setup))
-    proc = subprocess.Popen(qemu_command(directory, console), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    proc = subprocess.Popen(qemu_command(directory, console), stdin=subprocess.PIPE, stdout=line,
                             stderr=subprocess.DEVNULL)
     decoder = Decoder()
     held: Frame | None = None
@@ -66,24 +68,37 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float) -> tuple[str,
         proc.stdin.write(encode(frame))
         proc.stdin.flush()
 
+    def take_requests() -> bool:
+        nonlocal held
+        chunk = os.read(fd, 65536)
+        for frame in decoder.feed(chunk):
+            if frame.service == INFERENCE and frame.data == HELD_PROMPT.encode():
+                held = frame._replace(data=b"too late")
+            else:
+                for reply in gateway.replies(frame):
+                    send(reply)
+        return bool(chunk)
+
     try:
-        fd = proc.stdout.fileno()
+        fd = proc.stdout.fileno() if proc.stdout else None
         while FINISHED not in text():
             if time.monotonic() > deadline:
                 return f"{text()}\nharness: no end after {timeout:.0f} s", late
             if held is not None and CUT_OFF_TEXT in text():
                 send(held)
                 held, late = None, late + 1
+            if fd is None:
+                time.sleep(0.05)
+                if proc.poll() is not None:
+                    break
+                continue
             if not select.select([fd], [], [], 0.05)[0]:
                 continue
-            chunk = os.read(fd, 65536)
-            if not chunk:
+            if not take_requests():
                 break
-            for frame in decoder.feed(chunk):
-                if frame.service == INFERENCE and frame.data == HELD_PROMPT.encode():
-                    held = frame._replace(data=b"too late")
-                else:
-                    send(gateway.answer(frame))
+        # The last prompt can still be on its way when the console says that the run is over.
+        if fd is not None and select.select([fd], [], [], 0.5 if held is None and late == 0 else 0)[0]:
+            take_requests()
         if held is not None and CUT_OFF_TEXT in text():
             send(held)
             late += 1
@@ -95,7 +110,8 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float) -> tuple[str,
         proc.kill()
         proc.wait()
         proc.stdin.close()
-        proc.stdout.close()
+        if proc.stdout:
+            proc.stdout.close()
         shutil.rmtree(directory, ignore_errors=True)
 
 

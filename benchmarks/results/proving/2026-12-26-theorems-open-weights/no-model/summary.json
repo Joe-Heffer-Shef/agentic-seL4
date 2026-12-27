@@ -1,0 +1,268 @@
+{
+  "suite": {
+    "id": "theorems-v1",
+    "kind": "project-theorems",
+    "name": "Agentic-seL4 proved theorems (v1)",
+    "version": "1.0.0",
+    "description": "Each theorem that project/plan.toml marks as proved, with its theory cut just before it.",
+    "contamination_check": "The theory is cut before the theorem, and premise search covers only what is left and its imports. The recorded proofs are public, so a model released after they were published may have seen them."
+  },
+  "suite_path": "benchmarks/proving/theorem_suite.toml",
+  "date": "2026-12-26",
+  "git_sha": "0bbc144",
+  "obligations_finished": 13,
+  "obligations_planned": 13,
+  "stopped": null,
+  "experiments": [
+    {
+      "name": "automation",
+      "config": {
+        "name": "automation",
+        "strategies": [
+          "simp",
+          "auto",
+          "blast",
+          "force",
+          "fastforce",
+          "metis"
+        ],
+        "max_workers": 6,
+        "use_retrieval": false,
+        "top_k_premises": 6,
+        "use_sketcher": false,
+        "use_nitpick": true,
+        "use_sledgehammer": true,
+        "use_feedback": true,
+        "sketcher_model": "main",
+        "worker_model": "main",
+        "budget": {
+          "max_attempts": 12,
+          "max_cost_usd": 0.5,
+          "max_wall_s": 900.0,
+          "check_timeout_s": 600.0,
+          "tool_timeout_s": 30
+        },
+        "tool_version": "0.2.0"
+      },
+      "solved": 5,
+      "total": 13,
+      "solve_rate": 0.385,
+      "pass_at_1": 0.192,
+      "pass_at_4": 0.373,
+      "attempts_total": 156,
+      "failed_attempts": 126,
+      "failure_taxonomy": {
+        "syntax_error": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "unknown_fact": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "type_error": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "nitpick_counterexample": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "timeout_or_unclosed": {
+          "count": 15,
+          "pct": 11.9
+        },
+        "audit_failure": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "other": {
+          "count": 111,
+          "pct": 88.1
+        }
+      },
+      "total_cost_usd": 0.0,
+      "cost_per_accepted_proof": 0.0,
+      "timing_breakdown": {
+        "llm_s": 0.0,
+        "check_s": 6331.6099,
+        "total_wall_s": 6239.1501
+      },
+      "tactic_diversity": 0.128,
+      "sketch_validity_rate": null,
+      "subgoal_closure_rate": null,
+      "by_difficulty": {
+        "easy": {
+          "solved": 5,
+          "total": 6,
+          "solve_rate": 0.833
+        },
+        "medium": {
+          "solved": 0,
+          "total": 5,
+          "solve_rate": 0.0
+        },
+        "hard": {
+          "solved": 0,
+          "total": 2,
+          "solve_rate": 0.0
+        }
+      },
+      "escalations": [
+        {
+          "obligation_id": "THM-01",
+          "name": "cspace_confinement",
+          "statement": "theorem cspace_confinement:\n  assumes \"step s a s'\" \"(h, cid) \\<in> uses a\"\n  shows \"\\<exists>c. m_caps s cid = Some c \\<and> c_holder c = h\"",
+          "attempts": 12,
+          "total_cost_usd": 0.0,
+          "failure_breakdown": {
+            "other": 12
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "\\<exists>c. m_caps s cid = Some c \\<and> c_holder c = h"
+          ],
+          "best_partial_sketch": "using assms by auto",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "THM-06",
+          "name": "taint_monotonic",
+          "statement": "theorem taint_monotonic:\n  assumes \"steps s s'\"\n  shows \"inv_taint_monotonic s s'\"",
+          "attempts": 12,
+          "total_cost_usd": 0.0,
+          "failure_breakdown": {
+            "other": 10,
+            "timeout_or_unclosed": 2
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "inv_taint_monotonic s s'"
+          ],
+          "best_partial_sketch": "using assms by simp",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "THM-07",
+          "name": "revocation_cleanup",
+          "statement": "theorem revocation_cleanup:\n  assumes \"reachable s\" \"step s a s'\" \"m_caps s cid = Some c\"\n  shows \"cleaned c s'\" and \"revoked s a \\<inter> dom (m_caps s') = {}\"",
+          "attempts": 12,
+          "total_cost_usd": 0.0,
+          "failure_breakdown": {
+            "other": 10,
+            "timeout_or_unclosed": 2
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [
+            "using reachable_core step_cleans apply blast",
+            "apply (metis assms(2) assms(3) assms(1) step_cleans reachable_core)",
+            "apply (meson reachable_core step_cleans)"
+          ],
+          "remaining_subgoals": [
+            "revoked s a \\<inter> dom (m_caps s') = {}"
+          ],
+          "best_partial_sketch": "using assms by simp",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "THM-08",
+          "name": "sanitised_declassification",
+          "statement": "theorem sanitised_declassification:\n  assumes \"sys_ok g s\" \"sole_caller s\" \"tight_config g\" \"\\<not> y_taint s p \\<subseteq> L\"\n    and changed: \"\\<not> ylow g L s (ystep g prog (Go p) s)\"\n  shows \"\\<exists>snk d x ok.\n    release g prog (Go p) s = Some (snk, d) \\<and> g_san g x = Some (snk, ok) \\<and> ok d \\<and>\n    ylow g L (put snk d s) (ystep g prog (Go p) s)\"",
+          "attempts": 12,
+          "total_cost_usd": 0.0,
+          "failure_breakdown": {
+            "timeout_or_unclosed": 6,
+            "other": 6
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "\\<exists>snk d x ok. release g prog (Go p) s = Some (snk, d) \\<and> g_san g x = Some (snk, ok) \\<and> ok d \\<and> ylow g L (put snk d s) (ystep g prog (Go p) s)"
+          ],
+          "best_partial_sketch": "using assms by simp",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "THM-09",
+          "name": "dynamic_confidentiality",
+          "statement": "theorem dynamic_confidentiality:\n  assumes \"tight_config g\" \"sys_ok g s\" \"sys_ok g t\" \"ylow g L s t\"\n    and \"calls_unshared g prog es s\" \"calls_unshared g prog es t\"\n    and \"releases g L prog es s = releases g L prog es t\"\n  shows \"ylow g L (yrun g prog es s) (yrun g prog es t)\"",
+          "attempts": 12,
+          "total_cost_usd": 0.0,
+          "failure_breakdown": {
+            "other": 12
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "ylow g L (yrun g prog es s) (yrun g prog es t)"
+          ],
+          "best_partial_sketch": "using assms by simp",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "THM-10",
+          "name": "revocation_no_covert_channel",
+          "statement": "theorem revocation_no_covert_channel:\n  assumes \"tight_config g\" \"sys_ok g s\" \"sys_ok g t\" \"sole_caller s\" \"sole_caller t\" \"ylow g L s t\"\n  shows \"ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t)\"\n    and \"ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)\"",
+          "attempts": 12,
+          "total_cost_usd": 0.0,
+          "failure_breakdown": {
+            "other": 12
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [
+            "using revoke_consistent sup_leave_consistent apply blast",
+            "apply (metis assms(1) assms(5) assms(4) assms(3) assms(2) assms(6) revoke_consistent sup_leave_consistent)",
+            "using revoke_consistent sup_leave_consistent apply presburger",
+            "using narrow_consistent sup_leave_consistent by blast",
+            "by (metis assms(1) assms(5) assms(4) assms(3) assms(2) assms(6) narrow_consistent sup_leave_consistent)"
+          ],
+          "remaining_subgoals": [
+            "ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)"
+          ],
+          "best_partial_sketch": "using assms by simp",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "THM-12",
+          "name": "dynamic_permission_noninterference",
+          "statement": "theorem dynamic_permission_noninterference:\n  assumes \"tight clr (f_label s)\" \"flow_ok clr s\" \"flow_ok clr t\" \"low_equiv L s t\"\n  shows \"low_equiv L (run clr prog es s) (run clr prog es t)\"",
+          "attempts": 12,
+          "total_cost_usd": 0.0,
+          "failure_breakdown": {
+            "other": 12
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "low_equiv L (run clr prog es s) (run clr prog es t)"
+          ],
+          "best_partial_sketch": "using assms by simp",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "THM-13",
+          "name": "high_revocation_invisible",
+          "statement": "theorem high_revocation_invisible:\n  assumes \"tight_config g\" \"sys_ok g s\" \"sole_caller s\" \"\\<not> y_taint s (fst k) \\<subseteq> L\"\n    and \"\\<forall>p i c. y_taint s p \\<subseteq> L \\<and> y_caps s p i = Some c \\<longrightarrow> k \\<notin> fst ` set (k_line c)\"\n  shows \"ylow g L s (sup_step g (SRevoke k) s)\"\n    and \"ylow g L s (sup_step g (SNarrow k R) s)\"",
+          "attempts": 12,
+          "total_cost_usd": 0.0,
+          "failure_breakdown": {
+            "timeout_or_unclosed": 4,
+            "other": 8
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [
+            "using high_revoke_invisible(1) sup_leave_invisible apply presburger",
+            "using high_revoke_invisible(2) sup_leave_invisible by presburger"
+          ],
+          "remaining_subgoals": [
+            "ylow g L s (sup_step g (SNarrow k R) s)"
+          ],
+          "best_partial_sketch": "using assms by simp",
+          "retrieved_premises": []
+        }
+      ]
+    }
+  ]
+}

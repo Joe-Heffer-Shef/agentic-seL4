@@ -128,6 +128,9 @@ static bool add_result(struct line l, const struct loop_actions *actions)
     if (result == NOT_AN_ACTION) {
         return add_string("not an action. Reply with one of the actions, and nothing before it.");
     }
+    if (result == LOOP_NO_ANSWER) {
+        return add_string("no answer in time. It may still have been carried out.");
+    }
     if (result < 0) {
         return add_string("refused or failed");
     }

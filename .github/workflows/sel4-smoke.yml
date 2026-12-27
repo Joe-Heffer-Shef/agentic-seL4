@@ -83,6 +83,12 @@ jobs:
       - name: Escape scenarios give the recorded results
         run: scripts/sel4.sh sandbox-scenarios
 
+      # Who holds what when the monitor takes its first request, from the kernel's own
+      # list. Fails if a domain or the monitor holds more than is recorded.
+      - name: Capabilities are the recorded ones
+        if: matrix.plat == 'pc99'
+        run: scripts/sel4.sh sandbox-capabilities
+
       # What the image exposes to an agent that was not granted. Fails on any breach,
       # or if the probes miss what the control run grants.
       - name: Boundary probes find no breach

@@ -7,9 +7,11 @@ All pinned versions (`Isabelle2025-2`, AFP `2026-02-06`, `l4v` and `seL4` commit
 ## Architecture
 
 * **Staging in a worker allocation (`00_setup.sh`)**: on Stanage, Apptainer is installed on **worker nodes only**, not login nodes, and unprivileged user namespaces / fakeroot builds are disabled. Running `00_setup.sh` inside an interactive `salloc` session pulls pinned Docker/OCI images into `.sif` files (no `sudo` required) and optionally downloads AFP, `l4v`/`seL4` sources and HuggingFace model weights into Lustre fastdata so batch jobs run offline.
+* **Variables for a job**: Stanage sets `SBATCH_EXPORT` to pass only `HOME`, `PATH` and `TERM` to a job, so variables such as `LLM_MODEL` would be ignored. [`submit.sh`](submit.sh) runs `sbatch` with those that the scripts read.
 * **Container isolation**: every `apptainer exec` call uses `--containall --cleanenv --cwd /tmp` with explicit `--bind` mounts so host `~/.bashrc`, `~/.isabelle`, or `~/.local` files cannot affect reproducibility and Docker/OCI `WORKDIR` differences cannot break execution.
 * **Environment export**: every `.sbatch` script sets `export SLURM_EXPORT_ENV=ALL` as recommended by the official Stanage Python and Apptainer guides.
-* **Python module portability**: `env.sh` falls back to `Python/3.13.5-GCCcore-14.3.0` if system `python3` is older than 3.11; this version is installed on both Intel Icelake (H100 NVL) and AMD Znver3 (CPU, A100, H100) nodes.
+* **Python module portability**: if the system `python3` is older than 3.11, `env.sh` tries `Python/3.13.5-GCCcore-14.3.0` and then `Anaconda3/2025.06-1`. The first can crash with “Illegal instruction” on the GPU nodes, which have AMD processors; the second runs on every node.
+* **Model server access**: vLLM listens on the node’s loopback address, which other users of the node can reach, so each job gives it a random API key. The [`stanage-llm`](https://github.com/rcgsheffield/stanage-llm) templates do the same. To use the image that they install, set `VLLM_SIF` to its `vllm.sif` and `VLLM_OVERLAY_DIR` to its `pylibs`.
 * **Multi-worker safety**: `prover_eval_cpu.sbatch` and `prover_eval_gpu.sbatch` give each `isabelle server` worker its own writable `~/.isabelle` in node-local `$TMPDIR` while mounting pre-built heaps read-only at `/home/isabelle/.isabelle/heaps`. Temporary `.thy` snippets also stay in `$TMPDIR` rather than hammering Lustre.
 * **Provenance**: every setup and batch job writes `run_manifest.json` (or `staging_manifest.json`) capturing the UTC timestamp, git commit/dirty state, hostname, Slurm variables, Apptainer version, pinned URIs/commits and the SHA-256 of the Isabelle `.sif` image.
 
@@ -51,17 +53,17 @@ exit
 ### 2. Audit and build Isabelle/HOL heaps
 
 ```sh
-sbatch hpc/stanage/build_heaps.sbatch
+hpc/stanage/submit.sh hpc/stanage/build_heaps.sbatch
 
 # Include AFP Bounded_Deducibility_Security (requires --with-afp in step 1)
-BUILD_AFP=1 sbatch hpc/stanage/build_heaps.sbatch
+BUILD_AFP=1 hpc/stanage/submit.sh hpc/stanage/build_heaps.sbatch
 ```
 
 ### 3. Run parallel prover evaluation (CPU)
 
 ```sh
 # Offline smoke test using --mock (no LLM endpoint needed)
-PROVER_MOCK=1 sbatch hpc/stanage/prover_eval_cpu.sbatch
+PROVER_MOCK=1 hpc/stanage/submit.sh hpc/stanage/prover_eval_cpu.sbatch
 
 # Export the API key in the current shell without writing it to a file or shell history
 read -rs -p "OPENAI_API_KEY: " OPENAI_API_KEY; printf '\n'; export OPENAI_API_KEY
@@ -73,7 +75,7 @@ LLM_MODEL=my-prover-model \
 LLM_INPUT_COST=<input-usd-per-1M> \
 LLM_OUTPUT_COST=<output-usd-per-1M> \
 NUM_WORKERS=8 \
-sbatch hpc/stanage/prover_eval_cpu.sbatch
+hpc/stanage/submit.sh hpc/stanage/prover_eval_cpu.sbatch
 ```
 
 ### 4. Run fully offline prover evaluation with local vLLM (GPU)
@@ -82,10 +84,37 @@ sbatch hpc/stanage/prover_eval_cpu.sbatch
 # Requires: ./hpc/stanage/00_setup.sh --model <hf-repo-id> inside salloc
 LLM_MODEL=<hf-repo-id> \
 NUM_WORKERS=4 \
-sbatch hpc/stanage/prover_eval_gpu.sbatch
+hpc/stanage/submit.sh hpc/stanage/prover_eval_gpu.sbatch
 ```
 
-### 5. Inspect results and efficiency
+Reasoning models need a parser that keeps their reasoning out of the answer, a longer context, and more time for each reply. `EVAL_ARGS` holds more options for `eval`, separated by spaces:
+
+```sh
+LLM_MODEL=Qwen/Qwen3.8-27B \
+VLLM_MAX_MODEL_LEN=65536 \
+VLLM_EXTRA_ARGS="--reasoning-parser qwen3" \
+EVAL_ARGS="--parallel-obligations 12 --llm-no-sampling --llm-max-tokens 32000 --llm-timeout 3000 --check-timeout 120" \
+hpc/stanage/submit.sh hpc/stanage/prover_eval_gpu.sbatch
+```
+
+`--parallel-obligations` keeps the GPU busy: vLLM answers many requests at once, and each Isabelle worker still checks one proof at a time.
+
+### 5. Run the held-out benchmark
+
+Download its sources in the interactive allocation with `./hpc/stanage/00_setup.sh --with-holdout`, then build l4v’s `Lib` heap and point the job at it. Follow the [protocol](../../docs/proposals/holdout-protocol.md#rules-for-a-run).
+
+```sh
+BUILD_LIB=1 hpc/stanage/submit.sh hpc/stanage/build_heaps.sbatch
+
+export SUITE=benchmarks/proving/holdout_suite.toml
+export ISABELLE_SESSION=Lib ISABELLE_SESSION_DIR=/opt/agentic-sel4/l4v
+
+# The authors' proofs, to check the set-up and the time limit, then Isabelle without a model
+EVAL_ARGS="--replay --check-timeout 120" hpc/stanage/submit.sh hpc/stanage/prover_eval_cpu.sbatch
+EVAL_ARGS="--no-model --check-timeout 120" hpc/stanage/submit.sh hpc/stanage/prover_eval_cpu.sbatch
+```
+
+### 6. Inspect results and efficiency
 
 Each job writes its outputs under `/mnt/parscratch/users/$USER/agentic-sel4/results/<job-dir>/`:
 

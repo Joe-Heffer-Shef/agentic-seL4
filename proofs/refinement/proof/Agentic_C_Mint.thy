@@ -1261,7 +1261,7 @@ qed
 subsection \<open>The matching C state\<close>
 
 definition v_plat :: plat_state where
-  "v_plat \<equiv> \<lparr>plat_ok = True, plat_running = \<lambda>_. True, plat_contents = \<lambda>_. '''', plat_queue = \<lambda>_. [],
+  "v_plat \<equiv> \<lparr>plat_ok = True, plat_can_stop = True, plat_running = \<lambda>_. True, plat_contents = \<lambda>_. '''', plat_queue = \<lambda>_. [],
     plat_inflight = \<lambda>_. [], plat_access = \<lambda>ob pd. if pd = 0 \<and> ob = 0 then 2 else 0,
     plat_caps = \<lambda>pd sl. if pd = 0 \<and> sl = 1 then Some (0, 2, 0) else None\<rparr>"
 

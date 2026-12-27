@@ -679,7 +679,7 @@ text \<open>
 \<close>
 
 definition z_plat :: plat_state where
-  "z_plat \<equiv> \<lparr>plat_ok = True, plat_running = \<lambda>_. True, plat_contents = \<lambda>_. ''old'', plat_queue = \<lambda>_. [],
+  "z_plat \<equiv> \<lparr>plat_ok = True, plat_can_stop = True, plat_running = \<lambda>_. True, plat_contents = \<lambda>_. ''old'', plat_queue = \<lambda>_. [],
     plat_inflight = \<lambda>_. [], plat_access = \<lambda>_ _. 0, plat_caps = \<lambda>_ _. None\<rparr>"
 
 definition z_c_state :: lifted_globals where
