@@ -1,6 +1,6 @@
 # Contamination checks for the held-out proving benchmark (#32)
 
-**Status: Joe settled the [decisions](#decisions) on 2026-12-25, as recommended.** This document answers [#32](https://github.com/Joe-Heffer/agentic-seL4/issues/32): how to tell whether a model that proves a held-out lemma had seen it before. No model has been run on the suite yet.
+**Status: Joe settled the [decisions](#decisions) on 2026-12-25, as recommended.** This document answers [#32](https://github.com/Joe-Heffer/agentic-seL4/issues/32): how to tell whether a model that proves a held-out lemma had seen it before. The [first runs](../../benchmarks/results/proving/2026-12-26-holdout-open-weights/notes.md) on the suite were on 26 December 2026.
 
 ## Summary
 
@@ -64,7 +64,7 @@ python3 -m proofs.prover holdout --baseline workspace/baseline/l4v --baseline wo
 
 * No held-out lemma was found in either baseline: l4v at `9b7b14847dbf`, or the whole AFP of 6 February 2026.
 * All 48 theories, 24 in each form, check in Isabelle2025-2 with the authors’ proofs, in 1 minute 39 seconds on four cores with the l4v `Lib` heap already built. The renamed proofs passing shows that the renaming kept the statements provable.
-* No model has been run on the suite.
+* No model had been run on the suite.
 
 ### What the checks cannot show
 

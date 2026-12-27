@@ -68,7 +68,9 @@ cleanup() {
         fi
     done
     if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ]; then
-        rm -rf "$JOB_TMP"
+        # A container that is still stopping can hold files open. Slurm clears this directory anyway,
+        # so that must not turn a finished run into a failed job.
+        rm -rf "$JOB_TMP" 2>/dev/null || printf 'warning: could not remove all of %s\n' "$JOB_TMP" >&2
     fi
 }
 trap cleanup EXIT
