@@ -20,7 +20,8 @@ Checks six invariants without requiring Isabelle to be installed:
    rests on still do.
 6. No theory runs ML, apart from reviewed blocks (see ``proofs/ml_guard.py``).
 7. No theory in ``proofs/refinement/`` has a ``sorry`` or ``oops``.
-8. The session in ``proofs/afp/`` is as ``proofs/afp_import.py`` allows, and meets 1 and 6.
+8. The sessions in ``proofs/afp/`` and ``proofs/integrity/`` are as ``proofs/library_imports.py``
+   allows, and meet 1 and 6.
 
 Usage:
     audit.py [--strict] [--json]
@@ -689,18 +690,18 @@ def audit_meaning(plan: dict, root: Path) -> list[str]:
     return errors
 
 
-def _audit_afp(result: AuditResult, root: Path) -> None:
-    """Check the session that may import from the AFP. No registered theorem may be in it."""
+def _audit_library_imports(result: AuditResult, root: Path) -> None:
+    """Check the sessions that may import a library. No registered theorem may be in them."""
     if str(ROOT / "proofs") not in sys.path:
         sys.path.insert(0, str(ROOT / "proofs"))
-    import afp_import
+    import library_imports
 
-    result.errors.extend(afp_import.import_errors(root))
-    directory = root / "proofs" / "afp"
-    for thy in sorted(directory.rglob("*.thy")):
+    result.errors.extend(library_imports.import_errors(root))
+    directories = [root / "proofs" / name for name in library_imports.SESSIONS]
+    for thy in sorted(path for directory in directories for path in directory.rglob("*.thy")):
         rel = str(thy.relative_to(root))
         result.theory_files.append(rel)
-        sorries, axioms, _, ml_errors = scan_theory_full(thy, rel, theories_root=directory, root=root)
+        sorries, axioms, _, ml_errors = scan_theory_full(thy, rel, theories_root=thy.parent, root=root)
         result.errors.extend(f"{f.file}:{f.line}: {f.token!r} is not allowed" for f in sorries)
         result.axioms.extend(axioms)
         result.errors.extend(ml_errors)
@@ -738,7 +739,7 @@ def audit(plan: dict | None = None, root: Path = ROOT) -> AuditResult:
             result.errors.extend(ml_errors)
             result.theorems_found.setdefault(thy.stem, []).extend(decls)
     _audit_refinement(result, root)
-    _audit_afp(result, root)
+    _audit_library_imports(result, root)
 
     prov_data_by_rel: dict[str, dict] = {}
     if prov_dir.is_dir():

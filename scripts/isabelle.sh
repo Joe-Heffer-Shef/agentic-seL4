@@ -26,6 +26,9 @@ Commands:
   afp         Check THM-09 and the run bound of THM-08 against the AFP's definition (proofs/afp)
   refinement  Check the C refinement proofs in proofs/refinement. The first run also
               builds AutoCorres2; set ISABELLE_CACHE_DIR to keep it
+  integrity   Check proofs/integrity against seL4's own proofs (l4v). The first run also
+              checks l4v's invariants and access control, which takes up to an hour
+              and 16 GB of memory. Its results are always kept
   typed-unifier [build|afp|refinement ...]
               Check the proofs again in an Isabelle whose kernel checks the types of its
               unifier's results (proofs/unifier). Default: build and afp. Needs Docker
@@ -244,6 +247,54 @@ cmd_typed_unifier() {
     printf 'typed unifier: no ill-typed result in %s\n' "$*"
 }
 
+# l4v generates part of its specification from the kernel's source, with tools that are
+# in the seL4 image and not in the Isabelle one. The configuration is the one that the
+# sandbox runs on with SEL4_KERNEL=verified, for the Raspberry Pi 4.
+# shellcheck disable=SC2016 # expanded by the inner shell
+INTEGRITY_GENERATE='set -eu
+git config --global --add safe.directory "*"
+cd /build/l4v/spec
+make ASpec-files design-spec >/build/generate.log 2>&1 || { tail -n 40 /build/generate.log >&2; exit 1; }'
+
+# The build uses a copy of l4v, for the generated files. The copy stays where it is,
+# because Isabelle rebuilds a session whose directory has moved.
+cmd_integrity() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for integrity: $*"
+    fi
+    command -v docker >/dev/null 2>&1 || die "docker not found on PATH"
+    "$ROOT/scripts/fetch-proof-sources.sh" integrity
+    local sources="${PROOF_SOURCES_DIR:-$ROOT/workspace/proof-sources}" build="$ROOT/workspace/integrity"
+    local l4v sel4 cache="${ISABELLE_CACHE_DIR:-$ROOT/workspace/.isabelle-integrity}"
+    l4v="$(sed -n 's/^ARG L4V_COMMIT=//p' "$ROOT/proofs/docker/Dockerfile")"
+    sel4="$(sed -n 's/.*<project name="seL4.git" .*revision="\([0-9a-f]*\)".*/\1/p' "$ROOT/sel4/tutorials-manifest.xml")"
+
+    if [ "$(cat "$build/ready" 2>/dev/null)" != "$l4v $sel4" ]; then
+        rm -rf "$build"
+        mkdir -p "$build"
+        cp -r "$sources/l4v-git-$l4v" "$build/l4v"
+        cp -r "$sources/sel4-git-$sel4" "$build/seL4"
+        # The documents of some sessions need LaTeX.
+        find "$build/l4v" -name ROOT -exec sed -i 's/document *= *pdf/document = false/' {} +
+        docker run --rm --entrypoint /bin/bash -e HOME=/tmp -e L4V_ARCH=AARCH64 -e L4V_PLAT=bcm2711 -e L4V_REPO_PATH=/build/l4v \
+            -v "$build:/build" "${SEL4_IMAGE:-trustworthysystems/camkes:latest}" -c "$INTEGRITY_GENERATE"
+        docker run --rm --entrypoint /bin/chmod -v "$build:/build" \
+            "${SEL4_IMAGE:-trustworthysystems/camkes:latest}" -R a+rwX /build
+        printf '%s %s\n' "$l4v" "$sel4" >"$build/ready"
+    fi
+
+    # With Isabelle's own limits, Poly/ML and Java together take more than 16 GB.
+    mkdir -p "$cache/etc"
+    printf '%s\n' 'ML_OPTIONS="--minheap 1000 --maxheap 7500 --gcthreads 2"' \
+        'ISABELLE_TOOL_JAVA_OPTIONS="-Djava.awt.headless=true -Xms512m -Xmx2g -Xss16m"' >"$cache/etc/settings"
+    chmod a+rwX "$cache"
+    chmod -R a+rX "$cache/etc"
+    docker run --rm --entrypoint /bin/bash -e L4V_ARCH=AARCH64 -v "$ROOT:/work:ro" \
+        -v "$cache:/home/isabelle/.isabelle" "$ISABELLE_IMAGE" -c '
+        exec /home/isabelle/Isabelle/bin/isabelle build -b -v -o quick_and_dirty=false -o skip_proofs=false \
+            -d /work/workspace/integrity/l4v -d /work/proofs/theories -D /work/proofs/integrity'
+}
+
 # Every session but the baseline is expected to fail, so the build's exit status
 # is ignored and planted.py decides from the log. No cache is used: a cached
 # session would not appear in the log. One thread per session makes Isabelle stop
@@ -391,6 +442,9 @@ main() {
             ;;
         typed-unifier)
             cmd_typed_unifier "$@"
+            ;;
+        integrity)
+            cmd_integrity "$@"
             ;;
         planted)
             cmd_planted "$@"

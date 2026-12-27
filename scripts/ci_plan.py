@@ -30,7 +30,8 @@ PATTERNS: dict[str, list[str]] = {
     "isabelle": [
         "proofs/theories/**",
         "proofs/afp/**",
-        "proofs/afp_import.py",
+        "proofs/integrity/**",
+        "proofs/library_imports.py",
         "scripts/fetch-proof-sources.sh",
         "proofs/audit.py",
         "proofs/ml_guard.py",

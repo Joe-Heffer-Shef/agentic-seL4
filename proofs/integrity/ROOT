@@ -1,0 +1,9 @@
+(* The only session that may import l4v. docs/spec/proofs.md has the conditions. *)
+
+session Agentic_seL4_Integrity = Access +
+  description "seL4's integrity theorem, applied to the policy for what the sandbox's parties hold."
+  options [timeout = 1800]
+  sessions
+    Agentic_seL4
+  theories
+    Agentic_Integrity
