@@ -495,7 +495,7 @@ proof -
     unfolding cap_in_def w_message_reads w_counts w_pd_fields using c(1) w_live(3) w_cap_matches(3) unfolding w_caps by simp
   then have n: "names w_cfg w_mon (w_message [0, 3]) w_state (Revoke_Req 0 3) (OpRevoke monitor_pd 6)" by auto
   have d: "decode 4 (args_at (w_message [0, 3]) w_args 2) = Some (Revoke_Req 0 3)"
-    unfolding w_message_list by (simp add: decode_def op_words fits_def)
+    unfolding w_message_list by (simp add: decode_def op_words is_32bit_def)
   have "map_option c_rights (m_caps w_state 6) = Some {Write}" using c by simp
   then show "\<exists>cfg m s st a r act. reachable st \<and> state_rel cfg m s st \<and> plat_ok (phantom_machine_state_'' s) \<and>
     readable s a 4 2 \<and> decode 4 (args_at s a 2) = Some r \<and> names cfg m s st r act \<and>
@@ -504,7 +504,7 @@ proof -
   have n: "names w_cfg w_mon (w_message [0, 0, 1]) w_state (Grant_Req 0 0 1) (OpGrant monitor_pd ''d'' ''o'' {Read})"
     by (simp add: w_message_reads w_counts w_names valid_rights_word_def bits_to_rights_def)
   have d: "decode 1 (args_at (w_message [0, 0, 1]) w_args 3) = Some (Grant_Req 0 0 1)"
-    unfolding w_message_list by (simp add: decode_def op_words fits_def)
+    unfolding w_message_list by (simp add: decode_def op_words is_32bit_def)
   have "issues (Grant_Req 0 0 1) = Some 0" "slots_C (get_c_pd (w_message [0, 0, 1]) w_mon 0) < 64"
     unfolding w_message_reads w_pd_fields by simp_all
   then show "\<exists>cfg m s st a r act pd. reachable st \<and> state_rel cfg m s st \<and> plat_ok (phantom_machine_state_'' s) \<and>
