@@ -39,7 +39,7 @@ static const char *const pieces[] = {
 };
 /* So that the parsers accept some requests. The first leaves it to the pieces. */
 static const char *const starts[] = {
-    "", "To: a@b\n\n", "To: a@b\nSubject: ", "https://", "http://a.b/", "i=0;while(i<9){i=i+1};",
+    "", "To: a@b\n\n", "To: a@b\nSubject: ", "https://", "https://a.b/", "i=0;while(i<9){i=i+1};",
 };
 #define COUNT(array) (sizeof(array) / sizeof(array)[0])
 

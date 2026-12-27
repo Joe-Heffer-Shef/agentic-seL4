@@ -6,10 +6,9 @@
  * (docs/proposals/networking.md).
  *
  * Its clients are the networked tools, never the agent. Each has a link of its own
- * (agentic/link.h), which decides the service that a request goes to. llm-inference encrypts
- * what it sends, so this domain only passes its bytes on (relay.h). It still sees everything that
- * web-fetch and email send. The monitor lets only domains whose taint an external service
- * admits use those tools, so that is all it can disclose.
+ * (agentic/link.h) and a connection of its own to a server outside. They encrypt what they send,
+ * so this domain only passes their bytes on (relay.h). It can disclose which servers they reach,
+ * when, and how much they send.
  */
 
 #include <stdbool.h>
@@ -28,11 +27,9 @@
 
 #define NETWORK_UART UART_HANDLE(NETWORK_SLOT_UART)
 
-static uint32_t taken[AGENTIC_LINK_SERVICES]; /* last request seen */
-
 /* The port stopped taking bytes. For good, because part of a packet may be on the line. */
 static bool stuck;
-static bool closed; /* and the requests that were waiting have failed */
+static bool closed; /* and with it every connection */
 
 /* A byte takes 87 microseconds at 115200 baud, and looking this often takes far longer. This
  * domain has a higher priority than the agent, so it must not look for ever. */
@@ -67,23 +64,13 @@ u32_t sio_tryread(sio_fd_t port, u8_t *data, u32_t length)
     return count;
 }
 
-static struct agentic_link_page *page(seL4_Word service, int answer)
+static struct agentic_stream_page *page(uint32_t service, uint32_t answer)
 {
-    return (struct agentic_link_page *)NETWORK_LINK_VADDR(service) + answer;
+    return (struct agentic_stream_page *)NETWORK_LINK_VADDR(service) + answer;
 }
 
-static void answer(uint32_t service, uint32_t number, uint32_t status, const uint8_t *data,
-                   uint32_t length)
+static void wake_server(uint32_t service)
 {
-    struct agentic_link_page *to = page(service, 1);
-
-    to->number = 0;
-    for (uint32_t i = 0; i < length; i++) {
-        to->data[i] = data[i];
-    }
-    to->status = status;
-    to->length = length;
-    to->number = number;
     seL4_Signal(NETWORK_SLOT_WAKE(service));
 }
 
@@ -94,57 +81,16 @@ static void close_if_stuck(void)
         uart_stop_interrupts(NETWORK_UART);
         closed = true;
         relay_stop();
-        stack_stop();
-    }
-}
-
-/* Copy the request first, then check that it was not withdrawn or replaced meanwhile. */
-static void take_request(uint32_t service)
-{
-    static uint8_t copy[AGENTIC_LINK_DATA];
-    const struct agentic_link_page *from = page(service, 0);
-    uint32_t number = from->number;
-    uint32_t length = from->length;
-
-    if (number == 0 || number == taken[service] || length > AGENTIC_LINK_DATA) {
-        return;
-    }
-    for (uint32_t i = 0; i < length; i++) {
-        copy[i] = from->data[i];
-    }
-    if (from->number != number) {
-        return; /* the server has signalled again, or withdrew it */
-    }
-    taken[service] = number;
-    if (closed) {
-        answer(service, number, AGENTIC_TOOL_FAILED, NULL, 0);
-        return;
-    }
-    stack_send(service, number, copy, length);
-}
-
-static void wake_inference(void)
-{
-    seL4_Signal(NETWORK_SLOT_WAKE(AGENTIC_LINK_INFERENCE));
-}
-
-/* A signal from a tool server. */
-static void look_at(uint32_t service)
-{
-    if (service == AGENTIC_LINK_INFERENCE) {
-        relay_look();
-    } else {
-        take_request(service);
     }
 }
 
 int main(void)
 {
     uart_init(NETWORK_UART, true);
-    stack_start(answer);
-    relay_start((struct agentic_stream_page *)page(AGENTIC_LINK_INFERENCE, 1),
-                (const struct agentic_stream_page *)page(AGENTIC_LINK_INFERENCE, 0),
-                wake_inference);
+    stack_start();
+    for (uint32_t s = 0; s < AGENTIC_LINK_SERVICES; s++) {
+        relay_start(s, page(s, 1), page(s, 0), wake_server);
+    }
     /* An acknowledgement that fails stops further interrupts. The callers then wait
      * until their time is up. */
     (void)seL4_IRQHandler_Ack(NETWORK_SLOT_IRQ);
@@ -163,7 +109,7 @@ int main(void)
         }
         for (uint32_t s = 0; s < AGENTIC_LINK_SERVICES; s++) {
             if ((events & NETWORK_EVENT_LINK(s)) != 0) {
-                look_at(s);
+                relay_look(s);
             }
         }
         close_if_stuck();

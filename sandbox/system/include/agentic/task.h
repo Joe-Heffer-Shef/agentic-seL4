@@ -7,7 +7,7 @@
 #ifndef AGENTIC_TASK_H
 #define AGENTIC_TASK_H
 
-#include <agentic/provider.h>
+#include <agentic/private.h>
 #include <agentic/system.h>
 
 enum {
@@ -100,7 +100,10 @@ struct task_setup {
     char may_fetch[1000]; /* what the agent may reach, as agentic/link.h describes */
     char may_email[500];
     struct task_step policy[TASK_STEPS]; /* a page that only the supervisor can read */
-    struct agentic_provider provider; /* with the API key: a page for llm-inference alone */
+    /* A page for one server alone, each: */
+    struct agentic_provider provider; /* llm-inference, with the API key */
+    struct agentic_trust web; /* web-fetch */
+    struct agentic_mail mail; /* email, with the password of the mail account */
 };
 _Static_assert(sizeof(struct task_brief) <= TASK_PAGE, "the brief is one page");
 _Static_assert(sizeof(struct task_step) == 8, "a step has no padding");

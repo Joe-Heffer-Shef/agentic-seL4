@@ -15,15 +15,17 @@
 
 #include <sel4/sel4.h>
 
-#include <agentic/provider.h>
+#include <agentic/link.h>
+#include <agentic/private.h>
 
 #define RANDOM_HANDLE 0ul
+#define TEST_SEED_WORDS (AGENTIC_LINK_SERVICES * AGENTIC_SEED_BYTES / 4)
 
 /* evaluation/run_agent.py looks for the magic and replaces the words after it. Until then they
  * are all 0, which random.c refuses. */
 struct test_seed {
     char magic[24];
-    uint32_t words[AGENTIC_SEED_BYTES / 4];
+    uint32_t words[TEST_SEED_WORDS];
 };
 static const volatile struct test_seed test_seed = {.magic = "agentic-test-seed-v1"};
 
@@ -38,7 +40,7 @@ static inline bool random_word(seL4_Word random, uint32_t *word)
     static uint32_t used;
 
     (void)random;
-    if (used == AGENTIC_SEED_BYTES / 4) {
+    if (used == TEST_SEED_WORDS) {
         return false;
     }
     *word = test_seed.words[used++];
