@@ -43,7 +43,7 @@ The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buff
 * Without MCS, the kernel looks up a thread’s fault endpoint in that thread’s own CSpace (`fault_ep` in `kernel/libsel4/include/interfaces/object-api.xml`; `sendFaultIPC` in `kernel/src/kernel/faulthandler.c`). The agent must then hold a send capability to its fault handler and can send it false faults. With MCS the capability is stored in the thread and the agent does not hold it.
 * The pinned capDL loader gives out **copies** of capabilities and never moves the originals: `move_cap = false; //FIXME` in `init_cnode_slot` (`projects/capdl/capdl-loader-app/src/main.c`). It then suspends itself for good. The monitor would hold no original, which matters for frames (question 3) and does not matter for endpoints (`D5`).
 * The pinned loader can start this design. A small system with 15 domains, as many as the sandbox image, ran on both debug kernels and on the verified Raspberry Pi 4 configuration in QEMU ([experiment](../../experiments/capdl/README.md), 2026-12-27). The monitor held only what the specification gave it, ran before its client, and could map, unmap, mint, revoke and suspend as it does now. Copies were enough: it never needed an original.
-* The system has to be small. In the verified configuration the loader has 2<sup>12</sup> slots and uses two for each page. The sandbox’s programs have 4,255 pages, of which 3,840 are heaps of 1 MB. With heaps of 16 KB the same 15 domains fit.
+* The system has to be small. In the verified configuration the loader has 2<sup>12</sup> slots and uses two for each page. The sandbox’s programs had 4,255 pages, of which 3,840 were heaps of 1 MB. With heaps of 64 KB they have 655, and a system of that size fits.
 * l4v proves an algorithm for a capDL initialiser correct (`sys-init/`). Its test script excludes that proof, or the capDL specification it builds on, on every architecture in the table under question 2 except 32-bit Arm. The loader’s README calls the C code an implementation of that algorithm. I found no proof about the C code.
 
 **Recommendation.** Use the custom root task for the slice. Changes to `boot.c`:
@@ -64,7 +64,7 @@ Move to capDL for the reference design. The capability distribution is then a fi
 
 **Steps to capDL.**
 
-1. Lower the programs’ heap to 16 KB (`LibSel4MuslcSysMorecoreBytes`), after checking that none needs more. This saves memory too, and needs no capDL.
+1. Lower the programs’ heap (`LibSel4MuslcSysMorecoreBytes`). Done on 2026-12-27: it is 64 KB. No domain allocates memory, but `loader.c` does, and needs more than 16 KB.
 2. Write one description of the system in Python, and generate from it the specification and a header with the slot numbers that `platform_sel4.c` needs. Today `boot.c` describes the system and `loader.c` chooses the slots while it runs.
 3. Give the monitor its own program, which starts with its capabilities in place and calls no allocator. Compare the result with the [recorded distribution](../../evaluation/results/capabilities/sandbox.txt) before removing `loader.c`.
 

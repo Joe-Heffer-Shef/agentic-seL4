@@ -64,6 +64,9 @@ endif()
 include(${SEL4_WORKSPACE}/kernel/configs/seL4Config.cmake)
 
 set(LibSel4MuslcSysDebugHalt FALSE CACHE BOOL "" FORCE)
+# The library's heap is 1 MB by default, or 256 pages in every domain. Only the loader
+# allocates from it. 32 KB is enough for the sandbox image, and 16 KB is not.
+set(LibSel4MuslcSysMorecoreBytes 65536 CACHE STRING "" FORCE)
 if(AGENTIC_KERNEL STREQUAL "verified")
   # The programs print through src/console.c instead.
   set(LibSel4PlatSupportUseDebugPutChar false CACHE BOOL "" FORCE)
