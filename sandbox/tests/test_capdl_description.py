@@ -151,6 +151,22 @@ class FirstStackPage(unittest.TestCase):
         self.assertEqual(parts, {second - at: Setup(16, 8)})
         self.assertEqual((third - second, page[third - at:]), (8, b"9\0"))
 
+    def test_a_program_finds_its_headers(self):
+        headers = bytes(range(112))
+        page, pointer, _ = write_spec.first_stack_page(self.TOP, [7], [32, 0x400000], headers)
+        _, _, _, _, *vector = self.words(page, pointer, 14)
+        found = dict(zip(vector[::2], vector[1::2]))
+        self.assertEqual((found[32], found[write_spec.AT_PHENT], found[write_spec.AT_PHNUM]), (0x400000, 56, 2))
+        at = found[write_spec.AT_PHDR] - (self.TOP - PAGE)
+        self.assertEqual((page[at:at + 112], page[-2:]), (headers, b"7\0"))
+
+    def test_the_headers_of_a_real_program(self):
+        headers = write_spec.program_headers(Path(sys.executable).read_bytes())
+        kinds = [struct.unpack_from("<I", headers, at)[0] for at in range(0, len(headers), 56)]
+        self.assertIn(1, kinds)  # PT_LOAD
+        with self.assertRaises(ValueError):
+            write_spec.program_headers(bytes(64))
+
     def test_too_many_arguments_are_refused(self):
         with self.assertRaises(ValueError):
             write_spec.first_stack_page(self.TOP, [1] * 500, [])
