@@ -4,7 +4,7 @@ The design of the secure sandbox as it currently stands. The reference model in 
 
 ## Platform (C1)
 
-[Microkit](https://github.com/seL4/microkit) and [CAmkES](https://docs.sel4.systems/projects/camkes/) fix the capability distribution at build time and do not let one protection domain create, narrow or revoke capabilities in another while the system runs. Microkit 2.4.0 can give a domain capabilities to another domain’s thread, scheduling context and address space, but none to a CNode, endpoint or frame. Its [roadmap](https://github.com/seL4/docs/blob/master/projects/microkit/roadmap.md) plans domains that are loaded at run time, from resources that are still fixed at build time. The sandbox therefore uses a **dedicated capability monitor built on the seL4 API**: a component started with authority over the agent and tool domains (by a custom root task at first, and later from a [capDL](https://docs.sel4.systems/projects/capdl/) specification) that carries out the operations below with `seL4_CNode_*` and page mapping calls (see the [seL4 Reference Manual](https://sel4.systems/Info/Docs/seL4-manual-latest.pdf)).
+[Microkit](https://github.com/seL4/microkit) and [CAmkES](https://docs.sel4.systems/projects/camkes/) fix the capability distribution at build time and do not let one protection domain create, narrow or revoke capabilities in another while the system runs. Microkit 2.4.0 can give a domain capabilities to another domain’s thread, scheduling context and address space, but none to a CNode, endpoint or frame. Its [roadmap](https://github.com/seL4/docs/blob/master/projects/microkit/roadmap.md) plans domains that are loaded at run time, from resources that are still fixed at build time. The sandbox therefore uses a **dedicated capability monitor built on the seL4 API**: a component started with authority over the agent and tool domains (from a [capDL](https://docs.sel4.systems/projects/capdl/) specification) that carries out the operations below with `seL4_CNode_*` and page mapping calls (see the [seL4 Reference Manual](https://sel4.systems/Info/Docs/seL4-manual-latest.pdf)).
 
 This needs no changes to existing tools, maps one to one onto the reference model, and gives the monitor full control of the derivation tree, including the per-grant intermediate copies that revocation of endpoint capabilities relies on. The cost is more custom code in the trusted base (metric P3) and a design that is less familiar to teams using Microkit, which matters for reuse (S5).
 
@@ -44,24 +44,24 @@ This limits the processor time a server gets, which is about one second with the
 
 ### Starting the system
 
-The first implementation starts from a **custom root task**. It supplies the agent’s CNode itself, so that the loader adds no capabilities to it, and gives the agent no capability to its own CNode, address space or thread. The reference design moves to a **capDL** specification, which puts the capability distribution in a file that can be reviewed. The way buffers are handled works under both.
+seL4’s capDL loader is the root task. It creates the system from a [capDL specification](#starting-from-a-capdl-specification), which is a file that can be reviewed: every domain, page and capability is in it. The agent gets no capability to its own CNode, address space or thread. Until 27 December 2026 a custom root task, which then became the monitor, started the sandbox image and the agent image.
 
-The root task becomes the monitor, and starts with every capability in the system. In the sandbox image that is about 17,600. Before it takes its first request, it moves to a new CSpace that holds only what the monitor uses, which is 166 there:
+The monitor is a program like the others. It starts with only what it uses, which is 163 capabilities in the sandbox image:
 
 * its own thread and CNode, and the control endpoint, on which it can only receive;
 * each domain’s thread and address space, and the CNodes of the domains that can be given endpoints;
 * each tool’s endpoint, without the rights to receive or to pass on capabilities, and the notification that wakes its server;
 * one capability for each page and each domain that can be granted it.
 
-Everything else stays in the old CNode: free memory, the control of interrupts and address spaces, devices, and the domains’ own pages. Most of those capabilities cannot be deleted, because that would unmap the pages. The [two kinds that matter](#conditions-of-sel4s-integrity-theorem) are. No thread can reach the CNode any more, since the only capabilities to it are inside it. The monitor counts its capabilities and stops if there is one too many. It also stops if any domain has run before it is ready, because [the proofs](../../proofs/refinement/README.md#setting-up-the-monitor) start from a system in which no message has been sent.
+Everything else stays with the loader: free memory, the control of interrupts and address spaces, devices, and the domains’ own pages. Most of those capabilities cannot be deleted, because that would unmap the pages. The [two kinds that matter](#conditions-of-sel4s-integrity-theorem) are. The loader then suspends itself for good, and no other thread can reach its CNode. The monitor counts its capabilities and stops if the number is not the expected one. It also stops if any domain has run before it is ready, because [the proofs](../../proofs/refinement/README.md#setting-up-the-monitor) start from a system in which no message has been sent.
 
 This limits what a flaw in the monitor could do. It could still misuse every domain that it controls, and it still has its own view of each buffer, store and mailbox. It could not create objects, take over a device or interrupt, or reach a domain’s private memory through a capability to it. Control of a domain’s thread and address space is still enough to run code in that domain, so the monitor stays fully trusted.
 
-**The capability distribution is recorded** for the [sandbox image](../../evaluation/results/capabilities/sandbox.txt) and the [agent image](../../evaluation/results/capabilities/agent.txt), from the kernel’s own list. `make sandbox-capabilities` builds both, compares them with the record, and checks [rules](../../evaluation/README.md#who-holds-what) that every image has to keep. This gives the file to review that capDL would give, for the state after start-up. It does not make the loader simpler or remove it from the trusted code, which [capDL would](#starting-from-a-capdl-specification).
+**The capability distribution is recorded** for the [sandbox image](../../evaluation/results/capabilities/sandbox.txt) and the [agent image](../../evaluation/results/capabilities/agent.txt), from the kernel’s own list. `make sandbox-capabilities` builds both, compares them with the record, and checks [rules](../../evaluation/README.md#who-holds-what) that every image has to keep. So the kernel confirms what the specification says, and the loader and the tools that write the specification need less trust.
 
 #### Conditions of seL4’s integrity theorem
 
-seL4’s [integrity theorem](../literature/papers/sewell2011-sel4-integrity.md) could bound what an untrusted domain changes between two requests to the monitor. It asks for a policy that covers every capability in the system, even one that no thread can reach. Two of its conditions are about what start-up and the monitor hold, and both ways of starting keep them:
+seL4’s [integrity theorem](../literature/papers/sewell2011-sel4-integrity.md) could bound what an untrusted domain changes between two requests to the monitor. It asks for a policy that covers every capability in the system, even one that no thread can reach. Two of its conditions are about what start-up and the monitor hold, and the system keeps them:
 
 * **No capability to an endpoint has the grant right** (`policy_wellformed` in l4v’s `Access.thy`). With it, everyone who receives on the endpoint would count as able to control the monitor.
 * **No capability controls the scheduler’s domains** (`domain_sep_inv`). The kernel gives one to the first thread, and start-up deletes it.
@@ -79,14 +79,14 @@ The rules do not depend on which tools, buffers and stores the monitor has grant
 **What is not shown.** The theorem itself has not been applied to this system in Isabelle:
 
 * Its definitions are copied from l4v and not imported, so nothing checks that they stay the same.
-* The step from the kernel’s state to the authority in the list is a script and not a proof, and the list is from x86-64, which has no integrity proof. The two loaders are the same on AArch64.
+* The step from the kernel’s state to the authority in the list is a script and not a proof, and the list is from x86-64, which has no integrity proof. The description of the system is the same on AArch64, apart from the devices.
 * The list is taken at the end of start-up. That each monitor operation keeps the rules is an argument from `platform_sel4.c`.
 * The list does not show which capability was derived from which. A domain counts as controlling the holder of whatever is derived from its capabilities. Domains cannot copy theirs, so nothing should be.
 * The theorem’s other assumptions, such as the kernel’s own invariants after start-up, are not checked.
 
 #### Starting from a capDL specification
 
-seL4’s capDL loader starts the scenario image and the benchmark images, and can start the sandbox image and the agent image, which `make sandbox-capdl` tests. This is meant to replace the custom root task, and [the step that is left](../proposals/kernel-design.md#1-boot-method) is to remove it. Until then `boot.c` and `boot_agent.c` start the sandbox image and the agent image by default, and a change to either has to be made in its description too.
+Every image starts this way: the sandbox image, the agent image, the scenario image and the benchmark images.
 
 * [`sandbox.py`](../../sandbox/system/capdl/sandbox.py), [`agent.py`](../../sandbox/system/capdl/agent.py), [`scenario.py`](../../sandbox/system/capdl/scenario.py) and [`benchmark.py`](../../sandbox/system/capdl/benchmark.py) each describe a system: domains, objects, capabilities and pages, and for the agent image also the devices with their interrupts. They take their numbers from the C headers, and the compiler checks that they read them correctly.
 * [`write_spec.py`](../../sandbox/system/capdl/write_spec.py) turns that into the specification for the loader and into tables that tell the monitor which capability is in which slot.
@@ -112,7 +112,7 @@ The verified configuration limits what a system may rely on. Each of these holds
 
 * **The kernel prints nothing**, and has no debug system calls. A program prints only if the loader gives it a port. A thread that faults without a fault handler stops without a message.
 * **The kernel lists only 50 regions of memory** for the root task, and the rest is lost. On the Raspberry Pi 4 40 of them are devices when it has 1 GB. How much memory the rest hold depends on where the root task’s image ends, and it can be under 4 MB on any size of board. [`pad_bcm2711.ld`](../../sandbox/system/pad_bcm2711.ld) places the end so that at least 124 MB is left. More would need a different kernel configuration, which the proofs do not cover.
-* **The root task starts with 2<sup>12</sup> capability slots.** That is too few for 17 domains, so the loader first moves to a CSpace of 2<sup>16</sup>.
+* **The root task has 2<sup>12</sup> capability slots.** The capDL loader uses two for each page, so the programs have to be small: their heap is 64 KB, and their debugging information is left out.
 
 Performance figures need the kernel option `KernelArmExportPMUUser`, which gives user programs the cycle counter. The verified configuration leaves it off, because it opens a timing channel. It is for measurement only and must be off in a deployment.
 
@@ -539,7 +539,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
-| The [capDL specification](#starting-from-a-capdl-specification) is not the default start for the sandbox and agent images | The custom loader stays in the trusted code. The monitor keeps only [what it uses](#starting-the-system), and the result is recorded and checked, but only on x86-64 |
+| The [capDL loader](#starting-from-a-capdl-specification) and the tools that write its specification are trusted, and no proof covers them | The result is recorded and checked against the kernel’s own list, but only on x86-64 |
 
 ## What the model leaves out
 

@@ -32,7 +32,7 @@ READ, WRITE, CALL = (1 << RIGHTS.index(r) for r in ("read", "write", "call"))
 ALL = 2**64 - 1
 SECRET = 1  # a label
 A, B, SERVER = range(3)
-# As in sandbox/system/src/boot.c: name, kind, label, clearance.
+# As in sandbox/system/capdl/sandbox.py: name, kind, label, clearance.
 OBJECTS = (
     ("code-exec", "tool", 0, 0), ("exec0", "buffer", 0, ALL), ("exec1", "buffer", 0, ALL),
     ("file-store", "tool", 0, 0), ("file0", "buffer", 0, ALL), ("file1", "buffer", 0, ALL),
@@ -79,7 +79,7 @@ def tearDownModule():
 
 
 class World:
-    """The system of boot.c with two clients. `violations` lists each time a server read or
+    """The system of the sandbox image with two clients. `violations` lists each time a server read or
     wrote a buffer for a client that did not have it."""
 
     def __init__(self):

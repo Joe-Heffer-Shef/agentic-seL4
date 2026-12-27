@@ -1,5 +1,5 @@
 """The description that the capDL specification comes from (sandbox/system/capdl/) gives each
-domain what the kernel listed for the sandbox's own loader. Needs no seL4 sources."""
+domain what the kernel lists. Needs no seL4 sources."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def listed(system: System) -> capabilities.Snapshot:
         return names.setdefault(target, f"{len(names)}_{SUFFIXES.get(target.kind, target.kind)}")
 
     domains = []
-    for _, described in sorted(zip(system.threads, system.domains), key=lambda pair: pair[0]):  # in the order of creation
+    for described in system.domains:
         domain = capabilities.Domain(described.name, cspace=name(described.cspace))
         for slot, cap in described.cspace.slots.items():
             domain.caps[slot] = (name(cap.to), cap.rights + (f", badge: {cap.badge}" if cap.badge else ""))

@@ -81,7 +81,9 @@ PLATFORM = os.environ.get("SEL4_PLAT", "pc99")
 KERNEL = os.environ.get("SEL4_KERNEL", "debug")
 ARM = PLATFORM == "bcm2711"
 QEMU = "qemu-system-aarch64" if ARM else "qemu-system-x86_64"
-IMAGE_FILES = ("monitor-image-arm-bcm2711",) if ARM else ("kernel-x86_64-pc99", "monitor-image-x86_64-pc99")
+# seL4's capDL loader is what the kernel starts.
+IMAGE_FILES = (
+    ("capdl-loader-image-arm-bcm2711",) if ARM else ("kernel-x86_64-pc99", "capdl-loader-image-x86_64-pc99"))
 # As the simulate script that seL4's build system generates, and the instruction for random
 # numbers, which the processors that seL4 supports have had since 2012.
 CPU = "Nehalem,+rdrand,-vme,+pdpe1gb,-xsave,-xsaveopt,-xsavec,-fsgsbase,-invpcid,+syscall,+lm,enforce"
@@ -94,16 +96,11 @@ def images(name: str) -> Path:
     return ROOT / "workspace" / f"{name}{suffix}_build" / "images"
 
 
-def image_files(root_task: str = "monitor") -> list[str]:
-    """The files of an image. Their names say which program the kernel starts."""
-    return [name.replace("monitor", root_task) for name in IMAGE_FILES]
-
-
-def qemu_command(directory: Path, console: Path, root_task: str = "monitor") -> list[str]:
+def qemu_command(directory: Path, console: Path) -> list[str]:
     """Boot an image with the kernel's console in a file, and the serial port that leads
     out of the system on standard input and output."""
     common = ["-m", MEMORY, "-display", "none", "-monitor", "none", "-no-reboot"]
-    files = [str(directory / name) for name in image_files(root_task)]
+    files = [str(directory / name) for name in IMAGE_FILES]
     if ARM:
         # The PL011 is the machine's first port, and the kernel uses the second.
         # Without the option for its interrupt controller, no interrupt arrives
@@ -115,7 +112,6 @@ def qemu_command(directory: Path, console: Path, root_task: str = "monitor") -> 
 
 
 IMAGES = images("sandbox-scenarios")
-ROOT_TASK = "capdl-loader"
 TIMEOUT = float(os.environ.get("SEL4_CHECK_TIMEOUT", "60"))
 
 # The numbers below repeat the headers; tests/test_sel4_qemu.py compares them.
@@ -185,21 +181,20 @@ class Machine:
     def __init__(self, scenario: image.Scenario, sinks: list[int]) -> None:
         if shutil.which(QEMU) is None:
             raise NotRun(f"{QEMU} is not installed; use `make sandbox-scenarios`")
-        files = image_files(ROOT_TASK)
-        for name in files:
+        for name in IMAGE_FILES:
             if not (IMAGES / name).is_file():
                 raise NotRun("the scenario image is not built; use `make sandbox-scenarios`")
         self.dir = Path(tempfile.mkdtemp(prefix="sel4-qemu-"))
         self.buffer = b""
-        for name in files[:-1]:
+        for name in IMAGE_FILES[:-1]:
             (self.dir / name).symlink_to(IMAGES / name)
         try:
-            (self.dir / files[-1]).write_bytes(image.set_up(
-                (IMAGES / files[-1]).read_bytes(), PLATFORM, KERNEL == "debug", scenario))
+            (self.dir / IMAGE_FILES[-1]).write_bytes(image.set_up(
+                (IMAGES / IMAGE_FILES[-1]).read_bytes(), PLATFORM, KERNEL == "debug", scenario))
         except ValueError as e:
             shutil.rmtree(self.dir, ignore_errors=True)
             raise NotRun(f"{e}; use `make sandbox-scenarios`") from e
-        command = qemu_command(self.dir, self.dir / "kernel.log", ROOT_TASK)
+        command = qemu_command(self.dir, self.dir / "kernel.log")
         if ARM:
             command += ["-object", f"memory-backend-file,id=ram,size={MEMORY},mem-path={self.dir / 'ram'},share=on",
                         "-machine", "memory-backend=ram"]

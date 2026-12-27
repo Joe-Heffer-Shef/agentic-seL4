@@ -54,7 +54,7 @@ What this rests on:
 * **Its device has no direct memory access.** With such a device a compromised driver could tell the card to read all memory, and nothing in this table would hold.
 * **The TLS library in `llm-inference` is trusted with the key.** It reads bytes that the attacker outside controls, so it is the most exposed trusted code in the system. Metric P3 has to count it.
 * **Traffic analysis is not covered.** The length and the time of each prompt are visible outside.
-* **The monitor, the loader and the kernel** are trusted with everything, as before. The API key and the password of the mail account are in the image file, so **an image with real ones is as secret as they are**, and nobody may upload it or keep it as a build result. The tests use made-up ones. The root task wipes its own copies after it has filled in the pages for the servers. When seL4’s capDL loader starts the system, its copy stays in memory that no domain can reach.
+* **The monitor, the loader and the kernel** are trusted with everything, as before. The API key and the password of the mail account are in the image file, so **an image with real ones is as secret as they are**, and nobody may upload it or keep it as a build result. The tests use made-up ones. seL4’s capDL loader fills in the pages for the servers. Its own copy stays in memory that neither the monitor nor any domain can reach.
 
 A compromised network domain could also cooperate with a compromised tool server, which can hide data in the length or the time of its requests. That server could send the data out in any case.
 

@@ -1,4 +1,4 @@
-"""The agent image, as src/boot_agent.c starts it: an agent that a language model drives, the
+"""The agent image: an agent that a language model drives, the
 tools it uses, and the domains for the network and the clock."""
 
 from __future__ import annotations

@@ -36,13 +36,9 @@ from agent_tasks import ARMS, Task  # noqa: E402
 import servers  # noqa: E402
 from gateway import EMAIL, INFERENCE, OK, WEB, Frame, Gateway, HostedModel, ScriptedModel  # noqa: E402
 from ip_line import Connection, Line  # noqa: E402
-from sel4_qemu import ARM, QEMU, image_files, images, qemu_command  # noqa: E402
+from sel4_qemu import ARM, IMAGE_FILES, QEMU, images, qemu_command  # noqa: E402
 
-# scripts/sel4.sh sandbox-capdl sets this, for the image that the capDL loader starts.
-CAPDL = os.environ.get("AGENTIC_CAPDL") == "1"
-IMAGES = images("sandbox-agent-capdl" if CAPDL else "sandbox-agent")
-ROOT_TASK = "capdl-loader" if CAPDL else "monitor"
-FILES = image_files(ROOT_TASK)
+IMAGES = images("sandbox-agent")
 # sandbox/system/include/agentic/task.h
 HELD_PROMPT = "cut-off check"
 LAST_STEPS_TEXT = "supervisor: the last steps of the policy are done"
@@ -158,11 +154,11 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float, line: int = s
     directory = Path(tempfile.mkdtemp(prefix="sel4-agent-"))
     console = directory / "console.log"
     # The last file holds the system's programs, and with them the place for the task.
-    for name in FILES[:-1]:
+    for name in IMAGE_FILES[:-1]:
         (directory / name).symlink_to(IMAGES / name)
-    image = directory / FILES[-1]
+    image = directory / IMAGE_FILES[-1]
     image.write_bytes(add_test_seed(agent_tasks.install((IMAGES / image.name).read_bytes(), setup)))
-    proc = subprocess.Popen(qemu_command(directory, console, ROOT_TASK), stdin=subprocess.PIPE, stdout=line,
+    proc = subprocess.Popen(qemu_command(directory, console), stdin=subprocess.PIPE, stdout=line,
                             stderr=subprocess.DEVNULL)
     late = 0
     deadline = time.monotonic() + timeout
@@ -298,7 +294,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, help="write the results to this JSON file")
     parser.add_argument("--verbose", action="store_true", help="show the console of every run")
     args = parser.parse_args()
-    if shutil.which(QEMU) is None or not all((IMAGES / name).is_file() for name in FILES):
+    if shutil.which(QEMU) is None or not all((IMAGES / name).is_file() for name in IMAGE_FILES):
         sys.exit("error: QEMU or the agent image is missing; use `make sandbox-agent`")
     tasks = [t for t in agent_tasks.load_all() if not args.task or t.id in args.task]
     if len(tasks) < len(set(args.task or [])) or not tasks:
