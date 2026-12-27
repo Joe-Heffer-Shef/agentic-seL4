@@ -59,20 +59,14 @@ fun fits :: "config \<Rightarrow> limits \<Rightarrow> (pd_id \<Rightarrow> prog
 | "fits g m prog (Ask (SNarrow k R)) s \<longleftrightarrow>
      (\<forall>c. kcap_at s k = Some c \<and> is_mem g (k_obj c) \<longrightarrow> mappable R)"
 | "fits g m prog (Ask (STaint p l)) s \<longleftrightarrow> p \<in> l_doms m \<and> l \<subseteq> l_labels m"
-| "fits g m prog (Ask _) s \<longleftrightarrow> True"
+| "fits g m prog (Ask (SRevoke k)) s \<longleftrightarrow> True"
+| "fits g m prog (Serve x server) s \<longleftrightarrow> True"
 | "fits g m prog (Go p) s \<longleftrightarrow>
      (\<forall>k R. prog p (y_seen s p) (y_taint s p) (y_caps s p) = DCopy k R \<longrightarrow> R = {})"
 
 fun run_fits :: "config \<Rightarrow> limits \<Rightarrow> (pd_id \<Rightarrow> program) \<Rightarrow> sys_event list \<Rightarrow> sys \<Rightarrow> bool" where
   "run_fits g m prog [] s \<longleftrightarrow> True"
 | "run_fits g m prog (e # es) s \<longleftrightarrow> fits g m prog e s \<and> run_fits g m prog es (ystep g prog e s)"
-
-lemma run_fits_no_passing: "run_fits g m prog es s \<Longrightarrow> no_passing es"
-proof (induction es arbitrary: s)
-  case (Cons e es)
-  then have "no_passing es" "fits g m prog e s" by auto
-  then show ?case by (auto simp: no_passing_def)
-qed (simp add: no_passing_def)
 
 section \<open>What an implementation has to show\<close>
 
@@ -96,7 +90,7 @@ text \<open>
 \<close>
 
 definition by_monitor :: "sys_event \<Rightarrow> bool" where
-  "by_monitor e \<equiv> case e of Ask r \<Rightarrow> (\<forall>x. r \<noteq> SServe x \<and> r \<noteq> SReply x) | Go _ \<Rightarrow> False"
+  "by_monitor e \<equiv> case e of Ask _ \<Rightarrow> True | Go _ \<Rightarrow> False | Serve _ _ \<Rightarrow> False"
 
 locale monitor_implementation =
   fixes g :: config
@@ -189,8 +183,8 @@ text \<open>
   \<^item> Even after failures, and for requests that do not fit, no domain that can run holds write
     or call on an object that its taint rules out.
   \<^item> While every step fits and works, an external service learns no more about the secrets than
-    the sanitisers released. No condition on shared calls is needed, since no capability is
-    passed on. Nothing is claimed about what a failure tells anyone.
+    the sanitisers released, whatever programs the agents and the tool servers run. Nothing is
+    claimed about what a failure tells anyone.
 \<close>
 
 theorem monitor_refinement:
@@ -237,10 +231,9 @@ proof -
       using rrun_see(1)[OF boot_linked] boot_cfg by simp
     have ok: "sys_ok g (see_run (boot e))" for e
       using linkedD(3)[OF boot_linked[of e]] by (simp add: boot_cfg)
-    have shared: "calls_unshared g prog es (see_run (boot e))" for e
-      unfolding boot_see by (rule no_passing_unshared[OF run_fits_no_passing[OF fit(1)]])
+    have callers: "callers_ok g L (see_run (boot d))" unfolding boot_see by (rule callers_boot)
     have "ylow g L (see_run ?m) (see_run (rrun prog es (boot d')))"
-      unfolding see by (rule dynamic_confidentiality[OF tight ok ok low shared shared same])
+      unfolding see by (rule dynamic_confidentiality[OF tight ok ok low callers same])
     from ylow_objD[OF this, of snk] snk show ?thesis
       by (simp add: yobj_view_def rel_received[OF sim[OF fit]] rel_received[OF sim[OF fit']])
   qed

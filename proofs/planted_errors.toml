@@ -421,12 +421,28 @@ replace = 'g_clear g x = Some C'
 caught_by = "high_outbound"
 
 [[theory]]
-id = "sole_caller_allows_all"
-description = "Any domain may hold the capability behind a call"
+id = "callers_ok_ignores_waiting"
+description = "A domain that the observer sees may wait for a tool that the observer does not see"
 file = "Agentic_Flow_System.thy"
-find = 'holds s q x b Call \<longrightarrow> q = p"'
-replace = 'holds s q x b Call \<longrightarrow> q = q"'
-caught_by = "sole_backs_own"
+find = '"waiting_ok g L s \<equiv> \<forall>x b p d. (b, p, d) \<in> set (y_calls s x) \<and> y_taint s p \<subseteq> L \<longrightarrow> g_label g x \<subseteq> L"'
+replace = '"waiting_ok g L s \<equiv> \<forall>x b p d. (b, p, d) \<in> set (y_calls s x) \<and> y_taint s p \<subseteq> L \<longrightarrow> g_label g x \<subseteq> g_label g x"'
+caught_by = "waitingD"
+
+[[theory]]
+id = "server_writes_anywhere"
+description = "A tool server may write to a buffer whose label does not cover the tool's"
+file = "Agentic_Flow_System.thy"
+find = 'g_server g x \<noteq> None \<and> g_server g y = g_server g x \<longrightarrow> g_label g x \<subseteq> g_label g y"'
+replace = 'g_server g x \<noteq> None \<and> g_server g y = g_server g x \<longrightarrow> g_label g x \<subseteq> g_label g x"'
+caught_by = "high_serve_raw"
+
+[[theory]]
+id = "server_reads_everything"
+description = "A tool server acts on data above its tool's label"
+file = "Agentic_Flow_System.thy"
+find = '(server (yobj_view g (g_label g x) s)) s"'
+replace = '(server (yobj_view g UNIV s)) s"'
+caught_by = "serve_consistent"
 
 [[theory]]
 id = "observer_ignores_objects"
@@ -523,14 +539,6 @@ replace = 'None # releases g L prog es (ystep g prog e s)"'
 caught_by = "high_run_bounded"
 
 [[theory]]
-id = "unshared_only_at_start"
-description = "Calls in flight need to be unshared at the start of a run only"
-file = "Agentic_Declassification.thy"
-find = '\<forall>n. sole_caller (yrun g prog (take n es) s)"'
-replace = '\<forall>n. sole_caller (yrun g prog (take (0 * n) es) s)"'
-caught_by = "calls_unshared_Cons"
-
-[[theory]]
 id = "flow_revoke_shows_absence"
 description = "A revocation in the flow system tells every domain when there was nothing to revoke"
 file = "Agentic_Flow_System.thy"
@@ -538,7 +546,7 @@ find = '''Some c \<Rightarrow> settle g s (drop_below k (set_kcap k None s))
    | None \<Rightarrow> s)'''
 replace = '''Some c \<Rightarrow> settle g s (drop_below k (set_kcap k None s))
    | None \<Rightarrow> tell UNIV Done s)'''
-caught_by = "private_sup_raw"
+caught_by = "callers_sup_raw"
 
 [[theory]]
 id = "extra_assumption_confidentiality"
@@ -559,11 +567,11 @@ find = 'section \<open>Non-vacuity witnesses\<close>'
 replace = '''
 theorem dynamic_confidentiality:
   assumes "tight_config g" "sys_ok g s" "sys_ok g t" "ylow g L s t"
-    and "calls_unshared g prog es s" "calls_unshared g prog es t"
+    and "callers_ok g L s"
     and "releases g L prog es s = releases g L prog es t"
     and "yrun g prog es s = yrun g prog es t"
   shows "ylow g L (yrun g prog es s) (yrun g prog es t)"
-  using assms(8) by (simp add: ylow_refl)
+  using assms(7) by (simp add: ylow_refl)
 '''
 
 [[theory]]
@@ -580,11 +588,11 @@ replace = 'theorem revocation_no_covert_channel_original:'
 find = 'section \<open>One step\<close>'
 replace = '''
 theorem revocation_no_covert_channel:
-  assumes "tight_config g" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "ylow g L s t"
+  assumes "tight_config g" "sys_ok g s" "sys_ok g t" "callers_ok g L s" "ylow g L s t"
     and "s = t"
   shows "ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t)"
     and "ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)"
-  using assms(7) by (simp_all add: ylow_refl)
+  using assms(6) by (simp_all add: ylow_refl)
 '''
 
 [[theory]]
@@ -601,7 +609,7 @@ replace = 'theorem high_revocation_invisible_original:'
 find = 'section \<open>One step\<close>'
 replace = '''
 theorem high_revocation_invisible:
-  assumes "tight_config g" "sys_ok g s" "sole_caller s" "\<not> y_taint s (fst k) \<subseteq> L"
+  assumes "tight_config g" "sys_ok g s" "callers_ok g L s" "\<not> y_taint s (fst k) \<subseteq> L"
     and "\<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c)"
     and "kcap_at s k = None"
   shows "ylow g L s (sup_step g (SRevoke k) s)"
@@ -623,7 +631,7 @@ replace = 'theorem high_taint_rise_invisible_original:'
 find = 'section \<open>One step\<close>'
 replace = '''
 theorem high_taint_rise_invisible:
-  assumes "tight_config g" "sys_ok g s" "sole_caller s" "\<not> y_taint s p \<subseteq> L"
+  assumes "tight_config g" "sys_ok g s" "callers_ok g L s" "\<not> y_taint s p \<subseteq> L"
     and "l \<subseteq> y_taint s p"
   shows "ylow g L s (sup_step g (STaint p l) s)"
   using assms(5) by (simp add: sup_step_def raise_def leave_idle[OF assms(2)] ylow_refl)

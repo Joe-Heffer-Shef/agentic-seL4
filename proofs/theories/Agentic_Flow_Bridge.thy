@@ -1,9 +1,8 @@
 (*
  * The one link between the reference semantics and the flow system: every run of
- * Agentic_Semantics is a run of Agentic_Flow_System (rrun_see), apart from runs with
- * SrvAnswer or SrvFill, which the flow system does not have yet. What is proved about the
- * flow system therefore holds of the other runs, and an implementation has to refine the
- * reference semantics only.
+ * Agentic_Semantics is a run of Agentic_Flow_System (rrun_see). What is proved about the
+ * flow system therefore holds of the reference semantics, and an implementation has to refine
+ * the reference semantics only.
  *)
 
 theory Agentic_Flow_Bridge
@@ -30,8 +29,13 @@ fun sup_action :: "monitor_state \<Rightarrow> sup_request \<Rightarrow> action 
 | "sup_action s (SNarrow k R) = map_option (\<lambda>cid. OpNarrow monitor_pd cid R) (cap_at (m_caps s) k)"
 | "sup_action s (SRevoke k) = map_option (OpRevoke monitor_pd) (cap_at (m_caps s) k)"
 | "sup_action s (STaint p l) = Some (OpTaint monitor_pd p l)"
-| "sup_action s (SServe x) = Some (SrvProcess x)"
-| "sup_action s (SReply x) = Some (SrvReply x)"
+
+fun srv_act :: "obj_id \<Rightarrow> srv_action \<Rightarrow> action option" where
+  "srv_act x VTake = Some (SrvProcess x)"
+| "srv_act x VReply = Some (SrvReply x)"
+| "srv_act x (VAnswer b) = Some (SrvAnswer x b)"
+| "srv_act x (VFill y d) = Some (SrvFill x y d)"
+| "srv_act x VRest = None"
 
 definition is_memory :: "monitor_state \<Rightarrow> cap_id \<Rightarrow> bool" where
   "is_memory s cid \<equiv> \<exists>c ob. m_caps s cid = Some c \<and> m_objects s (c_obj c) = Some ob \<and>
@@ -64,19 +68,31 @@ text \<open>The reply that a tool gives once it has received every call in fligh
 definition reply_of :: "obj_state \<Rightarrow> string" where
   "reply_of ob \<equiv> o_answer ob (o_response ob) (o_received ob @ map (snd \<circ> snd) (o_inflight ob))"
 
-definition answered :: "monitor_state \<Rightarrow> sup_request \<Rightarrow> seen \<Rightarrow> seen" where
-  "answered s r h \<equiv> case r of
-     SReply x \<Rightarrow> log ((fst \<circ> snd) ` set (obj_field s [] o_inflight x)) (Data [obj_field s '''' reply_of x]) h
+definition call_with :: "badge \<Rightarrow> obj_state \<Rightarrow> (badge \<times> pd_id \<times> string) option" where
+  "call_with b ob \<equiv> find (\<lambda>(b', _, _). b' = b) (o_inflight ob)"
+
+definition answered :: "monitor_state \<Rightarrow> obj_id \<Rightarrow> srv_action \<Rightarrow> seen \<Rightarrow> seen" where
+  "answered s x a h \<equiv> case a of
+     VReply \<Rightarrow> log ((fst \<circ> snd) ` set (obj_field s [] o_inflight x)) (Data [obj_field s '''' reply_of x]) h
+   | VAnswer b \<Rightarrow> (case m_objects s x of
+       None \<Rightarrow> h
+     | Some ob \<Rightarrow> (case call_with b ob of
+         None \<Rightarrow> h
+       | Some m \<Rightarrow> log {fst (snd m)} (Data [o_answer ob (o_response ob) (o_received ob @ [snd (snd m)])]) h))
    | _ \<Rightarrow> h"
 
 fun rstep :: "(pd_id \<Rightarrow> program) \<Rightarrow> sys_event \<Rightarrow> monitored \<Rightarrow> monitored" where
   "rstep prog (Ask r) (s, h) = (case attempt s (sup_action s r) of
-     None \<Rightarrow> (s, h) | Some (_, s') \<Rightarrow> (s', answered s r h))"
+     None \<Rightarrow> (s, h) | Some (_, s') \<Rightarrow> (s', h))"
 | "rstep prog (Go p) (s, h) =
      (let a = prog p (h p) (taint_of s p) (see_caps (m_caps s) p)
       in if a = DIdle then (s, h)
          else case attempt s (dom_act s p a) of
            None \<Rightarrow> (s, log {p} Refused h) | Some (v, s') \<Rightarrow> (s', log {p} (told v) h))"
+| "rstep prog (Serve x server) (s, h) =
+     (let a = server (yobj_view (cfg s) (g_label (cfg s) x) (see s h))
+      in case attempt s (srv_act x a) of
+           None \<Rightarrow> (s, h) | Some (_, s') \<Rightarrow> (s', answered s x a h))"
 
 text \<open>What the step does before the endpoints of a lost buffer's server go.\<close>
 
@@ -308,7 +324,12 @@ abbreviation dom_ok :: "monitor_state \<Rightarrow> seen \<Rightarrow> pd_id \<R
 abbreviation sup_ok :: "monitor_state \<Rightarrow> seen \<Rightarrow> sup_request \<Rightarrow> bool" where
   "sup_ok s h r \<equiv> case attempt_raw s (sup_action s r) of
       None \<Rightarrow> sup_raw (cfg s) r (see s h) = see s h
-    | Some (v, s') \<Rightarrow> see s' (answered s r h) = sup_raw (cfg s) r (see s h) \<and> plain s' \<and> cfg s' = cfg s"
+    | Some (v, s') \<Rightarrow> see s' h = sup_raw (cfg s) r (see s h) \<and> plain s' \<and> cfg s' = cfg s"
+
+abbreviation srv_ok :: "monitor_state \<Rightarrow> seen \<Rightarrow> obj_id \<Rightarrow> srv_action \<Rightarrow> bool" where
+  "srv_ok s h x a \<equiv> case attempt_raw s (srv_act x a) of
+      None \<Rightarrow> srv_raw (cfg s) x a (see s h) = see s h
+    | Some (v, s') \<Rightarrow> see s' (answered s x a h) = srv_raw (cfg s) x a (see s h) \<and> plain s' \<and> cfg s' = cfg s"
 
 lemma see_read:
   assumes L: "linked s h"
@@ -744,7 +765,7 @@ proof -
     show ?thesis
     proof (cases "Write \<in> R \<and> \<not> admits ob (p_taint pd)")
       case True
-      then show ?thesis unfolding flow us using a good S pl cf by (simp add: answered_def)
+      then show ?thesis unfolding flow us using a good S pl cf by (simp)
     next
       case False
       have "core_inv ?i"
@@ -758,7 +779,7 @@ proof -
           k_line = []\<rparr> (see s1 h)" "plain ?t" "cfg ?t = cfg s1"
         using see_issue_taint[OF core pl, of h p x R None orig oc ob1 ?t] good pd orig(3) by simp_all
       show ?thesis unfolding flow us if_not_P[OF good] if_not_P[OF False] a
-        using T S cf by (simp only: option.case prod.case answered_def sup_request.case simp_thms)
+        using T S cf by (simp only: option.case prod.case simp_thms)
     qed
   qed
 qed
@@ -818,7 +839,7 @@ proof -
     show ?thesis
     proof (cases ?no)
       case True
-      then show ?thesis using a good us U(1-3) by (simp add: answered_def)
+      then show ?thesis using a good us U(1-3) by (simp)
     next
       case False
       have "o_kind ob \<noteq> Buffer" using kind by simp
@@ -841,7 +862,7 @@ proof -
       moreover have "plain ?t" "cfg ?t = cfg s" using T(2,3) P by simp_all
       moreover have "holds_selected (cfg s) (see s h) p x (Some b)" "\<not> unsafe (cfg s) (see s h) p x R"
         using us False by blast+
-      ultimately show ?thesis using a[unfolded if_not_P[OF False]] good by (simp add: answered_def)
+      ultimately show ?thesis using a[unfolded if_not_P[OF False]] good by (simp)
     qed
   qed
 qed
@@ -886,7 +907,7 @@ proof -
       using see_new_cap[OF core_wf[OF C(1)] core_wf[OF ct] p U(6), of oc h] orig(2,3) U(5) \<open>admits ob (p_taint pd)\<close> by simp
     moreover have "plain ?t" "cfg ?t = cfg s"
       using plain_issue[OF U(2) p, of x "{Call}" "Some b" orig] cfg_issue[of p x "{Call}" "Some b" orig u] U(3) unfolding it by simp_all
-    ultimately show ?thesis using a good U(1-3) sel by (simp add: answered_def)
+    ultimately show ?thesis using a good U(1-3) sel by (simp)
   qed
 qed
 
@@ -916,7 +937,7 @@ next
     "m_caps s cid = Some c" "slot_of c = k" "c_holder c \<noteq> monitor_pd"
   have "attempt_raw s (sup_action s (SRevoke k)) = Some (RetUnit, revoke_tree cid s)"
     using c by (simp add: attempt_raw_def exec_raw_def)
-  then show ?thesis using see_revoke[OF linkedD(1,2,6)[OF L] c(3,5)] c(2,4) by (simp add: answered_def)
+  then show ?thesis using see_revoke[OF linkedD(1,2,6)[OF L] c(3,5)] c(2,4) by (simp)
 qed
 
 lemma sup_narrow:
@@ -933,7 +954,7 @@ next
     case True
     then have "attempt_raw s (sup_action s (SNarrow k R)) = Some (RetCap cid, narrow_cap c R s)"
       using c by (simp add: attempt_raw_def exec_raw_def)
-    then show ?thesis using see_narrow[OF linkedD(1,2,6)[OF L] c(3,5) True] c(2,4) True by (simp add: answered_def)
+    then show ?thesis using see_narrow[OF linkedD(1,2,6)[OF L] c(3,5) True] c(2,4) True by (simp)
   next
     case False
     then have "attempt_raw s (sup_action s (SNarrow k R)) = None" using c by (simp add: attempt_raw_def exec_raw_def)
@@ -959,10 +980,10 @@ next
     using taint_live[OF False, of l s] by blast
   ultimately have "\<exists>v. attempt_raw s (sup_action s (STaint p l)) = Some (v, do_taint p l s)"
     using False by (auto simp: attempt_raw_def exec_raw_def Let_def)
-  then show ?thesis using see_taint[OF linkedD(1,2,6)[OF L], of p l] by (auto simp: answered_def)
+  then show ?thesis using see_taint[OF linkedD(1,2,6)[OF L], of p l] by auto
 qed
 
-lemma sup_serve: "linked s h \<Longrightarrow> sup_ok s h (SServe x)"
+lemma srv_take: "linked s h \<Longrightarrow> srv_ok s h x VTake"
 proof (cases "m_objects s x")
   case None
   then show ?thesis by (simp add: attempt_raw_def exec_raw_def)
@@ -971,10 +992,10 @@ next
   case (Some ob)
   assume L: "linked s h"
   let ?ob = "ob\<lparr>o_received := o_received ob @ map (\<lambda>(_, _, d). d) (o_queue ob), o_queue := []\<rparr>"
-  have a: "attempt_raw s (sup_action s (SServe x)) = Some (RetNat (length (o_queue ob)), set_obj s x ?ob)"
+  have a: "attempt_raw s (srv_act x VTake) = Some (RetNat (length (o_queue ob)), set_obj s x ?ob)"
     using Some by (simp add: attempt_raw_def exec_raw_def Let_def)
   have d: "(\<lambda>(_, _, d). d) = snd \<circ> snd" by (simp add: fun_eq_iff)
-  have "see (set_obj s x ?ob) h = sup_raw (cfg s) (SServe x) (see s h)"
+  have "see (set_obj s x ?ob) h = srv_raw (cfg s) x VTake (see s h)"
     unfolding see_set_obj d by (rule sys.equality) (simp_all add: obj_field_def fun_eq_iff Some)
   then show ?thesis using a plain_set_obj[OF linkedD(2)[OF L] Some, of ?ob] cfg_set_obj[OF Some, of ?ob]
     by (simp add: answered_def)
@@ -1009,7 +1030,7 @@ next
   then show ?case using IH T(1,3) a by (simp add: comp_def)
 qed
 
-lemma sup_reply: "linked s h \<Longrightarrow> sup_ok s h (SReply x)"
+lemma srv_reply: "linked s h \<Longrightarrow> srv_ok s h x VReply"
 proof (cases "m_objects s x")
   case None
   then show ?thesis by (simp add: attempt_raw_def exec_raw_def Let_def tell_def)
@@ -1020,7 +1041,7 @@ next
   let ?ob = "ob\<lparr>o_received := o_received ob @ map (\<lambda>(_, _, d). d) (o_inflight ob), o_inflight := []\<rparr>"
   let ?u = "set_obj s x ?ob"
   let ?h = "log ((fst \<circ> snd) ` set (o_inflight ob)) (Data [reply_of ob]) h"
-  have a: "attempt_raw s (sup_action s (SReply x)) = Some (RetNat (length (o_inflight ob)), reply_taints (o_label ob) (o_inflight ob) ?u)"
+  have a: "attempt_raw s (srv_act x VReply) = Some (RetNat (length (o_inflight ob)), reply_taints (o_label ob) (o_inflight ob) ?u)"
     using Some by (simp add: attempt_raw_def exec_raw_def Let_def reply_taints_def)
   have d: "(\<lambda>(_, _, d). d) = snd \<circ> snd" by (simp add: fun_eq_iff)
   let ?v = "(see s h)\<lparr>y_recv := (y_recv (see s h))(x := y_recv (see s h) x @ map (snd \<circ> snd) (y_calls (see s h) x)),
@@ -1041,17 +1062,94 @@ next
     then show ?thesis unfolding S by (simp add: a tell_def)
   qed
   note T = see_reply_taints[OF c(1,2) ok this, where l = "o_label ob"]
-  have "sup_raw (cfg s) (SReply x) (see s h) = fold (\<lambda>p. raise (cfg s) p (o_label ob)) (map (fst \<circ> snd) (o_inflight ob)) (see ?u ?h)"
+  have "srv_raw (cfg s) x VReply (see s h) = fold (\<lambda>p. raise (cfg s) p (o_label ob)) (map (fst \<circ> snd) (o_inflight ob)) (see ?u ?h)"
     unfolding S using see_field[OF Some, of h] cfg_some(2,6)[OF Some] by (simp add: Let_def reply_of_def)
-  moreover have "answered s (SReply x) h = ?h" by (simp add: answered_def obj_field_def Some)
+  moreover have "answered s x VReply h = ?h" by (simp add: answered_def obj_field_def Some)
   ultimately show ?thesis using a T c(3) by simp
+qed
+
+lemma srv_answer: "linked s h \<Longrightarrow> srv_ok s h x (VAnswer b)"
+proof (cases "m_objects s x")
+  case None
+  then show ?thesis by (simp add: attempt_raw_def exec_raw_def obj_field_def)
+next
+  case (Some ob)
+  assume L: "linked s h"
+  show ?thesis
+  proof (cases "call_with b ob")
+    case None
+    then show ?thesis using see_field(6)[OF Some, of h] by (simp add: attempt_raw_def exec_raw_def Some call_with_def)
+  next
+    case held: (Some m)
+    then have find: "find (\<lambda>(b', _, _). b' = b) (o_inflight ob) = Some m" by (simp add: call_with_def)
+    obtain p d where m: "m = (b, p, d)" "m \<in> set (o_inflight ob)" by (rule find_call[OF find])
+    let ?ob = "ob\<lparr>o_received := o_received ob @ [d], o_inflight := remove1 m (o_inflight ob)\<rparr>"
+    let ?u = "set_obj s x ?ob"
+    let ?h = "log {p} (Data [o_answer ob (o_response ob) (o_received ob @ [d])]) h"
+    obtain v where a: "attempt_raw s (srv_act x (VAnswer b)) = Some (v, reply_taints (o_label ob) [m] ?u)"
+      using Some find m(1) by (simp add: attempt_raw_def exec_raw_def Let_def reply_taints_def)
+    let ?v = "(see s h)\<lparr>y_recv := (y_recv (see s h))(x := y_recv (see s h) x @ [d]),
+        y_calls := (y_calls (see s h))(x := remove1 m (y_calls (see s h) x))\<rparr>"
+    have u: "see ?u h = ?v"
+      unfolding see_set_obj by (rule sys.equality) (simp_all add: obj_field_def fun_eq_iff Some)
+    have S: "see ?u ?h = tell {p} (Data [o_answer ob (o_response ob) (o_received ob @ [d])]) ?v" unfolding see_log u ..
+    have sub: "set (remove1 m (o_inflight ob)) \<subseteq> set (o_inflight ob)" by (rule set_remove1_subset)
+    have c: "core_inv ?u" "plain ?u" "cfg ?u = cfg s"
+      using reshape_core[OF linkedD(1)[OF L] reshapeI[OF Some, of ?ob]] plain_set_obj[OF linkedD(2)[OF L] Some, of ?ob]
+        cfg_set_obj[OF Some, of ?ob] sub by (auto simp: shape_def)
+    have "sys_ok (cfg s) ?v"
+      by (rule sys_ok_cong[OF linkedD(3)[OF L]]) (auto split: if_split_asm dest: subsetD[OF set_remove1_subset])
+    then have ok: "sys_ok (cfg ?u) (see ?u ?h)" unfolding S c(3) by simp
+    have "(b, p, d) \<in> set (y_calls (see s h) x)" using m see_field(6)[OF Some, of h] by simp
+    then have "1 < y_next (see s h) p" using linkedD(6)[OF L] unfolding messages_ok_def by blast
+    then have "1 < y_next (see ?u ?h) (fst (snd e))" if "e \<in> set [m]" for e
+      using that m(1) unfolding S by (simp add: tell_def)
+    note T = see_reply_taints[OF c(1,2) ok, where l = "o_label ob" and calls = "[m]", OF this]
+    have "srv_raw (cfg s) x (VAnswer b) (see s h) = raise (cfg s) p (o_label ob) (see ?u ?h)"
+      unfolding S using see_field[OF Some, of h] cfg_some(2,6)[OF Some] find m(1) by (simp add: Let_def obj_field_def Some)
+    moreover have "answered s x (VAnswer b) h = ?h" using held m(1) by (simp add: answered_def Some)
+    moreover have "see (reply_taints (o_label ob) [m] ?u) ?h = raise (cfg s) p (o_label ob) (see ?u ?h)"
+      "plain (reply_taints (o_label ob) [m] ?u)" "cfg (reply_taints (o_label ob) [m] ?u) = cfg s"
+      using T c(3) m(1) by simp_all
+    ultimately show ?thesis by (simp only: a option.case prod.case simp_thms)
+  qed
+qed
+
+lemma srv_fill: "linked s h \<Longrightarrow> srv_ok s h x (VFill y d)"
+proof -
+  assume L: "linked s h"
+  let ?go = "g_kind (cfg s) x = Some Tool \<and> g_kind (cfg s) y = Some Buffer \<and> g_server (cfg s) x \<noteq> None \<and>
+    g_server (cfg s) y = g_server (cfg s) x"
+  show ?thesis
+  proof (cases ?go)
+    case False
+    then have "attempt_raw s (srv_act x (VFill y d)) = None"
+      by (auto simp: attempt_raw_def exec_raw_def cfg_some split: option.split)
+    moreover have "srv_raw (cfg s) x (VFill y d) (see s h) = see s h" using False by (simp only: srv_raw.simps if_False)
+    ultimately show ?thesis by simp
+  next
+    case go: True
+    obtain ob bo where o: "m_objects s x = Some ob" "m_objects s y = Some bo"
+      using go cfg_none[of s x] cfg_none[of s y] by (cases "m_objects s x"; cases "m_objects s y") auto
+    let ?t = "set_obj s y (bo\<lparr>o_contents := d\<rparr>)"
+    have "attempt_raw s (srv_act x (VFill y d)) = Some (RetUnit, ?t)"
+      using go by (simp add: attempt_raw_def exec_raw_def o cfg_some[OF o(1)] cfg_some[OF o(2)])
+    moreover have "see ?t h = srv_raw (cfg s) x (VFill y d) (see s h)"
+      unfolding see_set_obj using go by (intro sys.equality) (simp_all add: obj_field_def fun_eq_iff o)
+    moreover have "plain ?t" "cfg ?t = cfg s"
+      using plain_set_obj[OF linkedD(2)[OF L] o(2)] cfg_set_obj[OF o(2)] by simp_all
+    ultimately show ?thesis by (simp add: answered_def)
+  qed
 qed
 
 section \<open>The bridge\<close>
 
 lemma see_sup: "linked s h \<Longrightarrow> sup_ok s h r"
-  using see_grant see_mint see_declassify sup_narrow sup_revoke sup_taint sup_serve sup_reply
+  using see_grant see_mint see_declassify sup_narrow sup_revoke sup_taint
   by (cases r) (simp_all only:)
+
+lemma see_srv: "linked s h \<Longrightarrow> srv_ok s h x a"
+  using srv_take srv_reply srv_answer srv_fill by (cases a) (simp_all only:, simp add: attempt_raw_def)
 
 lemma see_dom:
   assumes "linked s h" "a \<noteq> DIdle"
@@ -1090,7 +1188,7 @@ proof -
     next
       case (Some vt)
       obtain v t where vt: "vt = (v, t)" by (cases vt)
-      have "see t (answered s r h) = sup_raw (cfg s) r (see s h)" "plain t" "cfg t = cfg s"
+      have "see t h = sup_raw (cfg s) r (see s h)" "plain t" "cfg t = cfg s"
         using raw unfolding Some vt by simp_all
       from leave_see[OF L Some[unfolded vt] this sys_ok_sup_raw[OF ok open_cfg[OF linkedD(5)[OF L]]]]
       show ?thesis using Ask Some vt by (simp add: attempt_via sup_step_def)
@@ -1125,6 +1223,27 @@ proof -
         from leave_see[OF L Some[unfolded vt] this sys_ok_dom_raw[OF ok]]
         show ?thesis unfolding Go r y using Some vt by (simp add: attempt_via dom_step_def)
       qed
+    qed
+  next
+    case (Serve x server)
+    define a where "a = server (yobj_view (cfg s) (g_label (cfg s) x) (see s h))"
+    have y: "ystep (cfg s) prog (Serve x server) (see s h) = srv_step (cfg s) x a (see s h)" by (simp add: a_def)
+    have r: "rstep prog (Serve x server) (s, h) = (case attempt s (srv_act x a) of
+        None \<Rightarrow> (s, h) | Some (_, s') \<Rightarrow> (s', answered s x a h))"
+      by (simp only: rstep.simps Let_def a_def)
+    note raw = see_srv[OF L, of x a]
+    show ?thesis
+    proof (cases "attempt_raw s (srv_act x a)")
+      case None
+      then have "srv_step (cfg s) x a (see s h) = see s h" using raw leave_idle[OF ok refl] by (simp add: srv_step_def)
+      then show ?thesis unfolding Serve r y using None linkedD(2)[OF L] by (simp add: attempt_via)
+    next
+      case (Some vt)
+      obtain v t where vt: "vt = (v, t)" by (cases vt)
+      have "see t (answered s x a h) = srv_raw (cfg s) x a (see s h)" "plain t" "cfg t = cfg s"
+        using raw unfolding Some vt by simp_all
+      from leave_see[OF L Some[unfolded vt] this sys_ok_srv_raw[OF ok]]
+      show ?thesis unfolding Serve r y using Some vt by (simp add: attempt_via srv_step_def)
     qed
   qed
   then show ?see ?plain ?cfg by blast+
