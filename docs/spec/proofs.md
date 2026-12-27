@@ -82,7 +82,7 @@ The comparison does not cover:
 
 ## Searching for leaks
 
-[`leak_search.py`](../../sandbox/model/leak_search.py) tests confidentiality on the reference model before anyone tries to prove it. It compares pairs of random runs. The two systems differ only in the contents that an observer may not see, the supervisor’s requests are the same, and each domain chooses its actions from what it can see. If the observer’s views ever differ, that is a leak. Every clearance is within its object’s label (the [`tight` condition](#configuration-condition)). A pair ends when the sanitiser releases different messages, because the observer may then tell the runs apart.
+[`leak_search.py`](../../sandbox/model/leak_search.py) tests confidentiality on the reference model before anyone tries to prove it. It compares pairs of random runs. The two systems differ only in the contents that an observer may not see, the supervisor’s requests are the same, and each domain chooses its actions from what it can see. If the observer’s views ever differ, that is a leak. Every clearance is within its object’s label (the [`tight` condition](#configuration-condition)). Tool servers are treated like domains: a server decides from all that its tool has seen whether to take in its queue, answer one of the calls that it holds, or write to one of its buffers. It writes only to a buffer whose label covers the tool’s own, which the search takes as given. A pair ends when the sanitiser releases different messages, because the observer may then tell the runs apart.
 
 No leak is known. The search includes calls whose capability [another domain also holds](#shared-call-capabilities), which the confidentiality theorems leave out.
 

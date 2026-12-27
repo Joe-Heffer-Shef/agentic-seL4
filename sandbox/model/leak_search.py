@@ -184,13 +184,15 @@ def act(system: System, p: str, seed: int) -> None:
 
 
 def request(rng: random.Random) -> tuple:
-    """One supervisor request, or a tool server handling its messages."""
+    """One supervisor request, or one step of a tool server."""
     p, i, slot = rng.choice(DOMAINS), rng.randrange(4), (rng.choice(DOMAINS), rng.randrange(1, 7))
 
     def some(rights):
         return [r for r in rights if rng.random() < 0.6] or rights[:1]
 
     k = rng.random()
+    if rng.random() < 0.2:
+        return ("serve", _tool(rng))
     if k < 0.2:
         return ("grant", p, rng.choice(["store", "buffer"]) + str(i), rng.choice(MEMORY_RIGHTS))
     if k < 0.55:
@@ -203,18 +205,37 @@ def request(rng: random.Random) -> tuple:
         return ("revoke", slot)
     if k < 0.88:
         return ("taint", p, rng.choice(LEVELS))
-    return ("process" if k < 0.94 else "reply", _tool(rng))
+    return ("serve", _tool(rng))
+
+
+def serve(system: System, tool: str, seed: int) -> None:
+    """A tool server takes one step, chosen from all that the tool has seen.
+
+    Its code can be anything, so it may choose whom to answer, and when, by looking at a
+    secret. It writes only to buffers whose label covers the tool's own."""
+    m = system.monitor
+    o = m.objects[tool]
+    visible = (seed, tool, o.response, o.received, o.queue, o.inflight)
+    rng = random.Random(hashlib.sha256(repr(visible).encode()).digest())
+    buffers = [b.name for b in m.objects.values()
+               if b.kind == "buffer" and b.server == o.server and o.label <= b.label]
+    step = rng.choice(["receive", "answer", "answer", "fill", "fill", "wait"])
+    if step == "receive":
+        m.process(tool)
+    elif step == "answer" and o.inflight:
+        badge = rng.choice(o.inflight)[0]
+        caller = next(c for b, c, _ in o.inflight if b == badge)
+        system.seen[caller].append(m.answer(tool, badge))
+    elif step == "fill" and buffers:
+        m.fill(tool, rng.choice(buffers), repr((o.response, o.received))[-40:])
 
 
 def perform(system: System, event: tuple, seed: int) -> None:
     m, (name, *args) = system.monitor, event
     if name == "act":
         act(system, args[0], seed)
-    elif name == "reply":
-        callers = [caller for _, caller, _ in m.objects[args[0]].inflight]
-        m.reply(args[0])
-        for caller in callers:
-            system.seen[caller].append(m.objects[args[0]].reply())
+    elif name == "serve":
+        serve(system, args[0], seed)
     else:
         try:
             getattr(m, name)(*args)

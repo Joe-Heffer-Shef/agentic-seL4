@@ -484,6 +484,34 @@ class TaintAndDeclassify(unittest.TestCase):
         self.assertEqual(m.reply("inbox"), 0)
         m.assert_invariants()
 
+    def test_a_server_can_answer_one_call_and_keep_the_others(self):
+        m = system()
+        m.add_object(Obj("inbox", "tool", response="r", answer=lambda r, received: repr((r, received))))
+        for pd, badge in (("a", 1), ("b", 2)):
+            m.call(pd, m.mint(pd, "inbox", {"call"}, badge), f"from {pd}", hold=True)
+        self.assertEqual(m.answer("inbox", 2), "('r', ['from b'])")
+        self.assertTrue(m.check("no_inflight", pd="b", obj="inbox"))
+        self.assertFalse(m.check("no_inflight", pd="a", obj="inbox"))
+        with self.assertRaises(Denied):
+            m.answer("inbox", 2)
+        self.assertEqual(m.answer("inbox", 1), "('r', ['from b', 'from a'])")
+        m.assert_invariants()
+
+    def test_a_server_can_write_only_to_its_own_buffers(self):
+        m = Monitor()
+        m.add_object(Obj("tool", "tool", server="files"))
+        m.add_object(Obj("free", "tool"))
+        m.add_object(Obj("mine", "buffer", server="files"))
+        m.add_object(Obj("theirs", "buffer", server="web"))
+        m.add_object(Obj("nobody", "buffer"))
+        cap = m.grant("agent", "mine", {"read"})
+        m.fill("tool", "mine", "result")
+        self.assertEqual(m.read("agent", cap), "result")
+        for tool, buffer in (("tool", "theirs"), ("tool", "nobody"), ("free", "nobody"), ("tool", "tool")):
+            with self.subTest(tool=tool, buffer=buffer), self.assertRaises(Denied):
+                m.fill(tool, buffer, "x")
+        m.assert_invariants()
+
     def test_mint_aborts_calls_the_holder_has_elsewhere(self):
         m = system()
         m.add_object(Obj("inbox", "tool", label=frozenset({"pii"})))
