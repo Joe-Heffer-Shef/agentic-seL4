@@ -129,7 +129,7 @@ crosscheck-proofs:
 check-skeleton:
 	@scripts/isabelle.sh skeleton
 
-# Check THM-08's run bound against the definition in the AFP (proofs/afp/README.md).
+# Check THM-09 and THM-08's run bound against the definition in the AFP (proofs/afp/README.md).
 check-afp:
 	@scripts/isabelle.sh afp
 

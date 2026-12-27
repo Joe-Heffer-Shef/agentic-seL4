@@ -38,9 +38,9 @@ class AfpImportTests(unittest.TestCase):
             ("ROOT", "= Agentic_seL4 +", "= AutoCorres2 +", "differs"),
             (THEORY, "Abstract_BD_Security\nbegin", "BD_Security\nbegin", "may import only"),
             (THEORY, "Abstract_BD_Security\nbegin", 'Abstract_BD_Security "HOL-Library.Multiset"\nbegin', "may import only"),
-            (THEORY, "theorem sanitiser_bd_secure:", "ML \\<open>val x = 1\\<close>\ntheorem sanitiser_bd_secure:", "'ML'"),
-            (THEORY, 'show "tight_config x_config" by (rule x_tight)', 'show "tight_config x_config" sorry', "'sorry' is not allowed"),
-            (THEORY, "theorem sanitiser_bd_secure:", "axiomatization where x: False\ntheorem sanitiser_bd_secure:", "axiomatization"),
+            (THEORY, "theorem any_run_bd_secure:", "ML \\<open>val x = 1\\<close>\ntheorem any_run_bd_secure:", "'ML'"),
+            (THEORY, 'show "valid_trace x_config {} (s v, es)" by (simp add: valid_trace_def s_def sys_ok_boot callers_boot)', 'show "valid_trace x_config {} (s v, es)" sorry', "'sorry' is not allowed"),
+            (THEORY, "theorem any_run_bd_secure:", "axiomatization where x: False\ntheorem any_run_bd_secure:", "axiomatization"),
             ("reviewed.sha256", "Abstract_BD_Security.thy", "BD_Security.thy", "must hold the digest"),
         ):
             with self.subTest(new=new):
