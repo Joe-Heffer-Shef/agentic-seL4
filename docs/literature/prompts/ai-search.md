@@ -1,6 +1,6 @@
 # AI search prompts
 
-For tools such as Elicit, Undermind or Consensus. P1 and P7 have been run (see [`reports/`](../reports/)). The others have not, so expect to adjust them after the first results.
+For tools such as Elicit, Undermind or Consensus. P1, P7 and P8 have been run (see [`reports/`](../reports/)). The others have not, so expect to adjust them after the first results.
 
 ## P1: Sandboxing AI agents
 
@@ -42,4 +42,32 @@ How well do large language models generate or repair proofs in Isabelle/HOL, par
 
 ```text
 How have machine-checked proofs established confidentiality (noninterference or information flow security) for a whole system composed of separate components, such as a trusted monitor or kernel, partly trusted servers and untrusted clients that communicate by message passing and shared memory? For each paper, give the compositionality theorem, what must be proved or assumed about each component, how untrusted components are modelled, how asynchronous or delayed replies are handled, the proof assistant, and the system verified.
+```
+
+## P8: Relevant papers by our co-authors
+
+The authors come from the draft `CITATION.cff` (#7). Use a tool that can search by author or ORCID iD.
+
+```text
+For each author listed below (match on ORCID iD where given, otherwise on affiliation), find publications relevant to any of: information flow security or noninterference; refinement and verification of operating systems, concurrent or distributed systems; interactive theorem proving in Isabelle/HOL; machine learning or language models for theorem proving; security of AI agents; capability-based access control. For each paper, give the topic it matches, the main result, whether it is machine-checked and in which tool, and links to any proof or code artefacts. Exclude unrelated work by the same authors.
+
+Authors:
+- Joe S. T. Heffer, The University of Sheffield, ORCID 0000-0001-8733-1117
+- Andrei Popescu, The University of Sheffield, ORCID 0000-0001-8747-0619
+- Shaun Thomas Edward Donnelly, The University of Sheffield, ORCID 0000-0001-6315-3248
+- Michael Foster, The University of Sheffield, ORCID 0000-0001-8233-9873
+- Brijesh Dongol, University of Surrey, ORCID 0000-0003-0446-3507
+- Toby Murray, The University of Melbourne, ORCID 0000-0002-8271-0289
+- Cezary Kaliszyk, The University of Melbourne, ORCID 0000-0002-8273-6059
+- Marco Valentino, The University of Sheffield, ORCID 0000-0002-9959-8385
+- Nikos Aletras, The University of Sheffield, no ORCID iD
+- Aryan Pasikhani, The University of Sheffield, ORCID 0000-0003-3181-4026
+- Dmitrij Szamozvancev, The University of Sheffield, ORCID 0000-0002-5436-6302
+- Daniel Luckhardt, University of Surrey, no ORCID iD
+- Fortunat Rajaona, University of Surrey, ORCID 0000-0003-4902-9800
+- Atsuki Yamaguchi, The University of Sheffield, ORCID 0000-0001-8327-7598
+- Marcos Tileria, University of Surrey, no ORCID iD
+- Fabian Krause, University of Surrey, no ORCID iD
+- Fakher Mohammed, University of Surrey, no ORCID iD
+- Gerwin Klein, Proofcraft, ORCID 0000-0001-8883-0559
 ```
