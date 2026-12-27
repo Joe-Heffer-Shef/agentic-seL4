@@ -117,6 +117,7 @@ nav:
           - Performance hardware proposal: docs/proposals/performance-hardware.md
           - Held-out benchmark protocol: docs/proposals/holdout-protocol.md
           - Kernel experiments: experiments/kernel-questions/index.md
+          - capDL experiment: experiments/capdl/index.md
       - Agent-escape evaluation: evaluation/index.md
       - Baseline sandboxes: evaluation/baselines/index.md
   - Proofs:

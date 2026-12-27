@@ -8,7 +8,7 @@ The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buff
 
 | # | Question | Recommendation | Confidence |
 | --- | --- | --- | --- |
-| 1 | [Boot method](#1-boot-method) | Custom root task for the slice, with a CSpace that the loader leaves empty. capDL for the reference design | High for the slice, medium for capDL |
+| 1 | [Boot method](#1-boot-method) | Custom root task for the slice, with a CSpace that the loader leaves empty. capDL for the reference design | High |
 | 2 | [Kernel configuration](#2-kernel-configuration) | Slice on the current x86-64 debug kernel. Reference: AArch64, ZynqMP, without MCS | High for the slice, medium for the reference |
 | 3 | [Buffer calls](#3-buffers-install-map-revoke-unmap-wipe) | The monitor keeps every frame capability. The agent gets a mapping and no capability | High |
 | 4 | [Endpoint install and revoke](#4-endpoints-install-and-revoke) | Keep the intermediate copy, minted with the client’s badge | High |
@@ -42,6 +42,8 @@ The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buff
 * A process loaded that way held only what the experiment gave it (`L1`). It started, ran and printed without a capability to its thread. It could not copy a capability (`L2`) or receive one (`L3`). Both worked once it was given its CNode (`L4`, `L5`), so the test can tell the difference.
 * Without MCS, the kernel looks up a thread’s fault endpoint in that thread’s own CSpace (`fault_ep` in `kernel/libsel4/include/interfaces/object-api.xml`; `sendFaultIPC` in `kernel/src/kernel/faulthandler.c`). The agent must then hold a send capability to its fault handler and can send it false faults. With MCS the capability is stored in the thread and the agent does not hold it.
 * The pinned capDL loader gives out **copies** of capabilities and never moves the originals: `move_cap = false; //FIXME` in `init_cnode_slot` (`projects/capdl/capdl-loader-app/src/main.c`). It then suspends itself for good. The monitor would hold no original, which matters for frames (question 3) and does not matter for endpoints (`D5`).
+* The pinned loader can start this design. A small system with 15 domains, as many as the sandbox image, ran on both debug kernels and on the verified Raspberry Pi 4 configuration in QEMU ([experiment](../../experiments/capdl/README.md), 2026-12-27). The monitor held only what the specification gave it, ran before its client, and could map, unmap, mint, revoke and suspend as it does now. Copies were enough: it never needed an original.
+* The system has to be small. In the verified configuration the loader has 2<sup>12</sup> slots and uses two for each page. The sandbox’s programs have 4,255 pages, of which 3,840 are heaps of 1 MB. With heaps of 16 KB the same 15 domains fit.
 * l4v proves an algorithm for a capDL initialiser correct (`sys-init/`). Its test script excludes that proof, or the capDL specification it builds on, on every architecture in the table under question 2 except 32-bit Arm. The loader’s README calls the C code an implementation of that algorithm. I found no proof about the C code.
 
 **Recommendation.** Use the custom root task for the slice. Changes to `boot.c`:
@@ -60,7 +62,17 @@ Move to capDL for the reference design. The capability distribution is then a fi
 * Let `sel4utils` fill the CSpace, then delete slots 1, 3 and 5 before starting the agent. This works in principle and fails open if the library adds a slot.
 * A loader written on libsel4 alone. It has the smallest trusted base, and the most new code to get wrong.
 
-**Confidence.** High for the slice, which the experiment ran. Medium for capDL: I read the loader and did not build a capDL system.
+**Steps to capDL.**
+
+1. Lower the programs’ heap to 16 KB (`LibSel4MuslcSysMorecoreBytes`), after checking that none needs more. This saves memory too, and needs no capDL.
+2. Write one description of the system in Python, and generate from it the specification and a header with the slot numbers that `platform_sel4.c` needs. Today `boot.c` describes the system and `loader.c` chooses the slots while it runs.
+3. Give the monitor its own program, which starts with its capabilities in place and calls no allocator. Compare the result with the [recorded distribution](../../evaluation/results/capabilities/sandbox.txt) before removing `loader.c`.
+
+The start-up proofs assume that when the monitor first waits, every domain is started and none has run, no message is waiting, and only a buffer’s own server has it mapped. The new start-up has to keep all three. `S1` shows that the client has not run, for the one client that starts.
+
+**What it gains and costs.** The specification can be reviewed before anything runs, and `loader.c` leaves the trusted code, with the allocator libraries that only it uses. The capDL loader joins it, with about 2,000 non-blank lines of C that have no proof, and so do the tools that write and translate the specification. Checking the result against the kernel’s own list reduces the trust in those tools.
+
+**Confidence.** High for both, which experiments ran. The sandbox itself has not been moved yet, and the agent image has devices and interrupts that the experiment does not test on x86-64.
 
 **Effect on the model and theorems.** None. This supports I1 and the assumption that agents act only through capabilities they were given. Metric P3 should count the loader code that stays resident. `libsel4utils`, `libsel4allocman`, `libsel4vspace`, `libsel4vka` and `libsel4simple-default` total about 16,000 non-blank lines, of which the image links a part.
 
@@ -448,7 +460,7 @@ The specification, notes and model comment below have been corrected to match th
 * **Verified kernels.** Every run of the experiments used a debug kernel. The sandbox and its scenarios have since run on the verified Raspberry Pi 4 configuration in QEMU ([what differs](../running-sel4.md#on-the-verified-configuration), 2026-12-26). The experiments have not.
 * **The proofs.** I read which sessions l4v tests and did not run them. I did not read the verified-configurations page of the seL4 documentation.
 * **AutoCorres on AArch64.** It may work. The test script only shows that it is not tested.
-* **capDL.** I did not build a system with it.
+* **capDL.** The [experiment](../../experiments/capdl/README.md) has no interrupts, and its only device is the serial port.
 * **Hardware.** QEMU does not model caches, so the wipe’s behaviour with caches is argued from the source only.
 * **More than one core.** All kernels had one core. The second option in question 7 depends on that.
 * **Remedies in question 7.** The one that was chosen has since been tested on AArch64 with hypervisor support, on the Raspberry Pi 4 in QEMU (2026-12-26). `W1` to `W5` gave the same results as on the other kernels.
