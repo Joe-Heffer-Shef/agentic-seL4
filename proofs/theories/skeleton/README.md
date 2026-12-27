@@ -30,7 +30,7 @@ flowchart BT
     I["C monitor refines the semantics<br/>(locale assumptions)"] -.-> R
 ```
 
-`Agentic_Refinement.thy` has no `sorry` because its missing part is not a lemma. The refinement proof is a list of locale assumptions. Those about the C code are [proved separately](../../refinement/README.md#a-step-of-the-monitor), [including start-up](../../refinement/README.md#the-start-in-the-model), but are not yet joined to it. The others concern the kernel and the tool servers ([specification](../../../docs/spec/proofs.md#refinement-microkit-and-upstream-l4v-c6-c7)). `THM-11` stays `planned` until then.
+`Agentic_Refinement.thy` has no `sorry` because its missing part is not a lemma. The refinement proof is a list of locale assumptions. Those about the C code are [proved separately](../../refinement/README.md#a-step-of-the-monitor), [including start-up](../../refinement/README.md#the-start-in-the-model), but are not yet joined to it. The others concern agents, the kernel and the tool servers, and are [proved from stated assumptions](../../refinement/README.md#between-requests) ([specification](../../../docs/spec/proofs.md#refinement-microkit-and-upstream-l4v-c6-c7)). `THM-11` stays `planned` until then.
 
 ## Filling in a blank
 
