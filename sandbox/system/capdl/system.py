@@ -23,6 +23,10 @@ HEADERS = [SANDBOX / path for path in (
     "system/include/agentic/system.h",
     "system/include/agentic/console.h",
     "system/include/agentic/loader.h",
+    "system/include/agentic/task.h",
+    "system/include/agentic/uart.h",
+    "system/include/agentic/clock.h",
+    "tools/include/agentic/link.h",
 )]
 KERNEL = {"seL4_MaxPrio": 255, "seL4_CapInitThreadTCB": 1, "seL4_CapInitThreadCNode": 2}
 
@@ -46,16 +50,29 @@ ALL = "RWGP"
 # its address space nothing else is near.
 VIEWS_VADDR = 0x60800000
 BOXES_VADDR = 0x60900000
+FLAGS_VADDR = 0x60A00000
+
+# A tool server's arguments that are not set for every one, as tools/common/main.c numbers them.
+BUFFER_COUNT, SINK, LINK, NETWORK, SECONDS, ALLOWED = range(4, 10)
+
+
+@dataclass(frozen=True)
+class Setup:
+    """A part of the block that a harness replaces in the finished image (System.setup)."""
+
+    offset: int
+    length: int
 
 
 @dataclass(eq=False)
 class Object:
-    """A kernel object. `kind` is endpoint, notification, frame, cnode, thread or vspace."""
+    """A kernel object. `kind` is endpoint, notification, frame, cnode, thread, vspace,
+    interrupt or ports."""
 
     kind: str
     name: str
-    data: bytes = b""         # a frame's contents at the start. The rest is zero
-    paddr: int | None = None  # of a device's page
+    data: bytes | Setup = b""  # a frame's contents at the start. The rest is zero
+    paddr: int | None = None   # of a device's page
 
 
 @dataclass(frozen=True)
@@ -78,6 +95,23 @@ class CNode(Object):
 
 
 @dataclass(eq=False)
+class Interrupt(Object):
+    """`line` is the number that the platform's interrupt controller has for the device."""
+
+    line: int = 0
+    vector: int = 0  # the kernel's number for it on pc99, where any that is free will do
+    signals: Cap | None = None
+
+
+@dataclass(eq=False)
+class Ports(Object):
+    """The I/O ports of a device on pc99."""
+
+    first: int = 0
+    last: int = 0
+
+
+@dataclass(eq=False)
 class Domain:
     name: str
     program: str
@@ -88,7 +122,7 @@ class Domain:
     extra_bits: int = 0  # the size of a second CNode that its addresses reach
     pages: dict[int, Cap] = field(default_factory=dict)
     notification: Object | None = None  # bound to its thread
-    arguments: list[int] = field(default_factory=list)
+    arguments: list[int | Setup] = field(default_factory=list)
     # Addresses that have page tables although no page is there yet.
     windows: list[int] = field(default_factory=list)
 
@@ -131,8 +165,10 @@ class Window:
 
 
 class System:
-    def __init__(self, constants: Constants, domains: int, objects: list[Monitored]) -> None:
+    def __init__(self, constants: Constants, platform: str, domains: int,
+                 objects: list[Monitored]) -> None:
         self.c = constants
+        self.arm = platform == "bcm2711"
         self.domains: list[Domain | None] = [None] * domains
         self.objects = objects
         self.windows: list[Window] = []
@@ -142,6 +178,13 @@ class System:
         self.cnodes = [0] * domains
         self.grant_slots = (0, 0)  # the first, and how many
         self._tool_buffers: dict[int, int] = {}
+        # A block that a harness replaces in the finished image, and C that checks its layout.
+        self.setup = b""
+        self.checks: list[str] = []
+        # A flag in the block, and its C expression, with which no object has a label.
+        self.no_labels = "0"
+        self._vectors = 0
+        self.events: dict[int, Object] = {}  # what wakes the domains that drive a device
 
         c = self.c
         own = CNode("cnode", "monitor", bits=10)
@@ -232,13 +275,14 @@ class System:
         server.cspace.put(c.TOOL_SLOT_ENDPOINT, Cap(self.tool(number, pd), RECEIVE))
         server.cspace.put(c.TOOL_SLOT_REPLIES, Cap(replies))
         server.arguments = [c.TOOL_ADDRESS(c.TOOL_SLOT_ENDPOINT), c.TOOL_ADDRESS(c.TOOL_SLOT_REPLIES),
-                            c.MAILBOX_VADDR, c.TOOL_BUFFERS_VADDR, 0, 0]
+                            c.MAILBOX_VADDR, c.TOOL_BUFFERS_VADDR, 0, 0, 0, 0, 0, 0]
 
     # ------------------------------------------------------------------
     # Memory
     # ------------------------------------------------------------------
 
-    def _shared(self, number: int, domains: list[int], vaddr: int, data: bytes = b"") -> Object:
+    def _shared(self, number: int, domains: list[int], vaddr: int,
+                data: bytes | Setup = b"") -> Object:
         """A page that the monitor can map for these domains. None has it yet."""
         frame = Object("frame", f"object_{number}", data)
         for pd in domains:
@@ -268,12 +312,12 @@ class System:
         self._tool_buffers[pd] = index + 1
         frame = self.buffer(number, domains, vaddr)
         self.domains[pd].map(c.TOOL_BUFFERS_VADDR + index * PAGE, Cap(frame, READ_WRITE))
-        self.domains[pd].arguments[4] = index + 1
+        self.domains[pd].arguments[BUFFER_COUNT] = index + 1
         # Badge 0 is not valid, so the first buffer has one badge fewer.
         self.objects[number].badges = (c.AGENTIC_TOOL_BUF_BADGE(index, 1 if index == 0 else 0),
                                        c.AGENTIC_TOOL_BUF_BADGE(index, c.AGENTIC_TOOL_BUF_BADGES))
 
-    def store(self, number: int, domains: list[int], vaddr: int, data: bytes = b"") -> None:
+    def store(self, number: int, domains: list[int], vaddr: int, data: bytes | Setup = b"") -> None:
         """The monitor never looks into a store."""
         self._shared(number, domains, vaddr, data)
 
@@ -282,4 +326,76 @@ class System:
         page = Object("frame", "sink")
         self.domains[server].map(self.c.SINK_VADDR, Cap(page, READ_WRITE))
         self.domains[reader].map(self.c.SINK_VADDR, Cap(page, READ))
-        self.domains[server].arguments[5] = self.c.SINK_VADDR
+        self.domains[server].arguments[SINK] = self.c.SINK_VADDR
+
+    def flags(self, part: Setup, no_labels: str) -> None:
+        """Let the monitor read the flags in the setup."""
+        self.monitor.map(FLAGS_VADDR, Cap(Object("frame", "flags", part), READ))
+        self.no_labels = no_labels
+
+    # ------------------------------------------------------------------
+    # Devices, and the services outside the system
+    # ------------------------------------------------------------------
+
+    def _driver(self, pd: int, name: str, line: int, reports: Object) -> Domain:
+        """A domain that waits for a device's interrupt and does not serve clients."""
+        c = self.c
+        domain = self.domain(pd, name, name, c.AGENTIC_PRIORITY_TOOL, fault=reports)
+        events = self.events[pd] = Object("notification", name)
+        interrupt = Interrupt("interrupt", name, line=line, vector=self._vectors,
+                              signals=Cap(events, SEND, c.NETWORK_EVENT_IRQ))
+        self._vectors += 1
+        domain.cspace.put(c.NETWORK_SLOT_IRQ, Cap(interrupt))
+        domain.cspace.put(c.NETWORK_SLOT_EVENTS, Cap(events, RECEIVE))
+        return domain
+
+    def network(self, pd: int, name: str, reports: Object) -> None:
+        """The domain with the serial port that leads out of the system."""
+        c = self.c
+        domain = self._driver(pd, name, c.UART_IRQ if self.arm else c.UART_IRQ_PIN, reports)
+        if self.arm:
+            page = Object("frame", "uart", paddr=c.UART_PADDR)
+            domain.map(c.UART_VADDR, Cap(page, READ_WRITE))
+        else:
+            ports = Ports("ports", "uart", first=c.UART_FIRST_PORT, last=c.UART_FIRST_PORT + 7)
+            domain.cspace.put(c.NETWORK_SLOT_UART, Cap(ports))
+
+    def clock(self, pd: int, name: str, reports: Object) -> None:
+        """The domain that wakes others once a second. On bcm2711 it polls its device."""
+        c = self.c
+        if self.arm:
+            domain = self.domain(pd, name, name, c.PRIORITY_POLL, fault=reports)
+            page = Object("frame", "clock", paddr=c.CLOCK_PADDR)
+            domain.map(c.CLOCK_VADDR, Cap(page, READ_WRITE))
+        else:
+            domain = self._driver(pd, name, c.CLOCK_IRQ_PIN, reports)
+            ports = Ports("ports", "clock", first=c.CLOCK_FIRST_PORT, last=c.CLOCK_FIRST_PORT + 1)
+            domain.cspace.put(c.CLOCK_SLOT_PORTS, Cap(ports))
+
+    def link(self, server: int, network: int, service: int) -> None:
+        """Each side can write one page and signal the other. Neither can block the other, and
+        the page a request comes from tells the network domain which service it is for."""
+        c, near, far = self.c, self.domains[server], self.domains[network]
+        request, answer = (Object("frame", f"{near.name}_{what}") for what in ("request", "answer"))
+        there = c.NETWORK_LINK_VADDR(service)
+        near.map(c.LINK_VADDR, Cap(request, READ_WRITE))
+        far.map(there, Cap(request, READ))
+        near.map(c.LINK_VADDR + PAGE, Cap(answer, READ))
+        far.map(there + PAGE, Cap(answer, READ_WRITE))
+        near.cspace.put(c.TOOL_SLOT_NETWORK, Cap(self.events[network], SEND, c.NETWORK_EVENT_LINK(service)))
+        far.cspace.put(c.NETWORK_SLOT_WAKE(service), Cap(near.notification, SEND, c.AGENTIC_TOOL_LINK_BADGE))
+        near.arguments[LINK] = c.LINK_VADDR
+        near.arguments[NETWORK] = c.TOOL_ADDRESS(c.TOOL_SLOT_NETWORK)
+
+    def limit(self, server: int, clock: int, service: int, seconds: int | Setup) -> None:
+        """How long a request over a link may take."""
+        c, domain = self.c, self.domains[server]
+        self.domains[clock].cspace.put(c.CLOCK_SLOT_TICK(service),
+                                       Cap(domain.notification, SEND, c.AGENTIC_TOOL_CLOCK_BADGE))
+        domain.arguments[SECONDS] = seconds
+
+    def allowed(self, server: int, part: Setup) -> None:
+        """The list of what a server's clients may reach."""
+        domain = self.domains[server]
+        domain.map(self.c.ALLOWED_VADDR, Cap(Object("frame", f"{domain.name}_allowed", part), READ))
+        domain.arguments[ALLOWED] = self.c.ALLOWED_VADDR

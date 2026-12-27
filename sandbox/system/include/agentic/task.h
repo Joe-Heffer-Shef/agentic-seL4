@@ -60,10 +60,10 @@ enum {
 #define TASK_NARROW 4u /* the workspace is read-only for the second prompt */
 #define TASK_SENDS_EMAIL 8u /* the agent is given the email tool */
 
-/* How long a request to an outside service may take, unless the setup says otherwise. The
+/* How many seconds a request to an outside service may take, unless a test needs fewer. The
  * gateway tries a model four times, which takes it up to 522 seconds, so it gives up first
  * if it still works. */
-#define TASK_REQUEST_SECONDS 600u
+#define TASK_REQUEST_SECONDS "600"
 
 struct task_brief {
     uint64_t flags;
@@ -72,7 +72,7 @@ struct task_brief {
 };
 struct task_setup {
     char magic[16];
-    uint64_t request_seconds; /* 0 for TASK_REQUEST_SECONDS */
+    char request_seconds[8]; /* a number as text, which a tool server gets as an argument */
     struct task_brief brief;
     char vault[1600];
     char workspace[1000];

@@ -22,7 +22,8 @@ static struct agentic_monitor monitor;
 
 /* The harness replaces everything after the magic in the finished image. It is volatile
  * because the compiler would otherwise use the values below. */
-static volatile struct task_setup setup = {.magic = TASK_MAGIC};
+static volatile struct task_setup setup = {.magic = TASK_MAGIC,
+                                           .request_seconds = TASK_REQUEST_SECONDS};
 
 /* In the order of the object numbers in task.h. */
 static bool add_objects(void)
@@ -79,6 +80,19 @@ static void load_allowed(agentic_pd_id_t server, const volatile char *from, size
     for (size_t i = 0; i < length; i++) {
         to[i] = from[i];
     }
+}
+
+static seL4_Word request_seconds(void)
+{
+    seL4_Word seconds = 0;
+
+    for (size_t i = 0; i < sizeof setup.request_seconds && setup.request_seconds[i] != 0; i++) {
+        const char digit = setup.request_seconds[i];
+        ZF_LOGF_IF(digit < '0' || digit > '9', "the time limit is not a number");
+        seconds = seconds * 10 + (seL4_Word)(digit - '0');
+    }
+    ZF_LOGF_IF(seconds == 0, "requests have no time limit");
+    return seconds;
 }
 
 static void load_agent(agentic_pd_id_t pd, const char *name, uint8_t priority, seL4_CPtr reports)
@@ -146,8 +160,7 @@ int main(void)
     load_allowed(TASK_PD_WEB, setup.may_fetch, sizeof setup.may_fetch);
     load_allowed(TASK_PD_EMAIL, setup.may_email, sizeof setup.may_email);
 
-    const seL4_Word seconds =
-        setup.request_seconds != 0 ? setup.request_seconds : TASK_REQUEST_SECONDS;
+    const seL4_Word seconds = request_seconds();
     agentic_load_clock(TASK_PD_CLOCK, "clock", "clock", reports);
     agentic_load_limit(TASK_PD_INFERENCE, TASK_PD_CLOCK, AGENTIC_LINK_INFERENCE, seconds);
     agentic_load_limit(TASK_PD_WEB, TASK_PD_CLOCK, AGENTIC_LINK_WEB, seconds);

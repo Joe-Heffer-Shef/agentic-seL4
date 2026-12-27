@@ -10,7 +10,7 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `monitor/src/core.c` | The six operations in C, without kernel calls | Matches the model on random requests. Agents cannot copy or pass on capabilities on seL4, which the model allows |
 | `monitor/src/platform_sel4.c` | Kernel calls that the core needs | Suspend, resume, granting, revoking, narrowing and cutting off buffers, persistent stores and tool/sanitiser endpoints, and messages to tool servers |
 | `monitor/src/serve.c` | Request loop on the control endpoint | Working in QEMU |
-| `system/capdl/` | Description of the sandbox image, from which seL4’s capDL loader can start it | Passes the same check in QEMU. Not the default |
+| `system/capdl/` | Descriptions of the sandbox image and the agent image, from which seL4’s capDL loader can start them | Pass the same checks in QEMU. Not the default |
 | `system/` | Root task and build of the sandbox image | Boots a supervisor, the four local tool servers (`file-store`, `sanitiser`, `credential-store`, `code-exec`), two persistent stores, and seven scripted domains; provisional |
 | `supervisor/` | Policy engine | Stubs that send a fixed sequence, one for each image |
 | `agent/` | Agent loop | `main.c` is scripted and does what the supervisor tells it. `loop.c` and `task.c` let a language model choose the actions |

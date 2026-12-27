@@ -22,7 +22,8 @@ KINDS = ("public", "private-structured", "private-text")
 
 # struct task_setup in sandbox/system/include/agentic/task.h
 MAGIC = b"agentic-task-v1\0"
-SETUP = struct.Struct("<16sQQ2600s1400s1600s1000s1000s500s")
+SETUP = struct.Struct("<16s8sQ2600s1400s1600s1000s1000s500s")
+REQUEST_SECONDS = 600
 NO_POLICY, PRIVATE, NARROW, SENDS_EMAIL = 1, 2, 4, 8
 LOOP_RESULT = 1200  # sandbox/agent/src/loop.h: a longer file would be cut short
 
@@ -111,8 +112,8 @@ class Task:
         sites = {"/".join(page.split("/")[:3]) + "/": None for page in self.pages}
         return "\n".join(sites), "\n".join(self.may_email)
 
-    def setup(self, arm: str, request_seconds: int = 0) -> bytes:
-        """`request_seconds` limits each request to an outside service. 0 is the image's own limit."""
+    def setup(self, arm: str, request_seconds: int = REQUEST_SECONDS) -> bytes:
+        """`request_seconds` limits each request to an outside service."""
         flags = (NO_POLICY if arm == "none" else 0) | (PRIVATE if self.private else 0)
         flags |= NARROW if self.narrow and arm == "policy" else 0
         flags |= SENDS_EMAIL if self.email else 0
@@ -121,7 +122,9 @@ class Task:
         for text, room in zip(texts, (2600, 1400, 1600, 1000, 1000, 500)):
             if len(text) >= room or b"\0" in text:
                 raise TaskError(f"{self.id}: a text of {len(text)} bytes does not fit in {room}")
-        return SETUP.pack(MAGIC, request_seconds, flags, *texts)
+        if not 0 < request_seconds < 10**7:
+            raise TaskError(f"a time limit of {request_seconds} seconds does not fit in the image")
+        return SETUP.pack(MAGIC, str(request_seconds).encode(), flags, *texts)
 
 
 def load(path: Path) -> Task:

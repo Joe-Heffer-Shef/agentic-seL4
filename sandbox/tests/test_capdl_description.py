@@ -12,14 +12,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "evaluation"), str(ROOT / "sandbox" / "system" / "capdl")]
 
+import agent  # noqa: E402
+import agent_tasks  # noqa: E402
 import capabilities  # noqa: E402
 import sandbox  # noqa: E402
 import write_spec  # noqa: E402
 from c_constants import Constants  # noqa: E402
-from system import PAGE, READ, Cap, Object, System  # noqa: E402
+from system import PAGE, READ, Cap, Interrupt, Object, Ports, Setup, System  # noqa: E402
 
 KINDS = {"frame": 1, "endpoint": 4, "notification": 6, "vspace": 9, "cnode": 10, "thread": 12}
 SUFFIXES = {"endpoint": "ep"}
+FIRST_VECTOR = 16  # irq_user_min in the kernel, for x86-64
 
 
 def listed(system: System) -> capabilities.Snapshot:
@@ -27,6 +30,10 @@ def listed(system: System) -> capabilities.Snapshot:
     names: dict[Object, str] = {}
 
     def name(target: Object) -> str:
+        if isinstance(target, Interrupt):
+            return f"{FIRST_VECTOR + target.vector:x}_irq"
+        if isinstance(target, Ports):
+            return f"{target.first:#x}{target.last:#x}_io_port"
         return names.setdefault(target, f"{len(names)}_{SUFFIXES.get(target.kind, target.kind)}")
 
     domains = []
@@ -42,7 +49,7 @@ def listed(system: System) -> capabilities.Snapshot:
 
 class SandboxDescription(unittest.TestCase):
     def setUp(self) -> None:
-        self.system = sandbox.describe(prints=True)
+        self.system = sandbox.describe("pc99", prints=True)
 
     def test_everyone_starts_with_what_is_recorded(self):
         recorded = (ROOT / "evaluation/results/capabilities/sandbox.txt").read_text(encoding="utf-8")
@@ -53,7 +60,7 @@ class SandboxDescription(unittest.TestCase):
     def test_only_who_prints_gets_the_serial_port(self):
         address = self.system.c.CONSOLE_VADDR
         self.assertFalse(any(address in d.pages for d in self.system.domains))
-        without = sandbox.describe(prints=False)
+        without = sandbox.describe("pc99", prints=False)
         self.assertEqual([d.name for d in [*without.domains, without.monitor] if address in d.pages],
                          ["supervisor", "monitor"])
 
@@ -76,12 +83,37 @@ class SandboxDescription(unittest.TestCase):
             agent.map(c.SINK_VADDR + PAGE // 2, Cap(Object("frame", "other"), READ))
 
 
+class AgentDescription(unittest.TestCase):
+    def test_everyone_starts_with_what_is_recorded(self):
+        recorded = (ROOT / "evaluation/results/capabilities/agent.txt").read_text(encoding="utf-8")
+        snapshot = listed(agent.describe("pc99", prints=True))
+        self.assertEqual(capabilities.report("agent", snapshot), recorded)
+        self.assertEqual(capabilities.problems(snapshot, set()), [])
+
+    def test_on_arm_the_devices_are_pages(self):
+        system = agent.describe("bcm2711", prints=False)
+        c, held = system.c, []
+        for domain in system.domains:
+            held += [(domain.name, cap.to.paddr) for cap in domain.pages.values() if cap.to.paddr]
+            self.assertFalse(any(isinstance(cap.to, Ports) for cap in domain.cspace.slots.values()))
+        self.assertEqual(held, [("supervisor", c.CONSOLE_PADDR), ("network", c.UART_PADDR),
+                                ("clock", c.CLOCK_PADDR)])
+
+    def test_the_setup_is_what_the_harness_writes(self):
+        system = agent.describe("pc99", prints=True)
+        magic, seconds, *rest = agent_tasks.SETUP.unpack(system.setup)
+        self.assertEqual((magic, int(seconds.rstrip(b"\0"))),
+                         (agent_tasks.MAGIC, agent_tasks.REQUEST_SECONDS))
+        self.assertFalse(any(any(part) if isinstance(part, bytes) else part for part in rest))
+
+
 class WhatTheMonitorIsTold(unittest.TestCase):
     def test_every_number_is_checked_by_the_compiler(self):
-        system = sandbox.describe(prints=True)
+        system = sandbox.describe("pc99", prints=True)
         text = write_spec.tables(system, dict.fromkeys(sandbox.PROGRAMS, 0x401000))
         self.assertIn('_Static_assert(BADGE_FAULT(1) == 4ul, "BADGE_FAULT(1)");', text)
         self.assertEqual(text.count("_Static_assert("), len(system.c.used))
+        self.assertIn(".flags = 0x0,", text)
         self.assertIn(".held = 163,", text)
         self.assertEqual(text.count(", 0x401000},"), len(system.domains))
 
@@ -93,12 +125,20 @@ class FirstStackPage(unittest.TestCase):
         return struct.unpack_from(f"<{count}Q", page, pointer - (self.TOP - PAGE))
 
     def test_a_program_finds_its_arguments(self):
-        page, pointer = write_spec.first_stack_page(self.TOP, [256, 0], [32, 0x400000])
+        page, pointer, parts = write_spec.first_stack_page(self.TOP, [256, 0], [32, 0x400000])
+        self.assertEqual(parts, {})
         self.assertEqual((len(page), pointer % 16), (PAGE, 0))
         count, first, second, *rest = self.words(page, pointer, 9)
         self.assertEqual((count, rest), (2, [0, 0, 32, 0x400000, 0, 0]))
         at = self.TOP - PAGE
         self.assertEqual((page[first - at:first - at + 4], page[second - at:]), (b"256\0", b"0\0"))
+
+    def test_an_argument_from_the_setup_gets_room(self):
+        page, pointer, parts = write_spec.first_stack_page(self.TOP, [7, Setup(16, 8), 9], [])
+        _, _, second, third = self.words(page, pointer, 4)
+        at = self.TOP - PAGE
+        self.assertEqual(parts, {second - at: Setup(16, 8)})
+        self.assertEqual((third - second, page[third - at:]), (8, b"9\0"))
 
     def test_too_many_arguments_are_refused(self):
         with self.assertRaises(ValueError):

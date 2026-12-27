@@ -11,8 +11,8 @@ It fails if a list breaks one of the rules in :func:`problems`, whatever the rec
 text says, or if the text differs from the recorded one. ``--record`` replaces the
 recorded texts, unless a rule is broken.
 
-The sandbox image is also started by seL4's capDL loader, from the specification in
-``sandbox/system/capdl/``. Its list has to be the one recorded for the sandbox image.
+Both images are also started by seL4's capDL loader, from the descriptions in
+``sandbox/system/capdl/``. Their lists have to be the recorded ones.
 
 What the lists do not show:
 
@@ -48,7 +48,7 @@ END = "snapshot: end"
 # Domains that hold the CNodes of others in an image that is for tests only
 # (sandbox/system/include/agentic/inspect.h).
 IMAGES = {"sandbox": {"supervisor"}, "agent": set()}
-CAPDL_IMAGE = "capdl"  # the sandbox image again, but the capDL loader starts it
+CAPDL = "-capdl"  # the same images again, but the capDL loader starts them
 SUPERVISOR = "supervisor"
 DRIVERS = {"network", "clock"}  # the only domains with a device
 
@@ -284,11 +284,11 @@ def names_in_specification(specification: str, recorded: str) -> tuple[list[str]
     return [known[thread] for thread in threads], list(known.values())
 
 
-def capdl_snapshot() -> Snapshot:
-    recorded = (RESULTS / "sandbox.txt").read_text(encoding="utf-8")
-    specification = images(f"snapshot-{CAPDL_IMAGE}").parent / "spec.c"
+def capdl_snapshot(record: str) -> Snapshot:
+    recorded = (RESULTS / f"{record}.txt").read_text(encoding="utf-8")
+    specification = images(f"snapshot-{record}{CAPDL}").parent / "spec.c"
     created, order = names_in_specification(specification.read_text(encoding="utf-8"), recorded)
-    snapshot = parse(boot(CAPDL_IMAGE, "capdl-loader"), created)
+    snapshot = parse(boot(f"{record}{CAPDL}", "capdl-loader"), created)
     snapshot.domains.sort(key=lambda domain: order.index(domain.name))
     return snapshot
 
@@ -320,10 +320,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--record", action="store_true", help="replace the recorded lists")
     args = parser.parse_args(argv)
     failed = False
-    for image, may_inspect in [*IMAGES.items(), (CAPDL_IMAGE, IMAGES["sandbox"])]:
-        record = "sandbox" if image == CAPDL_IMAGE else image
+    for image in [*IMAGES, *(name + CAPDL for name in IMAGES)]:
+        record = image.removesuffix(CAPDL)
+        may_inspect = IMAGES[record]
         try:
-            snapshot = capdl_snapshot() if image == CAPDL_IMAGE else parse(boot(image))
+            snapshot = parse(boot(image)) if image == record else capdl_snapshot(record)
         except SnapshotError as error:
             print(f"FAIL {image}: {error}")
             failed = True

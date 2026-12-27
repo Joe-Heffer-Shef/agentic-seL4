@@ -44,8 +44,8 @@ Commands:
   sandbox-simulate          Build it, then boot it in QEMU (quit: Ctrl-a x)
   sandbox-check             Build it, boot it in QEMU and match the output in
                             sandbox/system/check_texts.py
-  sandbox-capdl             The same check, on an image that seL4's capDL loader starts
-                            from the specification in sandbox/system/capdl/
+  sandbox-capdl             sandbox-check and sandbox-agent, on images that seL4's capDL
+                            loader starts from the descriptions in sandbox/system/capdl/
   sandbox-scenarios [args]  Build the scenario image and run evaluation/scenarios/
                             on it in QEMU. Compares the results with
                             evaluation/results/sel4-qemu.json, unless given
@@ -455,10 +455,22 @@ build_capdl_image() {
     build_image "$@" -DAGENTIC_CAPDL=ON -DCAPDL_TOOL="$CAPDL_TOOL"
 }
 
+run_agent_tests() {
+    log "the agent's tasks"
+    python3 "$REPO_ROOT/evaluation/run_agent.py"
+    log "a gateway that stops"
+    python3 "$REPO_ROOT/evaluation/gateway_stops.py"
+    log "an agent that a web page has taken over"
+    python3 "$REPO_ROOT/evaluation/agent_attack.py"
+}
+
 cmd_sandbox_capdl() {
     no_more_args "$@"
     build_capdl_image sandbox-capdl
     run_check "$(image_name sandbox-capdl)"
+    build_capdl_image sandbox-agent-capdl -DAGENTIC_AGENT=ON
+    export AGENTIC_CAPDL=1
+    run_agent_tests
 }
 
 cmd_sandbox_scenarios() {
@@ -485,12 +497,10 @@ cmd_sandbox_probes() {
 
 cmd_sandbox_agent() {
     build_image sandbox-agent -DAGENTIC_AGENT=ON
-    python3 "$REPO_ROOT/evaluation/run_agent.py" "$@"
     if [ $# -eq 0 ]; then
-        log "a gateway that stops"
-        python3 "$REPO_ROOT/evaluation/gateway_stops.py"
-        log "an agent that a web page has taken over"
-        python3 "$REPO_ROOT/evaluation/agent_attack.py"
+        run_agent_tests
+    else
+        python3 "$REPO_ROOT/evaluation/run_agent.py" "$@"
     fi
 }
 
@@ -515,7 +525,8 @@ cmd_sandbox_capabilities() {
         die "sandbox-capabilities needs SEL4_PLAT=pc99 and SEL4_KERNEL=debug"
     fi
     build_image snapshot-sandbox -DAGENTIC_SNAPSHOT=ON
-    build_capdl_image snapshot-capdl -DAGENTIC_SNAPSHOT=ON
+    build_capdl_image snapshot-sandbox-capdl -DAGENTIC_SNAPSHOT=ON
+    build_capdl_image snapshot-agent-capdl -DAGENTIC_SNAPSHOT=ON -DAGENTIC_AGENT=ON
     build_image snapshot-agent -DAGENTIC_SNAPSHOT=ON -DAGENTIC_AGENT=ON
     python3 "$REPO_ROOT/evaluation/capabilities.py" "$@"
 }
