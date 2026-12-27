@@ -5,8 +5,8 @@ Prints one ``name=true`` or ``name=false`` line for each part, for GITHUB_OUTPUT
 
 * A pull request runs the parts whose files it changes.
 * A push to main does the same, unless the pull request it came from passed CI with
-  exactly these files. Then only the Isabelle build runs, and only if a theory changed,
-  because pull requests can restore a saved heap only from main.
+  exactly these files. Then only the Isabelle and refinement builds run, and only if
+  their sources changed, because pull requests can restore a saved heap only from main.
 * Nightly and manual runs do everything, except that nightly runs leave out the
   citation check, which depends on other sites.
 
@@ -54,7 +54,7 @@ PATTERNS: dict[str, list[str]] = {
         "proofs/ml_guard.py",
         "proofs/planted.py",
         "proofs/planted_errors.toml",
-        "proofs/prover/**/*.py",
+        "proofs/prover/extraction.py",
         "scripts/isabelle.sh",
         ".github/workflows/isabelle.yml",
     ],
@@ -117,7 +117,11 @@ PATTERNS: dict[str, list[str]] = {
 }
 # A change to the plan itself is tested on everything.
 EVERYTHING = {".github/workflows/ci.yml", "scripts/ci_plan.py"}
-THEORIES = ["proofs/theories/**/*.thy", "proofs/theories/**/ROOT"]
+# The sources of the heaps that main saves for pull requests to restore.
+HEAPS = {
+    "isabelle": ["proofs/theories/**/*.thy", "proofs/theories/**/ROOT"],
+    "refinement": PATTERNS["refinement"],
+}
 
 
 def _regex(pattern: str) -> re.Pattern[str]:
@@ -138,8 +142,8 @@ def matches(path: str, patterns: list[str]) -> bool:
 def plan(files: list[str] | None, proven: bool = False) -> dict[str, bool]:
     """The parts to run for the changed files, or for an unknown change if None."""
     if proven and files is not None:
-        rebuild = any(matches(f, THEORIES) for f in files)
-        return {name: name == "isabelle" and rebuild for name in PATTERNS}
+        rebuild = {name for name, patterns in HEAPS.items() if any(matches(f, patterns) for f in files)}
+        return {name: name in rebuild for name in PATTERNS}
     if files is None or EVERYTHING & set(files):
         return dict.fromkeys(PATTERNS, True)
     return {name: any(matches(f, patterns) for f in files) for name, patterns in PATTERNS.items()}

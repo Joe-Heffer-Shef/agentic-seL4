@@ -90,6 +90,51 @@ class PlantedTests(unittest.TestCase):
         self.assertEqual(listed["unquoted_hypothesis"], ["Agentic_Checks"])
         self.assertEqual(listed["ml_in_print_translation"], ["Agentic_Checks"])
 
+    def test_unchanged_theories_are_shared_and_changed_ones_are_checked_again(self):
+        needs = {p.stem: planted._theory_imports(p.stem, planted.THEORIES) for p in planted.THEORIES.glob("*.thy")}
+        data = planted.load()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            planted.prepare(out, data)
+            parent, own = {}, {}
+            for name in (out / "ROOTS").read_text(encoding="utf-8").split():
+                root = (out / name / "ROOT").read_text(encoding="utf-8")
+                parent[name] = re.search(rf"session Planted_{name} = (?:Planted_)?(\w+) \+", root)[1]
+                own[name] = {p.stem: p.read_text(encoding="utf-8") for p in (out / name).glob("*.thy")}
+            listed = {n: (out / n / "ROOT").read_text(encoding="utf-8").split("  theories\n")[1].split() for n in own}
+
+        def ancestors(name: str) -> dict[str, str]:
+            """The session that checks each theory that a session takes from its ancestors."""
+            found = {}
+            while (name := parent[name]) != "HOL":
+                self.assertTrue(name.startswith(planted.BASE_PREFIX))
+                self.assertFalse(found.keys() & own[name].keys())
+                found |= dict.fromkeys(own[name], f"Planted_{name}")
+            return found
+
+        self.assertEqual(own["baseline"].keys() | ancestors("baseline").keys(), needs.keys())
+        changed = {e["id"]: {Path(f).stem for f in planted.edits_by_file(e)} for k in ("theory", "audit") for e in data[k]}
+        for name, theories in own.items():
+            shared = ancestors(name)
+            edited = changed.get(name, set())
+            with self.subTest(session=name):
+                self.assertFalse(theories.keys() & shared.keys())
+                needed = set().union(*(needs[t] for t in listed[name]))
+                self.assertLessEqual(needed, theories.keys() | shared.keys())
+                self.assertEqual(edited, edited & theories.keys())
+                self.assertFalse([t for t in shared if needs[t] & edited])
+                for theory, source in theories.items():
+                    original = (planted.THEORIES / f"{theory}.thy").read_text(encoding="utf-8")
+                    before, after = (planted._IMPORTS_RE.search(planted.mask_source(x)[0])[1] for x in (original, source))
+                    want = [f"{shared[i]}.{i}" if i in shared else i for i in before.split()]
+                    self.assertEqual(after.split(), want)
+
+    def test_an_error_must_be_in_a_theory_that_the_lemma_depends_on(self):
+        entry = {"id": "x", "description": "", "file": "Agentic_Checks.thy", "find": "\nend\n", "replace": "\n\nend\n"}
+        entry["caught_by"] = "selected_buffers_held"
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(planted.PlantError, "does not depend"):
+            planted.prepare(Path(tmp) / "out", {"theory": [entry]})
+
     def test_shards_cover_every_error_once(self):
         data = planted.load()
         built = sorted(e["id"] for kind in ("theory", "audit") for e in data[kind])

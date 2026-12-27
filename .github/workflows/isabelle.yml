@@ -88,11 +88,11 @@ jobs:
   # The errors are split between runners, because this is the slowest job.
   planted:
     if: inputs.planted
-    name: Catch planted errors ${{ matrix.shard }}/3 (Isabelle2025-2)
+    name: Catch planted errors ${{ matrix.shard }}/6 (Isabelle2025-2)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -103,4 +103,4 @@ jobs:
           python-version: "3.12"
 
       - name: Plant errors in the theories and check that a proof fails
-        run: scripts/isabelle.sh planted ${{ matrix.shard }}/3
+        run: scripts/isabelle.sh planted ${{ matrix.shard }}/6
