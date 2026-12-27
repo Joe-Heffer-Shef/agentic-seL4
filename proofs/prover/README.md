@@ -97,7 +97,7 @@ Stopping an Isabelle session can break its server for every later check (`Timer 
 
 ### The project's own theorems
 
-[`theorem_suite.toml`](../../benchmarks/proving/theorem_suite.toml) gives the theorems that [`plan.toml`](../../project/plan.toml) marks as proved, for `AI1`. Each theory is cut just before its theorem, so an attempt has the lemmas that lead up to it. A theorem solved here shows that the tooling can finish the proof from those lemmas, and not that it could find them. It does not change `proved_by`, which says how the recorded proof was made.
+[`theorem_suite.toml`](../../benchmarks/proving/theorem_suite.toml) gives the theorems about the model that [`plan.toml`](../../project/plan.toml) marks as proved, for `AI1`. Those about the C code need AutoCorres2, which the prover’s session does not have. Each theory is cut just before its theorem, so an attempt has the lemmas that lead up to it. A theorem solved here shows that the tooling can finish the proof from those lemmas, and not that it could find them. It does not change `proved_by`, which says how the recorded proof was made.
 
 Two options run any suite without a model:
 

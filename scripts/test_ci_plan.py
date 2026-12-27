@@ -29,8 +29,9 @@ class PlanTests(unittest.TestCase):
             "proofs/afp/Agentic_BD_Security.thy": {"isabelle"},
             "evaluation/scenarios/x.toml": {"isabelle", "sel4"},
             "sandbox/model/agentic_model/monitor.py": {"isabelle"},
-            "project/plan.toml": {"isabelle"},
-            "proofs/prover/extraction.py": {"isabelle", "planted"},
+            "project/plan.toml": {"isabelle", "refinement"},
+            "proofs/statements/thm-11.txt": {"isabelle", "refinement"},
+            "proofs/prover/extraction.py": {"isabelle", "planted", "refinement"},
             "proofs/prover/orchestrator.py": {"isabelle"},
             "sandbox/monitor/src/core.c": {"refinement", "sel4"},
             "sandbox/monitor/src/platform_sel4.c": {"sel4"},
@@ -59,6 +60,7 @@ class PlanTests(unittest.TestCase):
     def test_a_proven_push_only_refreshes_the_heaps(self):
         self.assertEqual(wanted("sandbox/monitor/src/platform_sel4.c", proven=True), set())
         self.assertEqual(wanted("sandbox/monitor/src/core.c", proven=True), {"refinement"})
+        self.assertEqual(wanted("project/plan.toml", proven=True), set())
         self.assertEqual(wanted("proofs/theories/Agentic_Model.thy", proven=True), {"isabelle", "refinement"})
 
     def test_every_c_file_that_the_proofs_read_runs_them(self):

@@ -14,7 +14,7 @@ Nothing is left to prove here at present, so the session is empty. It is kept fo
 
 `THM-01` to `THM-07` started here and are now proved in [`Agentic_Preservation.thy`](../Agentic_Preservation.thy), `THM-08` in [`Agentic_Declassification.thy`](../Agentic_Declassification.thy), and `THM-09`, `THM-10`, `THM-13` and `THM-14` in [`Agentic_Confidentiality.thy`](../Agentic_Confidentiality.thy). `THM-10` was one theorem with three parts here, and is now three theorems.
 
-`THM-11` was the last. [`Agentic_Refinement.thy`](../Agentic_Refinement.thy) says what an implementation has to show and what follows from it, and [`proofs/refinement/`](../../refinement/README.md#the-main-theorem) proves that the C monitor shows it. It stays `planned` until the audit reads the proofs there.
+`THM-11` was the last. [`Agentic_Refinement.thy`](../Agentic_Refinement.thy) says what an implementation has to show and what follows from it, and [`proofs/refinement/`](../../refinement/README.md#the-main-theorems) proves that the C monitor shows it. `THM-16` and `THM-17` follow from the same proof.
 
 ## Filling in a blank
 

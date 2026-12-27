@@ -43,15 +43,18 @@ Environment:
 EOF
 }
 
-# Prints the dependencies that Agentic_Checks.thy exports for each theorem, for
+# Prints the dependencies that a check theory exports for each theorem, for
 # proofs/statements.py to compare. Runs wherever the session was built.
-# Arguments: isabelle binary, theories directory, session.
+# Arguments: isabelle binary, session, session directories.
 # shellcheck disable=SC2016 # expanded by the inner shell
 LIST_DEPENDENCIES='
 set -euo pipefail
 out="$(mktemp -d)"
 trap "rm -rf \"$out\"" EXIT
-"$1" export -n -d "$2" -o quick_and_dirty=false -O "$out" -x "*:statements/*" "$3" >/dev/null
+isabelle="$1" session="$2"
+shift 2
+for dir in "$@"; do set -- "$@" -d "$dir"; shift; done
+"$isabelle" export -n "$@" -o quick_and_dirty=false -O "$out" -x "*:statements/*" "$session" >/dev/null
 find "$out" -type f -path "*/statements/*" | sort | while read -r file; do
     sed "s|^|statement-check: $(basename "$file") |" "$file"
 done'
@@ -71,7 +74,7 @@ run_build() {
         fi
         isabelle build -v "${@//@ROOT@/$ROOT}" "$session"
         if [ -n "${AFTER_BUILD:-}" ]; then
-            bash -c "$AFTER_BUILD" _ isabelle "$ROOT/proofs/theories" "$session"
+            bash -c "$AFTER_BUILD" _ isabelle "$session" "$ROOT/proofs/theories"
         fi
     else
         if ! command -v docker >/dev/null 2>&1; then
@@ -89,7 +92,7 @@ run_build() {
             -c 'isabelle=/home/isabelle/Isabelle/bin/isabelle
                 "$isabelle" build -v "$@" || exit
                 if [ -n "$AFTER_BUILD" ]; then
-                    exec /bin/bash -c "$AFTER_BUILD" _ "$isabelle" /work/proofs/theories "$SESSION"
+                    exec /bin/bash -c "$AFTER_BUILD" _ "$isabelle" "$SESSION" /work/proofs/theories
                 fi' \
             _ "${@//@ROOT@//work}" "$session"
     fi
@@ -158,7 +161,8 @@ cp -r "$afp"/. "$copy"
 chmod -R u+w "$copy"
 for root in "$copy"/*/ROOT; do basename "$(dirname "$root")"; done >"$copy/ROOTS"
 "$isabelle" build -b -v -o quick_and_dirty=false -d "$copy" \
-    -d "$repo/proofs/theories" -D "$repo/proofs/refinement"'
+    -d "$repo/proofs/theories" -D "$repo/proofs/refinement"
+/bin/bash -c "$AFTER_BUILD" _ "$isabelle" "$SESSION" "$copy" "$repo/proofs/theories" "$repo/proofs/refinement"'
 
 cmd_refinement() {
     if [ "$#" -ne 0 ]; then
@@ -169,10 +173,15 @@ cmd_refinement() {
     version="$(sed -n 's/^ARG AFP_VERSION=//p' "$ROOT/proofs/docker/Dockerfile")"
     afp="${PROOF_SOURCES_DIR:-$ROOT/workspace/proof-sources}/afp-$version/thys"
 
+    local log session="${ISABELLE_SESSION}_Refinement"
+    log="$(mktemp)"
+    # shellcheck disable=SC2064 # expand now: log is local
+    trap "rm -f '$log'" EXIT
     if [ "${ISABELLE_NATIVE:-0}" = "1" ]; then
         command -v isabelle >/dev/null 2>&1 ||
             die "isabelle binary not found on PATH (unset ISABELLE_NATIVE to use Docker)"
-        L4V_ARCH=ARM64 bash -c "$REFINEMENT_RUN" _ isabelle "$ROOT" "$afp" "$(dirname "$afp")/build"
+        AFTER_BUILD="$LIST_DEPENDENCIES" SESSION="$session" L4V_ARCH=ARM64 \
+            bash -c "$REFINEMENT_RUN" _ isabelle "$ROOT" "$afp" "$(dirname "$afp")/build"
     else
         command -v docker >/dev/null 2>&1 ||
             die "docker not found on PATH (install Docker or set ISABELLE_NATIVE=1)"
@@ -184,9 +193,11 @@ cmd_refinement() {
             mkdir -p "$ISABELLE_CACHE_DIR"
             docker_args+=(-v "$ISABELLE_CACHE_DIR:/home/isabelle/.isabelle")
         fi
-        docker run "${docker_args[@]}" "$image" -c "$REFINEMENT_RUN" \
+        docker run -e AFTER_BUILD="$LIST_DEPENDENCIES" -e SESSION="$session" \
+            "${docker_args[@]}" "$image" -c "$REFINEMENT_RUN" \
             _ /home/isabelle/Isabelle/bin/isabelle /work /afp /tmp/afp
-    fi
+    fi | tee "$log" | grep -v '^statement-check: '
+    python3 "$ROOT/proofs/statements.py" --confirm "$log" --session "$session"
 }
 
 # Isabelle2025-2 has a soundness bug in its unifier, which this rules out as the reason

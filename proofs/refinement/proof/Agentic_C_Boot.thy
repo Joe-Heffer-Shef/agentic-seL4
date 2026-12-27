@@ -496,7 +496,7 @@ proof -
     obtain M where "m_objects ?b x = Some (described w_cfg 1 T ?z i (row t_state t_rows i)\<lparr>o_mapped := M\<rparr>)"
       using c_boot_objects(3)[OF w_cfg_ok _ i(1), of 1 "row t_state t_rows" T ?z] unfolding i(2) by auto
     moreover have "i = 0 \<or> i = 1" using i(1) by auto
-    ultimately show ?thesis using t_table(3,4) by (auto simp: described_def Let_def to_clearance_def)
+    ultimately show ?thesis using t_table(4,5) by (auto simp: described_def Let_def to_clearance_def)
   qed auto
   have clear: "g_kind (cfg ?b) x \<noteq> Some Tool \<and> (g_kind (cfg ?b) x = Some Sanitiser \<longrightarrow> g_clear (cfg ?b) x = None) \<and>
       (g_kind (cfg ?b) x \<noteq> Some Sanitiser \<longrightarrow> (\<exists>C. g_clear (cfg ?b) x = Some C \<and> C \<subseteq> g_label (cfg ?b) x))" for x
@@ -513,7 +513,7 @@ proof -
   have two: "unat (2 :: 32 word) = 2" by simp
   have "\<exists>c. c_starts w_cfg w_mon 2 t_rows 2 1 t_state v c \<and>
       c_rel (c_config w_cfg 1 (row t_state t_rows) 2 T) w_cfg w_mon 2 2 c (c_boot w_cfg 1 (row t_state t_rows) 2 T v, \<lambda>_. [])" for v T
-    using c_starts_some[OF t_table(1,2,6), of v] c_starts_rel[OF t_table(1,2), of 2 1 v _ T] unfolding two by blast
+    using c_starts_some[OF t_table(1,2,8), of v] c_starts_rel[OF t_table(1,2), of 2 1 v _ T] unfolding two by blast
   then show ?thesis using t_table(1,2) c_table_tight by blast
 qed
 

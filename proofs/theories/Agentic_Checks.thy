@@ -1053,7 +1053,7 @@ text \<open>
     denies the theorem without that hypothesis. The lemma may deny a special case,
     which is stronger.
   \<^item> It fails if the conclusion is an implication, which would hide a hypothesis, or
-    if a type variable is restricted to a class that this session defines.
+    if a type variable is restricted to a class that this project defines.
   \<^item> It fails if any checked theorem, witness or \<open>needed\<close> lemma depends on an oracle,
     or if a witness or \<open>needed\<close> lemma restricts a type variable to a non-default sort.
   \<^item> It exports where each constant and type that the theorem and witness depend on is
@@ -1063,8 +1063,8 @@ text \<open>
 ML \<open>
   local
     val thy = \<^theory>;
-    val project = Long_Name.qualifier (Context.theory_long_name thy) ^ ".";
-    val in_project = String.isPrefix project;
+    (*Every session of this project, in proofs/theories/ and proofs/refinement/*)
+    val in_project = String.isPrefix "Agentic_seL4";
 
     fun entry (Defs.Const, c) = Name_Space.the_entry (Sign.const_space thy) c
       | entry (Defs.Type, c) = Name_Space.the_entry (Sign.type_space thy) c;

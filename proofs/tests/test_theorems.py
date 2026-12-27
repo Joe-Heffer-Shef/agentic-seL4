@@ -37,9 +37,9 @@ def setUpModule():
 
 
 class TheoremSuiteTests(unittest.TestCase):
-    def test_it_holds_every_proved_theorem_of_the_plan(self):
+    def test_it_holds_every_proved_theorem_about_the_model(self):
         plan = tomllib.loads(theorems.PLAN.read_text(encoding="utf-8"))
-        proved = [t["id"] for t in plan["theorem"] if t["status"] == "proved"]
+        proved = [t["id"] for t in plan["theorem"] if t["status"] == "proved" and t["theory"] != "Agentic_C_Refinement"]
         self.assertEqual([ob.id for ob in OBLIGATIONS], proved)
 
     def test_neither_the_theorem_nor_anything_later_can_be_used(self):

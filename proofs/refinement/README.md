@@ -1,8 +1,8 @@
 # Refinement to the C monitor
 
-The proof of `THM-11`: the monitor’s C code does what the abstract model says, so [the model’s theorems hold for it](#the-main-theorem). It covers [`core.c`](../../sandbox/monitor/src/core.c), which makes every policy decision and contains no kernel calls.
+The proofs of `THM-11`, `THM-16` and `THM-17`: the monitor’s C code does what the abstract model says, so [the model’s theorems hold for it](#the-main-theorems). It covers [`core.c`](../../sandbox/monitor/src/core.c), which makes every policy decision and contains no kernel calls.
 
-The theorem is proved, but `THM-11` stays `planned` for now. CI builds these sessions, but `make audit-proofs` does not read them yet, and nothing counts as proved until it does.
+They are audited in the [same way](../../docs/spec/proofs.md#axiom-discipline-and-non-vacuity-c8-s7) as the theorems about the model. Isabelle cannot say whether the definitions mean what we intend, so [a person has to check those](#definitions-that-a-person-has-to-check).
 
 | Session | Contents |
 | --- | --- |
@@ -43,7 +43,10 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Start.thy` | `agentic_set_up`, which does the whole set-up [from a table](#setting-up-from-a-table) |
 | `Agentic_C_Boot.thy` | The states in which the monitor starts stand for [a model booted with the same table](#the-start-in-the-model) |
 | `Agentic_C_Outside.thy` | [What agents, tool servers and seL4 are assumed to do](#between-requests), and a proof that the model takes the same step |
-| `Agentic_C_Refinement.thy` | [The main theorem](#the-main-theorem), which joins all of the above |
+| `Agentic_C_Runs.thy` | Whole runs of the C monitor, and a proof that it meets the assumptions of `Agentic_Refinement.thy` |
+| `Agentic_C_Example.thy` | A small system and what its runs do, for the witnesses and counterexamples |
+| `Agentic_C_Refinement.thy` | [The three theorems](#the-main-theorems), which join all of the above, with their witnesses |
+| `Agentic_C_Checks.thy` | Restates the three theorems, shows that each hypothesis is needed, and checks that none depends on an oracle |
 
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
 
@@ -196,7 +199,7 @@ All of them assume that the pointer leads to as many words as the operation take
 | `rel_safe`, `safe_held`: a matching state is safe, and in a safe state no domain that can run holds `write` or `call` that its taint rules out | `c_rel_is_safe`, `c_safe_held` |
 | `rel_taint`, `rel_held`, `rel_seen`, `rel_received`: a matching state shows what the model says | `c_rel_taint`, `c_rel_held`, `c_rel_seen`, `c_rel_received` |
 
-[Start-up](#the-start-in-the-model) and [everything between requests](#between-requests) are covered below. [The main theorem](#the-main-theorem) joins them.
+[Start-up](#the-start-in-the-model) and [everything between requests](#between-requests) are covered below. [The main theorems](#the-main-theorems) join them.
 
 A person has to check these definitions, because Isabelle cannot:
 
@@ -246,7 +249,7 @@ The monitor’s start, [`start.c`](../../sandbox/system/src/start.c), calls one 
 
 ### The start in the model
 
-The main theorem starts from a model that has just booted, with the secret data as a parameter. `Agentic_C_Boot.thy` builds that model from the same table that `start.c` passes to `agentic_set_up`.
+The main theorems start from a model that has just booted, with the secret data as a parameter. `Agentic_C_Boot.thy` builds that model from the same table that `start.c` passes to `agentic_set_up`.
 
 | Definition | Meaning |
 | --- | --- |
@@ -256,7 +259,7 @@ The main theorem starts from a model that has just booted, with the secret data 
 | `c_boot`, `c_config` | The booted model, and its fixed configuration |
 | `c_starts` | The states in which the C monitor can start to wait for requests. The set-up has accepted the table, the platform is ready (`ready_table`), domains can be suspended, and the memory objects contain the secret data |
 
-* `c_starts_rel` proves that every such state stands for the booted model (`c_rel`), whatever the tools do. This is `init_rel` of the main theorem.
+* `c_starts_rel` proves that every such state stands for the booted model (`c_rel`), whatever the tools do. This is `init_rel` in `Agentic_Refinement.thy`.
 * `c_starts_some` proves that there is such a state for any secret data, if the monitor accepts the table (`init_some`).
 * `c_starts_witness` gives a table for which all of this holds, and whose configuration meets the conditions of the confidentiality theorems (`tight_config`). So some state satisfies `c_rel`.
 
@@ -292,34 +295,46 @@ From these it is proved that:
 * the monitor’s safety invariant is kept, even after a platform call has failed (`c_outside_safe`)
 * steps that the model does not have change nothing that it describes (`c_silent_step`, `c_silent_safe`)
 
-These assumptions are not part of any definition. The [main theorem](#the-main-theorem) rests on them as well:
+These assumptions are not part of any definition. The [main theorems](#the-main-theorems) rest on them as well:
 
 * **Only the supervisor sends requests.** It alone starts with a capability to the monitor’s endpoint, and nobody can pass that capability on. The proofs treat every message as the supervisor’s.
 * **No domain runs out of slots.** A domain can be issued at most 64 capabilities in its lifetime ([#79](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/79)). A run that needs more does not fit the limits, so only the result about failures covers it.
 * **Each action is one step.** seL4 does not promise this for shared memory. A client can read a buffer while its server is still writing to it.
 
-## The main theorem
+## The main theorems
 
-`c_implements` proves that the C monitor meets every assumption in [`Agentic_Refinement.thy`](../theories/Agentic_Refinement.thy). `c_monitor_refinement` is what follows, for any run from start-up. A run is any sequence of requests, actions of agents and actions of tool servers (`c_run`).
+`c_implements` proves that the C monitor meets every assumption in [`Agentic_Refinement.thy`](../theories/Agentic_Refinement.thy). The three theorems are what follows, for any run from start-up. A run is any sequence of requests, actions of agents and actions of tool servers (`c_run`).
 
-| Which runs | What is proved |
-| --- | --- |
-| Every run, whatever fails and whatever is asked for | No domain that can run holds `write` or `call` on an object that its taint rules out |
-| Every request fits the limits, and every platform call succeeds | The taint and capabilities of every domain are those of a model state in which I2 to I6 hold |
-| The same, for two runs with different secret data | Every domain ends with the same taint and the same capabilities |
-| The same, if the two runs start with the same data within a label and the sanitisers release the same | Every tool within the label has acted on the same, and every domain within it has been told the same |
+| Theorem | Which runs | What is proved |
+| --- | --- | --- |
+| `c_monitor_refinement` (`THM-11`) | Every request fits the limits, and every platform call succeeds | The model, run with the same events, ends with the same taint and capabilities for every domain. Every domain has been told the same and every tool has acted on the same. I2 to I6 hold in that state of the model |
+| `c_monitor_confined` (`THM-16`) | Every run, whatever is asked for and whichever platform calls fail | No domain that can run holds `write` or `call` on an object that its taint rules out |
+| `c_monitor_confidentiality` (`THM-17`) | Two runs as in `THM-11`, with different secret data. They look the same to an observer at the start, and the sanitisers release the same | They look the same to the observer at the end |
 
-It assumes:
+An observer at level L sees every domain whose taint is within L, with its capabilities and what it has been told, and every object whose label is within L, with its contents and messages (`c_low`). `THM-17` has one more condition, about the table: no object other than a sanitiser admits a label that it does not carry, and every buffer of a tool’s server carries at least the label of the tool (`tight_config`).
+
+All three assume, as part of `c_run`:
 
 * the monitor accepts the table, the table and the monitor’s memory are valid (`rows_ok`, `zeroed`), and [the platform is ready](#what-the-set-up-proofs-leave-out) when the monitor starts to wait (`c_starts`)
-* the table gives a configuration that the confidentiality theorems allow (`tight_config`): no object other than a sanitiser admits a label that it does not carry, and every buffer of a tool’s server carries at least the label of the tool
 * a domain can always be suspended (`plat_can_stop`)
 * platform calls do what [`Agentic_C_Plat.thy`](#what-the-proof-assumes-about-the-platform) says
 * seL4, agents and tool servers do [only what is listed above](#between-requests), including the three assumptions that no definition states.
 
-It says nothing about timing, or about what a failed call tells anyone.
+They say nothing about timing, or about what a failed call tells anyone.
 
-`c_monitor_refinement_nonvacuous` gives a run that meets the assumptions. The supervisor lets a domain read a labelled buffer, and the domain reads it. The domain ends with the secret, whatever it is. A second run with another secret meets the conditions for comparing two runs.
+`c_monitor_same_authority` adds a fact that needs no condition on labels. If no agent tries to copy a capability, every domain ends with the same taint and capabilities whatever the secret data are.
+
+Each theorem has a witness (`…_nonvacuous`), a run that meets its assumptions. The supervisor lets a domain read a labelled buffer, and the domain reads it and sends a message to a sanitiser. For `THM-17`, two such runs have different secrets. `Agentic_C_Checks.thy` has a counterexample for each hypothesis, twelve in all: without it, the theorem is false.
+
+### Definitions that a person has to check
+
+[`proofs/statements/`](../statements/) lists every definition behind each theorem. Most describe the model and are shared with the other theorems. These are the ones that connect it to the C code and the system:
+
+* [the platform](#what-the-proof-assumes-about-the-platform): `Agentic_C_Plat.thy`, and how `Agentic_C_Monitor.thy` attaches it to the C code
+* [the monitor](#a-step-of-the-monitor): `c_step`, `c_limits`, and what is read from the C state
+* [the start](#the-start-in-the-model): `c_starts`, `c_boot` and `c_config`
+* [everything else](#between-requests): `c_outside` and `c_silent`
+* whole runs: `system`, `c_run` and `c_usable` in `Agentic_C_Runs.thy`, and `c_shows` and `c_low` in `Agentic_C_Refinement.thy`.
 
 ## When a platform call fails
 
@@ -348,5 +363,3 @@ What the property leaves out:
 * A domain’s access while a request is still being handled. The property holds between requests.
 
 The proofs summarise the C state as plain functions (`view`) and keep one invariant (`safe_inv`). A domain that has not failed is within its taint, and each of its writable mappings has a grant behind it. A domain that has failed is stopped.
-
-What is left is to extend the audit to these proofs. It is tracked in [#53](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/53).

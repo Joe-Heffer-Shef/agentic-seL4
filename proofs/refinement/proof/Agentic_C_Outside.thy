@@ -1053,17 +1053,19 @@ proof -
     by (rule c q i, simp add: acts_on_def)+
 qed (simp_all add: data_only_def tells_def acts_on_def)
 
+lemma c_outside_data:
+  assumes "c_outside g cf m prog e c c'"
+  shows "data_only c c'"
+proof -
+  have "data_only c (dom_does g cf m p a c)" for p a by (cases a) (auto simp: Let_def split: option.split)
+  moreover have "data_only c (srv_does g cf m y a c)" for y a by (cases a) (auto simp: Let_def split: option.split)
+  ultimately show ?thesis using assms unfolding c_outside_def by (auto split: sys_event.split_asm)
+qed
+
 theorem c_outside_safe:
   assumes safe: "c_safe g cf m c" and out: "c_outside g cf m prog e c c'"
   shows "c_safe g cf m c'"
-proof -
-  have dom: "data_only c (dom_does g cf m p a c)" for p a
-    by (cases a) (auto simp: Let_def split: option.split)
-  have srv: "data_only c (srv_does g cf m y a c)" for y a
-    by (cases a) (auto simp: Let_def split: option.split)
-  have "data_only c c'" using out dom srv unfolding c_outside_def by (auto split: sys_event.split_asm)
-  then show ?thesis using c_safe_data[OF safe] unfolding data_only_def by blast
-qed
+  using c_safe_data[OF safe] c_outside_data[OF out] unfolding data_only_def by blast
 
 section \<open>Steps that the model does not have\<close>
 
