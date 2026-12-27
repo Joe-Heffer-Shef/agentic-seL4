@@ -28,6 +28,7 @@ Read [`sandbox/README.md`](../../../sandbox/README.md) for the layout and [`docs
 
 * A platform function that fails must leave the capability as it was. If several kernel calls are needed, undo the earlier ones.
 * A kernel call that is new to `platform_sel4.c` or `start.c` needs its rules in `sandbox/tests/fake_kernel.c`, taken from the kernel’s sources.
+* A new rule in `core.c`, `platform_sel4.c` or `start.c` needs a planted error in `sandbox/tests/planted_errors.toml`.
 * A stub returns failure. Replace it only with code that has run in QEMU.
 * Keep `core.c` within the C that the l4v parser accepts; `core.h` lists the main limits.
 * A new file, kernel call or dependency between components needs an entry in `sandbox/architecture.toml`.
