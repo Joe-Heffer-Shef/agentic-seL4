@@ -119,6 +119,8 @@ void agentic_remote_wake(void)
         && agentic_tool_put(badge, staging, length, length)) {
         reply.status = AGENTIC_TOOL_OK;
         reply.length = length;
+    } else if (link.answer->status == AGENTIC_TOOL_NO_ANSWER) {
+        reply.status = AGENTIC_TOOL_NO_ANSWER; /* it may have been carried out */
     }
     waiting = 0;
     agentic_tool_answer(badge, reply);

@@ -95,8 +95,8 @@ enum {
 #define CLOCK_VADDR 0x60600000ul
 /* The same for the domain for random numbers, and the page that it fills. */
 #define RANDOM_VADDR 0x60610000ul
-#define SEED_VADDR 0x60620000ul
-/* Where a tool server sees the pages that only it can read (agentic/provider.h). */
+#define SEED_VADDR(service) (0x60620000ul + 0x1000ul * (service))
+/* Where a tool server sees the pages that only it can read (agentic/private.h). */
 #define PRIVATE_VADDR 0x60690000ul
 
 /* CSpaces. No domain gets a capability to its own CNode, VSpace or thread. */

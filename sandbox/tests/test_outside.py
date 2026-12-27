@@ -1,9 +1,12 @@
-"""Host tests of what llm-inference does for the model's provider: the request, the answer and
+"""Host tests of what the networked tools do for the servers outside: the requests, the answers and
 the stream of bytes to the network domain. TLS itself is only in the agent image."""
 
 from __future__ import annotations
 
+import base64
 import ctypes
+import email
+import email.policy
 import json
 import random
 import re
@@ -18,16 +21,18 @@ from test_agent_image import DATA, FLAGS, NOTIFY, PAGE, Link, temporary
 from test_tools import ABORT, CC, DRAIN, FAILED, HELD, NO_ANSWER, OK, REFUSED, ROOT, TOOLS, Reply, Server
 
 sys.path.insert(0, str(ROOT / "evaluation"))
-import provider  # noqa: E402
+import servers  # noqa: E402
 
-INFERENCE = TOOLS / "llm-inference"
+INFERENCE, WEB, EMAIL, TLS = (TOOLS / name for name in ("llm-inference", "web-fetch", "email", "tls"))
 STREAM = TOOLS / "common" / "stream.c"
 REMOTE = ROOT / "sandbox" / "network" / "src" / "remote.c"
 TESTS = ROOT / "sandbox" / "tests"
 ROOM = 6 * 4064 + 1280
-MORE, DONE, BAD = range(3)
-SETTINGS = provider.SETTINGS.pack(1, 3, b"models.example", b"/v1/chat", b"some/model", b"a-made-up-key", b"abc")
+MORE, DONE, OTHER, BAD = range(4)
+SETTINGS = servers.PROVIDER.pack(1, 3, b"abc", b"models.example", b"/v1/chat", b"some/model", b"a-made-up-key")
+MAIL_SETTINGS = servers.MAIL.pack(1, 3, b"abc", b"mail.example", b"some-user", b"a-made-up-password", b"agent@office.example")
 STREAM_DATA = 2048
+TAKE_BODY = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_uint8)
 
 
 def build(test: unittest.TestCase, *sources: Path) -> ctypes.CDLL:
@@ -47,23 +52,28 @@ def http(body: bytes, head: bytes = b"HTTP/1.1 200 OK\r\n") -> bytes:
 @unittest.skipIf(CC is None, "no C compiler")
 class HttpTests(unittest.TestCase):
     def setUp(self):
-        self.lib = build(self, INFERENCE / "http.c", INFERENCE / "json.c")
-        self.lib.http_settings_valid.restype = ctypes.c_bool
+        self.lib = build(self, INFERENCE / "request.c", INFERENCE / "json.c", TLS / "http.c", TLS / "writer.c")
+        for name in ("request_settings_valid", "json_take", "json_done"):
+            getattr(self.lib, name).restype = ctypes.c_bool
 
     def request(self, prompt: bytes, room: int = ROOM) -> bytes:
         to = ctypes.create_string_buffer(ROOM)
-        length = self.lib.http_request(to, room, SETTINGS, prompt, len(prompt))
+        length = self.lib.request_write(to, room, SETTINGS, prompt, len(prompt))
         return to.raw[:length]
 
     def answer(self, data: bytes) -> tuple[int, bytes, int]:
         """The state after the last byte that was wanted, the text and how many bytes were left."""
-        parser = ctypes.create_string_buffer(2 * PAGE)
-        self.lib.http_start(parser)
+        parser, found = ctypes.create_string_buffer(256), ctypes.create_string_buffer(2 * PAGE)
+        take_body = TAKE_BODY(lambda byte: self.lib.json_take(found, ctypes.c_uint8(byte)))
+        self.lib.json_start(found)
+        self.lib.http_start(parser, take_body)
         for i, byte in enumerate(data):
             state = self.lib.http_take(parser, ctypes.c_uint8(byte))
             if state != MORE:
-                length = struct.unpack_from("<I", parser.raw, 4068)[0]
-                return state, parser.raw[2:2 + length], len(data) - i - 1
+                length = struct.unpack_from("<I", found.raw, 4068)[0]
+                if state == DONE and not self.lib.json_done(found):
+                    state = BAD
+                return state, found.raw[2:2 + length], len(data) - i - 1
         return MORE, b"", 0
 
     def test_the_request_is_one_that_a_provider_reads(self):
@@ -91,13 +101,13 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request(b"hello", room=100), b"")
 
     def test_settings(self):
-        self.assertTrue(self.lib.http_settings_valid(SETTINGS))
-        self.assertFalse(self.lib.http_settings_valid(bytes(len(SETTINGS))))
-        good = [1, 3, b"h", b"/", b"m", b"k", b"abc"]
-        for place, value in ((1, 0), (1, 2049), (2, b""), (3, b"/ HTTP/1.1"), (4, b'"'), (5, b"k\r\nX: y"),
-                             (5, b"k" * 256), (4, b"\\")):
+        self.assertTrue(self.lib.request_settings_valid(SETTINGS))
+        self.assertFalse(self.lib.request_settings_valid(bytes(len(SETTINGS))))
+        good = [1, 3, b"abc", b"h", b"/", b"m", b"k"]
+        for place, value in ((3, b""), (4, b"/ HTTP/1.1"), (5, b'"'), (6, b"k\r\nX: y"), (6, b"k" * 256),
+                             (5, b"\\")):
             changed = [*good[:place], value, *good[place + 1:]]
-            self.assertFalse(self.lib.http_settings_valid(provider.SETTINGS.pack(*changed)), (place, value))
+            self.assertFalse(self.lib.request_settings_valid(servers.PROVIDER.pack(*changed)), (place, value))
 
     def test_answers(self):
         for text in ("hi", "", 'a "b"\n\\ /', "h\u00e9 \u20ac \U0001f600", "\\u0041"):
@@ -142,7 +152,8 @@ class HttpTests(unittest.TestCase):
     def test_what_is_not_an_answer(self):
         good = reply("a")
         chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n"
-        for data in (http(good, b"HTTP/1.1 429 Too Many Requests\r\n"), http(good, b"HTTP/1.0 200 OK\r\n"),
+        self.assertEqual(self.answer(http(good, b"HTTP/1.1 429 Too Many Requests\r\n"))[0], OTHER)
+        for data in (http(good, b"HTTP/1.0 200 OK\r\n"),
                      http(good, b"HTTP/1.1 2x0 OK\r\n"), b"HTTP/1.1 200 OK\r\n\r\n", http(b""), http(good[:-1]),
                      http(good + b"{}"), http(b'{"choices":[]}'), http(b"[" * 40),
                      b"HTTP/1.1 200 OK\r\nContent-Length: 4294967296\r\n\r\n", b"HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\n",
@@ -186,12 +197,16 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(self.lib.agentic_stream_put(mine, self.page(connection=2, taken=1), b"abc", 3), 3)
 
 
-@unittest.skipIf(CC is None, "no C compiler")
-class ProviderServerTests(unittest.TestCase):
-    """provider.c, with a stand-in for TLS that encrypts nothing."""
+class ServerTests(unittest.TestCase):
+    """A tool of the agent image, with a stand-in for TLS that encrypts nothing."""
 
-    def start(self, seconds: int = 0, settings: bytes = SETTINGS, ready: int = 1, private: bool = True) -> Server:
-        self.lib = build(self, INFERENCE / "provider.c", INFERENCE / "http.c", INFERENCE / "json.c", STREAM, REMOTE,
+    SOURCES: tuple[Path, ...] = ()
+    SETTINGS = SETTINGS
+
+    def start(self, seconds: int = 0, settings: bytes | None = None, ready: int = 1, private: bool = True,
+              allowed: bytes | None = None) -> Server:
+        settings = self.SETTINGS if settings is None else settings
+        self.lib = build(self, *self.SOURCES, TLS / "outside.c", TLS / "writer.c", STREAM, REMOTE,
                          TESTS / "plain_tls.c", TOOLS / "common" / "dispatch.c")
         server = Server.__new__(Server)
         server.lib = self.lib
@@ -208,7 +223,7 @@ class ProviderServerTests(unittest.TestCase):
 
         self.notify = NOTIFY(notify)
         self.lib.agentic_tool_set_link(Link(ctypes.addressof(self.out), ctypes.addressof(self.back),
-                                            self.notify, seconds, None))
+                                            self.notify, seconds, allowed))
         self.pages = ctypes.create_string_buffer(settings.ljust(PAGE, b"\0") + struct.pack("<I", ready), 2 * PAGE)
         if private:
             self.lib.agentic_tool_set_private(self.pages)
@@ -216,39 +231,60 @@ class ProviderServerTests(unittest.TestCase):
         self.server = server
         return server
 
-    def ask(self, prompt: bytes, number: int = 1) -> int:
-        self.server.write_buf(0, prompt)
-        return self.server.request(1, len(prompt), number)[0]
+    def ask(self, request: bytes, number: int = 1) -> int:
+        self.server.write_buf(0, request)
+        return self.server.request(1, len(request), number)[0]
 
     def connection(self) -> int:
         return struct.unpack_from("<I", self.out.raw)[0]
+
+    def place(self) -> tuple[bytes, int]:
+        """The host and the port that the server asks the network domain for."""
+        return self.out[20:276].split(b"\0")[0], struct.unpack_from("<I", self.out.raw, 16)[0]
 
     def wake(self) -> list:
         self.tool.wake()
         return self.server.answers_full()
 
-    def exchange(self, answer: bytes) -> tuple[bytes, list]:
-        """Play the network domain and the provider, until the server hangs up or is quiet."""
-        sent, answers, number = b"", [], self.connection()
+    def talk(self, answer, rounds: int = 100) -> tuple[bytes, list]:
+        """Play the network domain and the server outside, until the tool hangs up or is quiet.
+        `answer` gets everything that was sent, and returns what to send next."""
+        sent, left, answers, number = b"", b"", [], self.connection()
         self.back[:16] = struct.pack("<IIII", number, 0, 0, 0)
-        for _ in range(100):
+        for _ in range(rounds):
             to = ctypes.create_string_buffer(PAGE)
             if self.connection() == number:
                 count = self.lib.agentic_stream_peek(self.back, self.out, to, PAGE)
                 self.lib.agentic_stream_taken(self.back, count)
                 sent += to.raw[:count]
-                head, separator, body = sent.partition(b"\r\n\r\n")
-                if separator and len(body) == int(re.search(rb"Content-Length: (\d+)", head)[1]):
-                    count = self.lib.agentic_stream_put(self.back, self.out, answer, len(answer))
-                    answer = answer[count:]
+                left += answer(sent)
+                left = left[self.lib.agentic_stream_put(self.back, self.out, left, len(left)):]
             answers += self.wake()
         return sent, answers
+
+    def exchange(self, answer: bytes) -> tuple[bytes, list]:
+        """One HTTP request and its answer."""
+        waiting = [answer]
+
+        def reply_once(sent: bytes) -> bytes:
+            head, separator, body = sent.partition(b"\r\n\r\n")
+            length = re.search(rb"Content-Length: (\d+)", head)
+            complete = separator and len(body) == (int(length[1]) if length else 0)
+            return waiting.pop() if complete and waiting else b""
+
+        return self.talk(reply_once)
+
+
+@unittest.skipIf(CC is None, "no C compiler")
+class ProviderTests(ServerTests):
+    SOURCES = (INFERENCE / "provider.c", INFERENCE / "request.c", INFERENCE / "json.c", TLS / "http.c")
 
     def test_a_prompt_and_its_answer(self):
         server = self.start()
         for number, prompt in enumerate((b"hello", b"\x01" * 4064), start=1):
             self.assertEqual(self.ask(prompt, number), HELD)
             self.assertEqual(self.connection(), number)
+            self.assertEqual(self.place(), (b"models.example", 443))
             sent, answers = self.exchange(http(reply("y" * 3000)))
             self.assertEqual(json.loads(sent.partition(b"\r\n\r\n")[2])["messages"][0]["content"], prompt.decode())
             self.assertEqual(answers, [(1, OK, 3000, 0, 0)])
@@ -303,6 +339,155 @@ class ProviderServerTests(unittest.TestCase):
         self.assertEqual(self.out.raw, bytes(PAGE))
 
 
+@unittest.skipIf(CC is None, "no C compiler")
+class WebTests(ServerTests):
+    SOURCES = (WEB / "fetch.c", WEB / "address.c", TLS / "http.c")
+    SETTINGS = servers.WEB.pack(1, 3, b"abc")
+
+    def test_a_page(self):
+        server = self.start()
+        for number, (address, place, path, host) in enumerate((
+                (b"https://a.example/x?y=1&z=#part", (b"a.example", 443), b"/x?y=1&z=", b"a.example"),
+                (b"https://a.example", (b"a.example", 443), b"/", b"a.example"),
+                (b"https://a-b.example:8443/", (b"a-b.example", 8443), b"/", b"a-b.example:8443")), start=1):
+            self.assertEqual(self.ask(address, number), HELD)
+            self.assertEqual(self.place(), place)
+            sent, answers = self.exchange(http(b"<p>hello"))
+            self.assertEqual(sent.split(b"\r\n")[:2], [b"GET " + path + b" HTTP/1.1", b"Host: " + host])
+            self.assertEqual(answers, [(1, OK, 8, 0, 0)])
+            self.assertEqual(server.read_buf(0, 8), b"<p>hello")
+
+    def test_a_long_page_is_cut(self):
+        server = self.start()
+        self.ask(b"https://a.example/")
+        self.assertEqual(self.exchange(http(b"x" * 100_000))[1], [(1, OK, 4064, 0, 0)])
+        self.assertEqual(server.read_buf(0, 4064), b"x" * 4064)
+        self.assertEqual(self.connection(), 0)
+
+    def test_the_client_learns_another_status(self):
+        server = self.start()
+        for number, status in enumerate((b"404 Not Found", b"301 Moved Permanently"), start=1):
+            self.ask(b"https://a.example/", number)
+            self.assertEqual(self.exchange(http(b"no", b"HTTP/1.1 " + status + b"\r\n"))[1], [(1, OK, 15, 0, 0)])
+            self.assertEqual(server.read_buf(0, 15), b"HTTP status " + status[:3])
+
+    def test_what_is_not_an_answer(self):
+        self.start()
+        self.ask(b"https://a.example/")
+        self.assertEqual(self.exchange(b"220 mail ready\r\n")[1], [(1, FAILED, 0, 0, 0)])
+
+    def test_what_is_not_an_address_is_refused(self):
+        self.start()
+        for number, address in enumerate((
+                b"http://a.example/", b"https:/", b"https://", b"https:///x", b"https://me@a.example/",
+                b"https://a.example\\@b.example/", b"https://A.example/", b"https://a.example:/", b"https://a.example:0/",
+                b"https://a.example:65536/", b"https://a.example:44x/", b"https://a.example?x", b"https://a.example/ x",
+                b"https://a.example/\r\nX: y", b"https://a.example/\xe9", b"https://" + b"a" * 256 + b"/",
+                b"https://a.example/" + b"x" * 512), start=1):
+            self.assertEqual(self.ask(address, number), REFUSED, address)
+        self.assertEqual(self.connection(), 0)
+
+    def test_the_policy_still_holds(self):
+        self.start(allowed=b"https://a.example/")
+        for number, address in enumerate((b"https://b.example/", b"https://a.example:444/", b"https://a.example"), start=1):
+            self.assertEqual(self.ask(address, number), REFUSED)
+        self.assertEqual(self.ask(b"https://a.example/x", 9), HELD)
+
+
+@unittest.skipIf(CC is None, "no C compiler")
+class MailTests(ServerTests):
+    SOURCES = (EMAIL / "smtp.c", EMAIL / "message.c")
+    SETTINGS = MAIL_SETTINGS
+    LOGIN = base64.b64encode(b"\0some-user\0a-made-up-password")
+    GREETING = b"220 mail.example ready\r\n"
+    STEPS = ((b"EHLO [127.0.0.1]", b"250-mail.example\r\n250-SIZE 9\r\n250 AUTH PLAIN\r\n"),
+             (b"AUTH PLAIN " + LOGIN, b"235 welcome\r\n"), (b"MAIL FROM:<agent@office.example>", b"250 ok\r\n"),
+             (b"RCPT TO:<sam@office.example>", b"250 ok\r\n"), (b"DATA", b"354 go on\r\n"))
+
+    def converse(self, message: bytes, last: bytes = b"250 taken\r\n", steps=STEPS, number: int = 1) -> tuple[bytes, list]:
+        """Returns the message as the mail server gets it, and what the client is told."""
+        self.assertEqual(self.ask(message, number), HELD)
+        self.assertEqual(self.place(), (b"mail.example", 465))
+        left, said = [*steps], [self.GREETING]
+
+        def answer(sent: bytes) -> bytes:
+            if said:
+                return said.pop()
+            commands = b"".join(command + b"\r\n" for command, _ in steps[:len(steps) - len(left) + 1])
+            if left and sent == commands:
+                return left.pop(0)[1]
+            if not left and sent.endswith(b"\r\n.\r\n") and last not in done:
+                done.append(last)
+                return last
+            return b""
+
+        done: list[bytes] = []
+        sent, answers = self.talk(answer)
+        return sent.partition(b"DATA\r\n")[2], answers
+
+    def test_a_message(self):
+        self.start()
+        subject = "Caf\u00e9 hours, " + "\u20ac" * 100
+        body = "Sunday: 11:15\n.\n\nh\u00e9\n" + "x" * 2000
+        sent, answers = self.converse(f"To: sam@office.example\nSubject: {subject}\n\n{body}".encode())
+        self.assertEqual(answers, [(1, OK, 0, 0, 0)])
+        self.assertLessEqual(max(map(len, sent.split(b"\r\n"))), 76)
+        read = email.message_from_bytes(sent.removesuffix(b".\r\n"), policy=email.policy.default)
+        self.assertEqual((read["Subject"], read["From"], read["To"]), (subject, "agent@office.example", "sam@office.example"))
+        self.assertEqual(read.get_payload(decode=True).decode(), body)
+
+    def test_every_length_fits(self):
+        server = self.start()
+        for number, (subject, body) in enumerate(((0, 1), (0, 4064 - 24), (4000, 28), (2000, 2028), (45, 57), (46, 58)), start=1):
+            head = b"To: sam@office.example\n" + (b"Subject: " + b"s" * subject + b"\n" if subject else b"") + b"\n"
+            sent, answers = self.converse((head + b"b" * body)[:4064], number=number)
+            self.assertEqual(answers, [(1, OK, 0, 0, 0)], (subject, body))
+            self.assertTrue(sent)
+        self.assertEqual(server.answers_full(), [])
+
+    def test_a_server_that_refuses(self):
+        self.start()
+        message = b"To: sam@office.example\n\nhi"
+        for number in range(1, 6):
+            steps = [*self.STEPS]
+            steps[number - 1] = (steps[number - 1][0], b"550 no\r\n")
+            self.assertEqual(self.converse(message, steps=steps, number=number), (b"", [(1, FAILED, 0, 0, 0)]))
+        self.assertEqual(self.converse(message, last=b"554 no\r\n", number=9)[1], [(1, FAILED, 0, 0, 0)])
+
+    def test_a_message_that_may_have_been_taken(self):
+        self.start()
+        self.converse(b"To: sam@office.example\n\nhi", last=b"25")
+        self.back[4:8] = struct.pack("<I", 1)  # the line closes in the middle of the answer
+        self.assertEqual(self.wake(), [(1, NO_ANSWER, 0, 0, 0)])
+
+    def test_an_answer_before_its_question(self):
+        self.start()
+        steps = [(self.STEPS[0][0], self.STEPS[0][1] + b"235 welcome\r\n"), *self.STEPS[1:]]
+        self.assertEqual(self.converse(b"To: sam@office.example\n\nhi", steps=steps), (b"", [(1, FAILED, 0, 0, 0)]))
+
+    def test_without_an_account_nothing_leaves(self):
+        for settings in (bytes(4096), servers.MAIL.pack(1, 3, b"abc", b"mail.example", b"u", b"p w", b"a@b"),
+                         servers.MAIL.pack(1, 0, b"", b"mail.example", b"u", b"p", b"a@b")):
+            server = self.start(settings=settings)
+            self.assertEqual(self.ask(b"To: sam@office.example\n\na secret"), HELD)
+            self.assertNotIn(b"secret", self.out.raw)
+            self.tool.tick()
+            self.assertEqual(server.answers_full(), [(1, FAILED, 0, 0, 0)])
+
+    def test_random_answers(self):
+        self.start()
+        dice = random.Random(3)
+        parts = (b"220 a\r\n", b"250 a\r\n", b"250-", b"235 ", b"354\r\n", b"\n", b"\xff", b"2", b"550 x\r\n")
+        for number in range(1, 200):
+            self.ask(b"To: sam@office.example\n\nhi", number)
+            _, answers = self.talk(lambda _: b"".join(dice.choices(parts, k=2)), rounds=60)
+            if not answers:
+                self.assertTrue(self.server.clean_up(DRAIN | ABORT, 1))
+            else:
+                self.assertIn(answers[0][1], (OK, FAILED, NO_ANSWER))
+            self.assertEqual(self.connection(), 0)
+
+
 class Tool(ctypes.Structure):
     """struct agentic_tool."""
     _fields_ = [("name", ctypes.c_char_p), ("handle", ctypes.c_void_p), ("drain", ctypes.c_void_p),
@@ -321,8 +506,8 @@ class Fuzz(unittest.TestCase):
             empty.write_text("int main(void) { return 0; }\n", encoding="utf-8")
             if subprocess.run([CC, *flags, empty, "-o", f"{name}/empty"], capture_output=True).returncode:
                 self.skipTest("the compiler has no sanitisers")
-            subprocess.run([CC, *flags, TESTS / "fuzz_provider.c", INFERENCE / "http.c", INFERENCE / "json.c",
-                            STREAM, "-o", f"{name}/fuzz"], check=True)
+            subprocess.run([CC, *flags, TESTS / "fuzz_outside.c", INFERENCE / "request.c", INFERENCE / "json.c",
+                            TLS / "http.c", TLS / "writer.c", WEB / "address.c", EMAIL / "message.c", STREAM, "-o", f"{name}/fuzz"], check=True)
             done = subprocess.run([f"{name}/fuzz", "1", str(self.ROUNDS)], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertGreater(int(done.stdout), 1000)  # or only the refusals were tested
@@ -330,9 +515,14 @@ class Fuzz(unittest.TestCase):
 
 class HarnessTests(unittest.TestCase):
     def test_the_settings_have_the_layout_of_the_image(self):
-        text = (TOOLS / "include/agentic/provider.h").read_text(encoding="utf-8")
-        rooms = re.findall(r"^    (?:char|uint8_t) \w+\[(\d+)\];", text[:text.index("sizeof(struct agentic_provider)")], re.M)
-        self.assertEqual(provider.SETTINGS.format, "<II" + "".join(f"{n}s" for n in rooms))
+        text = (TOOLS / "include/agentic/private.h").read_text(encoding="utf-8")
+        structs = dict(re.findall(r"^struct (agentic_\w+) \{(.*?)^\};", text, re.M | re.S))
+        rooms = {name: "".join(f"{n}s" for n in re.findall(r"^    (?:char|uint8_t) \w+\[(\d+)\];", body, re.M))
+                 for name, body in structs.items()}
+        trust = "<II" + rooms["agentic_trust"]
+        self.assertEqual(servers.WEB.format, trust)
+        self.assertEqual(servers.PROVIDER.format, trust + rooms["agentic_provider"])
+        self.assertEqual(servers.MAIL.format, trust + rooms["agentic_mail"])
 
 
 if __name__ == "__main__":

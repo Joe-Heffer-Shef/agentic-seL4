@@ -12,6 +12,17 @@ void agentic_stream_begin(struct agentic_stream_page *mine, uint32_t connection)
     mine->connection = connection;
 }
 
+void agentic_stream_call(struct agentic_stream_page *mine, uint32_t connection,
+                         const char host[AGENTIC_STREAM_HOST], uint32_t port)
+{
+    mine->connection = 0;
+    for (uint32_t i = 0; i < AGENTIC_STREAM_HOST; i++) {
+        mine->host[i] = host[i];
+    }
+    mine->port = port;
+    agentic_stream_begin(mine, connection);
+}
+
 uint32_t agentic_stream_put(struct agentic_stream_page *mine,
                             const struct agentic_stream_page *theirs, const uint8_t *from,
                             uint32_t length)

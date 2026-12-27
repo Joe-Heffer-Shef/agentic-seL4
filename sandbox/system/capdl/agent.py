@@ -20,7 +20,7 @@ SECONDS = b"600"  # TASK_REQUEST_SECONDS
 FIELDS = (("magic", "16s"), ("request_seconds", "8s"), ("brief.flags", "Q"), ("brief.prompt", "2600s"),
           ("brief.second", "1400s"), ("vault", "1600s"), ("workspace", "1000s"),
           ("may_fetch", "1000s"), ("may_email", "500s"), ("policy", "384s"),
-          ("provider", "2696s"))
+          ("provider", "3720s"), ("web", "3080s"), ("mail", "3592s"))
 
 
 def _setup() -> tuple[dict[str, Setup], bytes, list[str]]:
@@ -95,8 +95,10 @@ def _load_services(system: System, parts: dict[str, Setup], reports: Object) -> 
     links = ((c.TASK_PD_INFERENCE, c.AGENTIC_LINK_INFERENCE), (c.TASK_PD_WEB, c.AGENTIC_LINK_WEB),
              (c.TASK_PD_EMAIL, c.AGENTIC_LINK_EMAIL))
     system.network(c.TASK_PD_NETWORK, "network", reports)
-    seed = system.private(c.TASK_PD_INFERENCE, parts["provider"])
-    system.random(c.TASK_PD_RANDOM, "random", seed, reports)
+    system.random(c.TASK_PD_RANDOM, "random", reports)
+    for (server, service), settings in zip(links, ("provider", "web", "mail")):
+        system.private(server, parts[settings])
+        system.seed(c.TASK_PD_RANDOM, server, service)
     system.clock(c.TASK_PD_CLOCK, "clock", reports)
     system.ticks(c.TASK_PD_NETWORK, c.TASK_PD_CLOCK)
     for server, service in links:

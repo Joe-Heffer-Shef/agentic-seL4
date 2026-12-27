@@ -128,7 +128,7 @@ void agentic_tool_set_buffers(void *base, size_t count);
 void agentic_tool_set_sink(void *sink);
 void *agentic_tool_sink(void);
 
-/* Optional pages that only this server can read, such as a key (agentic/provider.h). */
+/* Optional pages that only this server can read, such as a key (agentic/private.h). */
 void agentic_tool_set_private(const void *pages);
 const void *agentic_tool_private(void);
 

@@ -48,6 +48,7 @@ TCB_PATHS = (
     "sandbox/tools/include",
     "sandbox/tools/llm-inference",
     "sandbox/tools/sanitiser",
+    "sandbox/tools/tls",
 )
 TCB_SUFFIXES = (".c", ".h", ".S", ".rs")
 

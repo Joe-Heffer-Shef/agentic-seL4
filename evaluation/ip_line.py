@@ -1,5 +1,6 @@
 """The far end of a serial line that carries IP packets (SLIP, RFC 1055), with just enough
-TCP to accept the connections that the network domain opens (sandbox/network/src/stack.c).
+TCP to accept the connections that the network domain opens (sandbox/network/src/relay.c), and just
+enough DNS to give every name an address.
 
 It runs in this process and needs no network interface or privilege, so the tests can use it
 in a container and in CI. It is test equipment: it accepts data only in order, and sends
@@ -17,7 +18,10 @@ END, ESC, ESC_END, ESC_ESC = 0xC0, 0xDB, 0xDC, 0xDD
 FIN, SYN, RST, PSH, ACK = 1, 2, 4, 8, 16
 IP = struct.Struct("!BBHHHBBH4s4s")
 TCP = struct.Struct("!HHIIBBHHH")
-PROTOCOL_TCP = 6
+UDP = struct.Struct("!HHHH")
+PROTOCOL_TCP, PROTOCOL_UDP = 6, 17
+DNS_PORT = 53
+FIRST_ADDRESS = 0xC6336401  # 198.51.100.1, one for documentation
 MTU = 1500
 MSS = MTU - IP.size - TCP.size
 WINDOW = 0xFFFF
@@ -87,6 +91,52 @@ def parse(packet: bytes) -> Segment | None:
                    tcp[data:], tcp[TCP.size:data])
 
 
+def _question(packet: bytes) -> tuple[bytes, str] | None:
+    """The UDP datagram of a look-up of one name, and the name. None if this is not one."""
+    if len(packet) < IP.size + UDP.size + 12 or packet[0] != 0x45 or packet[9] != PROTOCOL_UDP:
+        return None
+    datagram = packet[IP.size:]
+    if checksum(packet[:IP.size]) or UDP.unpack_from(datagram)[1] != DNS_PORT:
+        return None
+    labels, at = [], UDP.size + 12
+    while at < len(datagram) and datagram[at]:
+        labels.append(datagram[at + 1:at + 1 + datagram[at]].decode("ascii"))
+        at += 1 + datagram[at]
+    return (datagram, ".".join(labels)) if datagram[at + 1:at + 5] == b"\0\1\0\1" else None
+
+
+class Names:
+    """Gives each name that somebody asks for an address of its own."""
+
+    def __init__(self) -> None:
+        self.known: list[str] = []
+
+    def host(self, address: bytes) -> str:
+        """The name with this address, or the address as text if nobody asked for it."""
+        number = int.from_bytes(address, "big") - FIRST_ADDRESS
+        return self.known[number] if 0 <= number < len(self.known) else ".".join(map(str, address))
+
+    def answer(self, packet: bytes) -> bytes | None:
+        found = _question(packet)
+        if found is None:
+            return None
+        datagram, name = found
+        if name not in self.known:
+            self.known.append(name)
+        address = (FIRST_ADDRESS + self.known.index(name)).to_bytes(4, "big")
+        source, _, _, _ = UDP.unpack_from(datagram)
+        question = datagram[UDP.size:]
+        message = (question[:2] + struct.pack("!HHHHH", 0x8180, 1, 1, 0, 0) + question[12:]
+                   + struct.pack("!HHHIH", 0xC00C, 1, 1, 3600, 4) + address)
+
+        def ip(check: int) -> bytes:
+            return IP.pack(0x45, 0, IP.size + UDP.size + len(message), 0, 0, 64, PROTOCOL_UDP, check,
+                           packet[16:20], packet[12:16])
+
+        # IPv4 allows a datagram without a checksum of its own.
+        return ip(checksum(ip(0))) + UDP.pack(DNS_PORT, source, UDP.size + len(message), 0) + message
+
+
 class Connection:
     """One that the other end opened. `send` queues data for it."""
 
@@ -94,12 +144,14 @@ class Connection:
         self.line = line
         self.here, self.there = syn.destination, syn.source
         self.port = syn.destination[1]
+        self.host = line.names.host(syn.destination[0])
         self.expected = (syn.sequence + 1) % MODULUS  # the next byte from the other end
         self.first = 1000       # the sequence number of the first byte in `unacknowledged`
         self.unacknowledged = b""
         self.sent = 0           # how much of that has been sent
         self.window = syn.window
         self.established = False
+        self.started = time.monotonic()
         self.open = True
         self.progress = time.monotonic()
         self._reply(SYN | ACK, sequence=self.first - 1, options=struct.pack("!BBH", 2, 4, MSS))
@@ -173,6 +225,7 @@ class Line:
         self.write = write
         self.loses = loses
         self.buffer = b""
+        self.names = Names()
         self.connections: dict[tuple, Connection] = {}
 
     def transmit(self, packet: bytes) -> None:
@@ -183,8 +236,14 @@ class Line:
         *packets, self.buffer = (self.buffer + data).split(bytes([END]))
         received = []
         for packet in packets:
-            segment = parse(unslip(packet)) if packet else None
-            if segment is None or self.loses():
+            packet = unslip(packet)
+            if not packet or self.loses():
+                continue
+            found = self.names.answer(packet)
+            if found is not None:
+                self.transmit(found)
+            segment = parse(packet)
+            if segment is None:
                 continue
             key = (segment.source, segment.destination)
             connection = self.connections.get(key)

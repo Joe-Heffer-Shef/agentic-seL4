@@ -517,7 +517,7 @@ def compile_host_sources(checker: Checker, compiler: str) -> None:
         output = Path(directory) / "out.o"
         for path in host_sources(checker):
             result = subprocess.run(
-                [compiler, "-std=c11", "-O2", "-fno-stack-protector", "-fanalyzer", *flags,
+                [compiler, "-std=c11", "-O2", "-fno-pie", "-fno-stack-protector", "-fanalyzer", *flags,
                  *includes, "-c", path, "-o", str(output)],
                 cwd=root, check=False, capture_output=True, text=True)
             if result.returncode != 0:

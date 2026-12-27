@@ -1,20 +1,21 @@
-/* In place of the TLS library, for host tests of llm-inference: it encrypts nothing. */
+/* In place of the TLS library, for host tests of the networked tools: it encrypts
+ * nothing. */
 
-#include "../tools/llm-inference/tls.h"
+#include "../tools/tls/tls.h"
 
 static const struct tls_line *line;
 static bool open;
 
-bool tls_start(const struct agentic_provider *provider, const struct agentic_seed *seed,
+bool tls_start(const struct agentic_trust *trust, const struct agentic_seed *seed,
                const struct tls_line *bytes)
 {
-    (void)provider;
     line = bytes;
-    return seed->ready == 1;
+    return seed->ready == 1 && trust->roots_length > 0;
 }
 
-bool tls_open(void)
+bool tls_open(const char *host)
 {
+    (void)host;
     open = true;
     return true;
 }

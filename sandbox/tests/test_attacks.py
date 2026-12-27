@@ -432,8 +432,9 @@ class FuzzTools(unittest.TestCase):
         for source in sorted(tools.TOOLS.glob("*/tool.c")):
             name = source.parent.name
             remote = [tools.REMOTE] if "agentic/link.h" in source.read_text(encoding="utf-8") else []
+            parts = [path for path in (source.with_name("address.c"), source.with_name("message.c")) if path.exists()]
             subprocess.run([CC, *flags, f"-I{tools.TOOLS / 'include'}", f"-I{MONITOR / 'include'}",
-                            SANDBOX / "tests/fuzz_tools.c", source, tools.TOOLS / "common/dispatch.c",
+                            SANDBOX / "tests/fuzz_tools.c", source, *parts, tools.TOOLS / "common/dispatch.c",
                             *remote, "-o", out / f"fuzz-{name}"], check=True)
             running[name] = subprocess.Popen([out / f"fuzz-{name}", "1", str(self.REQUESTS)],
                                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
