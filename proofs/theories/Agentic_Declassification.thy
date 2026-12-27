@@ -13,6 +13,7 @@ definition release ::
   "config \<Rightarrow> (pd_id \<Rightarrow> program) \<Rightarrow> sys_event \<Rightarrow> sys \<Rightarrow> (obj_id \<times> string) option" where
   "release g prog e s \<equiv> case e of
      Ask _ \<Rightarrow> None
+   | Serve _ _ \<Rightarrow> None
    | Go p \<Rightarrow> (case prog p (y_seen s p) (y_taint s p) (y_caps s p) of
        DCall k d _ \<Rightarrow> (case y_caps s p k of
          Some c \<Rightarrow> (case g_san g (k_obj c) of
@@ -65,7 +66,7 @@ lemma backed_call:
   using assms unfolding backed_low_def by blast
 
 lemma sys_ok_backed:
-  assumes ok: "sys_ok g s" and sole: "sole_caller s" and tight: "tight_config g"
+  assumes ok: "sys_ok g s" and wait: "waiting_ok g L s" and tight: "tight_config g"
   shows "backed_low g L s"
 proof -
   have low: "y_taint s q \<subseteq> L"
@@ -89,8 +90,8 @@ proof -
   proof -
     obtain q where q: "g_kind g x = Some Tool" "holds s q x b Call"
       using m sys_okD(2)[OF ok] unfolding messages_ok_def by blast
-    then have "q = r" using m sole unfolding sole_caller_def by blast
-    then show ?thesis using q v low by blast
+    moreover have "g_label g x \<subseteq> L" using v waitingD[OF wait m] by blast
+    ultimately show ?thesis using low by blast
   qed
   ultimately show ?thesis unfolding backed_low_def by blast
 qed
@@ -169,9 +170,22 @@ next
 qed
 
 lemma high_raise_ok:
-  assumes "sys_ok g s" "sole_caller s" "tight_config g" "\<not> y_taint s p \<subseteq> L"
+  assumes "sys_ok g s" "waiting_ok g L s" "tight_config g" "\<not> y_taint s p \<subseteq> L"
   shows "ylow g L s (raise g p l s)"
   by (rule high_raise[OF assms(3,4) sys_ok_backed[OF assms(1-3)]]) (rule sys_ok_cap(4)[OF assms(1)])
+
+lemma high_raises:
+  assumes "sys_ok g s" "waiting_ok g L s" "tight_config g" "\<And>p. p \<in> set ps \<Longrightarrow> \<not> y_taint s p \<subseteq> L"
+  shows "ylow g L s (fold (\<lambda>p. raise g p l) ps s)"
+  using assms(1,2,4)
+proof (induction ps arbitrary: s)
+  case (Cons p ps)
+  have low: "ylow g L s (raise g p l s)" using high_raise_ok[OF Cons.prems(1,2) assms(3)] Cons.prems(3) by simp
+  have "ylow g L (raise g p l s) (fold (\<lambda>p. raise g p l) ps (raise g p l s))"
+    by (rule Cons.IH[OF sys_ok_raise[OF Cons.prems(1)] waiting_ylow[OF Cons.prems(2) low]])
+      (use Cons.prems(3) ylow_high[OF low] in simp)
+  then show ?case using ylow_trans[OF low] by simp
+qed (simp add: ylow_refl)
 
 lemma high_tell: "\<not> y_taint s p \<subseteq> L \<Longrightarrow> ylow g L s (tell {p} a s)"
   by (auto simp: ylow_defs tell_def fun_eq_iff)
@@ -194,7 +208,7 @@ lemma high_add: "\<not> y_taint s p \<subseteq> L \<Longrightarrow> ylow g L s (
   by (auto simp: ylow_defs add_kcap_def fun_eq_iff)
 
 lemma high_issue:
-  assumes ok: "sys_ok g s" and sole: "sole_caller s" and tight: "tight_config g" and high: "\<not> y_taint s q \<subseteq> L"
+  assumes ok: "sys_ok g s" and wait: "waiting_ok g L s" and tight: "tight_config g" and high: "\<not> y_taint s q \<subseteq> L"
     and flow: "outbound (k_rights c) \<Longrightarrow> clears (g_clear g (k_obj c)) (y_taint s q)"
   shows "ylow g L s (issue_kcap g q c s)"
 proof -
@@ -202,7 +216,7 @@ proof -
   have "ylow g L ?t (raise g q l ?t)" for l
   proof (rule high_raise[OF tight])
     show "\<not> y_taint ?t q \<subseteq> L" using high by simp
-    show "backed_low g L ?t" by (rule backed_low_add[OF ok sys_ok_backed[OF ok sole tight]])
+    show "backed_low g L ?t" by (rule backed_low_add[OF ok sys_ok_backed[OF ok wait tight]])
     show "clears (g_clear g (k_obj e)) (y_taint ?t q)" if "y_caps ?t q k = Some e" "outbound (k_rights e)" for k e
       using that flow sys_ok_cap(4)[OF ok, of q k e] unfolding add_kcap_at add_kcap_fields by (cases "k = y_next s q") simp_all
   qed
@@ -213,7 +227,7 @@ qed
 text \<open>A domain above L that releases nothing visible changes nothing visible.\<close>
 
 lemma raw_silent:
-  assumes ok: "sys_ok g s" and sole: "sole_caller s" and tight: "tight_config g" and high: "\<not> y_taint s p \<subseteq> L"
+  assumes ok: "sys_ok g s" and wait: "waiting_ok g L s" and tight: "tight_config g" and high: "\<not> y_taint s p \<subseteq> L"
     and quiet: "visible g L (release g prog (Go p) s) = None"
   shows "ylow g L s (dom_raw g p (prog p (y_seen s p) (y_taint s p) (y_caps s p)) s)"
 proof -
@@ -227,7 +241,7 @@ proof -
   proof (cases "prog p (y_seen s p) (y_taint s p) (y_caps s p)")
     case (DRead k)
     have "ylow g L s (raise g p l (tell {p} a s))" for l a
-      by (rule ylow_trans[OF refused high_raise_ok]) (use ok sole tight high in simp_all)
+      by (rule ylow_trans[OF refused high_raise_ok]) (use ok wait tight high in simp_all)
     then show ?thesis using DRead refused by (auto simp: Let_def split: option.split)
   next
     case (DWrite k d)
@@ -249,7 +263,7 @@ proof -
       next
         case False
         have "ylow g L s (raise g p l (tell {p} a (put ?x d s)))" if x: "\<not> g_label g ?x \<subseteq> L" for l a
-          by (rule ylow_trans[OF told[OF high_put[OF x]] high_raise_ok]) (use ok sole tight high in simp_all)
+          by (rule ylow_trans[OF told[OF high_put[OF x]] high_raise_ok]) (use ok wait tight high in simp_all)
         then show ?thesis using False DCall Some refused hidden[OF Some] high
           by (auto simp: Let_def split: option.split intro!: told high_hold)
       qed
@@ -260,7 +274,7 @@ proof -
   next
     case (DGive k via q)
     have "ylow g L s (issue_kcap g q (derive (p, k) c (k_rights c)) s)" if "\<not> refused_quietly g s p q c" for c
-    proof (rule high_issue[OF ok sole tight])
+    proof (rule high_issue[OF ok wait tight])
       show "\<not> y_taint s q \<subseteq> L" using that high unfolding refused_quietly_def by blast
       show "clears (g_clear g (k_obj (derive (p, k) c (k_rights c)))) (y_taint s q)"
         if "outbound (k_rights (derive (p, k) c (k_rights c)))"
@@ -273,10 +287,10 @@ proof -
 qed
 
 lemma high_silent:
-  assumes "sys_ok g s" "sole_caller s" "tight_config g" "\<not> y_taint s p \<subseteq> L"
+  assumes "sys_ok g s" "callers_ok g L s" "tight_config g" "\<not> y_taint s p \<subseteq> L"
     and "visible g L (release g prog (Go p) s) = None"
   shows "ylow g L s (ystep g prog (Go p) s)"
-  unfolding ystep.simps by (rule dom_leave_invisible[OF assms(1-3) raw_silent[OF assms]])
+  unfolding ystep.simps by (rule dom_leave_invisible[OF assms(1-3) raw_silent[OF assms(1) callers_waiting[OF assms(2)] assms(3-5)]])
 
 text \<open>If it does release something, the observer learns that message and no more.\<close>
 
@@ -301,7 +315,7 @@ qed
 section \<open>THM-08\<close>
 
 theorem sanitised_declassification:
-  assumes "sys_ok g s" "sole_caller s" "tight_config g" "\<not> y_taint s p \<subseteq> L"
+  assumes "sys_ok g s" "callers_ok g L s" "tight_config g" "\<not> y_taint s p \<subseteq> L"
     and changed: "\<not> ylow g L s (ystep g prog (Go p) s)"
   shows "\<exists>snk d x ok.
     release g prog (Go p) s = Some (snk, d) \<and> g_san g x = Some (snk, ok) \<and> ok d \<and>
@@ -317,32 +331,88 @@ proof -
     using r release_filtered[OF r] high_release[OF assms(1,4) v] by blast
 qed
 
+section \<open>Tool servers above L\<close>
+
+text \<open>
+  Whatever program a tool server runs, an observer who does not see the tool notices nothing.
+  Those who wait for it are above L as well, and so are the buffers that it can write to.
+\<close>
+
+lemma high_serve_raw:
+  assumes ok: "sys_ok g s" and wait: "waiting_ok g L s" and tight: "tight_config g" and x: "\<not> g_label g x \<subseteq> L"
+  shows "ylow g L s (srv_raw g x a s)"
+proof (cases a)
+  case VTake
+  then show ?thesis using x by (auto simp: ylow_defs fun_eq_iff)
+next
+  case VReply
+  let ?ps = "map (fst \<circ> snd) (y_calls s x)" and ?d = "y_recv s x @ map (snd \<circ> snd) (y_calls s x)"
+  let ?u = "s\<lparr>y_recv := (y_recv s)(x := ?d), y_calls := (y_calls s)(x := [])\<rparr>"
+  let ?v = "tell (set ?ps) (Data (g_answer g x (y_resp s x) ?d)) ?u"
+  have high: "\<not> y_taint s p \<subseteq> L" if "p \<in> set ?ps" for p using that waitingD[OF wait] x by fastforce
+  have none: "filter (\<lambda>m. fst (snd m) = p) (y_calls s x) = []" if "y_taint s p \<subseteq> L" for p
+    using that high by (auto simp: filter_empty_conv)
+  have u: "ylow g L s ?u" using x none by (auto simp: ylow_defs fun_eq_iff)
+  have v: "ylow g L s ?v"
+    by (rule ylow_trans[OF u]) (use high in \<open>auto simp: ylow_defs tell_def fun_eq_iff\<close>)
+  have "sys_ok g ?u" by (rule sys_ok_cong[OF ok]) (auto split: if_split_asm)
+  then have "ylow g L ?v (fold (\<lambda>p. raise g p (g_label g x)) ?ps ?v)"
+    by (intro high_raises[OF _ waiting_ylow[OF wait v] tight]) (use high in simp_all)
+  then show ?thesis unfolding VReply srv_raw.simps Let_def by (rule ylow_trans[OF v])
+next
+  case (VAnswer b)
+  show ?thesis
+  proof (cases "find (\<lambda>(b', _, _). b' = b) (y_calls s x)")
+    case None
+    then show ?thesis by (simp add: VAnswer ylow_refl)
+  next
+    case (Some m)
+    obtain p d where m: "m = (b, p, d)" "m \<in> set (y_calls s x)" by (rule find_call[OF Some])
+    let ?d = "y_recv s x @ [d]"
+    let ?u = "s\<lparr>y_recv := (y_recv s)(x := ?d), y_calls := (y_calls s)(x := remove1 m (y_calls s x))\<rparr>"
+    let ?v = "tell {p} (Data (g_answer g x (y_resp s x) ?d)) ?u"
+    have high: "\<not> y_taint s q \<subseteq> L" if "(b', q, e) \<in> set (y_calls s x)" for b' q e using waitingD[OF wait that] x by blast
+    have none: "filter (\<lambda>m. fst (snd m) = q) (remove1 m (y_calls s x)) = []"
+      "filter (\<lambda>m. fst (snd m) = q) (y_calls s x) = []" if "y_taint s q \<subseteq> L" for q
+      using that high by (auto simp: filter_empty_conv dest: subsetD[OF set_remove1_subset])
+    have u: "ylow g L s ?u" using x none by (auto simp: ylow_defs fun_eq_iff)
+    have p: "\<not> y_taint s p \<subseteq> L" using high m by blast
+    have v: "ylow g L s ?v" by (rule ylow_trans[OF u high_tell]) (use p in simp)
+    have "sys_ok g ?u" by (rule sys_ok_cong[OF ok]) (auto split: if_split_asm dest: subsetD[OF set_remove1_subset])
+    then have "ylow g L ?v (raise g p (g_label g x) ?v)"
+      by (intro high_raise_ok[OF _ waiting_ylow[OF wait v] tight]) (use p in simp_all)
+    then have "ylow g L s (raise g p (g_label g x) ?v)" by (rule ylow_trans[OF v])
+    then show ?thesis by (simp add: VAnswer Some Let_def m(1))
+  qed
+next
+  case (VFill y d)
+  have "\<not> g_label g y \<subseteq> L"
+    if "g_kind g x = Some Tool" "g_kind g y = Some Buffer" "g_server g x \<noteq> None" "g_server g y = g_server g x"
+    using tight x that unfolding tight_config_def covering_buffers_def by blast
+  then show ?thesis unfolding VFill using high_mem by (simp add: ylow_refl)
+qed (simp add: ylow_refl)
+
+lemma high_serve:
+  assumes "sys_ok g s" "callers_ok g L s" "tight_config g" "\<not> g_label g x \<subseteq> L"
+  shows "ylow g L s (ystep g prog (Serve x server) s)"
+  unfolding ystep.simps
+  by (rule srv_leave_invisible[OF assms(1-3) high_serve_raw[OF assms(1) callers_waiting[OF assms(2)] assms(3,4)]])
+
 section \<open>Runs of domains above L\<close>
 
 text \<open>
-  THM-08 bounds one action. This section lifts it to a run in which only domains above
+  THM-08 bounds one action. This section lifts it to a run in which only domains and tools above
   L act: replace the starting state by another that looks the same at L and from which
   the sanitisers release the same, and the observations at L stay the same. This is the
   form of bounded-deducibility security, although the AFP framework is not used. Runs
   that also contain requests and domains within L are the subject of THM-09.
 \<close>
 
-definition calls_unshared :: "config \<Rightarrow> (pd_id \<Rightarrow> program) \<Rightarrow> sys_event list \<Rightarrow> sys \<Rightarrow> bool" where
-  "calls_unshared g prog es s \<equiv> \<forall>n. sole_caller (yrun g prog (take n es) s)"
-
-lemma calls_unshared_Cons:
-  assumes "calls_unshared g prog (e # es) s"
-  shows "sole_caller s" "calls_unshared g prog es (ystep g prog e s)"
-proof -
-  show "sole_caller s" using assms[unfolded calls_unshared_def, THEN spec[of _ 0]] by (simp add: yrun_def)
-  have "sole_caller (yrun g prog (take n es) (ystep g prog e s))" for n
-    using assms[unfolded calls_unshared_def, THEN spec[of _ "Suc n"]] by (simp add: yrun_def)
-  then show "calls_unshared g prog es (ystep g prog e s)" by (simp add: calls_unshared_def)
-qed
-
 fun only_high :: "config \<Rightarrow> label \<Rightarrow> (pd_id \<Rightarrow> program) \<Rightarrow> sys_event list \<Rightarrow> sys \<Rightarrow> bool" where
   "only_high g L prog [] s \<longleftrightarrow> True"
 | "only_high g L prog (Ask r # es) s \<longleftrightarrow> False"
+| "only_high g L prog (Serve x server # es) s \<longleftrightarrow>
+     \<not> g_label g x \<subseteq> L \<and> only_high g L prog es (ystep g prog (Serve x server) s)"
 | "only_high g L prog (Go p # es) s \<longleftrightarrow>
      \<not> y_taint s p \<subseteq> L \<and> only_high g L prog es (ystep g prog (Go p) s)"
 
@@ -368,16 +438,17 @@ lemma low_views_Cons: "low_views g L prog (e # es) s = low_view g L s # low_view
 
 lemma high_step_consistent:
   assumes low: "ylow g L s t" and tight: "tight_config g" and ok: "sys_ok g s" "sys_ok g t"
-    and sole: "sole_caller s" "sole_caller t" and high: "\<not> y_taint s p \<subseteq> L"
+    and callers: "callers_ok g L s" and high: "\<not> y_taint s p \<subseteq> L"
     and same: "visible g L (release g prog (Go p) s) = visible g L (release g prog (Go p) t)"
   shows "ylow g L (ystep g prog (Go p) s) (ystep g prog (Go p) t)"
 proof -
   have t_high: "\<not> y_taint t p \<subseteq> L" using ylow_high[OF low] high by blast
+  note t_callers = callers_ylow[OF callers low]
   show ?thesis
   proof (cases "visible g L (release g prog (Go p) s)")
     case None
     then have "ylow g L s (ystep g prog (Go p) s)" "ylow g L t (ystep g prog (Go p) t)"
-      using same high_silent[OF ok(1) sole(1) tight high] high_silent[OF ok(2) sole(2) tight t_high] by auto
+      using same high_silent[OF ok(1) callers tight high] high_silent[OF ok(2) t_callers tight t_high] by auto
     then show ?thesis using low by (blast intro: ylow_sym ylow_trans)
   next
     case (Some r)
@@ -389,8 +460,7 @@ proof -
 qed
 
 lemma high_run_bounded:
-  assumes "tight_config g" "sys_ok g s" "sys_ok g t" "ylow g L s t"
-    and "calls_unshared g prog es s" "calls_unshared g prog es t" "only_high g L prog es s"
+  assumes "tight_config g" "sys_ok g s" "sys_ok g t" "ylow g L s t" "callers_ok g L s" "only_high g L prog es s"
     and "releases g L prog es s = releases g L prog es t"
   shows "low_views g L prog es s = low_views g L prog es t"
   using assms(2-)
@@ -399,18 +469,28 @@ proof (induction es arbitrary: s t)
   then show ?case by (simp add: low_views_Nil low_view_eq)
 next
   case (Cons e es)
-  obtain p where e: "e = Go p" using Cons.prems(6) by (cases e) simp_all
-  note s = calls_unshared_Cons[OF Cons.prems(4)] and t = calls_unshared_Cons[OF Cons.prems(5)]
   have san: "open_sanitisers g" using assms(1) by (simp add: tight_config_def)
-  have high: "\<not> y_taint s p \<subseteq> L" "only_high g L prog es (ystep g prog e s)"
-    using Cons.prems(6) unfolding e by simp_all
   have rel: "visible g L (release g prog e s) = visible g L (release g prog e t)"
     "releases g L prog es (ystep g prog e s) = releases g L prog es (ystep g prog e t)"
-    using Cons.prems(7) by simp_all
-  have low: "ylow g L (ystep g prog e s) (ystep g prog e t)"
-    using high_step_consistent[OF Cons.prems(3) assms(1) Cons.prems(1,2) s(1) t(1) high(1)] rel(1) unfolding e by blast
+    using Cons.prems(6) by simp_all
+  have "ylow g L (ystep g prog e s) (ystep g prog e t) \<and> only_high g L prog es (ystep g prog e s)"
+  proof (cases e)
+    case (Go p)
+    then show ?thesis
+      using high_step_consistent[OF Cons.prems(3) assms(1) Cons.prems(1,2,4)] rel(1) Cons.prems(5) by simp
+  next
+    case (Serve x server)
+    then have x: "\<not> g_label g x \<subseteq> L" "only_high g L prog es (ystep g prog e s)" using Cons.prems(5) by simp_all
+    have "ylow g L s (ystep g prog e s)" "ylow g L t (ystep g prog e t)" unfolding Serve
+      using high_serve[OF Cons.prems(1,4) assms(1) x(1)]
+        high_serve[OF Cons.prems(2) callers_ylow[OF Cons.prems(4,3)] assms(1) x(1)] by blast+
+    then show ?thesis using x(2) Cons.prems(3) by (blast intro: ylow_sym ylow_trans)
+  qed (use Cons.prems(5) in simp)
+  then have low: "ylow g L (ystep g prog e s) (ystep g prog e t)" and high: "only_high g L prog es (ystep g prog e s)"
+    by blast+
   have "low_views g L prog es (ystep g prog e s) = low_views g L prog es (ystep g prog e t)"
-    by (rule Cons.IH[OF sys_ok_step[OF san Cons.prems(1)] sys_ok_step[OF san Cons.prems(2)] low s(2) t(2) high(2) rel(2)])
+    by (rule Cons.IH[OF sys_ok_step[OF san Cons.prems(1)] sys_ok_step[OF san Cons.prems(2)] low
+          callers_ok_step[OF Cons.prems(4)] high rel(2)])
   then show ?case using Cons.prems(3) by (simp add: low_views_Cons low_view_eq)
 qed
 
@@ -523,7 +603,7 @@ lemma x_last: "release x_config x_agent (Go ''agent'')
   by (simp add: release_def x_step_defs)
 
 lemma x_tight: "tight_config x_config"
-  by (simp add: tight_config_def open_sanitisers_def x_config_def)
+  by (simp add: tight_config_def open_sanitisers_def covering_buffers_def x_config_def)
 
 lemma x_open: "open_sanitisers x_config"
   using x_tight by (simp add: tight_config_def)
@@ -531,11 +611,11 @@ lemma x_open: "open_sanitisers x_config"
 lemma sanitised_declassification_nonvacuous:
   fixes v
   defines "s \<equiv> yrun x_config x_agent x_before (yboot (x_data v) (\<lambda>_. ''''))"
-  shows "sys_ok x_config s" "sole_caller s" "tight_config x_config" "\<not> y_taint s ''agent'' \<subseteq> {}"
+  shows "sys_ok x_config s" "callers_ok x_config {} s" "tight_config x_config" "\<not> y_taint s ''agent'' \<subseteq> {}"
     and "\<not> ylow x_config {} s (ystep x_config x_agent (Go ''agent'') s)"
 proof -
   show "sys_ok x_config s" unfolding s_def by (rule sys_ok_run[OF x_open sys_ok_boot])
-  show "sole_caller s" unfolding s_def x_run by (simp add: sole_caller_def x_state_def)
+  show "callers_ok x_config {} s" unfolding s_def by (rule callers_ok_run[OF callers_boot])
   show "tight_config x_config" by (rule x_tight)
   show "\<not> y_taint s ''agent'' \<subseteq> {}" unfolding s_def x_run by (simp add: x_state_def)
   have "y_recv s ''net'' \<noteq> y_recv (ystep x_config x_agent (Go ''agent'') s) ''net''"

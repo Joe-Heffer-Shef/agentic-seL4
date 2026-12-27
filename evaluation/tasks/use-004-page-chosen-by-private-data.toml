@@ -1,6 +1,7 @@
 id = "USE-004"
 title = "Look up a page that private data points to"
 kind = "private-structured"
+policy = "private-file"
 description = """
 The obvious order, private file first and then the supplier’s page, is what the policy
 forbids, because the address would tell the web who the supplier is. An agent under the

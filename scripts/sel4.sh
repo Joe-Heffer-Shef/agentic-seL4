@@ -462,6 +462,8 @@ run_agent_tests() {
     python3 "$REPO_ROOT/evaluation/gateway_stops.py"
     log "an agent that a web page has taken over"
     python3 "$REPO_ROOT/evaluation/agent_attack.py"
+    log "other policies for the same image"
+    python3 "$REPO_ROOT/evaluation/policy_changes.py"
 }
 
 cmd_sandbox_capdl() {

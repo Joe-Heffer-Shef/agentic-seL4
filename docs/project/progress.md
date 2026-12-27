@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including tools with many other grants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 4995 non-blank lines in 37 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 5069 non-blank lines in 37 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -199,8 +199,8 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/monitor/src/core.c` | 660 |
 | `sandbox/monitor/src/platform_sel4.c` | 395 |
 | `sandbox/monitor/src/serve.c` | 25 |
-| `sandbox/supervisor/src/main.c` | 675 |
-| `sandbox/supervisor/src/task.c` | 231 |
+| `sandbox/supervisor/src/main.c` | 677 |
+| `sandbox/supervisor/src/task.c` | 277 |
 | `sandbox/system/include/agentic/capdl_finish.h` | 11 |
 | `sandbox/system/include/agentic/clock.h` | 78 |
 | `sandbox/system/include/agentic/console.h` | 22 |
@@ -208,11 +208,11 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/system/include/agentic/loader.h` | 81 |
 | `sandbox/system/include/agentic/snapshot.h` | 41 |
 | `sandbox/system/include/agentic/start.h` | 56 |
-| `sandbox/system/include/agentic/system.h` | 134 |
-| `sandbox/system/include/agentic/task.h` | 91 |
+| `sandbox/system/include/agentic/system.h` | 135 |
+| `sandbox/system/include/agentic/task.h` | 113 |
 | `sandbox/system/include/agentic/uart.h` | 128 |
 | `sandbox/system/src/boot.c` | 198 |
-| `sandbox/system/src/boot_agent.c` | 150 |
+| `sandbox/system/src/boot_agent.c` | 153 |
 | `sandbox/system/src/capdl_finish.c` | 31 |
 | `sandbox/system/src/console.c` | 34 |
 | `sandbox/system/src/loader.c` | 660 |

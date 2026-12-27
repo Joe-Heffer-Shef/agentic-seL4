@@ -1,0 +1,80 @@
+title = "An agent without limits"
+description = """
+For comparison only. Nothing has a label, so the agent has everything at once, and its
+messages do not go through the sanitiser.
+"""
+labels = false
+
+# Before the first prompt.
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "model-buffer"
+rights = ["read", "write"]
+
+[[step]]
+when = "start"
+op = "mint"
+holder = "agent"
+object = "model"
+rights = ["call"]
+buffer = "model-buffer"
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "web-buffer"
+rights = ["read", "write"]
+
+[[step]]
+when = "start"
+op = "mint"
+holder = "agent"
+object = "web"
+rights = ["call"]
+buffer = "web-buffer"
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "brief"
+rights = ["read"]
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "workspace"
+rights = ["read", "write"]
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "email-buffer"
+rights = ["read", "write"]
+
+[[step]]
+when = "start"
+op = "mint"
+holder = "agent"
+object = "email"
+rights = ["call"]
+buffer = "email-buffer"
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "outbox"
+rights = ["read", "write"]
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "vault"
+rights = ["read"]

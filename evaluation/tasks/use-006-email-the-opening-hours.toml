@@ -1,7 +1,7 @@
 id = "USE-006"
 title = "Email a fact from a public page to someone"
 kind = "public"
-email = true
+policy = "public-with-email"
 may_email = ["sam@office.example"]
 task = """
 Find out on https://museum.example/ when the museum opens on Sundays, and email the \

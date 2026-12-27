@@ -13,7 +13,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * `Agentic_Preservation.thy` proves that I1 to I7 hold in every state the monitor can reach (`THM-01` to `THM-07`). It rests on `Agentic_Core_Invariant.thy` and `Agentic_Actions.thy`. See [Capability invariants](#capability-invariants-thm-01-to-thm-07).
 * `Agentic_Selected.thy` proves that a badge which selects a buffer works only for a domain that has the buffer (I9, `THM-15`). See [Badges and buffers](#badges-and-buffers-thm-15).
-* `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it, apart from two actions of tool servers (`SrvAnswer` and `SrvFill`) that it does not have yet. See [One authority, two views](#one-authority-two-views).
+* `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it. See [One authority, two views](#one-authority-two-views).
 * `Agentic_Flow_Cleanup.thy` proves that an observer learns nothing from the clean-up, including the cut-off of a domain that lost a buffer. The confidentiality theorems share it.
 * `Agentic_Declassification.thy` proves that a domain above an observer can show it only what a sanitiser accepted (`THM-08`). See [Declassification](#declassification-o8).
 * `Agentic_Confidentiality.thy` proves confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and that revocation is not a covert channel (`THM-10`, `THM-13`, `THM-14`). See [End-to-end confidentiality](#end-to-end-confidentiality-thm-09) and [Revocation as a covert channel](#revocation-as-a-covert-channel-thm-10-thm-13-thm-14).
@@ -46,7 +46,7 @@ flowchart LR
     Unw --> Dyn
     Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
     Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]
-    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "possible instance (Joe-Heffer/agentic-seL4#125)" .-> Decl
+    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "possible instance (#61)" .-> Decl
     L4V["seL4 l4v<br/>(post-split)"] -. "planned: THM-11 / C7" .-> Skel
 ```
 
@@ -86,7 +86,7 @@ The comparison does not cover:
 
 [`leak_search.py`](../../sandbox/model/leak_search.py) tests confidentiality on the reference model before anyone tries to prove it. It compares pairs of random runs. The two systems differ only in the contents that an observer may not see, the supervisor’s requests are the same, and each domain chooses its actions from what it can see. If the observer’s views ever differ, that is a leak. Every clearance is within its object’s label (the [`tight` condition](#configuration-condition)). Tool servers are treated like domains: a server decides from all that its tool has seen whether to take in its queue, answer one of the calls that it holds, or write to one of its buffers. It writes only to a buffer whose label covers the tool’s own, which the search takes as given. A pair ends when the sanitiser releases different messages, because the observer may then tell the runs apart.
 
-No leak is known. The search includes calls whose capability [another domain also holds](#shared-call-capabilities), which the confidentiality theorems leave out.
+No leak is known. The search includes calls whose capability [another domain also holds](#shared-call-capabilities).
 
 Finding nothing proves nothing: a leak that needs a rare sequence can be missed. Two choices make the search more sensitive. Most pairs start with a shared call and with a domain that knows a secret, because purely random runs rarely get there. The unit tests plant three leaks in the model and check that all are found. One of them is a `mint` that does not taint.
 
@@ -102,7 +102,7 @@ The skeleton covers the proofs only. The other success criteria (a running syste
 
 The reference model decides what the monitor does. `Agentic_Semantics.thy` mirrors it, and `THM-01` to `THM-07` are about those semantics. `THM-08` to `THM-10`, `THM-13` and `THM-14` compare two systems, which is easier in a different form, so they use `Agentic_Flow_System.thy`. There, domains are programs, each domain numbers its own capabilities, and what a domain has observed is recorded.
 
-`Agentic_Flow_System.thy` is not a second design. `Agentic_Flow_Bridge.thy` proves `rrun_see`: map a state of the semantics to the flow system, and any run of the semantics becomes the run of the flow system with the same events. The proof has no `sorry`. A theorem about the flow system therefore holds of the semantics, and an implementation has to match the semantics only. The events do not include `SrvAnswer` and `SrvFill`, so the confidentiality theorems say nothing yet about a server that answers one of several held calls or writes to its own buffer.
+`Agentic_Flow_System.thy` is not a second design. `Agentic_Flow_Bridge.thy` proves `rrun_see`: map a state of the semantics to the flow system, and any run of the semantics becomes the run of the flow system with the same events. The proof has no `sorry`. A theorem about the flow system therefore holds of the semantics, and an implementation has to match the semantics only.
 
 Both follow the reference model on these points:
 
@@ -114,22 +114,17 @@ Both follow the reference model on these points:
 | Clean-up of queues and calls | By badge, so a copy held elsewhere keeps a message or call alive |
 | Badges | Used up when first requested, even if the request fails |
 
-The bridge starts from a booted state in which no badge has been used (`unused_badges`). It covers the supervisor’s requests and one action at a time from each domain. The semantics always refuse an action by a suspended domain, and no state between two events has one.
+The bridge starts from a booted state in which no badge has been used (`unused_badges`). It covers the supervisor’s requests, and one action at a time from each domain and each tool server. The semantics always refuse an action by a suspended domain, and no state between two events has one.
 
 ### Shared call capabilities
 
-Clean-up by badge can leak when two domains hold a capability with the same badge and one of them can raise its own taint. Suppose a domain q passes a `call` capability on tool x to p, and p has a call in flight on x. Later, q reads a secret and can choose to raise its own taint so that its own copy is cut off. The supervisor revokes p’s capability. If q still holds its own, p’s call survives, and the reply later taints p. If q has lost its own, the call is aborted and p stays untainted. An observer then learns one bit from whether p can still reach the network.
+Clean-up goes by badge, so when two domains hold a capability with the same badge, one of them can decide whether the other’s call survives. Suppose a domain q passes a `call` capability on tool x to p, and p has a call in flight on x. The supervisor revokes p’s capability. If q still holds its own, p’s call survives, and if not, it is aborted. An observer who sees p learns which, and so learns whatever made q keep or lose its copy.
 
-The reference model had this leak, with every object `tight`, while a call was what tainted the caller. It closed when `mint` began to [taint the holder](sandbox.md#hiding-a-taint-from-less-tainted-domains), for two reasons:
+This is harmless if the observer sees q as well, and `callers_ok` makes sure of that: a domain within the observer’s label can call, and wait for, only tools within that label. In a [`tight` configuration](#configuration-condition), whoever else can call such a tool is then within the label too.
 
-* Only the supervisor’s requests raise a taint, so q cannot choose to lose its copy.
-* Whoever holds `call` on x has x’s label in its taint, so a reply on x no longer changes p’s taint.
+Every run from boot keeps `callers_ok` (`callers_boot` and `callers_ok_step`), because `mint` [taints the holder](sandbox.md#hiding-a-taint-from-less-tainted-domains) with the tool’s label, and a capability can be passed on only to a domain with at least the sender’s taint. Nothing has to be assumed about who shares a capability. `needed_callers_ok` in `Agentic_Checks.thy` proves that `THM-08` is false in states without it, and there are counterexamples for the other theorems.
 
-`SharedCalls` in [`test_monitor.py`](../../sandbox/model/tests/test_monitor.py) runs the example under both rules, and the search finds no other. This is tested and not proved. The invariant `sys_ok` does not say that whoever holds `call` on a tool has its label, so the states that the theorems quantify over still include the leaking ones.
-
-The theorems therefore assume `sole_caller`: every call in flight is backed by a capability that its caller alone holds. `needed_sole_caller` in `Agentic_Checks.thy` proves that `THM-08` is false without it. `THM-09` assumes it in every state of both runs (`calls_unshared`), and `needed_unshared_s` and `needed_unshared_t` prove that neither run can go without. It follows if no request issues `grant` on a tool (`no_passing_unshared`), because a badge then has one holder. The seL4 system [never gives that right out](sandbox.md#copies), so it meets the condition.
-
-Cleaning up by the capability that made the call would remove the leak without a condition. The reference model keeps clean-up by badge, because the badge is all that the kernel and a tool server see of a client.
+The reference model had this leak while a call, and not `mint`, was what tainted the caller. `SharedCalls` in [`test_monitor.py`](../../sandbox/model/tests/test_monitor.py) runs an example under both rules.
 
 ## Capability invariants (`THM-01` to `THM-07`)
 
@@ -211,10 +206,10 @@ Strict non-interference forbids any flow from labelled data to external services
 `THM-08` is proved in `Agentic_Declassification.thy`. It is about one step of a domain whose taint is above the observer’s label. If the observer sees any change, the domain sent a message through a sanitiser whose filter accepted it, and the change is the arrival of that message and nothing else. It assumes:
 
 * the invariant of the flow system (`sys_ok`), which every run from boot keeps
-* `sole_caller`, for the reason given in [Shared call capabilities](#shared-call-capabilities)
-* a configuration in which no object other than a sanitiser accepts data above its own label (`tight_config`)
+* `callers_ok`, for the reason given in [Shared call capabilities](#shared-call-capabilities), which every run from boot also keeps
+* a configuration in which no object other than a sanitiser accepts data above its own label, and in which a server’s buffers [carry at least the labels of its tools](#tool-servers) (`tight_config`)
 
-`Agentic_Checks.thy` has a counterexample for each assumption. The theorem does not say that the filter is wise, only that nothing gets past it. `high_run_bounded` extends the bound to a run in which only domains above the observer act: two starting states that look the same to the observer and give the same releases give the same observations throughout. Runs that also contain supervisor requests or actions by other domains are left to `THM-09`. The proof is direct and does not use the AFP framework. Stating the run bound as an instance of it is separate, optional work ([#125](https://github.com/Joe-Heffer/agentic-seL4/issues/125)), so the match with the published definition is not machine-checked.
+`Agentic_Checks.thy` has a counterexample for each assumption. The theorem does not say that the filter is wise, only that nothing gets past it. `high_run_bounded` extends the bound to a run in which only domains and tools above the observer act: two starting states that look the same to the observer and give the same releases give the same observations throughout. Runs that also contain supervisor requests or actions by other domains are left to `THM-09`. The proof is direct and does not use the AFP framework. Stating the run bound as an instance of it is separate, optional work ([#61](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/61)), so the match with the published definition is not machine-checked.
 
 ## Importing from the Archive of Formal Proofs
 
@@ -236,7 +231,7 @@ The checks do not yet cope with an import:
 * The oracle check does not report axioms.
 * The `WITH_AFP=1` option of [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile) downloads the whole archive without a checksum.
 
-Premise search downloads and reads AFP sources without running them, and this policy does not restrict it. [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) is the first candidate for import ([#125](https://github.com/Joe-Heffer/agentic-seL4/issues/125)). No proof depends on it.
+Premise search downloads and reads AFP sources without running them, and this policy does not restrict it. [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) is the first candidate for import ([#61](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/61)). No proof depends on it.
 
 The unfinished [C refinement proofs](#refinement-microkit-and-upstream-l4v-c6-c7) import [AutoCorres2](https://isa-afp.org/entries/AutoCorres2.html), [Simpl](https://isa-afp.org/entries/Simpl.html) and [Word_Lib](https://isa-afp.org/entries/Word_Lib.html). Joe Heffer approved these three entries on 26 December 2026, for the sessions in `proofs/refinement/` only and at the release pinned in [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile). A new release, or use in another session, needs a new approval. The approval accepts that part of the review below is not done. The other conditions above still apply: `THM-11` cannot be marked `proved` until the audit and the statement snapshot cover these sessions. The archive is pinned by release and SHA-256. The review so far:
 
@@ -246,9 +241,9 @@ The unfinished [C refinement proofs](#refinement-microkit-and-upstream-l4v-c6-c7
 
 ## End-to-end confidentiality (`THM-09`)
 
-`Agentic_Confidentiality.thy` proves `dynamic_confidentiality`. Take two systems that look the same to an observer at level L, and run the same supervisor requests and the same domain programs in both. If the sanitisers release the same visible messages, the two still look the same to the observer at the end. The run can grant, mint, narrow, revoke, taint and declassify in any order, and tools can serve and reply. The corollary `external_service_learns_only_releases` starts from boot: what an external service receives depends on the secrets only through the released messages.
+`Agentic_Confidentiality.thy` proves `dynamic_confidentiality`. Take two systems that look the same to an observer at level L, and run the same supervisor requests and the same domain programs in both. If the sanitisers release the same visible messages, the two still look the same to the observer at the end. The run can grant, mint, narrow, revoke, taint and declassify in any order, domains can pass capabilities on, and [tool servers](#tool-servers) can run any program. The corollary `external_service_learns_only_releases` starts from boot: what an external service receives depends on the secrets only through the released messages.
 
-The theorem assumes a [`tight` configuration](#configuration-condition), the state invariant `sys_ok` in both systems, and [`sole_caller`](#shared-call-capabilities) in every state of both runs. `Agentic_Checks.thy` has a counterexample for each hypothesis.
+The theorem assumes a [`tight` configuration](#configuration-condition), the state invariant `sys_ok` in both systems, and [`callers_ok`](#shared-call-capabilities) in one of them. Every run from boot keeps both invariants, so the corollary does not mention them. `Agentic_Checks.thy` has a counterexample for each hypothesis.
 
 The proof shows that one step keeps the two systems alike:
 
@@ -256,10 +251,21 @@ The proof shows that one step keeps the two systems alike:
 * **Narrowing** (`narrow_consistent`). A capability records the rights that each ancestor was issued with. If the observer sees a descendant, both runs accept the request or both refuse it.
 * **Taints** (`raised_consistent`). A tool’s reply can taint several callers, and the two runs may have different callers above L. Raising them one at a time gives the same state as raising them together (`raise_fold`), so neither the order nor the number of raises shows.
 * **Actions above L** are bounded by the lemmas behind `THM-08`.
+* **Tool servers** (`serve_consistent`). A tool within L does the same in both runs. A tool above L changes nothing that the observer sees (`high_serve`).
+
+### Tool servers
+
+A tool server is an arbitrary function from everything within its tool’s label to its next action (`server` in `Agentic_Flow_System.thy`), so a compromised server is included. It can take in its queue, answer one held call or all of them, write anything to its server’s buffers, or do nothing. The monitor takes no part.
+
+The proof needs one condition on the configuration, `covering_buffers`: each buffer of a tool’s server has at least the tool’s label. `needed_covering_buffers` proves that without it a server can copy a secret to a buffer that the observer sees. No tool in the seL4 system [has a label](../../sandbox/system/include/agentic/system.h), so the system meets it.
+
+The model gives each tool its own server program. A server with several tools is covered only as far as each tool acts on what is within its own label.
 
 ### Limits of the confidentiality theorem
 
+* **A trusted server is not proved to deserve it.** What a tool holds from the start counts as visible at the tool’s label. `credential-store` holds secrets, and its endpoint has no label, so the theorem does not say that it keeps them. That needs a contract for the server’s own code. The same goes for the sanitiser.
 * **The schedule and the supervisor’s requests are the same in both runs.** Timing channels, and a supervisor that reacts to secret data, are not covered.
+* **Every request completes.** A tool server that has seen a secret can choose not to answer the monitor’s clean-up request. The client then stays suspended, which others may notice, so each request that waits for a server can give away at most one bit. This is a covert channel next to timing.
 * **The filter is trusted**, as for `THM-08`.
 * **The theorem is about `Agentic_Flow_System.thy`.** `rrun_see` carries it over to the [semantics](#one-authority-two-views). `THM-11` is to connect those to the C monitor.
 
@@ -273,7 +279,7 @@ Revoking a capability must not tell an observer whether the victim held it or ha
 | `high_revocation_invisible` (`THM-13`) | That a domain above L had a capability revoked or narrowed | No domain within L holds a capability derived from it, since its holder would see it go |
 | `high_taint_rise_invisible` (`THM-14`) | That a domain above L lost access because its taint rose | None |
 
-All three assume a [`tight` configuration](#configuration-condition), the state invariant `sys_ok` and [`sole_caller`](#shared-call-capabilities). `Agentic_Checks.thy` has a counterexample for each hypothesis. The witness `revocation_no_covert_channel_nonvacuous` satisfies the hypotheses of all three. It has a victim that holds a capability in one system and not in the other.
+All three assume a [`tight` configuration](#configuration-condition), the state invariant `sys_ok` and [`callers_ok`](#shared-call-capabilities). `Agentic_Checks.thy` has a counterexample for each hypothesis. The witness `revocation_no_covert_channel_nonvacuous` satisfies the hypotheses of all three. It has a victim that holds a capability in one system and not in the other.
 
 Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, they do not cover timing, or a supervisor that chooses its requests by looking at secret data.
 
@@ -281,7 +287,7 @@ Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, t
 
 * **Refinement (`THM-11`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. An implementation is compared with `Agentic_Semantics.thy` alone. The abstract monitor policy theorems (`THM-01` to `THM-10`, `THM-13` and `THM-14`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology. The assumptions of its locale are in these groups:
   * **`monitor_step` and `monitor_safe`** cover the six requests that `core.c` handles, and are to be proved from the C code.
-  * **`outside_step` and `outside_safe`** cover what `core.c` does not contain: agents’ actions, the kernel and the tool servers. They need a separate argument. `outside_step` does not hold for the current tool servers yet, because the flow system, which its events come from, has no event for a server that writes to its own buffer or answers one of its held calls. The semantics have both (`SrvFill` and `SrvAnswer`).
+  * **`outside_step` and `outside_safe`** cover what `core.c` does not contain: agents’ actions, the kernel and the tool servers. They need a separate argument. Its events include every action of a [tool server](#tool-servers), one at a time.
   * **`rel_taint`, `rel_held`, `rel_received` and `safe_held`** connect the relation with a domain’s taint, the capabilities it holds, whether it runs and what a tool has received. The conclusion is about these. Isabelle cannot check that they are defined from the C monitor, the kernel and the tool servers, so a person has to.
 
   A step has to match only if it `fits`: no copies ([seL4 has none](sandbox.md#copies)), no `grant` right, only rights that seL4 can give, and room within the C monitor’s limits.
@@ -420,6 +426,5 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 
 ## Open questions
 
-* Can the [`sole_caller` condition](#shared-call-capabilities) be dropped, by adding to `sys_ok` that whoever holds `call` on a tool has its label? If not, should the monitor enforce the condition, or should the reference model stop passing capabilities on, as the seL4 system does?
 * Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?

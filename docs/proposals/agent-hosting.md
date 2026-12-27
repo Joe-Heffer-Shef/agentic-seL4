@@ -79,7 +79,6 @@ This shows that a hosted model can drive the agent through the monitor. Harder t
 ## Still to do
 
 * A mail service behind the gateway. `email` and its link are built, but the gateway only keeps the messages in a list ([#55](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/55)).
-* A policy format for the supervisor. The grants are fixed in `sandbox/supervisor/src/task.c`. Only the [sites and email addresses](../spec/sandbox.md#what-an-agent-may-reach) that an agent may reach come from outside the image ([#54](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/54)).
 * Ethernet, lwIP and TLS inside the system ([#55](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/55)).
 
 A [time limit on a request](../spec/sandbox.md#a-limit-on-waiting) was also on this list, and is built.
