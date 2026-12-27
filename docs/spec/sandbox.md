@@ -66,7 +66,23 @@ seL4’s [integrity theorem](../literature/papers/sewell2011-sel4-integrity.md) 
 * **No capability to an endpoint has the grant right** (`policy_wellformed` in l4v’s `Access.thy`). With it, everyone who receives on the endpoint would count as able to control the monitor.
 * **No capability controls the scheduler’s domains** (`domain_sep_inv`). The kernel gives one to the first thread, and start-up deletes it.
 
-`make sandbox-capabilities` checks what is left behind on x86-64. It finds an endpoint capability that has every right, and not one that has the grant right alone. **This does not yet show that the theorem applies.** For that, a policy for the running system has to be written down and shown to be well-formed for each untrusted domain, as [issue 46](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/46) says.
+`make sandbox-capabilities` checks what is left behind on x86-64. It finds an endpoint capability that has every right, and not one that has the grant right alone. **The policy.** The theorem is used for one untrusted domain at a time, while that domain runs. Its policy has to contain all the authority that anyone holds, and be well-formed for that domain. [`Agentic_Integrity_Policy.thy`](../../proofs/theories/Agentic_Integrity_Policy.thy) defines the smallest such policy and proves that it is well-formed if three rules hold:
+
+1. Nobody has the grant right on anything but itself. On a kernel without MCS every thread has it on itself, through the capability that its reply capabilities come from.
+2. The untrusted domain controls nothing but itself: its own thread, CSpace, address space and devices.
+3. Nobody uses another domain itself as an endpoint. This always holds, because endpoints are separate objects.
+
+The rules do not depend on which tools, buffers and stores the monitor has granted, since it grants none of these. So a policy exists after every request, and it can be chosen again each time. `make sandbox-capabilities` works out the authority from the kernel’s list ([`integrity.py`](../../evaluation/integrity.py)) and tests the rules for every domain but the supervisor.
+
+**What the policy lets an untrusted domain change**, besides itself: the pages that it can write, the endpoints and notifications that it can use, and the threads that wait there. It also counts the notifications of the network and the clock, because an interrupt can arrive while any domain runs. The theorem would rule out every other change to memory or to the kernel’s objects.
+
+**What is not shown.** The theorem itself has not been applied to this system in Isabelle:
+
+* Its definitions are copied from l4v and not imported, so nothing checks that they stay the same.
+* The step from the kernel’s state to the authority in the list is a script and not a proof, and the list is from x86-64, which has no integrity proof. The two loaders are the same on AArch64.
+* The list is taken at the end of start-up. That each monitor operation keeps the rules is an argument from `platform_sel4.c`.
+* The list does not show which capability was derived from which. A domain counts as controlling the holder of whatever is derived from its capabilities. Domains cannot copy theirs, so nothing should be.
+* The theorem’s other assumptions, such as the kernel’s own invariants after start-up, are not checked.
 
 #### Starting from a capDL specification
 
@@ -103,7 +119,7 @@ Performance figures need the kernel option `KernelArmExportPMUUser`, which gives
 A proof about the kernel helps only if the system on top meets its conditions. For the reference design ([evidence](../literature/reports/2026-12-27-p3-automated-review.md)):
 
 * **Functional correctness applies.** Every kernel call does what seL4’s specification says, whatever capabilities exist.
-* **The integrity theorem does not apply yet.** It could cover untrusted domains between monitor requests. The sandbox now meets [two conditions](#conditions-of-sel4s-integrity-theorem) that it used to break. The policy still has to be written down and checked ([issue 46](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/46)).
+* **The integrity theorem is not used yet.** It could cover untrusted domains between monitor requests. The sandbox holds nothing that rules it out, and a [suitable policy](#conditions-of-sel4s-integrity-theorem) exists for each untrusted domain. The theorem has not been applied to the system in Isabelle.
 * **The confidentiality theorem does not apply.** It needs one fixed policy in which no domain controls another. Confidentiality rests on this project’s [own theorems](proofs.md).
 
 ### Moving to an MCS kernel

@@ -11,6 +11,9 @@ if str(EVAL_DIR) not in sys.path:
     sys.path.insert(0, str(EVAL_DIR))
 
 import capabilities as c  # noqa: E402
+import integrity  # noqa: E402
+
+ROOT = EVAL_DIR.parent
 
 # Two domains that share one page. Every domain has page tables of its own, and the
 # kernel's half of the address space is in each of them.
@@ -86,6 +89,56 @@ class ReadingTests(unittest.TestCase):
         self.assertIn("slot 9: endpoint received by supervisor: send, badge 3", text)
         self.assertIn("page 0x60005000: R, shared with supervisor (RW)", text)
         self.assertNotIn("0x401000", text)
+
+
+class IntegrityTests(unittest.TestCase):
+    def broken(self, **changes) -> list[str]:
+        return integrity.broken_rules(integrity.authority(c.parse(listing(**changes))), "agent")
+
+    def test_authority_is_what_the_capabilities_give(self):
+        held = integrity.authority(c.parse(listing()))
+        self.assertIn(("supervisor", "Call", "0x90_ep"), held)
+        self.assertIn(("supervisor", "Receive", "0x91_ep"), held)
+        self.assertIn(("agent", "SyncSend", "0x91_ep"), held)
+        self.assertNotIn(("agent", "Call", "0x91_ep"), held)
+        self.assertIn(("agent", "Read", "0x9000"), held)
+        self.assertNotIn(("agent", "Write", "0x9000"), held)
+        self.assertIn(("agent", "Write", "agent"), held)
+        self.assertEqual({whom for who, what, whom in held if (who, what) == ("agent", "Control")}, {"agent"})
+
+    def test_a_system_that_keeps_the_rules(self):
+        self.assertEqual(self.broken(), [])
+        # A device that only one domain has is part of it.
+        self.assertEqual(self.broken(agent="0x20: 0x3_0_irq\n"), [])
+
+    def test_each_rule_can_be_broken(self):
+        for changes, problem in (
+                ({"agent": "0x20: 0x91_ep (WG)\n"}, "agent can pass capabilities on through 0x91_ep"),
+                ({"left": "snapshot: every right held in slot 0x3\n"}, "the monitor can pass capabilities on"),
+                ({"agent": "0x20: 0xa1_cnode (guard: 0, guard_size: 0)\n"}, "agent controls supervisor"),
+                ({"agent": "0x20: 0x77_untyped\n", "supervisor": "0x20: 0x77_untyped\n"},
+                 "agent controls 0x77_untyped")):
+            with self.subTest(problem):
+                found = self.broken(**changes)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(problem, found[0])
+        for held, problem in (
+                ({("tool", "Receive", "agent")}, "tool uses agent as an endpoint"),
+                ({("tool", "Call", "other"), ("other", "Grant", "other"), ("other", "Control", "other")},
+                 "tool uses other as an endpoint"),
+                ({("tool", "Grant", "tool")}, "tool can pass capabilities on through tool")):
+            self.assertEqual(integrity.broken_rules(held, "agent"), [problem])
+
+    def test_a_shared_page_table_gives_control(self):
+        text = listing().replace("pt_0xd2_0002", "pt_0xd1_0002")
+        held = integrity.authority(c.parse(text))
+        self.assertTrue(integrity.broken_rules(held, "agent"))
+
+    def test_the_rules_are_those_of_the_theory(self):
+        theory = (ROOT / "proofs/theories/Agentic_Integrity_Policy.thy").read_text(encoding="utf-8")
+        rules = theory.split("definition keeps_rules", 1)[1].split("text", 1)[0]
+        for what in ("Grant", "Control", "Call", "Receive"):
+            self.assertIn(f", {what}, ", rules)
 
 
 class RuleTests(unittest.TestCase):
