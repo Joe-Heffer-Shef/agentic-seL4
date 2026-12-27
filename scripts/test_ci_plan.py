@@ -36,6 +36,7 @@ class PlanTests(unittest.TestCase):
             "sandbox/monitor/src/platform_sel4.c": {"sel4"},
             "proofs/refinement/proof/Agentic_C_Cleanup.thy": {"refinement"},
             "proofs/refinement/README.md": {"docs"},
+            "proofs/unifier/typed_unify.ML": {"unifier"},
             "sandbox/tests/test_core.py": set(),
             "sandbox/README.md": {"docs"},
             "docs/references.bib": {"docs", "citations"},

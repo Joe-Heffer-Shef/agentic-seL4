@@ -72,7 +72,8 @@ def setUpModule():
                     str(SANDBOX / "tests" / "fake_platform.c"), "-o", str(out)], check=True)
     lib = ctypes.CDLL(str(out))
     lib.fake_taint.restype = ctypes.c_uint64
-    for name in ("add_pd", "add_object", "set_badges", "running", "failed", "live", "mapped", "dirty"):
+    for name in ("add_pd", "add_object", "set_badges", "running", "failed", "live", "mapped", "dirty",
+                 "fail_pending"):
         getattr(lib, f"fake_{name}").restype = ctypes.c_bool
 
 
@@ -538,6 +539,29 @@ class FailureHandling(unittest.TestCase):
                 self.assertFalse(lib.fake_running(0))
         self.assertGreater(reported, 8)
         self.assertLess(reported, 19)
+
+    def test_no_operation_hides_a_failure(self):
+        """Any platform call of any request can fail, and the caller is always told."""
+        reported = dict.fromkeys(OPS, 0)
+        for seed in range(400):
+            rng = random.Random(seed)
+            pair, history = Pair(), []
+            for _ in range(rng.randint(0, 12)):
+                history.append(random_request(rng, sorted(pair.core_state()["caps"])))
+                pair.request(*history[-1])
+            last = random_request(rng, sorted(pair.core_state()["caps"]))
+            for nth in range(1, 100):
+                pair = Pair()
+                for request in history:
+                    pair.request(*request)
+                lib.fake_fail_after(nth)
+                (allowed, _), _ = pair.request(*last)
+                if lib.fake_fail_pending():
+                    break
+                self.assertFalse(allowed, (seed, nth, history, last))
+                reported[last[0]] += 1
+        for op, count in reported.items():
+            self.assertGreater(count, 0, op)
 
     def test_malformed_requests_are_refused(self):
         pair = Pair()

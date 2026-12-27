@@ -26,6 +26,9 @@ Commands:
   afp         Check the run bound of THM-08 against the AFP's definition (proofs/afp)
   refinement  Check the C refinement proofs in proofs/refinement. The first run also
               builds AutoCorres2; set ISABELLE_CACHE_DIR to keep it
+  typed-unifier [build|afp|refinement ...]
+              Check the proofs again in an Isabelle whose unifier checks the types of its
+              results (proofs/unifier). Default: build and afp. Needs Docker
   crosscheck  Compare the semantics with the reference model, on scenarios and planted errors
   planted [I/N]
               Plant each error in proofs/planted_errors.toml and check that a proof
@@ -174,7 +177,8 @@ cmd_refinement() {
         command -v docker >/dev/null 2>&1 ||
             die "docker not found on PATH (install Docker or set ISABELLE_NATIVE=1)"
         local image=agentic-sel4-refinement
-        docker build -q -t "$image" "$ROOT/proofs/refinement" >/dev/null
+        docker build -q -t "$image" --build-arg "ISABELLE_IMAGE=$ISABELLE_IMAGE" \
+            "$ROOT/proofs/refinement" >/dev/null
         local docker_args=(--rm --entrypoint /bin/bash -v "$ROOT:/work:ro" -v "$afp:/afp:ro")
         if [ -n "$ISABELLE_CACHE_DIR" ]; then
             mkdir -p "$ISABELLE_CACHE_DIR"
@@ -183,6 +187,29 @@ cmd_refinement() {
         docker run "${docker_args[@]}" "$image" -c "$REFINEMENT_RUN" \
             _ /home/isabelle/Isabelle/bin/isabelle /work /afp /tmp/afp
     fi
+}
+
+# Isabelle2025-2 has a soundness bug in its unifier, which this rules out as the reason
+# that a proof was accepted. Remove it with the move to a release that has the fix.
+cmd_typed_unifier() {
+    local part image=agentic-sel4-typed-unifier
+    [ "$#" -gt 0 ] || set -- build afp
+    for part in "$@"; do
+        case "$part" in
+            build | afp | refinement) ;;
+            *) die "typed-unifier cannot check '$part'" ;;
+        esac
+    done
+    [ "${ISABELLE_NATIVE:-0}" != 1 ] || die "typed-unifier needs Docker, because it changes Isabelle"
+    command -v docker >/dev/null 2>&1 || die "docker not found on PATH"
+    docker build -t "$image" "$ROOT/proofs/unifier"
+    # Heaps from the ordinary Isabelle must not stand in for a check.
+    ISABELLE_IMAGE="$image"
+    [ -z "$ISABELLE_CACHE_DIR" ] || ISABELLE_CACHE_DIR="$ISABELLE_CACHE_DIR/typed-unifier"
+    for part in "$@"; do
+        "cmd_$part"
+    done
+    printf 'typed unifier: no ill-typed result in %s\n' "$*"
 }
 
 # Every session but the baseline is expected to fail, so the build's exit status
@@ -305,6 +332,9 @@ main() {
             ;;
         refinement)
             cmd_refinement "$@"
+            ;;
+        typed-unifier)
+            cmd_typed_unifier "$@"
             ;;
         planted)
             cmd_planted "$@"

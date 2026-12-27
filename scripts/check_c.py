@@ -315,9 +315,13 @@ class Checker:
 
     def check_declarations(self) -> None:
         """What a header declares, the component behind it or its test double defines."""
-        defined = Counter(f.name for path, s in self.sources.items() if not self._is_test(path)
-                          for f in s.functions if not f.static)
+        def count(sources: dict[str, Source]) -> Counter:
+            return Counter(f.name for s in sources.values() for f in s.functions if not f.static)
+        real = count({path: s for path, s in self.sources.items() if not self._is_test(path)})
+        everything = count(self.sources)
         for path, source in self.sources.items():
+            # A test's own header stands in for one from outside the project.
+            defined = everything if self._is_test(path) else real
             for _, name, line in source.prototypes:
                 if path.endswith(".h") and defined[name] != 1:
                     self.report(path, line, "declaration",
