@@ -10,7 +10,7 @@ Issue numbers on this page are in the [earlier repository](https://github.com/Jo
 | --- | --- | --- | --- |
 | [Local or remote inference](#1-local-or-remote-inference) | Remote, through `llm-inference` | A local model as a second, internal tool | High |
 | [A tainted agent and a remote model](#2-a-tainted-agent-and-a-remote-model) | Refused, with no exception configured. The agent makes a plan before it is tainted | A local model, for tasks that need private text to be understood | High |
-| [Network driver, stack and TLS](#3-network-driver-stack-and-tls) | A serial line to a gateway outside seL4, which ends TLS. TCP/IP has [moved inside](networking.md) since | TLS in each tool server | High for the first step, medium for the second |
+| [Network driver, stack and TLS](#3-network-driver-stack-and-tls) | A serial line to a gateway outside seL4, which ends TLS. TCP/IP, and TLS for the model, have [moved inside](networking.md) since | TLS in each tool server | High for the first step, medium for the second |
 | [What runs the agent loop](#4-what-runs-the-agent-loop) | A small native program | The same | High |
 
 ## 1. Local or remote inference
@@ -51,9 +51,9 @@ In the [measurements](../../evaluation/README.md#usefulness-a3), a plan was enou
 * **The pinned sources have no TCP/IP stack.** `util_libs` has an Ethernet driver for Intel cards, and build files for lwIP and picotcp without their code. There is no TLS library either. All of these would be new dependencies to pin.
 * **sDDF is ruled out**, because it is built for Microkit and so for MCS kernels ([question 2](kernel-design.md#2-kernel-configuration) of the kernel proposals).
 
-What this costs: the gateway sees every prompt and holds the API key, so it is trusted as much as the model’s provider. In QEMU the host has that power anyway. On hardware it would not, so the serial line is not the final design.
+What this cost at first: the gateway saw every prompt and held the API key, so it was trusted as much as the model’s provider. In QEMU the host has that power anyway. On hardware it would not, so the serial line is not the final design.
 
-**Next step, before hardware.** [Networking, TLS and the API key](networking.md) replaces this plan. The TCP/IP stack has moved into the network domain since, over the same serial line. The original plan was: Ethernet and lwIP go in the network domain, with an IOMMU. TLS ends in each tool server, so that the network domain sees only encrypted data, and the API key stays in `llm-inference`. That needs a source of random numbers and of the current time, which the image does not have. The link between tool and network domain stays as it is.
+**Next step, before hardware.** [Networking, TLS and the API key](networking.md) replaces this plan. TCP/IP has moved into the network domain since, over the same serial line, and TLS for the model and the API key into `llm-inference`. The original plan was: Ethernet and lwIP go in the network domain, with an IOMMU. TLS ends in each tool server, so that the network domain sees only encrypted data, and the API key stays in `llm-inference`. That needs a source of random numbers and of the current time, which the image does not have. The link between tool and network domain stays as it is.
 
 ## 4. What runs the agent loop
 
@@ -79,6 +79,6 @@ This shows that a hosted model can drive the agent through the monitor. Harder t
 ## Still to do
 
 * A mail service behind the gateway. `email` and its link are built, but the gateway only keeps the messages in a list ([#55](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/55)).
-* Ethernet, lwIP and TLS inside the system ([#55](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/55)).
+* TLS in `web-fetch` and `email` ([#55](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/55)).
 
 A [time limit on a request](../spec/sandbox.md#a-limit-on-waiting) was also on this list, and is built.

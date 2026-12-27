@@ -114,6 +114,10 @@ class Connection:
         self.unacknowledged += data
         self._push()
 
+    def send_late(self, data: bytes) -> None:
+        """Once, and also if the other end has closed the connection."""
+        self._reply(ACK | PSH, data)
+
     def _push(self) -> None:
         while self.open and self.established:
             size = min(MSS, len(self.unacknowledged) - self.sent, self.window - self.sent)

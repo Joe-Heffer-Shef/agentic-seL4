@@ -54,7 +54,7 @@ ENDS = ("snapshot: end\n", "snapshot: end of leftovers\n")
 IMAGES = {"sandbox": {"supervisor"}, "agent": set()}
 CAPDL = "-capdl"  # the same images again, but the capDL loader starts them
 SUPERVISOR = "supervisor"
-DRIVERS = {"network", "clock"}  # the only domains with a device
+DRIVERS = {"network", "clock", "random"}  # the only domains with a device
 
 # The kernel's numbers for the kinds of capability that the monitor may hold
 # (cap_tag in structures_gen.h, for x86-64).

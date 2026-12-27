@@ -16,6 +16,7 @@ import agent  # noqa: E402
 import agent_tasks  # noqa: E402
 import benchmark  # noqa: E402
 import capabilities  # noqa: E402
+import provider  # noqa: E402
 import sandbox  # noqa: E402
 import scenario  # noqa: E402
 import write_spec  # noqa: E402
@@ -99,14 +100,16 @@ class AgentDescription(unittest.TestCase):
             held += [(domain.name, cap.to.paddr) for cap in domain.pages.values() if cap.to.paddr]
             self.assertFalse(any(isinstance(cap.to, Ports) for cap in domain.cspace.slots.values()))
         self.assertEqual(held, [("supervisor", c.CONSOLE_PADDR), ("network", c.UART_PADDR),
-                                ("clock", c.CLOCK_PADDR)])
+                                ("clock", c.CLOCK_PADDR), ("random", c.RANDOM_PADDR)])
 
     def test_the_setup_is_what_the_harness_writes(self):
         system = agent.describe("pc99", prints=True)
-        magic, seconds, *rest = agent_tasks.SETUP.unpack(system.setup)
+        task, settings = system.setup[:agent_tasks.SETUP.size], system.setup[agent_tasks.SETUP.size:]
+        magic, seconds, *rest = agent_tasks.SETUP.unpack(task)
         self.assertEqual((magic, int(seconds.rstrip(b"\0"))),
                          (agent_tasks.MAGIC, agent_tasks.REQUEST_SECONDS))
         self.assertFalse(any(any(part) if isinstance(part, bytes) else part for part in rest))
+        self.assertEqual(settings, bytes(provider.SETTINGS.size))  # no key until the harness writes one
 
 
 class ScenarioDescription(unittest.TestCase):

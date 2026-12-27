@@ -7,7 +7,7 @@ file(GLOB DESCRIPTION_HEADERS CONFIGURE_DEPENDS ${SANDBOX}/*/include/agentic/*.h
 list(APPEND DESCRIPTION_FILES ${DESCRIPTION_HEADERS})
 if(AGENTIC_AGENT)
   set(IMAGE agent)
-  set(PROGRAMS supervisor-task agent-loop ${NETWORKED_TOOLS} sanitiser network clock)
+  set(PROGRAMS supervisor-task agent-loop ${NETWORKED_TOOLS} sanitiser network clock random)
 elseif(AGENTIC_SCENARIOS)
   set(IMAGE scenario)
   set(PROGRAMS driver domain tool sanitiser file-store credential-store code-exec ${NETWORKED_TOOLS})

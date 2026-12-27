@@ -177,6 +177,18 @@ void *agentic_tool_sink(void)
     return tool_sink;
 }
 
+static const void *tool_private;
+
+void agentic_tool_set_private(const void *pages)
+{
+    tool_private = pages;
+}
+
+const void *agentic_tool_private(void)
+{
+    return tool_private;
+}
+
 static struct agentic_tool_link tool_link;
 
 void agentic_tool_set_link(struct agentic_tool_link link)

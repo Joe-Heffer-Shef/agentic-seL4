@@ -9,7 +9,7 @@ from c_constants import Constants
 from system import CALL, READ, RECEIVE, SEND, Cap, Monitored, Object, Setup, System, constants
 
 PROGRAMS = ("supervisor-task", "agent-loop", "llm-inference", "web-fetch", "email", "sanitiser",
-            "network", "clock")
+            "network", "clock", "random")
 EVERYTHING = "AGENTIC_LABEL_ALL"
 GRANT_SLOTS = 8
 
@@ -19,7 +19,8 @@ MAGIC = b"agentic-task-v1"
 SECONDS = b"600"  # TASK_REQUEST_SECONDS
 FIELDS = (("magic", "16s"), ("request_seconds", "8s"), ("brief.flags", "Q"), ("brief.prompt", "2600s"),
           ("brief.second", "1400s"), ("vault", "1600s"), ("workspace", "1000s"),
-          ("may_fetch", "1000s"), ("may_email", "500s"), ("policy", "384s"))
+          ("may_fetch", "1000s"), ("may_email", "500s"), ("policy", "384s"),
+          ("provider", "2696s"))
 
 
 def _setup() -> tuple[dict[str, Setup], bytes, list[str]]:
@@ -94,6 +95,8 @@ def _load_services(system: System, parts: dict[str, Setup], reports: Object) -> 
     links = ((c.TASK_PD_INFERENCE, c.AGENTIC_LINK_INFERENCE), (c.TASK_PD_WEB, c.AGENTIC_LINK_WEB),
              (c.TASK_PD_EMAIL, c.AGENTIC_LINK_EMAIL))
     system.network(c.TASK_PD_NETWORK, "network", reports)
+    seed = system.private(c.TASK_PD_INFERENCE, parts["provider"])
+    system.random(c.TASK_PD_RANDOM, "random", seed, reports)
     system.clock(c.TASK_PD_CLOCK, "clock", reports)
     system.ticks(c.TASK_PD_NETWORK, c.TASK_PD_CLOCK)
     for server, service in links:

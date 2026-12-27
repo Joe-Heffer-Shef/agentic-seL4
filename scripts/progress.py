@@ -39,11 +39,14 @@ from agentic_model import OPERATIONS, Monitor  # noqa: E402
 # shared tool runtime.
 TCB_PATHS = (
     "sandbox/monitor",
+    "sandbox/network/src/remote.c",
+    "sandbox/random",
     "sandbox/supervisor",
     "sandbox/system",
     "sandbox/tools/common",
     "sandbox/tools/credential-store",
     "sandbox/tools/include",
+    "sandbox/tools/llm-inference",
     "sandbox/tools/sanitiser",
 )
 TCB_SUFFIXES = (".c", ".h", ".S", ".rs")
@@ -179,7 +182,7 @@ def auto_cleanup(ctx: Context) -> str:
 def tcb_lines() -> dict[str, int]:
     counts = {}
     for rel in TCB_PATHS:
-        for path in sorted((ROOT / rel).rglob("*")):
+        for path in sorted((ROOT / rel).rglob("*")) or [ROOT / rel]:
             if path.suffix in TCB_SUFFIXES and path.is_file():
                 lines = [ln for ln in path.read_text().splitlines() if ln.strip()]
                 counts[str(path.relative_to(ROOT))] = len(lines)
