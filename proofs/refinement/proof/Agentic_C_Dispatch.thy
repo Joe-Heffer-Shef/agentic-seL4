@@ -20,8 +20,8 @@ text \<open>
 definition args_at :: "lifted_globals \<Rightarrow> 64 word ptr \<Rightarrow> nat \<Rightarrow> 64 word list" where
   "args_at s a n = map (\<lambda>i. heap_w64 s (a +\<^sub>p int i)) [0..<n]"
 
-definition fits :: "64 word \<Rightarrow> bool" where
-  "fits x \<longleftrightarrow> x \<le> 0xFFFFFFFF"
+definition is_32bit :: "64 word \<Rightarrow> bool" where
+  "is_32bit x \<longleftrightarrow> x \<le> 0xFFFFFFFF"
 
 text \<open>The number of arguments of each operation, or 0 for an unknown operation.\<close>
 
@@ -36,17 +36,17 @@ abbreviation n32 :: "64 word \<Rightarrow> 32 word" where "n32 x \<equiv> UCAST(
 definition decode :: "64 word \<Rightarrow> 64 word list \<Rightarrow> request option" where
   "decode op xs =
     (if op = SCAST(32 signed \<rightarrow> 64) AGENTIC_OP_GRANT then
-      (case xs of [d, ob, r] \<Rightarrow> if fits d \<and> fits ob \<and> fits r then Some (Grant_Req (n32 d) (n32 ob) (n32 r)) else None | _ \<Rightarrow> None)
+      (case xs of [d, ob, r] \<Rightarrow> if is_32bit d \<and> is_32bit ob \<and> is_32bit r then Some (Grant_Req (n32 d) (n32 ob) (n32 r)) else None | _ \<Rightarrow> None)
     else if op = SCAST(32 signed \<rightarrow> 64) AGENTIC_OP_MINT then
-      (case xs of [d, ob, r, b] \<Rightarrow> if fits d \<and> fits ob \<and> fits r then Some (Mint_Req (n32 d) (n32 ob) (n32 r) b) else None | _ \<Rightarrow> None)
+      (case xs of [d, ob, r, b] \<Rightarrow> if is_32bit d \<and> is_32bit ob \<and> is_32bit r then Some (Mint_Req (n32 d) (n32 ob) (n32 r) b) else None | _ \<Rightarrow> None)
     else if op = SCAST(32 signed \<rightarrow> 64) AGENTIC_OP_NARROW then
-      (case xs of [d, sl, r] \<Rightarrow> if fits d \<and> fits sl \<and> fits r then Some (Narrow_Req (n32 d) (n32 sl) (n32 r)) else None | _ \<Rightarrow> None)
+      (case xs of [d, sl, r] \<Rightarrow> if is_32bit d \<and> is_32bit sl \<and> is_32bit r then Some (Narrow_Req (n32 d) (n32 sl) (n32 r)) else None | _ \<Rightarrow> None)
     else if op = SCAST(32 signed \<rightarrow> 64) AGENTIC_OP_REVOKE then
-      (case xs of [d, sl] \<Rightarrow> if fits d \<and> fits sl then Some (Revoke_Req (n32 d) (n32 sl)) else None | _ \<Rightarrow> None)
+      (case xs of [d, sl] \<Rightarrow> if is_32bit d \<and> is_32bit sl then Some (Revoke_Req (n32 d) (n32 sl)) else None | _ \<Rightarrow> None)
     else if op = SCAST(32 signed \<rightarrow> 64) AGENTIC_OP_TAINT then
-      (case xs of [d, l] \<Rightarrow> if fits d then Some (Taint_Req (n32 d) l) else None | _ \<Rightarrow> None)
+      (case xs of [d, l] \<Rightarrow> if is_32bit d then Some (Taint_Req (n32 d) l) else None | _ \<Rightarrow> None)
     else if op = SCAST(32 signed \<rightarrow> 64) AGENTIC_OP_DECLASSIFY then
-      (case xs of [d, ob, b] \<Rightarrow> if fits d \<and> fits ob then Some (Declassify_Req (n32 d) (n32 ob) b) else None | _ \<Rightarrow> None)
+      (case xs of [d, ob, b] \<Rightarrow> if is_32bit d \<and> is_32bit ob then Some (Declassify_Req (n32 d) (n32 ob) b) else None | _ \<Rightarrow> None)
     else None)"
 
 definition bad_request :: agentic_reply_C where
@@ -127,7 +127,7 @@ next
     unfolding agentic_dispatch'_def argument_count'_eq reply'_def bad_request_def c unfolding cw
     apply cases
     using vs[of 0] vs[of 1] vs[of 2] vs[of 3]
-    apply (simp_all add: op_words arity_def args_at_simps decode_def run_bind run_guard run_condition fits_def flip: linorder_not_le)
+    apply (simp_all add: op_words arity_def args_at_simps decode_def run_bind run_guard run_condition is_32bit_def flip: linorder_not_le)
     done
 qed
 

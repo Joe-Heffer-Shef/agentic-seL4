@@ -37,6 +37,9 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Failure_Evict.thy`, `Agentic_C_Failure.thy` | `evict`, `agentic_grant`, and then any sequence of requests from start-up |
 | `Agentic_C_Dispatch.thy` | `agentic_dispatch` runs the operation that a message names, and [refuses a malformed one](#any-message) |
 | `Agentic_C_Requests.thy` | The six operations in one theorem: [what the monitor does with any message](#any-message) is what the model does with the action that it names |
+| `Agentic_C_Outcomes.thy` | Every request ends in some state, and leaves [what start-up fixed](#a-step-of-the-monitor) as it was |
+| `Agentic_C_Step.thy` | One [step of the C monitor](#a-step-of-the-monitor) is one step of the model |
+| `Agentic_C_Observe.thy` | A domain’s taint, what it holds and whether it runs, [read from the C state](#a-step-of-the-monitor) |
 | `Agentic_C_Start.thy` | `agentic_set_up`, which does the whole set-up [from a table](#setting-up-from-a-table) |
 
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
@@ -177,6 +180,36 @@ Every request reaches the monitor through `agentic_dispatch`, as an operation nu
 All of them assume that the pointer leads to as many words as the operation takes (`readable`), but only if the message has the right length. The code reads nothing from a message of another length. [`serve.c`](../../sandbox/monitor/src/serve.c), which receives the message and calls the function, is not covered by the proofs.
 
 `message_witness` has two messages that meet the assumptions of `message_matches`. One revokes a capability, which changes the model’s state. The other grants one.
+
+## A step of the monitor
+
+[`Agentic_Refinement.thy`](../theories/skeleton/Agentic_Refinement.thy) lists what an implementation has to show before the theorems about whole runs apply to it. These theorems prove the part of that list that is about `core.c`:
+
+| Assumption | Theorem |
+| --- | --- |
+| `monitor_some`: every request ends in some state | `c_monitor_some` |
+| `monitor_step`: if the request fits the limits and every platform call works, the new state matches the model’s | `c_monitor_step` |
+| `monitor_safe`: the invariant is kept, whatever the platform calls return | `c_monitor_safe` |
+| `rel_safe`, `safe_held`: a matching state is safe, and in a safe state no domain that can run holds `write` or `call` that its taint rules out | `c_rel_is_safe`, `c_safe_held` |
+| `rel_taint`, `rel_held`, `rel_seen`, `rel_received`: a matching state shows what the model says | `c_rel_taint`, `c_rel_held`, `c_rel_seen`, `c_rel_received` |
+
+They are not yet used to interpret the locale. Start-up, and the kernel, agents and tool servers, are still missing. It is also not yet proved that some state satisfies `c_rel`. The proof about start-up has to show that.
+
+A person has to check these definitions, because Isabelle cannot:
+
+| Definition | What it says |
+| --- | --- |
+| `c_state` | The C memory and the platform’s state, what each domain has been told or has read, and what each tool has acted on. `core.c` holds neither of the last two, so no request changes them |
+| `asks` | Which request of the model a request in the C code stands for. It turns numbers into names, as `names` does, but does not look at the state |
+| `c_step` | The supervisor asks for something, and the C code ends in one of its outcomes. If no request in the C code stands for it, such as a badge above 255, the supervisor cannot ask for it and nothing happens |
+| `c_limits` | At most 64 slots for each domain and badges up to 255. `np` and `no` are the domains and objects that are known to exist |
+| `c_taint`, `c_held`, `c_runs` | The taint comes from the monitor’s table. What a domain holds and whether it runs come from the platform’s state, and not from the monitor’s record of it |
+
+`c_held` covers the slots that the monitor has filled. It leaves out capabilities that a domain starts with, and mappings of buffers. `within_taint` [covers the mappings](#when-a-platform-call-fails).
+
+The relation between the two sides (`c_rel`) does not ask that `state_rel` holds for the model’s state itself, only for one that looks the same to every domain. The reason is that the model creates a domain when it is first used, and the C monitor knows them all from the start.
+
+`c_monitor_safe` assumes that `suspend` never fails, as [the second result about failures](#when-a-platform-call-fails) does. `message_is_step` connects a step with `agentic_dispatch`, the function that receives the message.
 
 ## Setting up the monitor
 

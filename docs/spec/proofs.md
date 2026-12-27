@@ -15,6 +15,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Selected.thy` proves that a badge which selects a buffer works only for a domain that has the buffer (I9, `THM-15`). See [Badges and buffers](#badges-and-buffers-thm-15).
 * `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it. See [One authority, two views](#one-authority-two-views).
 * `Agentic_Authority.thy` proves that what each domain holds follows from the supervisor’s requests alone, and not from any data (`authority_ignores_data`). `THM-11` uses it. See [Whether a run fits](#whether-a-run-fits).
+* `Agentic_Limits.thy` says which requests [fit](#whether-a-run-fits) what seL4 and the C monitor can carry out. `THM-11` and the proofs about the C code share it.
 * `Agentic_Flow_Cleanup.thy` proves that an observer learns nothing from the clean-up, including the cut-off of a domain that lost a buffer. The confidentiality theorems share it.
 * `Agentic_Declassification.thy` proves that a domain above an observer can show it only what a sanitiser accepted (`THM-08`). See [Declassification](#declassification-o8).
 * `Agentic_Confidentiality.thy` proves confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and that revocation is not a covert channel (`THM-10`, `THM-13`, `THM-14`). See [End-to-end confidentiality](#end-to-end-confidentiality-thm-09) and [Revocation as a covert channel](#revocation-as-a-covert-channel-thm-10-thm-13-thm-14).
@@ -36,12 +37,16 @@ flowchart LR
     Flow --> Bridge
     Flow --> Clean["Agentic_Flow_Cleanup.thy"]
     Flow --> Auth["Agentic_Authority.thy<br/>(what is held does not<br/>depend on data)"]
-    Auth --> Skel
+    Auth --> Lim["Agentic_Limits.thy<br/>(which requests fit)"]
+    Bridge --> Lim
+    Lim --> Skel
     Clean --> Decl["Agentic_Declassification.thy<br/>(THM-08 &amp; witness)"]
     Decl --> Conf["Agentic_Confidentiality.thy<br/>(THM-09, THM-10, THM-13,<br/>THM-14 &amp; witnesses)"]
     Conf --> Audit
     Conf --> Skel
     Bridge --> Skel["skeleton/<br/>(THM-11)"]
+    Lim --> CStep["proofs/refinement/<br/>(core.c matches the model)"]
+    CStep -. "planned" .-> Skel
     Pres --> Audit
     Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6, I9)"]
     HOL --> Unw["Agentic_Unwinding.thy"]
@@ -314,7 +319,7 @@ Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, t
 ## Refinement, Microkit and upstream l4v (C6, C7)
 
 * **Refinement (`THM-11`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. An implementation is compared with `Agentic_Semantics.thy` alone. The abstract monitor policy theorems (`THM-01` to `THM-10`, `THM-13` and `THM-14`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology. The assumptions of its locale are in these groups:
-  * **`monitor_step` and `monitor_safe`** cover the six requests that `core.c` handles, and are to be proved from the C code.
+  * **`monitor_step` and `monitor_safe`** cover the six requests that `core.c` handles. They are [proved from the C code](../../proofs/refinement/README.md#a-step-of-the-monitor), and so are `rel_*` and `safe_held`. They are not yet used to interpret the locale.
   * **`outside_step` and `outside_safe`** cover what `core.c` does not contain: agents’ actions, the kernel and the tool servers. They need a separate argument. Its events include every action of a [tool server](#tool-servers), one at a time.
   * **`silent_step` and `silent_safe`** cover steps that the model does not have, such as a change of thread. They must leave the model’s state as it is. A write to a shared buffer cannot be split into such steps, because the buffer’s client can read it half-way through.
   * **`rel_taint`, `rel_held`, `rel_seen`, `rel_received` and `safe_held`** connect the relation with a domain’s taint, the capabilities it holds, what it has observed, whether it runs and what a tool has received. The conclusion is about these. Isabelle cannot check that they are defined from the C monitor, the kernel and the tool servers, so a person has to.
