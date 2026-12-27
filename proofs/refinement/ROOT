@@ -22,4 +22,5 @@ session Agentic_seL4_Refinement in proof = Agentic_seL4_C_Base +
   description "AutoCorres2 C-to-abstract refinement of the monitor's C core (THM-11)."
   options [timeout = 1200]
   theories
-    Agentic_C_Revoke_Narrow
+    Agentic_C_Mint
+    Agentic_C_Setup
