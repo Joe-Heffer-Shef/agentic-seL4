@@ -546,7 +546,7 @@ find = '''Some c \<Rightarrow> settle g s (drop_below k (set_kcap k None s))
    | None \<Rightarrow> s)'''
 replace = '''Some c \<Rightarrow> settle g s (drop_below k (set_kcap k None s))
    | None \<Rightarrow> tell UNIV Done s)'''
-caught_by = "callers_sup_raw"
+caught_by = "revoke_eq"
 
 [[theory]]
 id = "extra_assumption_confidentiality"
