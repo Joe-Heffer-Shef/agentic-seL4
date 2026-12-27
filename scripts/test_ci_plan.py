@@ -29,6 +29,8 @@ class PlanTests(unittest.TestCase):
             "evaluation/scenarios/x.toml": {"isabelle", "sel4"},
             "sandbox/model/agentic_model/monitor.py": {"isabelle"},
             "project/plan.toml": {"isabelle"},
+            "proofs/prover/extraction.py": {"isabelle", "planted"},
+            "proofs/prover/orchestrator.py": {"isabelle"},
             "sandbox/monitor/src/core.c": {"refinement", "sel4"},
             "sandbox/monitor/src/platform_sel4.c": {"sel4"},
             "proofs/refinement/proof/Agentic_C_Cleanup.thy": {"refinement"},
@@ -52,9 +54,10 @@ class PlanTests(unittest.TestCase):
             self.assertTrue((ci_plan.ROOT / path).is_file(), path)
             self.assertEqual(wanted(path), set(ci_plan.PATTERNS))
 
-    def test_a_proven_push_only_refreshes_the_heap(self):
-        self.assertEqual(wanted("sandbox/monitor/src/core.c", proven=True), set())
-        self.assertEqual(wanted("proofs/theories/Agentic_Model.thy", proven=True), {"isabelle"})
+    def test_a_proven_push_only_refreshes_the_heaps(self):
+        self.assertEqual(wanted("sandbox/monitor/src/platform_sel4.c", proven=True), set())
+        self.assertEqual(wanted("sandbox/monitor/src/core.c", proven=True), {"refinement"})
+        self.assertEqual(wanted("proofs/theories/Agentic_Model.thy", proven=True), {"isabelle", "refinement"})
 
     def test_every_c_file_that_the_proofs_read_runs_them(self):
         folder = ci_plan.ROOT / "proofs" / "refinement"

@@ -13,6 +13,9 @@ Usage:
 ``prepare`` and ``judge`` take ``--shard I/N`` to handle only the I-th of N parts
 of the errors. Each part has its own unchanged baseline.
 
+Theories that an error cannot affect are checked once, in sessions named
+``Planted_base_N`` that the other sessions build on.
+
 ``scripts/isabelle.sh planted`` runs ``prepare``, the build and ``judge``.
 """
 
@@ -40,9 +43,12 @@ THEORIES = ROOT / "proofs" / "theories"
 MONITOR = Path("sandbox/model/agentic_model/monitor.py")
 SESSION = "Agentic_seL4"
 BASELINE = "baseline"
+BASE_PREFIX = "base_"
 CHECK_STATEMENT = "check_statement"
 # A broken proof can loop, so give up on a session well before the build job does.
 SESSION_TIMEOUT_S = 600
+# How Agentic_Checks.thy tells the theories of this project from the library.
+_IN_PROJECT = "val in_project = String.isPrefix project;"
 _IMPORTS_RE = re.compile(r"\bimports\b(.*?)\bbegin\b", re.DOTALL)
 
 
@@ -56,7 +62,7 @@ def load(register: Path = REGISTER) -> dict:
     if repeated := {i for i in ids if ids.count(i) > 1}:
         raise PlantError(f"repeated id: {', '.join(sorted(repeated))}")
     for entry_id in ids:
-        if not re.fullmatch(r"[a-z][a-z0-9_]*", entry_id) or entry_id == BASELINE:
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", entry_id) or entry_id == BASELINE or entry_id.startswith(BASE_PREFIX):
             raise PlantError(f"invalid id {entry_id!r}")
     return data
 
@@ -145,30 +151,99 @@ def target_theory(kind: str, entry: dict, theories: Path) -> str | None:
     return None
 
 
+class _Bases:
+    """Sessions of unchanged theories, each built once and shared by the planted errors.
+
+    Each has as its parent the largest other base that it contains, so a theory is
+    checked again only where it is changed, or depends on a theory that is.
+    """
+
+    def __init__(self, wanted: list[frozenset[str]]):
+        self.sets = sorted({w for w in wanted if w}, key=lambda w: (len(w), sorted(w)))
+
+    def name(self, theories: frozenset[str]) -> str:
+        return f"{BASE_PREFIX}{self.sets.index(theories) + 1}"
+
+    def parent(self, theories: frozenset[str]) -> frozenset[str]:
+        """The largest base inside a set of theories, or no theories."""
+        return max((b for b in self.sets if b < theories), key=len, default=frozenset())
+
+    def session_of(self, theory: str, base: frozenset[str]) -> str:
+        """The session that checks ``theory``, for a session built on ``base``."""
+        while theory in (above := self.parent(base)):
+            base = above
+        return f"Planted_{self.name(base)}"
+
+
+def _qualify_imports(source: str, base: frozenset[str], bases: _Bases) -> str:
+    """Take the imports that are in ``base`` from the sessions that check them."""
+    match = _IMPORTS_RE.search(mask_source(source)[0])
+    if not match:
+        raise PlantError("a theory has no imports")
+    start, end = match.span(1)
+    imports = re.sub(
+        r"[\w.]+",
+        lambda m: f"{bases.session_of(m[0], base)}.{m[0]}" if m[0] in base else m[0],
+        source[start:end],
+    )
+    return source[:start] + imports + source[end:]
+
+
+def _write_session(
+    target: Path, sources: dict[str, str], listed: list[str], base: frozenset[str], bases: _Bases, root: str
+) -> None:
+    """Write a session that checks ``sources`` on top of the theories in ``base``."""
+    target.mkdir(parents=True)
+    for theory, source in sources.items():
+        if base:
+            source = _qualify_imports(source, base, bases)
+        if theory == CHECK_THEORY:
+            # The theories are in several sessions here, not in one.
+            if source.count(_IN_PROJECT) != 1:
+                raise PlantError(f"{CHECK_THEORY}.thy no longer has {_IN_PROJECT!r}")
+            source = source.replace(_IN_PROJECT, 'val in_project = String.isPrefix "Planted_";')
+        (target / f"{theory}.thy").write_text(source, encoding="utf-8")
+    parent = f"Planted_{bases.name(base)}" if base else "HOL"
+    text, renamed = re.subn(rf"\bsession {SESSION} = HOL\b", f"session Planted_{target.name} = {parent}", root)
+    text, timed = re.subn(r"\btimeout = \d+", f"timeout = {SESSION_TIMEOUT_S}", text)
+    if (renamed, timed) != (1, 1):
+        raise PlantError("proofs/theories/ROOT no longer has the expected session and timeout")
+    text, trimmed = re.subn(r"(?<=\n  theories\n)(?:    \w+\n)+", "".join(f"    {t}\n" for t in listed), text)
+    if trimmed != 1:
+        raise PlantError("proofs/theories/ROOT no longer has one list of theories")
+    (target / "ROOT").write_text(text, encoding="utf-8")
+
+
 def prepare(directory: Path, data: dict, theories: Path = THEORIES) -> None:
+    """Write the sessions to build: the bases, the unchanged theories and one for each error."""
     root = (theories / "ROOT").read_text(encoding="utf-8")
-    entries = [("theory", e) for e in data.get("theory", [])] + [("audit", e) for e in data.get("audit", [])]
-    for kind, entry in [(None, None), *entries]:
-        name = entry["id"] if entry else BASELINE
-        target = directory / name
-        target.mkdir(parents=True)
-        for path in theories.glob("*.thy"):
-            shutil.copy(path, target)
-        for file, edits in edits_by_file(entry).items() if entry else ():
-            path = target / file
-            path.write_text(plant(path.read_text(encoding="utf-8"), entry, edits), encoding="utf-8")
-        text, renamed = re.subn(rf"\bsession {SESSION}\b", f"session Planted_{name}", root)
-        text, timed = re.subn(r"\btimeout = \d+", f"timeout = {SESSION_TIMEOUT_S}", text)
-        if (renamed, timed) != (1, 1):
-            raise PlantError("proofs/theories/ROOT no longer has the expected session and timeout")
-        # Theories after the one that must catch the error cannot change the result.
-        if entry and kind and (last := target_theory(kind, entry, theories)):
-            text, trimmed = re.subn(r"(?<=\n  theories\n)(?:    \w+\n)+", f"    {last}\n", text)
-            if trimmed != 1:
-                raise PlantError("proofs/theories/ROOT no longer has one list of theories")
-        (target / "ROOT").write_text(text, encoding="utf-8")
-    names = [BASELINE, *(e["id"] for _, e in entries)]
-    (directory / "ROOTS").write_text("\n".join(names) + "\n", encoding="utf-8")
+    sources = {path.stem: path.read_text(encoding="utf-8") for path in sorted(theories.glob("*.thy"))}
+    needs = {theory: frozenset(_theory_imports(theory, theories)) for theory in sources}
+    # name -> (changed theories, the theories to list, the unchanged theories to share)
+    sessions: dict[str, tuple[dict[str, str], list[str], frozenset[str]]] = {}
+    for kind in ("theory", "audit"):
+        for entry in data.get(kind, []):
+            changed = {}
+            for file, edits in edits_by_file(entry).items():
+                changed[Path(file).stem] = plant((theories / file).read_text(encoding="utf-8"), entry, edits)
+            # Theories after the one that must catch the error cannot change the result.
+            last = target_theory(kind, entry, theories)
+            listed = [last] if last else list(sources)
+            wanted = frozenset().union(*(needs[t] for t in listed))
+            if not changed.keys() <= wanted:
+                raise PlantError(f"{entry['id']}: {last} does not depend on the theory with the error")
+            shared = frozenset(t for t in wanted if not needs[t] & changed.keys())
+            sessions[entry["id"]] = (changed, listed, shared)
+    bases = _Bases([shared for _, _, shared in sessions.values()])
+    everything = frozenset(sources)
+    sessions[BASELINE] = ({}, list(sources), bases.parent(everything))
+    for base in bases.sets:
+        sessions[bases.name(base)] = ({}, sorted(base), bases.parent(base))
+    for name, (changed, listed, shared) in sessions.items():
+        wanted = frozenset().union(*(needs[t] for t in listed)) - shared
+        checked = {t: changed.get(t, sources[t]) for t in sorted(wanted)}
+        _write_session(directory / name, checked, [t for t in listed if t in wanted], shared, bases, root)
+    (directory / "ROOTS").write_text("\n".join(sessions) + "\n", encoding="utf-8")
 
 
 def failed_lemmas(directory: Path, name: str, log: str) -> tuple[set[str], list[str]]:
