@@ -44,7 +44,7 @@ ROOT_TASK = "capdl-loader" if CAPDL else "monitor"
 FILES = image_files(ROOT_TASK)
 # sandbox/system/include/agentic/task.h
 HELD_PROMPT = "cut-off check"
-CUT_OFF_TEXT = "supervisor: the agent can now read the vault"
+LAST_STEPS_TEXT = "supervisor: the last steps of the policy are done"
 FINISHED = "supervisor: done"
 
 
@@ -116,7 +116,7 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float, line: int = s
         while FINISHED not in text():
             if time.monotonic() > deadline:
                 return f"{text()}\nharness: no end after {timeout:.0f} s", late
-            if services.held is not None and CUT_OFF_TEXT in text():
+            if services.held is not None and LAST_STEPS_TEXT in text():
                 services.send(services.held)
                 services.held, late = None, late + 1
             if fd is None:
@@ -131,7 +131,7 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float, line: int = s
         while fd is not None and services.held is None and late == 0 and time.monotonic() < end:
             if not wait(0.05):
                 break
-        if services.held is not None and CUT_OFF_TEXT in text():
+        if services.held is not None and LAST_STEPS_TEXT in text():
             services.send(services.held)
             late += 1
         end = time.monotonic() + 0.5  # a fault caused by the late answer would show here

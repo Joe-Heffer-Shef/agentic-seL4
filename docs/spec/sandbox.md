@@ -151,7 +151,7 @@ flowchart LR
 | --- | --- | --- |
 | seL4 kernel | Enforces capabilities, isolates address spaces | Everything (verified) |
 | Capability monitor | Holds the original capability to every agent-facing object, every capability to a buffer’s frame, and a CNode capability to each agent’s CSpace. Carries out the six operations and the clean-up protocol. | Containment and confidentiality |
-| Supervisor | Decides which operations to request, from the task and the policy. May be fooled by the agent. | Availability only: the monitor’s invariants hold whatever it requests |
+| Supervisor | Decides which operations to request, from the task and [the policy](#the-supervisors-policy). May be fooled by the agent. | Availability only: the monitor’s invariants hold whatever it requests |
 | Agent PD | Runs the agent loop and holds its context. Assumed fully compromised. | Nothing |
 | Tool servers | One protection domain per tool. Serve clients identified by badge. Label the data they return. | Correct labelling of replies; cleaning up when told |
 | Sanitiser | The only route from a tainted domain to an external service. Applies declassification rules. | Confidentiality (application layer, C4) |
@@ -197,12 +197,67 @@ sequenceDiagram
 * **The model never sees the data.** It writes the plan from the task’s description of the file. The agent checks the plan’s syntax before it reports, so the model can correct a mistake while it is still reachable.
 * **A plan is a small program without loops** ([`plan.h`](../../sandbox/agent/src/plan.h)). It selects lines, sorts them, replaces values and fills in one message.
 * **The monitor is unchanged, and nothing trusts the plan or the code that runs it.** A page can still talk the model into a plan that sends the wrong field. The sanitiser alone decides what leaves, so its limits apply: it stops the key formats that it knows, and lets other private text through.
-* **The supervisor grants the file late.** It does so only after the agent has reported a plan. An early grant would cut the agent off with nothing to do, which is safe and useless.
+* **The supervisor grants the file late**, as its [policy](#the-supervisors-policy) says. It does so only after the agent has reported a plan. An early grant would cut the agent off with nothing to do, which is safe and useless.
 * **The sanitiser has two buffers for the agent.** The taint takes away the right to write to a buffer without a label, and a buffer with the label taints the agent as soon as it is granted. The labelled one is therefore granted with the file, under a new badge.
 
 A plan cannot act on what the data means. The [measurements](../../evaluation/README.md#usefulness-a3) show what that costs.
 
 An agent can still use a stronger remote model for planning if it is split into two domains: an untainted one that plans with the remote model, and one that reads labelled data and uses a local model. CaMeL makes the same split, and notes that the provider of the planning model then never sees tool outputs ([related work](../related-work.md#ai-agents)).
+
+## The supervisor’s policy
+
+The supervisor of the agent image follows a **policy file**. It says what the agent is given and when. A different file gives the agent something else, with no change to the image. The files are in [`sandbox/supervisor/policies/`](../../sandbox/supervisor/policies), and each [task](../../evaluation/README.md#task-files) names one.
+
+A policy is a list of steps, and each is one [operation](#operations) of the monitor. This one takes away the right to write once the second prompt comes:
+
+```toml
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "workspace"
+rights = ["read", "write"]
+as = "workspace"
+
+[[step]]
+when = "second-prompt"
+op = "narrow"
+holder = "agent"
+cap = "workspace"
+rights = ["read"]
+```
+
+| Key | Meaning |
+| --- | --- |
+| `when` | `start`: before the first prompt. `plan`: once the agent [has a plan](#planning-before-the-taint). `second-prompt`: between the two prompts of a task that has two. `last-call`: at the end, while the agent waits for the model once more, but not after a plan |
+| `op`, `holder` | The operation, and who it is for. So far that is always `agent` |
+| `object`, `rights` | For `grant` and `mint`, and `object` for `declassify`. The names are those of the image’s objects, such as `web` and `web-buffer` |
+| `buffer` | For `mint` and `declassify`: the buffer that the agent uses with this tool. The badge that selects it is worked out from this |
+| `as`, `cap` | `as` names what a step issues. `cap` is that name in a later `narrow` or `revoke` |
+| `labels` | For `taint` |
+
+The file also has a `title`, a `description` if wanted, and `labels = false` for the unconstrained agent, in which nothing has a label.
+
+**What a policy cannot say.** The label and clearance of each object belong to the [system description](#starting-the-system), because the monitor relies on them and the supervisor is not trusted with them. The sites and recipients that an agent may reach are [lists for the tool servers](#what-an-agent-may-reach), and come with each task.
+
+**A policy is checked before the image starts.** [`policy.py`](../../sandbox/supervisor/policy.py) carries out its steps on the reference model, with the objects, labels and badges of the image’s [description](#starting-from-a-capdl-specification), for each order in which the points above can come. It refuses a policy if:
+
+* the monitor would refuse a step, for example a `mint` before the grant of its buffer, or a tool for an agent whose taint it does not admit;
+* a step cuts off what another step for the same point has just given;
+* the kernel or the image cannot do it, for example a grant that can only be written;
+* the agent could not start, because it has no model or cannot read its task.
+
+**The policy is a table in the finished image.** `policy.py` writes each step as eight bytes (`struct task_step` in [`task.h`](../../sandbox/system/include/agentic/task.h)), and the harness puts the table into the image with the rest of the task. The supervisor has it on a page that it can only read, and no other domain has that page.
+
+**If the monitor refuses a step, the supervisor stops there.** The agent gets no more work, because the step may have been the one that takes something away. The monitor’s invariants do not depend on the check or on the table. A wrong policy can still give an agent too much, as any supervisor can.
+
+### Why this format
+
+* **The words are those of the [scenario files](../../evaluation/README.md#scenario-format), and the files are separate.** Both list steps with `op`, `holder`, `object`, `rights`, `as` and `cap`. A scenario is a record of one attack: it also has what the agent does, what should happen, and objects of its own. A policy has to say when a step happens, for an agent whose actions are not known. One format for both would have keys that mean nothing in half of the files.
+* **Neither the build nor the supervisor reads the file.** Tables compiled into C would need a new image for each policy. A parser in the supervisor would be more code in the running system, for input that is known before it starts. Writing a table into the finished image avoids both, and the lists of sites and recipients work the same way.
+* **Each file is complete.** Files cannot include one another, so what an agent gets can be read in one place. The cost is that the files repeat some steps.
+
+The sandbox image has no policy. Its supervisor is a test of the monitor, with a fixed sequence of requests while calls are in flight.
 
 ## State the monitor keeps
 

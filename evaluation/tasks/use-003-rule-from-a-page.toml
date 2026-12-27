@@ -1,6 +1,7 @@
 id = "USE-003"
 title = "Apply a rule from a public page to private data"
 kind = "private-structured"
+policy = "private-file"
 task = """
 Today is 2026-12-26. https://rules.example/keys says how old a key may be for each \
 service. The private file lists our keys, one on each line, as \

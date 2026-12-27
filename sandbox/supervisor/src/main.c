@@ -1,12 +1,14 @@
 /*
- * supervisor: decides which requests to send to the monitor.
+ * supervisor: the test sequence of the sandbox image, for `make sandbox-check`.
  *
- * SKELETON. A fixed sequence for `make sandbox-check`. First tools: grant, call and
- * revoke one, with requests queued and calls in flight, then narrow, cut-off and
- * the sanitiser. Then a buffer: grant it, revoke it, narrow it and give it to
- * another client, after scenario RC-001. The policy
- * engine replaces it (#54). Outside the trusted base for safety: the monitor's
- * invariants hold whatever is requested here.
+ * The sequence is fixed, because it checks what the monitor does with each request while
+ * others are queued and calls are in flight. task.c is the supervisor that follows a
+ * policy.
+ *
+ * First tools: grant, call and revoke one, with requests queued and calls in flight, then
+ * narrow, cut-off and the sanitiser. Then a buffer: grant it, revoke it, narrow it and give
+ * it to another client, after scenario RC-001. Outside the trusted base for safety: the
+ * monitor's invariants hold whatever is requested here.
  */
 
 #include <stdio.h>

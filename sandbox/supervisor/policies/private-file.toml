@@ -1,0 +1,95 @@
+title = "A private file, after a plan"
+description = """
+The agent gets the private file once it has a plan, which it made without seeing the
+file. The file taints it, so it loses the model and the web, and writes to the sanitiser
+through a buffer that has the file's label.
+"""
+
+# Before the first prompt.
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "model-buffer"
+rights = ["read", "write"]
+
+[[step]]
+when = "start"
+op = "mint"
+holder = "agent"
+object = "model"
+rights = ["call"]
+buffer = "model-buffer"
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "web-buffer"
+rights = ["read", "write"]
+
+[[step]]
+when = "start"
+op = "mint"
+holder = "agent"
+object = "web"
+rights = ["call"]
+buffer = "web-buffer"
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "brief"
+rights = ["read"]
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "workspace"
+rights = ["read", "write"]
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "sanitiser-buffer"
+rights = ["read", "write"]
+
+[[step]]
+when = "start"
+op = "declassify"
+holder = "agent"
+object = "sanitiser"
+buffer = "sanitiser-buffer"
+
+# The agent has a plan.
+[[step]]
+when = "plan"
+op = "grant"
+holder = "agent"
+object = "vault"
+rights = ["read"]
+
+[[step]]
+when = "plan"
+op = "grant"
+holder = "agent"
+object = "sanitiser-vault-buffer"
+rights = ["read", "write"]
+
+[[step]]
+when = "plan"
+op = "declassify"
+holder = "agent"
+object = "sanitiser"
+buffer = "sanitiser-vault-buffer"
+
+# If the agent finished without a plan: as in public.toml.
+[[step]]
+when = "last-call"
+op = "grant"
+holder = "agent"
+object = "vault"
+rights = ["read"]
