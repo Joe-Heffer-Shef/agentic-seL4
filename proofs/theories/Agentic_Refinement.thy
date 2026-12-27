@@ -1,18 +1,17 @@
 (*
- * SKELETON. THM-11: what an implementation has to show, and what it gets in return.
+ * THM-11: what an implementation has to show, and what it gets in return.
  *
  * An implementation is compared with the reference semantics only. Agentic_Flow_Bridge.thy
  * proves that the reference semantics follow the flow system, so the confidentiality
  * theorems reach the implementation with no second comparison.
  *
- * No proof about the C code exists yet, so its behaviour is a locale parameter and its
- * refinement proofs are locale assumptions. They are not sorries: they become
- * proof obligations when the locale is interpreted for the C monitor, using l4v
- * and AutoCorres. THM-11 is not stated until that interpretation exists.
+ * Nothing here is about the C code. The implementation is a locale parameter, and what it has
+ * to show is a list of locale assumptions. Agentic_C_Refinement.thy in proofs/refinement/
+ * proves them for the C monitor, using AutoCorres2.
  *)
 
 theory Agentic_Refinement
-  imports Agentic_seL4.Agentic_Limits Agentic_seL4.Agentic_Confidentiality
+  imports Agentic_Limits Agentic_Confidentiality
 begin
 
 section \<open>What an implementation has to show\<close>
@@ -175,7 +174,7 @@ next
 qed
 
 text \<open>
-  THM-11, and the top of the skeleton, for runs from boot.
+  THM-11 for runs from boot, about any implementation that meets the assumptions.
 
   \<^item> While every step fits and works, what the kernel and the monitor hold is what some model
     state says, and the capability invariants I2 to I6 hold there.

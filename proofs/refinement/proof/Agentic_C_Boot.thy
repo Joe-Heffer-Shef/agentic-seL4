@@ -325,7 +325,7 @@ section \<open>The start\<close>
 text \<open>
   The states in which the monitor can start to wait for requests, if memory was in the state \<open>s\<close>.
   The set-up has accepted the table. What the boot task then has to ensure about the platform is
-  \<open>ready_table\<close>, that domains can be suspended, and that the memory objects hold the secret data. No
+  \<open>ready_table\<close>, that domains can be suspended, and that the memory objects and the tools hold the secret data. No
   domain has read anything, and no tool has acted.
 \<close>
 
@@ -334,7 +334,8 @@ definition c_starts :: "c_cfg \<Rightarrow> agentic_monitor_C ptr \<Rightarrow> 
   "c_starts cf m pds rows n labels s v c \<longleftrightarrow> (\<exists>r t ps. can_end (agentic_set_up' m pds rows n labels) s r t \<and> r \<noteq> 0 \<and>
     ready_table pds (row s rows) n ps \<and> plat_can_stop ps \<and>
     (\<forall>i < unat n. plat_contents ps (of_nat i) = v_contents v (c_obj_name cf (of_nat i))) \<and>
-    c = \<lparr>c_mem = put_plat ps t, c_seen = \<lambda>_. [], c_recv = \<lambda>_. []\<rparr>)"
+    c = \<lparr>c_mem = put_plat ps t, c_seen = \<lambda>_. [], c_recv = \<lambda>_. [],
+      c_resp = \<lambda>x. if \<exists>i < unat n. x = c_obj_name cf (of_nat i) then v_response v x else ''''\<rparr>)"
 
 theorem c_starts_rel:
   assumes start: "zeroed cf m s" and rows: "rows_ok s rows n" and c: "c_starts cf m pds rows n labels s v c"
@@ -346,7 +347,8 @@ proof -
   obtain r t ps where t: "can_end (agentic_set_up' m pds rows n labels) s r t" "r \<noteq> 0"
     and ps: "ready_table pds ?f n ps" "plat_can_stop ps"
       "\<And>i. i < ?n \<Longrightarrow> plat_contents ps (of_nat i) = v_contents v (c_obj_name cf (of_nat i))"
-    and c: "c = \<lparr>c_mem = put_plat ps t, c_seen = \<lambda>_. [], c_recv = \<lambda>_. []\<rparr>"
+    and c: "c = \<lparr>c_mem = put_plat ps t, c_seen = \<lambda>_. [], c_recv = \<lambda>_. [],
+      c_resp = \<lambda>x. if \<exists>i < ?n. x = c_obj_name cf (of_nat i) then v_response v x else ''''\<rparr>"
     using c unfolding c_starts_def by blast
   have cf: "c_cfg_ok cf" using start unfolding zeroed_def by blast
   have "r \<noteq> 0 \<longrightarrow> holds_rows m labels pds ?f ?n t \<and>
@@ -425,6 +427,18 @@ proof -
   moreover have "cfg (?b v) = c_config cf labels ?f ?n T" by (rule c_config_any[OF cf n32])
   moreover have "y_taint (see (?b v) (\<lambda>_. [])) monitor_pd = {}" "y_recv (see (?b v) (\<lambda>_. [])) = (\<lambda>_. [])"
     unfolding blink(2) by (simp_all add: yboot_def)
+  moreover have "obj_field (?b v) '''' o_response x = (if \<exists>i < ?n. x = c_obj_name cf (of_nat i) then v_response v x else '''')" for x
+  proof (cases "\<exists>i < ?n. x = c_obj_name cf (of_nat i)")
+    case True
+    then obtain i where i: "i < ?n" "x = c_obj_name cf (of_nat i)" by blast
+    show ?thesis using boot(3)[OF i(1), of v] i by (auto simp: obj_field_def described_def Let_def)
+  next
+    case False
+    then have "m_objects (?b v) x = None" using boot(2)[of v] by blast
+    then show ?thesis unfolding if_not_P[OF False] by (simp add: obj_field_def)
+  qed
+  then have "y_resp (see (?b v) (\<lambda>_. [])) = c_resp c" unfolding blink(2) c by (simp add: yboot_def fun_eq_iff)
+  moreover have "Agentic_Authority.plain (c_config cf labels ?f ?n T) (see (?b v) (\<lambda>_. []))" unfolding blink(2) by (rule plain_boot)
   ultimately show ?thesis unfolding c_rel_def c using blink(1) link(1) rel ps(2) cnt by auto
 qed
 
@@ -440,10 +454,10 @@ qed
 
 text \<open>The monitor can start with any secret data, if it accepts the table.\<close>
 
-theorem c_starts_some:
+lemma c_starts_works:
   assumes start: "zeroed cf m s" and rows: "rows_ok s rows n"
     and acc: "all_accepted m (table_calls labels pds (row s rows) n) (c_init m s)"
-  shows "\<exists>c. c_starts cf m pds rows n labels s v c"
+  shows "\<exists>c. c_starts cf m pds rows n labels s v c \<and> plat_ok (c_plat c)"
 proof -
   have mv: "mon_valid s m" using start unfolding zeroed_def by blast
   note run = agentic_set_up'_does[OF mv rows, of pds labels]
@@ -457,6 +471,11 @@ proof -
   ultimately show ?thesis unfolding c_starts_def using t by (intro exI conjI) (assumption | rule refl | simp)+
 qed
 
+theorem c_starts_some:
+  assumes "zeroed cf m s" "rows_ok s rows n" "all_accepted m (table_calls labels pds (row s rows) n) (c_init m s)"
+  shows "\<exists>c. c_starts cf m pds rows n labels s v c"
+  using c_starts_works[OF assms] by blast
+
 section \<open>The assumptions can be met\<close>
 
 text \<open>
@@ -464,37 +483,38 @@ text \<open>
   confidentiality theorems allow, and some state satisfies @{const c_rel}.
 \<close>
 
+lemma c_table_tight: "tight_config (c_config w_cfg 1 (row t_state t_rows) 2 T)"
+proof -
+  let ?z = "\<lparr>v_contents = \<lambda>_. '''', v_response = \<lambda>_. ''''\<rparr>"
+  let ?b = "c_boot w_cfg 1 (row t_state t_rows) 2 T ?z"
+  have at: "m_objects ?b x = None \<or> (\<exists>ob. m_objects ?b x = Some ob \<and>
+      (o_kind ob = Sanitiser \<and> o_clearance ob = None \<or> o_kind ob = Buffer))" for x
+  proof (cases "x \<in> dom (m_objects ?b)")
+    case True
+    then obtain i :: nat where i: "i < 2" "x = c_obj_name w_cfg (of_nat i)"
+      using c_boot_objects(2)[OF w_cfg_ok, of 2] by auto
+    obtain M where "m_objects ?b x = Some (described w_cfg 1 T ?z i (row t_state t_rows i)\<lparr>o_mapped := M\<rparr>)"
+      using c_boot_objects(3)[OF w_cfg_ok _ i(1), of 1 "row t_state t_rows" T ?z] unfolding i(2) by auto
+    moreover have "i = 0 \<or> i = 1" using i(1) by auto
+    ultimately show ?thesis using t_table(3,4) by (auto simp: described_def Let_def to_clearance_def)
+  qed auto
+  have clear: "g_kind (cfg ?b) x \<noteq> Some Tool \<and> (g_kind (cfg ?b) x = Some Sanitiser \<longrightarrow> g_clear (cfg ?b) x = None) \<and>
+      (g_kind (cfg ?b) x \<noteq> Some Sanitiser \<longrightarrow> (\<exists>C. g_clear (cfg ?b) x = Some C \<and> C \<subseteq> g_label (cfg ?b) x))" for x
+    using at[of x] by (auto simp: cfg_def obj_field_def eff_clearance_def split: option.split)
+  show ?thesis
+    unfolding tight_config_def open_sanitisers_def covering_buffers_def c_config_def using clear by blast
+qed
+
 theorem c_starts_witness:
   "\<exists>cf m s rows. zeroed cf m s \<and> rows_ok s rows 2 \<and> (\<forall>T. tight_config (c_config cf 1 (row s rows) 2 T)) \<and>
     (\<forall>v T. \<exists>c. c_starts cf m 2 rows 2 1 s v c \<and>
       c_rel (c_config cf 1 (row s rows) 2 T) cf m 2 2 c (c_boot cf 1 (row s rows) 2 T v, \<lambda>_. []))"
 proof -
-  have tight: "tight_config (c_config w_cfg 1 (row t_state t_rows) 2 T)" for T
-  proof -
-    let ?z = "\<lparr>v_contents = \<lambda>_. '''', v_response = \<lambda>_. ''''\<rparr>"
-    let ?b = "c_boot w_cfg 1 (row t_state t_rows) 2 T ?z"
-    have at: "m_objects ?b x = None \<or> (\<exists>ob. m_objects ?b x = Some ob \<and>
-        (o_kind ob = Sanitiser \<and> o_clearance ob = None \<or> o_kind ob = Buffer))" for x
-    proof (cases "x \<in> dom (m_objects ?b)")
-      case True
-      then obtain i :: nat where i: "i < 2" "x = c_obj_name w_cfg (of_nat i)"
-        using c_boot_objects(2)[OF w_cfg_ok, of 2] by auto
-      obtain M where "m_objects ?b x = Some (described w_cfg 1 T ?z i (row t_state t_rows i)\<lparr>o_mapped := M\<rparr>)"
-        using c_boot_objects(3)[OF w_cfg_ok _ i(1), of 1 "row t_state t_rows" T ?z] unfolding i(2) by auto
-      moreover have "i = 0 \<or> i = 1" using i(1) by auto
-      ultimately show ?thesis using t_table(3,4) by (auto simp: described_def Let_def to_clearance_def)
-    qed auto
-    have clear: "g_kind (cfg ?b) x \<noteq> Some Tool \<and> (g_kind (cfg ?b) x = Some Sanitiser \<longrightarrow> g_clear (cfg ?b) x = None) \<and>
-        (g_kind (cfg ?b) x \<noteq> Some Sanitiser \<longrightarrow> (\<exists>C. g_clear (cfg ?b) x = Some C \<and> C \<subseteq> g_label (cfg ?b) x))" for x
-      using at[of x] by (auto simp: cfg_def obj_field_def eff_clearance_def split: option.split)
-    show ?thesis
-      unfolding tight_config_def open_sanitisers_def covering_buffers_def c_config_def using clear by blast
-  qed
   have two: "unat (2 :: 32 word) = 2" by simp
   have "\<exists>c. c_starts w_cfg w_mon 2 t_rows 2 1 t_state v c \<and>
       c_rel (c_config w_cfg 1 (row t_state t_rows) 2 T) w_cfg w_mon 2 2 c (c_boot w_cfg 1 (row t_state t_rows) 2 T v, \<lambda>_. [])" for v T
     using c_starts_some[OF t_table(1,2,6), of v] c_starts_rel[OF t_table(1,2), of 2 1 v _ T] unfolding two by blast
-  then show ?thesis using t_table(1,2) tight by blast
+  then show ?thesis using t_table(1,2) c_table_tight by blast
 qed
 
 end

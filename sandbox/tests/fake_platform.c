@@ -19,6 +19,7 @@ static uint32_t suspends;     /* calls to agentic_plat_suspend */
 static uint32_t clients[AGENTIC_MAX_OBJECTS][AGENTIC_MAX_BADGE + 1u]; /* who holds a badge */
 static uint32_t unsafe_waits; /* waits for a server while the client could run */
 static uint32_t fail_after; /* 0: never; n: the nth call from now fails */
+static bool fail_twice;     /* and so does the one after it */
 
 static bool step(void)
 {
@@ -26,6 +27,11 @@ static bool step(void)
         return true;
     }
     fail_after--;
+    if (fail_after == 0 && fail_twice) {
+        fail_twice = false;
+        fail_after = 1;
+        return false;
+    }
     return fail_after != 0;
 }
 
@@ -133,6 +139,7 @@ void fake_reset(void)
     suspends = 0;
     unsafe_waits = 0;
     fail_after = 0;
+    fail_twice = false;
     agentic_init(&monitor);
 }
 
@@ -161,6 +168,11 @@ uint32_t fake_request(uint64_t op, const uint64_t *args, uint32_t count, uint64_
 void fake_fail_after(uint32_t calls)
 {
     fail_after = calls;
+}
+
+void fake_fail_twice(void)
+{
+    fail_twice = true;
 }
 
 /* Has the call that was to fail not been made yet? */
