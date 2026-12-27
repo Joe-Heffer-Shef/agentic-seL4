@@ -90,7 +90,6 @@ Other targets:
 | `scripts/progress.py` | Validates the register and writes the progress report |
 | `project/plan.toml` | Register of objectives, success criteria, metrics and the status of planned work |
 | `sandbox/` | Reference model of the capability monitor, and a skeleton of the seL4 system: monitor, supervisor, agent, tools and boot image |
-| `archive/` | Superseded code kept for reference: the first buffer-only seL4 monitor |
 | `evaluation/` | Agent-escape scenarios and their runner |
 | `benchmarks/` | Frozen proving and retrieval benchmark suites (`proving/`, `retrieval/`) and the plan and checker for P1/P2 performance results (`sandbox/`) |
 | `proofs/` | Formal proving strand: Isabelle/HOL starter theories, provenance records and static auditor |
