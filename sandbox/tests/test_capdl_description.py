@@ -107,6 +107,17 @@ class AgentDescription(unittest.TestCase):
         self.assertFalse(any(any(part) if isinstance(part, bytes) else part for part in rest))
 
 
+class NobodyCanPassCapabilitiesOn(unittest.TestCase):
+    def test_no_capability_has_the_grant_right(self):
+        for image in (sandbox, agent):
+            for platform in ("pc99", "bcm2711"):
+                system = image.describe(platform, prints=True)
+                caps = [cap for domain in (*system.domains, system.monitor)
+                        for cap in domain.cspace.slots.values() if cap.to.kind == "endpoint"]
+                self.assertGreater(len(caps), 20)
+                self.assertFalse([cap for cap in caps if "G" in cap.rights])
+
+
 class WhatTheMonitorIsTold(unittest.TestCase):
     def test_every_number_is_checked_by_the_compiler(self):
         system = sandbox.describe("pc99", prints=True)

@@ -70,6 +70,11 @@ static seL4_CPtr next_kept = seL4_CapInitThreadCNode + 1;
 static seL4_CPtr kept_vspaces[AGENTIC_MAX_PDS];
 static seL4_CPtr kept_tcbs[AGENTIC_MAX_PDS];
 
+/* The capabilities that came with new endpoints. They have every right, so
+ * agentic_load_finish deletes them. */
+static seL4_CPtr new_endpoints[AGENTIC_MAX_OBJECTS + AGENTIC_MAX_PDS];
+static unsigned new_endpoint_count;
+
 /* Buffers that agentic_load_finish maps for their servers, as only the monitor can. */
 static bool server_mappings[AGENTIC_MAX_OBJECTS][AGENTIC_MAX_PDS];
 
@@ -315,14 +320,28 @@ static void *share_mailbox(agentic_pd_id_t server)
     return map_for_monitor(frame);
 }
 
+seL4_CPtr agentic_load_endpoint(void)
+{
+    vka_object_t endpoint;
+    int error = vka_alloc_endpoint(&vka, &endpoint);
+    ZF_LOGF_IFERR(error, "cannot create an endpoint");
+    ZF_LOGF_IF(new_endpoint_count >= ARRAY_SIZE(new_endpoints), "too many endpoints");
+    new_endpoints[new_endpoint_count++] = endpoint.cptr;
+    return endpoint.cptr;
+}
+
 /* A tool's endpoint, and how the monitor reaches its server: a mailbox, and a
  * notification bound to the server's thread, to which the server has no capability. */
 seL4_CPtr agentic_load_tool(agentic_object_id_t object, agentic_pd_id_t server)
 {
-    vka_object_t endpoint, notification;
-    seL4_CPtr signal = agentic_load_slot();
-    int error = vka_alloc_endpoint(&vka, &endpoint);
-    ZF_LOGF_IFERR(error, "cannot create a tool's endpoint");
+    vka_object_t notification;
+    const seL4_CPtr endpoint = agentic_load_endpoint();
+    const seL4_CPtr sends = agentic_load_slot(), signal = agentic_load_slot();
+    /* The rights that the monitor passes on (platform_sel4.c), and no more. */
+    int error =
+        seL4_CNode_Copy(seL4_CapInitThreadCNode, sends, seL4_WordBits, seL4_CapInitThreadCNode,
+                        endpoint, seL4_WordBits, seL4_CapRights_new(1, 0, 0, 1));
+    ZF_LOGF_IFERR(error, "cannot copy a tool's endpoint");
     error = vka_alloc_notification(&vka, &notification);
     ZF_LOGF_IFERR(error, "cannot create a notification");
     error = seL4_CNode_Mint(seL4_CapInitThreadCNode, signal, seL4_WordBits, seL4_CapInitThreadCNode,
@@ -332,8 +351,8 @@ seL4_CPtr agentic_load_tool(agentic_object_id_t object, agentic_pd_id_t server)
     error = seL4_TCB_BindNotification(processes[server].thread.tcb.cptr, notification.cptr);
     ZF_LOGF_IFERR(error, "cannot bind a notification");
     notifications[server] = notification.cptr;
-    agentic_plat_set_endpoint(object, keep(endpoint.cptr), keep(signal), share_mailbox(server));
-    return endpoint.cptr;
+    agentic_plat_set_endpoint(object, keep(sends), keep(signal), share_mailbox(server));
+    return endpoint;
 }
 
 /* A tool server receives on its endpoint and saves the callers it answers later
@@ -608,14 +627,6 @@ void agentic_load_give_cspace(agentic_pd_id_t pd, seL4_Word slot, agentic_pd_id_
     agentic_load_give(pd, slot, cnodes[of].cptr, seL4_AllRights, 0);
 }
 
-seL4_CPtr agentic_load_endpoint(void)
-{
-    vka_object_t endpoint;
-    int error = vka_alloc_endpoint(&vka, &endpoint);
-    ZF_LOGF_IFERR(error, "cannot create an endpoint");
-    return endpoint.cptr;
-}
-
 void agentic_load_start(agentic_pd_id_t pd, bool tool)
 {
     char arguments[TOOL_ARGUMENTS][WORD_STRING_SIZE];
@@ -681,9 +692,23 @@ static void check_nothing_ran(void)
     }
 }
 
-/* Nothing is deleted, because deleting a capability to a page or a page table unmaps it.
- * The root task's CNode stays, with the only capabilities to itself among its contents,
- * so once the thread has left it no thread can reach it again. */
+/* seL4's integrity theorem counts every capability, even one that no thread can reach. It
+ * allows none to the scheduler's domains, and none with the grant right on an endpoint
+ * that an untrusted domain uses. */
+static void delete_leftovers(void)
+{
+    int error = seL4_CNode_Delete(seL4_CapInitThreadCNode, seL4_CapDomain, seL4_WordBits);
+
+    ZF_LOGF_IFERR(error, "cannot give up the control of domains");
+    for (unsigned i = 0; i < new_endpoint_count; i++) {
+        error = seL4_CNode_Delete(seL4_CapInitThreadCNode, new_endpoints[i], seL4_WordBits);
+        ZF_LOGF_IFERR(error, "cannot give up an endpoint");
+    }
+}
+
+/* The other capabilities stay, because deleting one to a page or a page table unmaps it.
+ * The only capabilities to the root task's CNode are among its own contents, so once the
+ * thread has left it no thread can reach it again. */
 seL4_CPtr agentic_load_finish(seL4_CPtr control)
 {
     const seL4_CPtr cnode = monitor_cnode.cptr;
@@ -704,6 +729,8 @@ seL4_CPtr agentic_load_finish(seL4_CPtr control)
             expected++;
         }
     }
+    delete_leftovers();
+    agentic_snapshot_leftovers(BIT(ROOT_CSPACE_BITS));
     error =
         seL4_CNode_Copy(cnode, seL4_CapInitThreadTCB, MONITOR_CSPACE_BITS, seL4_CapInitThreadCNode,
                         seL4_CapInitThreadTCB, seL4_WordBits, seL4_AllRights);

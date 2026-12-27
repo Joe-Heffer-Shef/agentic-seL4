@@ -230,7 +230,8 @@ make sandbox-capabilities ARGS=--record
 * a domain holds a thread, an address space, a page, free memory or control of the system, or a device, unless it is the network domain or the clock;
 * a domain holds a CSpace. The scripted supervisor of the sandbox image is the exception, to [count capabilities](../sandbox/README.md#structure);
 * two domains share a page of their code, data or stack;
-* the monitor holds anything but threads, address spaces, CNodes, endpoints, notifications and pages.
+* the monitor holds anything but threads, address spaces, CNodes, endpoints, notifications and pages;
+* an endpoint capability with every right, or control of the scheduler’s domains, exists anywhere, which [seL4’s integrity theorem](../docs/spec/sandbox.md#conditions-of-sel4s-integrity-theorem) does not allow. This includes what start-up leaves where no thread can reach it.
 
 **What the lists leave out.** They do not show which pages the monitor can grant, the monitor’s own page tables, or which notification is bound to a thread. They cover x86-64 only, because the kernel’s list for AArch64 stops at one of its own assertions. The loader’s code is the same on both, and the monitor’s count is checked on every platform.
 

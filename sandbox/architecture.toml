@@ -70,7 +70,6 @@ system = ["stddef.h", "sel4/sel4.h", "utils/util.h"]
 kernel = [
     "seL4_ARM_Page_Map",
     "seL4_ARM_Page_Unmap",
-    "seL4_CNode_CancelBadgedSends",
     "seL4_CNode_Copy",
     "seL4_CNode_Delete",
     "seL4_CNode_Mint",
@@ -204,8 +203,9 @@ tcb = true
 [component.snapshot]
 files = ["sandbox/system/include/agentic/snapshot.h", "sandbox/system/src/snapshot.c"]
 uses = ["system-description"]
-system = ["stdio.h", "sel4/sel4.h", "sel4utils/sel4_zf_logif.h", "utils/util.h"]
+system = ["stdbool.h", "stdio.h", "sel4/sel4.h", "sel4utils/sel4_zf_logif.h", "utils/util.h"]
 kernel = [
+    "seL4_CNode_CancelBadgedSends",
     "seL4_CNode_CapData_new",
     "seL4_DebugCapIdentify",
     "seL4_DebugNameThread",
@@ -248,6 +248,7 @@ system = [
 kernel = [
     "seL4_CNode_CapData_new",
     "seL4_CNode_Copy",
+    "seL4_CNode_Delete",
     "seL4_CNode_Mint",
     "seL4_CNode_Move",
     "seL4_CapRights_new",
@@ -269,6 +270,14 @@ files = ["sandbox/system/include/agentic/start.h", "sandbox/system/src/start.c"]
 uses = ["monitor-core", "monitor-platform", "system-description", "console", "snapshot"]
 system = ["stdbool.h", "stdio.h", "sel4/sel4.h", "sel4utils/*", "utils/*"]
 kernel = ["seL4_CNode_Copy", "seL4_TCB_ReadRegisters"]
+tcb = true
+
+# The last thing that seL4's capDL loader does. It can only delete.
+[component.capdl-finish]
+files = ["sandbox/system/include/agentic/capdl_finish.h", "sandbox/system/src/capdl_finish.c"]
+uses = ["monitor-platform", "snapshot"]
+system = ["capdl.h", "sel4/sel4.h", "sel4utils/*", "utils/*"]
+kernel = ["seL4_CNode_Delete", "seL4_TCB_SetPriority"]
 tcb = true
 
 # Asks the monitor over its endpoint, and cannot reach into it.

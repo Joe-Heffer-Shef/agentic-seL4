@@ -36,6 +36,9 @@ result M6 the same after suspending the sender: 0
 result M7 the server gets the same call twice: 1
 result M8 the caller sees only the second reply: 1
 result M9 without suspension a revoked caller still gets its reply: 1
+result M10 without grant, a badged copy still sends: 1
+result M11 left after revoking the intermediate that lacks grant: 0
+result M12 message from the suspended sender arrives: 0
 result W1 (at equal priority a domain runs between the monitor's calls: 1|not tested)
 result W2 (steps it takes during five times as many calls at the top priority: 0|not tested)
 result W3 (steps it takes while the monitor yields one priority above it: 0|not tested)

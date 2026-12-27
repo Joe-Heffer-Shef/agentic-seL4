@@ -44,7 +44,6 @@ RECEIVE = READ = "R"
 SEND = "W"
 CALL = "WP"
 READ_WRITE = "RW"
-ALL = "RWGP"
 
 # Where the monitor sees its own view of each buffer, and the mailbox of each server. In
 # its address space nothing else is near.
@@ -258,7 +257,7 @@ class System:
         mailbox = Object("frame", f"{name}_mailbox")
         server.map(c.MAILBOX_VADDR, Cap(mailbox, READ_WRITE))
         described = self.objects[number]
-        described.endpoint = self._keep(Cap(endpoint, ALL))
+        described.endpoint = self._keep(Cap(endpoint, CALL))
         described.signal = self._keep(Cap(server.notification, SEND, c.AGENTIC_TOOL_MONITOR_BADGE))
         described.box = BOXES_VADDR + number * PAGE
         self.monitor.map(described.box, Cap(mailbox, READ_WRITE))

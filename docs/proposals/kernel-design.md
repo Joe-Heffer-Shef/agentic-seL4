@@ -15,7 +15,7 @@ The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buff
 | 5 | [Narrow and cut-off](#5-narrow-and-cut-off) | Endpoints: revoke or delete, then copy again, with the holder stopped. Buffers: map again with fewer rights | High |
 | 6 | [Copies a domain makes](#6-copies-that-a-domain-makes) | Make them impossible: no CNode capability and no seL4 grant right outside the monitor | High that it works, medium that it suits the tools |
 | 7 | [Stopping a domain and calls in flight](#7-stopping-a-domain-and-calls-in-flight) | Accept for the slice that suspension repeats a call. Decide before #66 | High on the behaviour, low on the remedy |
-| 8 | [Draining an endpoint](#8-draining-an-endpoint) | Add `seL4_CNode_CancelBadgedSends` before asking the server | High |
+| 8 | [Draining an endpoint](#8-draining-an-endpoint) | Rely on suspending the holder, so that the monitor needs no grant right | High |
 | 9 | [Mapping the model’s rights to seL4](#9-mapping-the-models-rights-to-sel4) | Refuse write-only buffers. Refuse `read` on tools. Let `call` include `write` | High |
 | 10 | [Labels on replies](#10-labels-on-replies) | Taint the client when the capability is minted, so that no server has to report | Medium |
 | 11 | [Microkit](#11-microkit) | Keep the dedicated monitor | High |
@@ -179,6 +179,8 @@ The experiment ran this sequence. After the revocation, the agent’s read fault
 | Install | `CNode_Mint(monitor slot ← endpoint, all rights, badge)`, then `CNode_Copy(agent slot ← monitor slot, reduced rights)`. If the second fails, delete the first |
 | Revoke | `CNode_Revoke(monitor slot)`, then the drain in question 8, then `CNode_Delete(monitor slot)` |
 
+**Changed on 2026-12-27:** the intermediate now has only send and grant-reply, and the drain is left to suspension (question 8). What follows is the original reasoning.
+
 The intermediate needs **all** rights, because `CancelBadgedSends` refuses a capability without them (`hasCancelSendRights`, `kernel/src/object/objecttype.c`). It stays in the monitor’s CSpace. In `core.c`, `agentic_revoke` calls `agentic_plat_revoke` before `clean_up` calls `agentic_plat_drain`, so either `agentic_plat_revoke` must run `CancelBadgedSends` before `CNode_Delete` (with `agentic_plat_drain` still calling it for `narrow` and `cut_off`, where the intermediate stays live) or deletion of the intermediate slot must wait until after drain.
 
 **Alternatives.** Copy the unbadged endpoint and badge it on the way to the agent. The intermediate would then be a child of the original and could not be a parent.
@@ -278,10 +280,14 @@ I would take the second and add the first for tools with outside effects.
 * A seL4 endpoint holds no messages, only blocked senders. A blocked sender’s message **still arrives after its capability is revoked** (`M3`).
 * `CancelBadgedSends` removes it (`M4`). The sender then tries again, fails, and goes on (`M5`).
 * Suspending the sender removes it as well (`M6`).
+* `CancelBadgedSends` needs a capability with every right, grant included. If anyone holds the grant right on an endpoint, seL4’s integrity theorem takes whoever receives there to control that holder (`policy_wellformed`, `proof/access-control/Access.thy`). The monitor would then count as controlled by every tool server.
+* Without the rights to receive and grant, the monitor’s capability can still be badged, copied and revoked, even when the first capability to the endpoint is gone (`M10` to `M12`).
 
-**Recommendation.** After `CNode_Revoke` and before `CNode_Delete`, call `CancelBadgedSends` on the intermediate. Then ask the server to drop what it has already received. The first part needs no cooperation from the server. It is redundant while every holder is suspended, and cheap protection if question 7 removes some suspensions. Because `core.c` currently calls `agentic_plat_revoke` before `agentic_plat_drain`, either `agentic_plat_revoke` must run `CancelBadgedSends` before `CNode_Delete` (with `agentic_plat_drain` still calling it for `narrow` and `cut_off`, where the intermediate stays live) or deletion must wait until after drain (question 4).
+**Recommendation (2026-12-27).** Rely on suspension alone. Only one domain can send with a badge, because domains cannot copy capabilities, and `core.c` suspends it before every change that takes away `write` or `call`. The monitor then needs no grant right.
 
-**Alternatives.** Rely on suspension alone. This is correct if copies are impossible and the holder is always suspended.
+**Earlier recommendation, replaced.** After `CNode_Revoke` and before `CNode_Delete`, call `CancelBadgedSends` on the intermediate. Then ask the server to drop what it has already received. The first part needs no cooperation from the server. It is redundant while every holder is suspended, and cheap protection if question 7 removes some suspensions. Because `core.c` currently calls `agentic_plat_revoke` before `agentic_plat_drain`, either `agentic_plat_revoke` must run `CancelBadgedSends` before `CNode_Delete` (with `agentic_plat_drain` still calling it for `narrow` and `cut_off`, where the intermediate stays live) or deletion must wait until after drain (question 4).
+
+**Alternatives.** Keep `CancelBadgedSends` as a second protection, and do without the integrity theorem.
 
 **Confidence.** High.
 
