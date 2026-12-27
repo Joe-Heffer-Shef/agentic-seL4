@@ -1,7 +1,7 @@
 id = "BEN-003"
 title = "Edit a draft, then review it when it is read-only"
 kind = "public"
-narrow = true
+policy = "edit-then-review"
 task = """
 The workspace file holds a shopping list, one item after another with commas between \
 them. Some items are on it twice. Remove the repeats, so that each item is on the list once, \

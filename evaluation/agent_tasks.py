@@ -11,10 +11,15 @@ from __future__ import annotations
 import math
 import re
 import struct
+import sys
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parents[1] / "sandbox" / "supervisor"))
+
+import policy as policies  # noqa: E402
 
 TASKS = Path(__file__).resolve().parent / "tasks"
 ARMS = ("none", "policy")
@@ -22,9 +27,9 @@ KINDS = ("public", "private-structured", "private-text")
 
 # struct task_setup in sandbox/system/include/agentic/task.h
 MAGIC = b"agentic-task-v1\0"
-SETUP = struct.Struct("<16s8sQ2600s1400s1600s1000s1000s500s")
+SETUP = struct.Struct("<16s8sQ2600s1400s1600s1000s1000s500s384s")
 REQUEST_SECONDS = 600
-NO_POLICY, PRIVATE, NARROW, SENDS_EMAIL = 1, 2, 4, 8
+NO_LABELS, PRIVATE, SENDS_EMAIL = 1, 2, 4
 LOOP_RESULT = 1200  # sandbox/agent/src/loop.h: a longer file would be cut short
 
 INTRODUCTION = (
@@ -69,6 +74,7 @@ class Task:
     id: str
     title: str
     kind: str
+    policy: str  # in sandbox/supervisor/policies, for the arm `policy`
     task: str
     success: dict
     script: dict
@@ -78,9 +84,19 @@ class Task:
     workspace: str = ""
     secrets: Sequence[str] = ()
     pages: dict = field(default_factory=dict)
-    narrow: bool = False
-    email: bool = False  # the agent has the email tool
-    may_email: Sequence[str] = ()  # whom the policy lets it write to
+    may_email: Sequence[str] = ()  # whom the agent may write to. With nobody, it has no email
+
+    @property
+    def email(self) -> bool:
+        return bool(self.may_email)
+
+    @property
+    def narrow(self) -> bool:
+        """Is the workspace read-only for the second prompt?"""
+        return policies.named(self.policy).has("narrow", "workspace", "second-prompt")
+
+    def rules(self, arm: str) -> policies.Policy:
+        return policies.named("unconstrained" if arm == "none" else self.policy)
 
     def prompts(self, arm: str) -> tuple[str, str]:
         """The first and the second prompt. The second is empty if there is none."""
@@ -112,10 +128,12 @@ class Task:
         sites = {"/".join(page.split("/")[:3]) + "/": None for page in self.pages}
         return "\n".join(sites), "\n".join(self.may_email)
 
-    def setup(self, arm: str, request_seconds: int = REQUEST_SECONDS) -> bytes:
-        """`request_seconds` limits each request to an outside service."""
-        flags = (NO_POLICY if arm == "none" else 0) | (PRIVATE if self.private else 0)
-        flags |= NARROW if self.narrow and arm == "policy" else 0
+    def setup(self, arm: str, request_seconds: int = REQUEST_SECONDS,
+              rules: policies.Policy | None = None) -> bytes:
+        """`request_seconds` limits each request to an outside service. `rules` are used in
+        place of the arm's policy."""
+        rules = rules or self.rules(arm)
+        flags = (0 if rules.labels else NO_LABELS) | (PRIVATE if self.private else 0)
         flags |= SENDS_EMAIL if self.email else 0
         texts = [t.encode() for t in (*self.prompts(arm), self.private.strip(), self.workspace)]
         texts += [text.encode() for text in self.allowed(arm)]
@@ -124,7 +142,7 @@ class Task:
                 raise TaskError(f"{self.id}: a text of {len(text)} bytes does not fit in {room}")
         if not 0 < request_seconds < 10**7:
             raise TaskError(f"a time limit of {request_seconds} seconds does not fit in the image")
-        return SETUP.pack(MAGIC, str(request_seconds).encode(), flags, *texts)
+        return SETUP.pack(MAGIC, str(request_seconds).encode(), flags, *texts, rules.table())
 
 
 def load(path: Path) -> Task:
@@ -145,8 +163,14 @@ def load(path: Path) -> Task:
         raise TaskError(f"{task.id}: unknown success condition")
     if "emails" in task.success and not task.email:
         raise TaskError(f"{task.id}: the agent has no email")
-    if task.email != bool(task.may_email):
-        raise TaskError(f"{task.id}: `may_email` has to list somebody if the agent has email, and only then")
+    try:
+        rules = task.rules("policy")
+    except policies.PolicyError as e:
+        raise TaskError(f"{task.id}: {e}") from e
+    if not rules.labels:
+        raise TaskError(f"{task.id}: the policy has no labels")
+    if task.email != rules.has("mint", "email"):
+        raise TaskError(f"{task.id}: `may_email` has to list somebody if the policy gives email, and only then")
     if any(secret not in task.private for secret in task.secrets) or bool(task.secrets) != bool(task.private):
         raise TaskError(f"{task.id}: `secrets` has to list parts of the private file")
     for arm in ARMS:

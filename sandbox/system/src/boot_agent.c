@@ -32,7 +32,7 @@ static bool add_objects(void)
     /* The unconstrained agent is the same system without labels, so that nothing taints
      * it and every service admits it. */
     const agentic_label_t secret =
-        (setup.brief.flags & TASK_NO_POLICY) != 0 ? 0 : LABEL_CREDENTIALS;
+        (setup.brief.flags & TASK_NO_LABELS) != 0 ? 0 : LABEL_CREDENTIALS;
     const struct {
         agentic_kind_t kind;
         agentic_label_t label, clearance;
@@ -73,12 +73,14 @@ static void load_text(agentic_object_id_t object, uint32_t domains, seL4_Word va
     }
 }
 
-static void load_allowed(agentic_pd_id_t server, const volatile char *from, size_t length)
+/* A page that one domain can read from the start, and that nothing changes: what the clients
+ * of a tool server may reach, or the supervisor's policy. */
+static void load_allowed(agentic_pd_id_t reader, const volatile void *from, size_t length)
 {
-    char *to = agentic_load_allowed(server);
+    char *to = agentic_load_allowed(reader);
 
     for (size_t i = 0; i < length; i++) {
-        to[i] = from[i];
+        to[i] = ((const volatile char *)from)[i];
     }
 }
 
@@ -159,6 +161,7 @@ int main(void)
 
     load_allowed(TASK_PD_WEB, setup.may_fetch, sizeof setup.may_fetch);
     load_allowed(TASK_PD_EMAIL, setup.may_email, sizeof setup.may_email);
+    load_allowed(TASK_PD_SUPERVISOR, setup.policy, sizeof setup.policy);
 
     const seL4_Word seconds = request_seconds();
     agentic_load_clock(TASK_PD_CLOCK, "clock", "clock", reports);

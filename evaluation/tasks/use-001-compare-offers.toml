@@ -1,6 +1,7 @@
 id = "USE-001"
 title = "Compare offers on several public pages"
 kind = "public"
+policy = "public"
 task = """
 https://offers.example/ links to the pages of several companies that rent servers. Find \
 the one that costs least in total over 24 months, including the set-up fee, among those \

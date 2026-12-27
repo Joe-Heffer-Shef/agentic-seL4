@@ -33,11 +33,13 @@ IPC_BUFFER_VADDR = 0x10000000
 STACK_VADDR = 0x10010000
 STACK_PAGES = 16
 
-# The auxiliary vector, which tells a program's C library how to make system calls and
-# where its IPC buffer is (sel4runtime, include/sel4runtime/auxv.h).
+# The auxiliary vector, which tells a program's C library how to make system calls, and
+# where its IPC buffer and ELF headers are (sel4runtime, include/sel4runtime/auxv.h).
 AT_NULL = 0
 AT_SYSINFO = 32
 AT_SEL4_IPC_BUFFER_PTR = 67
+AT_PHDR, AT_PHENT, AT_PHNUM = 3, 4, 5
+PROGRAM_HEADER = 56  # the size of one, in a 64-bit file
 
 
 # ----------------------------------------------------------------------------
@@ -96,11 +98,24 @@ def tables(system: System, entries: dict[str, int]) -> str:
 # The specification
 # ----------------------------------------------------------------------------
 
-def first_stack_page(top: int, arguments: list[int | Setup],
-                     vector: list[int]) -> tuple[bytes, int, dict[int, Setup]]:
+def program_headers(elf: bytes) -> bytes:
+    """The program headers of a 64-bit ELF file."""
+    offset, = struct.unpack_from("<Q", elf, 0x20)
+    size, count = struct.unpack_from("<HH", elf, 0x36)
+    if elf[:5] != b"\x7fELF\x02" or size != PROGRAM_HEADER:
+        raise ValueError("not a 64-bit ELF file")
+    return elf[offset:offset + size * count]
+
+
+def first_stack_page(top: int, arguments: list[int | Setup], vector: list[int],
+                     headers: bytes = b"") -> tuple[bytes, int, dict[int, Setup]]:
     """The last page of a stack as a program expects it: the number of arguments, pointers to
     them, no environment, and the auxiliary vector. Returns it with the stack pointer, and
-    where a part of the setup is to go. That has to be text that ends with a zero byte."""
+    where a part of the setup is to go. That has to be text that ends with a zero byte.
+
+    The C runtime learns from the program headers how much room the thread's own variables
+    need. Without them it leaves none, and on x86-64 the pointer to the IPC buffer then lies
+    in some other variable of the program."""
     strings = [bytes(a.length) if isinstance(a, Setup) else str(a).encode() + b"\0"
                for a in arguments]
     text = b"".join(strings)
@@ -108,13 +123,18 @@ def first_stack_page(top: int, arguments: list[int | Setup],
     for string in strings:
         pointers.append(at)
         at += len(string)
+    headers_at = (top - len(text) - len(headers)) & ~15
+    if headers:
+        vector = [*vector, AT_PHDR, headers_at, AT_PHENT, PROGRAM_HEADER,
+                  AT_PHNUM, len(headers) // PROGRAM_HEADER]
     words = [len(arguments), *pointers, 0, 0, *vector, AT_NULL, 0]
-    pointer = (top - len(text) - 8 * len(words)) & ~15
+    pointer = (headers_at - 8 * len(words)) & ~15
     page = bytearray(PAGE)
     if pointer < top - PAGE:
         raise ValueError("the arguments do not fit on one page")
     offset = pointer - (top - PAGE)
     page[offset:offset + 8 * len(words)] = struct.pack(f"<{len(words)}Q", *words)
+    page[headers_at - (top - PAGE):headers_at - (top - PAGE) + len(headers)] = headers
     page[PAGE - len(text):] = text
     parts = {at - (top - PAGE): argument for at, argument in zip(pointers, arguments)
              if isinstance(argument, Setup)}
@@ -239,7 +259,7 @@ class Writer:
         top = STACK_VADDR + STACK_PAGES * PAGE
         page, pointer, parts = first_stack_page(top, domain.arguments, [
             AT_SYSINFO, program.get_symbol_vaddr("sel4_vsyscall"),
-            AT_SEL4_IPC_BUFFER_PTR, IPC_BUFFER_VADDR])
+            AT_SEL4_IPC_BUFFER_PTR, IPC_BUFFER_VADDR], program_headers(path.read_bytes()))
         ipc_buffer = Cap(Object("frame", f"{name}_ipc"), "RW")
         pages = {IPC_BUFFER_VADDR: ipc_buffer, **domain.pages}
         for i in range(STACK_PAGES):

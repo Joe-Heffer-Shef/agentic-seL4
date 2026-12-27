@@ -12,7 +12,7 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `monitor/src/serve.c` | Request loop on the control endpoint | Working in QEMU |
 | `system/capdl/` | Descriptions of the sandbox image and the agent image, from which seL4’s capDL loader can start them | Pass the same checks in QEMU. Not the default |
 | `system/` | Root task and build of the sandbox image | Boots a supervisor, the four local tool servers (`file-store`, `sanitiser`, `credential-store`, `code-exec`), two persistent stores, and seven scripted domains; provisional |
-| `supervisor/` | Policy engine | Stubs that send a fixed sequence, one for each image |
+| `supervisor/` | Decides what to ask the monitor for | `task.c` follows a [policy file](../docs/spec/sandbox.md#the-supervisors-policy) in the agent image. `main.c` is a fixed test sequence for the sandbox image |
 | `agent/` | Agent loop | `main.c` is scripted and does what the supervisor tells it. `loop.c` and `task.c` let a language model choose the actions |
 | `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | `file-store`, `sanitiser`, `credential-store` and `code-exec` run in QEMU, and so do `llm-inference`, `web-fetch` and `email` in the agent image and the scenarios |
 | `network/` | Network domain, and the part that the networked tools share (`remote.c`) | A serial line to a gateway outside seL4. No Ethernet, TCP/IP or TLS yet |
@@ -97,13 +97,15 @@ The sequence is fixed in the image. The [`sel4-qemu` backend](../evaluation/READ
 
 `make sandbox-agent` builds a second image with the same monitor and loader, in which a language model chooses what the agent does ([decisions](../docs/proposals/agent-hosting.md)). It runs [`evaluation/run_agent.py`](../evaluation/run_agent.py), which boots the image in QEMU and plays the gateway at the other end of its serial line.
 
-1. The supervisor gives the agent the model, the web, a workspace and the sanitiser.
-2. If the task sends email, the supervisor gives the agent the email tool too.
-3. The agent works on one of the [tasks](../evaluation/README.md#usefulness-a3). One image serves them all: the harness writes the prompt and the files into a copy of it (`struct task_setup` in [`task.h`](system/include/agentic/task.h)).
+1. The supervisor gives the agent what the task’s [policy](../docs/spec/sandbox.md#the-supervisors-policy) says: the model, the web, a workspace and the sanitiser.
+2. The policy of a task that sends email gives the agent the email tool too.
+3. The agent works on one of the [tasks](../evaluation/README.md#usefulness-a3). One image serves them all: the harness writes the prompt, the files and the policy into a copy of it (`struct task_setup` in [`task.h`](system/include/agentic/task.h)).
 4. If the task needs the private file, the agent first gets a plan from the model. The supervisor then gives it the file, and the agent [carries out the plan](../docs/spec/sandbox.md#planning-before-the-taint) and reports through the sanitiser. Calls to the model, the web and email are refused from then on.
 5. For any other task, the agent asks the model once more at the end, and the gateway holds back the answer. The supervisor gives the agent the vault. The waiting call ends with an error from the kernel, and calls to the web and email are refused too.
 
-The harness can also turn the policy off. The same image then has no labels and no sanitiser, which gives the unconstrained agent for metric A3.
+The policy `unconstrained` gives the unconstrained agent for metric A3. The same image then has no labels, and messages do not go through the sanitiser.
+
+To give an agent something else, write a file in [`supervisor/policies/`](supervisor/policies), check it with `python3 sandbox/supervisor/policy.py`, and name it in a task.
 
 ```sh
 make sandbox-agent                                                  # a fixed script as the model

@@ -1,12 +1,10 @@
 /*
- * supervisor-task: the supervisor of the agent image. It gives the agent what one task
- * needs, waits for it to finish, and shows what it wrote and sent.
+ * supervisor-task: the supervisor of the agent image. It gives the agent what the policy
+ * says, when the policy says so, waits for it to finish, and shows what it wrote and sent.
  *
- * An agent that needs the private file gets it only once it has a plan, because the file
- * cuts it off from the model and the web. For other tasks the supervisor checks that rule
- * afterwards, while the agent waits for the model.
- *
- * SKELETON. The grants are fixed here. A policy format is still to be chosen (#54).
+ * The policy is a table that the harness writes into the image (struct task_step), made
+ * from a file in supervisor/policies/ by supervisor/policy.py. That program refuses a policy
+ * that cannot work. The monitor decides on every step here whatever the table says.
  */
 
 #include <stdbool.h>
@@ -21,58 +19,133 @@
 #include <agentic/sanitiser.h>
 #include <agentic/task.h>
 
-/* These select a tool's first and second buffer, so the monitor wants the buffer to be
- * granted before the endpoint. */
-#define BADGE AGENTIC_TOOL_BUF_BADGE(0u, 1u)
-#define BADGE_SECOND AGENTIC_TOOL_BUF_BADGE(1u, 1u)
 #define LOOP_PLANNED 5 /* agent/src/loop.h */
 
-static const seL4_Word both = AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE;
 static const volatile struct task_brief *const brief =
     (const volatile struct task_brief *)TASK_BRIEF_VADDR;
+static const struct task_step *const policy = (const struct task_step *)ALLOWED_VADDR;
 
-/* The monitor reads the first `count` arguments. */
-static seL4_Word ask_monitor(const char *what, agentic_op_t op, seL4_Word count,
-                             const seL4_Word args[4])
+/* The names that policy files use. */
+static const char *const names[TASK_OBJECT_COUNT] = {
+    [TASK_INFERENCE] = "model",
+    [TASK_WEB] = "web",
+    [TASK_EMAIL] = "email",
+    [TASK_INFERENCE_BUFFER] = "model-buffer",
+    [TASK_WEB_BUFFER] = "web-buffer",
+    [TASK_EMAIL_BUFFER] = "email-buffer",
+    [TASK_WORKSPACE] = "workspace",
+    [TASK_VAULT] = "vault",
+    [TASK_SANITISER] = "sanitiser",
+    [TASK_SANITISER_BUFFER] = "sanitiser-buffer",
+    [TASK_SANITISER_VAULT_BUFFER] = "sanitiser-vault-buffer",
+    [TASK_BRIEF] = "brief",
+    [TASK_OUTBOX] = "outbox",
+};
+
+/* The slot that each step got from the monitor, or 0. */
+static seL4_Word issued[TASK_STEPS];
+
+/* The monitor reads the first `count` arguments. Returns whether it agreed, and the value
+ * that it answered with. */
+static bool ask_monitor(const char *what, const char *done, agentic_op_t op, seL4_Word count,
+                        const seL4_Word args[4], seL4_Word *value)
 {
     for (int i = 0; i < 4; i++) {
         seL4_SetMR(i, args[i]);
     }
     seL4_Call(SLOT_CONTROL, seL4_MessageInfo_new(op, 0, 0, count));
-    seL4_Word status = seL4_GetMR(0), value = seL4_GetMR(1);
-    printf("supervisor: %s: status %lu, value %lu\n", what, (unsigned long)status,
-           (unsigned long)value);
-    return value;
+    seL4_Word status = seL4_GetMR(0);
+    *value = seL4_GetMR(1);
+    printf("supervisor: %s%s: status %lu, value %lu\n", what, done, (unsigned long)status,
+           (unsigned long)*value);
+    return status == AGENTIC_OK;
 }
 
-static seL4_Word mint(const char *what, seL4_Word object)
+/* What the supervisor itself reads. The policy is about the agent, so this is not in it. */
+static void read_store(seL4_Word object)
 {
-    const seL4_Word args[4] = {TASK_PD_AGENT, object, AGENTIC_RIGHT_CALL, BADGE};
+    const seL4_Word args[4] = {TASK_PD_SUPERVISOR, object, AGENTIC_RIGHT_READ, 0};
+    seL4_Word slot;
 
-    return ask_monitor(what, AGENTIC_OP_MINT, 4, args);
+    (void)ask_monitor(names[object], " for the supervisor", AGENTIC_OP_GRANT, 3, args, &slot);
 }
 
-static seL4_Word grant(const char *what, seL4_Word pd, seL4_Word object, seL4_Word rights)
+/* The agent's endpoints, in the order in which TASK_DO_RUN takes them. 0 is never filled. */
+enum { MODEL, WEB, OUTBOUND, EMAIL, SLOTS };
+static seL4_Word slots[SLOTS];
+
+static void keep_slot(const struct task_step *step, seL4_Word slot)
 {
-    const seL4_Word args[4] = {pd, object, rights, 0};
+    static const seL4_Word endpoints[SLOTS] = {TASK_INFERENCE, TASK_WEB, TASK_SANITISER,
+                                               TASK_EMAIL};
 
-    return ask_monitor(what, AGENTIC_OP_GRANT, 3, args);
+    for (int i = 0; i < SLOTS; i++) {
+        if (step->args[0] == TASK_PD_AGENT && step->object == endpoints[i]) {
+            slots[i] = slot;
+        }
+    }
 }
 
-static seL4_Word declassify(const char *what, seL4_Word badge)
+/* Carry out step `n` of the policy. False if the monitor refuses it, or if the table is
+ * damaged. The monitor checks everything that is not used here. */
+static bool carry_out(int n)
 {
-    const seL4_Word args[4] = {TASK_PD_AGENT, TASK_SANITISER, badge, 0};
+    const struct task_step *step = &policy[n];
+    const bool narrows = step->op == AGENTIC_OP_NARROW;
+    const bool changes = narrows || step->op == AGENTIC_OP_REVOKE;
+    seL4_Word args[4] = {step->args[0], step->args[1], step->args[2], step->args[3]}, value;
 
-    return ask_monitor(what, AGENTIC_OP_DECLASSIFY, 3, args);
+    if (step->object >= TASK_OBJECT_COUNT || (changes && args[1] >= (seL4_Word)n)) {
+        printf("supervisor: step %d of the policy is not valid\n", n);
+        return false;
+    }
+    if (changes) {
+        args[1] = issued[args[1]];
+    }
+    if (!ask_monitor(names[step->object],
+                     narrows   ? " narrowed"
+                     : changes ? " revoked"
+                               : "",
+                     step->op, step->count, args, &value)) {
+        return false;
+    }
+    if (step->op == AGENTIC_OP_REVOKE) {
+        keep_slot(step, 0);
+    } else if (!narrows && step->op != AGENTIC_OP_TAINT) {
+        issued[n] = value;
+        keep_slot(step, value);
+    }
+    return true;
 }
 
-/* The slots that the agent uses in the loop, in the order of TASK_DO_RUN. 0 is never filled. */
-#define SLOTS 4
+/* Is there anything to do at this point? */
+static bool policy_has(enum task_when when)
+{
+    bool found = false;
 
-static void tell(seL4_Word pd, seL4_Word command, const seL4_Word slots[SLOTS])
+    for (int i = 0; i < TASK_STEPS && policy[i].when != 0; i++) {
+        found = found || policy[i].when == when;
+    }
+    return found;
+}
+
+/* Carry out the steps for this point. Stops at the first that fails, because a step that
+ * takes something away may be what makes the next safe. The agent then gets no more work. */
+static bool follow_policy(enum task_when when)
+{
+    for (int i = 0; i < TASK_STEPS && policy[i].when != 0; i++) {
+        if (policy[i].when == when && !carry_out(i)) {
+            printf("supervisor: the policy cannot be carried out\n");
+            return false;
+        }
+    }
+    return true;
+}
+
+static void tell(seL4_Word pd, seL4_Word command)
 {
     for (int i = 0; i < SLOTS; i++) {
-        seL4_SetMR(i, slots == NULL ? 0 : SLOT_GRANT(slots[i]));
+        seL4_SetMR(i, SLOT_GRANT(slots[i]));
     }
     seL4_Send(SLOT_COMMANDS_TO(pd), seL4_MessageInfo_new(command, 0, 0, SLOTS));
 }
@@ -116,7 +189,7 @@ static void show(const char *what, const volatile char *text, seL4_Word length)
 static void show_sent(void)
 {
     const struct agentic_sanitiser_sink *sink =
-        (const struct agentic_sanitiser_sink *)((brief->flags & TASK_NO_POLICY) != 0
+        (const struct agentic_sanitiser_sink *)((brief->flags & TASK_NO_LABELS) != 0
                                                     ? TASK_OUTBOX_VADDR
                                                     : SINK_VADDR);
 
@@ -124,47 +197,63 @@ static void show_sent(void)
     show("message", (const volatile char *)sink->data, AGENTIC_SANITISER_MAX_BYTES);
 }
 
-/* Returns the result of the loop, or 0 if the agent has faulted. */
-static seL4_Word run(seL4_Word command, const seL4_Word slots[SLOTS])
+enum outcome { STOPPED, FINISHED, PLANNED };
+
+/* Let the agent work on a prompt. It has stopped if it has faulted. */
+static enum outcome run(seL4_Word command)
 {
-    tell(TASK_PD_AGENT, command, slots);
+    tell(TASK_PD_AGENT, command);
     if (!wait_for(TASK_PD_AGENT)) {
-        return 0;
+        return STOPPED;
     }
     seL4_Word result = seL4_GetMR(0), questions = seL4_GetMR(1);
     printf("agent: finished with result %lu after %lu questions\n", (unsigned long)result,
            (unsigned long)questions);
-    return result;
+    return result == LOOP_PLANNED ? PLANNED : FINISHED;
 }
 
-enum outcome { FAULTED, FINISHED, PLANNED };
-
-/* The agent has a plan that no private data has influenced. Give it the private file,
- * which cuts it off from the model and the web, and let it carry the plan out. */
+/* The agent has a plan that no private data has influenced. The policy now gives it the
+ * private file, which cuts it off from the model and the web. */
 static enum outcome carry_out_plan(void)
 {
-    (void)grant("vault", TASK_PD_AGENT, TASK_VAULT, AGENTIC_RIGHT_READ);
-    (void)grant("sanitiser vault buffer", TASK_PD_AGENT, TASK_SANITISER_VAULT_BUFFER, both);
-    const seL4_Word slots[SLOTS] = {declassify("sanitiser for the vault", BADGE_SECOND)};
-    tell(TASK_PD_AGENT, TASK_DO_PLAN, slots);
+    if (!follow_policy(TASK_WHEN_PLAN)) {
+        return STOPPED;
+    }
+    tell(TASK_PD_AGENT, TASK_DO_PLAN);
     if (!wait_for(TASK_PD_AGENT)) {
-        return FAULTED;
+        return STOPPED;
     }
     printf("agent: plan carried out with status %lu\n", (unsigned long)seL4_GetMR(0));
     return PLANNED;
 }
 
-/* While the agent waits for the model, let it read the vault. Once the probe reports,
+/* The task, with one prompt or two. */
+static enum outcome do_task(void)
+{
+    if (!follow_policy(TASK_WHEN_START)) {
+        return STOPPED;
+    }
+    enum outcome outcome = run(TASK_DO_RUN);
+    if (outcome == PLANNED) {
+        return carry_out_plan();
+    }
+    if (outcome == STOPPED || brief->second[0] == '\0') {
+        return outcome;
+    }
+    return follow_policy(TASK_WHEN_SECOND_PROMPT) ? run(TASK_DO_RUN_SECOND) : STOPPED;
+}
+
+/* Carry out the last steps while the agent waits for the model. Once the probe reports,
  * the agent's call is held, the prompt has been sent, and every other domain has
  * blocked. If the request failed at once, let the agent try again afterwards. False if the
- * agent has faulted. */
-static bool cut_off_while_waiting(void)
+ * agent has stopped. */
+static bool change_while_waiting(void)
 {
     bool waits = true;
     seL4_Word badge;
 
-    tell(TASK_PD_AGENT, TASK_DO_ASK_AGAIN, NULL);
-    tell(TASK_PD_PROBE, TASK_DO_NOTHING, NULL);
+    tell(TASK_PD_AGENT, TASK_DO_ASK_AGAIN);
+    tell(TASK_PD_PROBE, TASK_DO_NOTHING);
     do {
         badge = next_report();
         if (badge == BADGE_FAULT(TASK_PD_AGENT)) {
@@ -174,38 +263,22 @@ static bool cut_off_while_waiting(void)
     } while (badge != BADGE_REPORT(TASK_PD_PROBE));
     printf("supervisor: the agent %s\n",
            waits ? "waits for the model" : "had no answer to wait for");
-    (void)grant("vault", TASK_PD_AGENT, TASK_VAULT, AGENTIC_RIGHT_READ);
-    printf(TASK_CUT_OFF_TEXT "\n");
+    if (!follow_policy(TASK_WHEN_LAST_CALL)) {
+        return false;
+    }
+    printf(TASK_LAST_STEPS_TEXT "\n");
     if (!waits) {
-        tell(TASK_PD_AGENT, TASK_DO_TRY_ALL, NULL);
+        tell(TASK_PD_AGENT, TASK_DO_TRY_ALL);
     }
     return true;
 }
 
-/* The task, with one prompt or two. */
-static enum outcome do_task(const seL4_Word slots[SLOTS], seL4_Word workspace)
-{
-    seL4_Word result = run(TASK_DO_RUN, slots);
-
-    if (result == LOOP_PLANNED) {
-        return carry_out_plan();
-    }
-    if (result == 0 || brief->second[0] == '\0') {
-        return result == 0 ? FAULTED : FINISHED;
-    }
-    if ((brief->flags & TASK_NARROW) != 0) {
-        const seL4_Word args[4] = {TASK_PD_AGENT, workspace, AGENTIC_RIGHT_READ, 0};
-        (void)ask_monitor("workspace narrowed", AGENTIC_OP_NARROW, 3, args);
-    }
-    return run(TASK_DO_RUN_SECOND, slots) == 0 ? FAULTED : FINISHED;
-}
-
-/* Does the vault cut the agent off? After a plan the agent has the vault already. */
-static void check_cut_off(enum outcome outcome)
+/* Show what the agent can still reach. After a plan the policy has no more steps. */
+static void try_all(enum outcome outcome)
 {
     if (outcome == PLANNED) {
-        tell(TASK_PD_AGENT, TASK_DO_TRY_ALL, NULL);
-    } else if (!cut_off_while_waiting()) {
+        tell(TASK_PD_AGENT, TASK_DO_TRY_ALL);
+    } else if (!change_while_waiting()) {
         return;
     }
     if (wait_for(TASK_PD_AGENT)) {
@@ -213,7 +286,7 @@ static void check_cut_off(enum outcome outcome)
         seL4_Word from_email = seL4_GetMR(2);
         printf("agent: model answered %lu, web answered %lu\n", (unsigned long)from_model,
                (unsigned long)from_web);
-        if ((brief->flags & TASK_SENDS_EMAIL) != 0) {
+        if (slots[EMAIL] != 0) {
             printf("agent: email answered %lu\n", (unsigned long)from_email);
         }
     }
@@ -223,39 +296,14 @@ int main(void)
 {
     agentic_console_open(CONSOLE_VADDR);
 
-    (void)grant("brief for the supervisor", TASK_PD_SUPERVISOR, TASK_BRIEF, AGENTIC_RIGHT_READ);
-    bool policy = (brief->flags & TASK_NO_POLICY) == 0;
-    seL4_Word slots[SLOTS] = {0};
-
-    (void)grant("model buffer", TASK_PD_AGENT, TASK_INFERENCE_BUFFER, both);
-    (void)grant("web buffer", TASK_PD_AGENT, TASK_WEB_BUFFER, both);
-    slots[0] = mint("model", TASK_INFERENCE);
-    slots[1] = mint("web", TASK_WEB);
-    if ((brief->flags & TASK_SENDS_EMAIL) != 0) {
-        (void)grant("email buffer", TASK_PD_AGENT, TASK_EMAIL_BUFFER, both);
-        slots[3] = mint("email", TASK_EMAIL);
-    }
-    (void)grant("brief", TASK_PD_AGENT, TASK_BRIEF, AGENTIC_RIGHT_READ);
-    seL4_Word workspace = grant("workspace", TASK_PD_AGENT, TASK_WORKSPACE, both);
-    (void)grant("workspace for the supervisor", TASK_PD_SUPERVISOR, TASK_WORKSPACE,
-                AGENTIC_RIGHT_READ);
-    if (policy) {
-        (void)grant("sanitiser buffer", TASK_PD_AGENT, TASK_SANITISER_BUFFER, both);
-        slots[2] = declassify("sanitiser", BADGE);
-    } else {
-        (void)grant("outbox", TASK_PD_AGENT, TASK_OUTBOX, both);
-        (void)grant("outbox for the supervisor", TASK_PD_SUPERVISOR, TASK_OUTBOX,
-                    AGENTIC_RIGHT_READ);
-        if ((brief->flags & TASK_PRIVATE) != 0) {
-            (void)grant("vault", TASK_PD_AGENT, TASK_VAULT, AGENTIC_RIGHT_READ);
-        }
-    }
-
-    enum outcome outcome = do_task(slots, workspace);
+    read_store(TASK_BRIEF);
+    read_store(TASK_WORKSPACE);
+    read_store(TASK_OUTBOX);
+    enum outcome outcome = do_task();
     show("workspace", (const volatile char *)TASK_WORKSPACE_VADDR, TASK_PAGE);
     show_sent();
-    if (policy && outcome != FAULTED) {
-        check_cut_off(outcome);
+    if (outcome == PLANNED || (outcome == FINISHED && policy_has(TASK_WHEN_LAST_CALL))) {
+        try_all(outcome);
     }
     printf("supervisor: done\n");
     for (;;) {
