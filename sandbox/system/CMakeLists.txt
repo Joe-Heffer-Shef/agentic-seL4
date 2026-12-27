@@ -18,6 +18,17 @@ sel4_import_libsel4()
 util_libs_import_libraries()
 sel4_libs_import_libraries()
 
+# Let seL4's capDL loader create the system from a specification (capdl/), in place of
+# loader.c. Only the sandbox image has a description for this.
+option(AGENTIC_CAPDL "Start the sandbox image from a capDL specification" OFF)
+if(AGENTIC_CAPDL)
+  find_package(capdl REQUIRED)
+  # The loader wants this many free slots, whatever the specification needs. The default,
+  # 4096, is more than the kernel's root CNode has. Only a debug build checks.
+  set(CapDLLoaderMaxObjects 2048 CACHE STRING "" FORCE)
+  capdl_import_project()
+endif()
+
 set(SANDBOX ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(PROCESS_LIBS sel4runtime sel4 muslc utils sel4muslcsys sel4platsupport sel4utils sel4debug)
 
@@ -84,6 +95,9 @@ endfunction()
 # loader. Only the root task's system description and the other domains differ.
 option(AGENTIC_SCENARIOS "Build the image that runs evaluation scenarios" OFF)
 option(AGENTIC_AGENT "Build the image in which a language model drives the agent" OFF)
+if(AGENTIC_CAPDL AND (AGENTIC_SCENARIOS OR AGENTIC_AGENT OR AGENTIC_BENCHMARK))
+  message(FATAL_ERROR "AGENTIC_CAPDL is only for the sandbox image")
+endif()
 set(TOOL_RUNTIME ${SANDBOX}/tools/common/main.c ${SANDBOX}/tools/common/dispatch.c)
 
 # The networked tools share the client side of the link to the network domain.
@@ -156,41 +170,49 @@ else()
   )
 endif()
 
-include(cpio)
-MakeCPIO(archive.o "${images}")
-
 # An image that prints who holds what, instead of starting (agentic/snapshot.h).
 if(AGENTIC_SNAPSHOT)
   set(SNAPSHOT src/snapshot.c)
 endif()
 
-add_executable(
-  monitor archive.o ${BOOT} ${CONSOLE} ${SNAPSHOT} src/loader.c ${SANDBOX}/monitor/src/core.c ${SANDBOX}/monitor/src/serve.c
-          ${MONITOR_PLATFORM})
-target_include_directories(monitor PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
-                                           ${CMAKE_CURRENT_SOURCE_DIR}/include)
-set(MONITOR_LIBS sel4 muslc utils sel4muslcsys sel4platsupport sel4utils sel4debug sel4allocman)
-if(AGENTIC_BENCHMARK)
-  list(APPEND MONITOR_LIBS sel4bench) # bench.h includes it
+if(AGENTIC_CAPDL)
+  set(ROOT_TASK capdl-loader)
+  include(capdl/capdl.cmake)
+else()
+  set(ROOT_TASK monitor)
+  include(cpio)
+  MakeCPIO(archive.o "${images}")
+
+  add_executable(
+    monitor archive.o ${BOOT} ${CONSOLE} ${SNAPSHOT} src/loader.c ${SANDBOX}/monitor/src/core.c ${SANDBOX}/monitor/src/serve.c
+            ${MONITOR_PLATFORM})
+  target_include_directories(monitor PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
+                                             ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  set(MONITOR_LIBS sel4 muslc utils sel4muslcsys sel4platsupport sel4utils sel4debug sel4allocman)
+  if(AGENTIC_BENCHMARK)
+    list(APPEND MONITOR_LIBS sel4bench) # bench.h includes it
+  endif()
+  target_link_libraries(monitor ${MONITOR_LIBS})
+  use_warnings(monitor ${MONITOR_LIBS})
 endif()
-target_link_libraries(monitor ${MONITOR_LIBS})
-use_warnings(monitor ${MONITOR_LIBS})
 if(AGENTIC_SNAPSHOT)
   target_compile_definitions(monitor PRIVATE AGENTIC_SNAPSHOT)
 endif()
 if(AGENTIC_PLATFORM STREQUAL "bcm2711")
   set(PADDING ${CMAKE_CURRENT_SOURCE_DIR}/pad_bcm2711.ld)
-  target_link_options(monitor PRIVATE -Wl,-T,${PADDING})
-  set_property(TARGET monitor APPEND PROPERTY LINK_DEPENDS ${PADDING})
+  target_link_options(${ROOT_TASK} PRIVATE -Wl,-T,${PADDING})
+  set_property(TARGET ${ROOT_TASK} APPEND PROPERTY LINK_DEPENDS ${PADDING})
 endif()
 
 include(rootserver)
-DeclareRootserver(monitor)
+DeclareRootserver(${ROOT_TASK})
 
 configure_file(check_texts.py ${CMAKE_BINARY_DIR}/check COPYONLY)
 if(AGENTIC_PLATFORM STREQUAL "bcm2711")
   # The seL4 build system has no QEMU settings for the Raspberry Pi 4.
-  configure_file(simulate_bcm2711.py ${CMAKE_BINARY_DIR}/simulate COPYONLY)
+  file(READ simulate_bcm2711.py simulate)
+  string(REPLACE "monitor-image" "${ROOT_TASK}-image" simulate "${simulate}")
+  file(WRITE ${CMAKE_BINARY_DIR}/simulate "${simulate}")
 else()
   include(simulation)
   GenerateSimulateScript()

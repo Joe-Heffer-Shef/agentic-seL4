@@ -1,6 +1,6 @@
 # An experiment with capDL
 
-A small seL4 system that the project’s pinned [capDL loader](https://github.com/seL4/capdl) starts from a specification. It tests whether the loader can start the sandbox, and supports [question 1 of the kernel design proposals](../../docs/proposals/kernel-design.md#1-boot-method). It is test code, and nothing in `sandbox/` uses it.
+A small seL4 system that the project’s pinned [capDL loader](https://github.com/seL4/capdl) starts from a specification. It tests whether the loader can start the sandbox, and supports [question 1 of the kernel design proposals](../../docs/proposals/kernel-design.md#1-boot-method). It is test code, and nothing in `sandbox/` uses it. Since then the sandbox image itself [starts this way](../../docs/spec/sandbox.md#starting-from-a-capdl-specification).
 
 [capDL](https://docs.sel4.systems/projects/capdl/) describes every object and capability that a system starts with. The loader creates them, starts the threads and suspends itself. `spec.py` writes the specification for a monitor and one client, with 13 more domains that never start, so that it has as many as the sandbox image. `src/monitor.c` then makes the kernel calls that the real monitor makes.
 

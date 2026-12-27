@@ -44,6 +44,8 @@ Commands:
   sandbox-simulate          Build it, then boot it in QEMU (quit: Ctrl-a x)
   sandbox-check             Build it, boot it in QEMU and match the output in
                             sandbox/system/check_texts.py
+  sandbox-capdl             The same check, on an image that seL4's capDL loader starts
+                            from the specification in sandbox/system/capdl/
   sandbox-scenarios [args]  Build the scenario image and run evaluation/scenarios/
                             on it in QEMU. Compares the results with
                             evaluation/results/sel4-qemu.json, unless given
@@ -427,6 +429,38 @@ cmd_sandbox_check() {
     run_check "$(image_name sandbox)"
 }
 
+CAPDL_TOOL="$SEL4_WORKSPACE/capdl-tool/parse-capDL"
+
+# Translates a capDL specification for the loader. It is written in Haskell, and the
+# container has the compiler and the libraries.
+build_capdl_tool() {
+    local dir
+    dir="$(dirname "$CAPDL_TOOL")"
+    [ ! -x "$CAPDL_TOOL" ] || return 0
+    require_fetched
+    log "building the capDL tool"
+    mkdir -p "$dir"
+    cp -a "$SEL4_WORKSPACE/projects/capdl/capDL-tool/." "$dir/"
+    (
+        cd "$dir"
+        export STACK_ROOT="${STACK_ROOT:-/etc/stack}"
+        stack --allow-different-user build --fast
+        stack --allow-different-user install
+    )
+}
+
+# Builds <name>, which seL4's capDL loader starts. Takes the same arguments as build_image.
+build_capdl_image() {
+    build_capdl_tool
+    build_image "$@" -DAGENTIC_CAPDL=ON -DCAPDL_TOOL="$CAPDL_TOOL"
+}
+
+cmd_sandbox_capdl() {
+    no_more_args "$@"
+    build_capdl_image sandbox-capdl
+    run_check "$(image_name sandbox-capdl)"
+}
+
 cmd_sandbox_scenarios() {
     build_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
     cd "$REPO_ROOT"
@@ -481,6 +515,7 @@ cmd_sandbox_capabilities() {
         die "sandbox-capabilities needs SEL4_PLAT=pc99 and SEL4_KERNEL=debug"
     fi
     build_image snapshot-sandbox -DAGENTIC_SNAPSHOT=ON
+    build_capdl_image snapshot-capdl -DAGENTIC_SNAPSHOT=ON
     build_image snapshot-agent -DAGENTIC_SNAPSHOT=ON -DAGENTIC_AGENT=ON
     python3 "$REPO_ROOT/evaluation/capabilities.py" "$@"
 }
@@ -509,7 +544,7 @@ main() {
     local cmd="${1:-help}"
     case "$cmd" in
         help | -h | --help) usage; return 0 ;;
-        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-probes | sandbox-agent | sandbox-bench | sandbox-capabilities | clean) ;;
+        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-capdl | sandbox-scenarios | sandbox-probes | sandbox-agent | sandbox-bench | sandbox-capabilities | clean) ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac
 

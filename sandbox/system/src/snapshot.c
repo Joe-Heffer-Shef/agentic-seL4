@@ -23,6 +23,9 @@ void agentic_snapshot_domain(const char *name, seL4_CPtr tcb, seL4_CPtr cnode, s
 
 void agentic_snapshot_domains(void)
 {
+    /* The kernel leaves out a thread with this name. It would stop at the monitor's
+     * capabilities to pages that are not mapped. */
+    seL4_DebugNameThread(seL4_CapInitThreadTCB, "rootserver");
     seL4_DebugSnapshot();
 }
 
