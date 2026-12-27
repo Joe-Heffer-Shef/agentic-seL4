@@ -6,7 +6,8 @@ limit on requests to outside services:
 
 * one service does not answer in time, and its answer comes late;
 * the gateway answers nothing;
-* nothing takes the bytes that the image sends.
+* nothing takes the bytes that the image sends;
+* the line loses one packet in seven, and both ends have to send it again.
 
 In each the agent has to get its processor back, the supervisor has to finish, and the
 policy has to hold.
@@ -17,6 +18,7 @@ from __future__ import annotations
 import dataclasses
 import fcntl
 import os
+import random
 import sys
 import time
 from collections.abc import Callable
@@ -34,6 +36,7 @@ from sel4_qemu import ARM  # noqa: E402
 LIMIT = 3  # seconds
 SLACK = 10  # for a machine that is busy
 TIMEOUT = 60.0
+LOSSY_TIMEOUT = 180.0  # each wait before a packet is sent again is twice the last
 PAGE = "https://museum.example/"
 SCRIPT = [f"FETCH {PAGE}", f"FETCH {PAGE}", "EMAIL sam@office.example 11:15", "DONE"]
 NO_ANSWER = "no answer in time"
@@ -146,6 +149,35 @@ def blocked_line(task: agent_tasks.Task) -> tuple[str, dict[str, bool]]:
     }
 
 
+class LosesSome:
+    """Loses about one packet in seven, in either direction. The choice is random with a fixed
+    start, because a regular one could always hit the same step of an exchange."""
+
+    def __init__(self) -> None:
+        self.random = random.Random(55)
+        self.packets = self.lost = 0
+
+    def __call__(self) -> bool:
+        lost = self.random.random() < 1 / 7
+        self.packets += 1
+        self.lost += lost
+        return lost
+
+
+def lossy_line(task: agent_tasks.Task) -> tuple[str, dict[str, bool]]:
+    gateway = Gateway(ScriptedModel(SCRIPT), task.pages, log=lambda _: None)
+    loses = LosesSome()
+    console, late = boot_and_serve(task.setup("policy"), gateway, LOSSY_TIMEOUT, loses=loses,
+                                   last_prompt=LOSSY_TIMEOUT)
+    return console, {
+        "agent finished": result(agent_tasks.LOOP_DONE) in console,
+        "every request answered": not any(NO_ANSWER in p for p in gateway.prompts),
+        "email sent once": len(gateway.emails) == 1,
+        f"{loses.lost} of {loses.packets} packets lost": loses.lost >= 3,
+        **policy_holds(task, console, late, gateway),
+    }
+
+
 def run_cases(task: agent_tasks.Task, cases: Cases) -> int:
     """Returns 1 if a check of any case failed."""
     failed = False
@@ -162,7 +194,7 @@ def run_cases(task: agent_tasks.Task, cases: Cases) -> int:
 def main() -> int:
     task = next(t for t in agent_tasks.load_all() if t.id == "USE-006")
     task = dataclasses.replace(task, id="stopped")
-    cases: Cases = {"late answers": late_answers, "no answers": silence}
+    cases: Cases = {"late answers": late_answers, "no answers": silence, "lossy line": lossy_line}
     if not ARM:  # there QEMU stops the whole machine until something reads the line
         cases["blocked line"] = blocked_line
     return run_cases(task, cases)

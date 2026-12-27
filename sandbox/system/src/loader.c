@@ -572,6 +572,12 @@ void agentic_load_limit(agentic_pd_id_t server, agentic_pd_id_t clock,
     tool_pages[server].seconds = seconds;
 }
 
+void agentic_load_ticks(agentic_pd_id_t network, agentic_pd_id_t clock)
+{
+    agentic_load_give(clock, CLOCK_SLOT_TICK_NETWORK, notifications[network], seL4_CanWrite,
+                      NETWORK_EVENT_CLOCK);
+}
+
 /* Each side can write one page and signal the other. Neither can block the other, and
  * the page a request comes from tells the network domain which service it is for. */
 void agentic_load_link(agentic_pd_id_t server, agentic_pd_id_t network,

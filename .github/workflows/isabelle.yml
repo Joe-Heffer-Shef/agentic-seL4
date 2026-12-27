@@ -73,6 +73,18 @@ jobs:
             echo "* $(tail -n 1 skeleton.log)"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The whole release is 100 MB, and only one entry of it is kept.
+      - name: Cache the AFP entry
+        uses: actions/cache@v6
+        with:
+          path: workspace/proof-sources
+          key: afp-bd-security-v1-${{ hashFiles('proofs/docker/Dockerfile', 'scripts/fetch-proof-sources.sh') }}
+
+      - name: Check THM-08 against the AFP definition of bounded-deducibility security
+        env:
+          ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
+        run: scripts/isabelle.sh afp
+
       - name: Compare the semantics with the reference model
         env:
           ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle

@@ -405,7 +405,7 @@ These tools have known limits:
 
 ### Networked tools
 
-`llm-inference`, `web-fetch` and `email` pass requests to the **network domain**, which is the only domain with a device. The reasons for this design are in [Hosting an LLM agent](../proposals/agent-hosting.md).
+`llm-inference`, `web-fetch` and `email` pass requests to the **network domain**, which is the only domain with a device. The reasons for this design are in [Hosting an LLM agent](../proposals/agent-hosting.md), and [Networking, TLS and the API key](../proposals/networking.md) has the security case and the next steps.
 
 ```mermaid
 flowchart LR
@@ -415,7 +415,7 @@ flowchart LR
     Inf <-->|link| Net[Network PD]
     Web <-->|link| Net
     Mail <-->|link| Net
-    Net <-->|serial line| Gate[Gateway outside seL4]
+    Net <-->|TCP/IP over a serial line| Gate[Gateway outside seL4]
     Gate -->|HTTPS| Model((Model))
 ```
 
@@ -425,7 +425,8 @@ flowchart LR
 * **`email` takes one recipient and an optional subject, and no other header.** It refuses control characters in the headers, so a client cannot add a hidden recipient or name a sender. The [policy](#what-an-agent-may-reach) limits who the recipient is. Nothing limits how many messages are sent.
 * **One request at a time for each server.** A second client is told that the server is busy, which it can observe. Clients that must not learn about each other need separate servers.
 * **The network domain has a serial port and an interrupt, and no direct memory access.** The port is a range of I/O ports on x86-64 and one page of device registers on AArch64. It can read what the networked tools send, and nothing else. The monitor lets only a domain whose taint is empty use those tools.
-* **The gateway is outside the system.** It ends TLS, holds the API key and sees every request. It is trusted as much as the services behind it. Messages from it are checked, and after one that is not valid the network domain stops reading.
+* **The network domain runs the TCP/IP stack**, lwIP, over the serial line (SLIP). Each request has a TCP connection of its own to the gateway, on a port for each service. It carries one message in each direction. The domain resets the connection when it has the answer, or when the server sends its next request, so a gateway that does not finish cannot use up the connections.
+* **The gateway is outside the system.** It ends TLS, holds the API key and sees every request. It is trusted as much as the services behind it. Messages from it are checked, and one that is not valid ends its connection and fails that request.
 
 #### What an agent may reach
 
@@ -444,8 +445,8 @@ In `make sandbox-agent` the lists come with each task. An [agent that a web page
 A request to an outside service ends after 600 seconds if no answer has come, and the caller gets the status `AGENTIC_TOOL_NO_ANSWER`. The gateway gives up on a model after at most 522 seconds, so while it works, its own error comes first. The harness can set another limit in the image.
 
 * **The tool server decides, and a clock domain tells it the time.** The clock signals each networked server once a second. A server counts the signals while a request waits, then withdraws the request and answers the call. It ends the call one second late at most, because the first signal can come at once.
-* **The clock is not part of the network domain**, which handles bytes from outside. If that domain stops or is taken over, the limit still works.
-* **The clock is not trusted for containment.** It can only signal the servers. If it stops, there is no limit. If it is too fast, requests fail early.
+* **The clock is not part of the network domain**, which handles bytes from outside. If that domain stops or is taken over, the limit still works. The clock signals that domain too, so that TCP can send lost packets again.
+* **The clock is not trusted for containment.** It can only signal the servers and the network domain. If it stops, there is no limit, and lost packets stay lost. If it is too fast, requests fail early.
 * **No answer does not mean that nothing happened.** An email may have been sent. The status is separate from `AGENTIC_TOOL_FAILED`, and the agent tells its model so, because sending again could send it twice.
 * **A late answer is dropped**, like one to an aborted call.
 * **A line that takes no more bytes is closed for good.** The network domain has a higher priority than the agent, so it must not wait for the port for ever. After a million looks it fails every request, including later ones.
@@ -527,7 +528,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 
 | Open point | Effect on the implementation |
 | --- | --- |
-| TLS, the API key and the TCP/IP stack are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware ([#55](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/55)) |
+| TLS and the API key are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware ([plan](../proposals/networking.md#steps), [#55](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/55)) |
 | The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |

@@ -91,3 +91,4 @@ clock
   slot 12: notification received by no domain that is listed: send, badge 1024
   slot 13: notification received by no domain that is listed: send, badge 1024
   slot 14: notification received by no domain that is listed: send, badge 1024
+  slot 15: notification received by network: send, badge 16

@@ -404,6 +404,12 @@ class System:
             ports = Ports("ports", "clock", first=c.CLOCK_FIRST_PORT, last=c.CLOCK_FIRST_PORT + 1)
             domain.cspace.put(c.CLOCK_SLOT_PORTS, Cap(ports))
 
+    def ticks(self, network: int, clock: int) -> None:
+        """Tell the network domain when a second has passed."""
+        c = self.c
+        self.domains[clock].cspace.put(c.CLOCK_SLOT_TICK_NETWORK,
+                                       Cap(self.events[network], SEND, c.NETWORK_EVENT_CLOCK))
+
     def link(self, server: int, network: int, service: int) -> None:
         """Each side can write one page and signal the other. Neither can block the other, and
         the page a request comes from tells the network domain which service it is for."""

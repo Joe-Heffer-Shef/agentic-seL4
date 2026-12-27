@@ -133,7 +133,20 @@ elseif(AGENTIC_AGENT)
   add_process(agent-loop ${SANDBOX}/agent/src/task.c ${SANDBOX}/agent/src/loop.c
               ${SANDBOX}/agent/src/plan.c)
   add_networked_processes()
-  add_process(network ${SANDBOX}/network/src/network.c ${SANDBOX}/network/src/frames.c)
+  # lwIP, with only the parts that the network domain uses (network/lwip/lwipopts.h).
+  set(LWIP ${SEL4_WORKSPACE}/projects/lwip/src)
+  set(LWIP_SOURCES ${LWIP}/netif/slipif.c)
+  foreach(source def inet_chksum init ip mem memp netif pbuf tcp tcp_in tcp_out timeouts ipv4/ip4
+                 ipv4/ip4_addr)
+    list(APPEND LWIP_SOURCES ${LWIP}/core/${source}.c)
+  endforeach()
+  add_library(ip_stack STATIC EXCLUDE_FROM_ALL ${LWIP_SOURCES})
+  target_include_directories(ip_stack PUBLIC ${LWIP}/include ${SANDBOX}/network/lwip)
+  target_link_libraries(ip_stack muslc)
+  add_process(network ${SANDBOX}/network/src/network.c ${SANDBOX}/network/src/stack.c
+              ${SANDBOX}/network/src/frames.c)
+  target_link_libraries(network ip_stack)
+  use_warnings(network ip_stack)
   add_process(clock ${SANDBOX}/clock/src/clock.c)
   add_process(sanitiser ${SANDBOX}/tools/sanitiser/tool.c ${TOOL_RUNTIME})
   set(images "")

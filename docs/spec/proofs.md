@@ -46,7 +46,8 @@ flowchart LR
     Unw --> Dyn
     Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
     Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]
-    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "possible instance (#61)" .-> Decl
+    AFP["AFP:<br/>Bounded_Deducibility_Security"] --> BD["proofs/afp/<br/>(run bound of THM-08)"]
+    Decl --> BD
     L4V["seL4 l4v<br/>(post-split)"] -. "planned: THM-11 / C7" .-> Skel
 ```
 
@@ -209,11 +210,24 @@ Strict non-interference forbids any flow from labelled data to external services
 * `callers_ok`, for the reason given in [Shared call capabilities](#shared-call-capabilities), which every run from boot also keeps
 * a configuration in which no object other than a sanitiser accepts data above its own label, and in which a server’s buffers [carry at least the labels of its tools](#tool-servers) (`tight_config`)
 
-`Agentic_Checks.thy` has a counterexample for each assumption. The theorem does not say that the filter is wise, only that nothing gets past it. `high_run_bounded` extends the bound to a run in which only domains and tools above the observer act: two starting states that look the same to the observer and give the same releases give the same observations throughout. Runs that also contain supervisor requests or actions by other domains are left to `THM-09`. The proof is direct and does not use the AFP framework. Stating the run bound as an instance of it is separate, optional work ([#61](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/61)), so the match with the published definition is not machine-checked.
+`Agentic_Checks.thy` has a counterexample for each assumption. The theorem does not say that the filter is wise, only that nothing gets past it. `high_run_bounded` extends the bound to a run in which only domains and tools above the observer act: two starting states that look the same to the observer and give the same releases give the same observations throughout. Runs that also contain supervisor requests or actions by other domains are left to `THM-09`. The proof is direct and does not use the AFP.
+
+### The run bound as bounded-deducibility security
+
+`sanitiser_bd_secure` in [`proofs/afp/`](../../proofs/afp/README.md) derives from `high_run_bounded` that the system satisfies the AFP’s definition of bounded-deducibility security. A trace is a starting state and a schedule, which includes the tool servers’ programs. The definition has four parameters, and the result means only as much as these choices, which a person has to review:
+
+| Parameter | Choice |
+| --- | --- |
+| Secret | The starting state, the schedule, and what the sanitisers released to the observer |
+| Observation | The schedule, and what the observer sees after each event |
+| Bound | The starting state could be any other that satisfies `sys_ok`, looks the same to the observer and leads to the same releases |
+| Trigger | Only domains and tools above the observer act |
+
+This shows that our bound is a case of a published definition. It does not strengthen the guarantee. The starting states satisfy the invariants `sys_ok` and `callers_ok`, and the configuration is `tight`. `sanitiser_bd_secure_nonvacuous` has a run with a release that the observer sees, and two different secrets that the bound relates.
 
 ## Importing from the Archive of Formal Proofs
 
-No audited theory imports from the [Archive of Formal Proofs](https://www.isa-afp.org/) (AFP). The [audit](#keeping-ml-out-of-theories) rejects any import other than a project file, `Main` or `Complex_Main`, and any session built on one other than `HOL` or `Pure`.
+No theory in `proofs/theories/` imports from the [Archive of Formal Proofs](https://www.isa-afp.org/) (AFP). The [audit](#keeping-ml-out-of-theories) rejects any import other than a project file, `Main` or `Complex_Main`, and any session built on one other than `HOL` or `Pure`.
 
 AFP proofs are machine-checked, the entries are [refereed](https://www.isa-afp.org/about/), and they are maintained against the current Isabelle release. That supports their validity as proofs. It does not show that their definitions mean what this project needs, and the [submission guidelines](https://www.isa-afp.org/submission/) do not forbid axioms. The policy is therefore to allow named, pinned entries one at a time, and never the archive as a whole. An entry is allowed only when all of these hold:
 
@@ -224,14 +238,25 @@ AFP proofs are machine-checked, the entries are [refereed](https://www.isa-afp.o
 * Imported definitions that a proved theorem depends on are covered by the [statement snapshot](#keeping-statements-and-definitions-fixed) or reviewed by a person.
 * Each of those entries is cited in [`references.bib`](../references.bib) in the [form the AFP asks for](https://isa-afp.org/help#citing-entries): authors, title, *Archive of Formal Proofs*, month and year, entry address and “Formal proof development”.
 
-The checks do not yet cope with an import:
+The checks do not cope with an import in general:
 
 * [`ml_guard.py`](../../proofs/ml_guard.py) rejects listed commands and methods, so a command or ML-taking method that an imported entry defines would pass.
 * The statement snapshot follows project definitions only.
 * The oracle check does not report axioms.
 * The `WITH_AFP=1` option of [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile) downloads the whole archive without a checksum.
 
-Premise search downloads and reads AFP sources without running them, and this policy does not restrict it. [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) is the first candidate for import ([#61](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/61)). No proof depends on it.
+Premise search downloads and reads AFP sources without running them, and this policy does not restrict it.
+
+### Bounded-Deducibility Security
+
+[`proofs/afp/`](../../proofs/afp/README.md) imports one theory, `Abstract_BD_Security`, from [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) by Popescu, Lammich and Bauereiss. The entry was approved by name on 27 December 2026, for that session only. No registered theorem depends on it. How it meets the conditions above:
+
+* **Pinned.** The release is pinned by SHA-256, and so is the theory itself ([`reviewed.sha256`](../../proofs/afp/reviewed.sha256)). The build gives Isabelle no other file of the entry.
+* **Reviewed.** The theory has 49 lines and imports only `Main`. It has one locale, one definition and one lemma. It has no axiom, oracle or ML, and defines no command or proof method. `BD_Security_TS` and the rest of the entry are neither used nor reviewed.
+* **Audited.** [`afp_import.py`](../../proofs/afp_import.py) fixes the session, its imports and its files. The checks on `sorry`, axioms and ML cover the project’s own theory in it.
+* **Not covered.** The statement snapshot does not include this session, so a person has to review the instance. [What it says](#the-run-bound-as-bounded-deducibility-security) is described with `THM-08`.
+
+### The C refinement proofs
 
 The unfinished [C refinement proofs](#refinement-microkit-and-upstream-l4v-c6-c7) import [AutoCorres2](https://isa-afp.org/entries/AutoCorres2.html), [Simpl](https://isa-afp.org/entries/Simpl.html) and [Word_Lib](https://isa-afp.org/entries/Word_Lib.html). Joe Heffer approved these three entries on 26 December 2026, for the sessions in `proofs/refinement/` only and at the release pinned in [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile). A new release, or use in another session, needs a new approval. The approval accepts that part of the review below is not done. The other conditions above still apply: `THM-11` cannot be marked `proved` until the audit and the statement snapshot cover these sessions. The archive is pinned by release and SHA-256. The review so far:
 
@@ -427,4 +452,4 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 ## Open questions
 
 * Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?
-* How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
+* How should the [bounded-deducibility instance](#the-run-bound-as-bounded-deducibility-security) be specialised to the concrete sanitiser interface in `monitor.h`?

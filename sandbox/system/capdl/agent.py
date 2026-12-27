@@ -95,6 +95,7 @@ def _load_services(system: System, parts: dict[str, Setup], reports: Object) -> 
              (c.TASK_PD_EMAIL, c.AGENTIC_LINK_EMAIL))
     system.network(c.TASK_PD_NETWORK, "network", reports)
     system.clock(c.TASK_PD_CLOCK, "clock", reports)
+    system.ticks(c.TASK_PD_NETWORK, c.TASK_PD_CLOCK)
     for server, service in links:
         system.link(server, c.TASK_PD_NETWORK, service)
         system.limit(server, c.TASK_PD_CLOCK, service, parts["request_seconds"])

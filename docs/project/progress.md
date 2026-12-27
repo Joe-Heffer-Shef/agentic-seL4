@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including tools with many other grants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 5052 non-blank lines in 37 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 5062 non-blank lines in 37 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -45,7 +45,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
 | V1 | Lemmas and theorems proved against those planned | 14/15 proved (0 stated) | All planned theorems proved in Isabelle/HOL |
-| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 19 theory file(s) | 0 |
+| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 20 theory file(s) | 0 |
 | V3 | Axioms added | 0 (target: 0) | 0 |
 | V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 10/11 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
 | V5 | Proof check time in continuous integration | 24s cold Docker wall-clock (11s Agentic_seL4 session, Isabelle2025-2) (2026-12-20) | Tracked; kept practical for CI |
@@ -205,17 +205,17 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/system/include/agentic/clock.h` | 78 |
 | `sandbox/system/include/agentic/console.h` | 22 |
 | `sandbox/system/include/agentic/inspect.h` | 28 |
-| `sandbox/system/include/agentic/loader.h` | 75 |
+| `sandbox/system/include/agentic/loader.h` | 77 |
 | `sandbox/system/include/agentic/snapshot.h` | 41 |
 | `sandbox/system/include/agentic/start.h` | 56 |
-| `sandbox/system/include/agentic/system.h` | 135 |
+| `sandbox/system/include/agentic/system.h` | 137 |
 | `sandbox/system/include/agentic/task.h` | 113 |
 | `sandbox/system/include/agentic/uart.h` | 128 |
 | `sandbox/system/src/boot.c` | 198 |
-| `sandbox/system/src/boot_agent.c` | 153 |
+| `sandbox/system/src/boot_agent.c` | 154 |
 | `sandbox/system/src/capdl_finish.c` | 31 |
 | `sandbox/system/src/console.c` | 34 |
-| `sandbox/system/src/loader.c` | 649 |
+| `sandbox/system/src/loader.c` | 654 |
 | `sandbox/system/src/snapshot.c` | 69 |
 | `sandbox/system/src/start.c` | 134 |
 | `sandbox/tools/common/dispatch.c` | 162 |

@@ -27,6 +27,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py` and `make check-proofs` |
 | `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`) | Working |
 | [`theories/skeleton/`](theories/skeleton/README.md) | What is left: the refinement theorem (`THM-11`) | Checked by `Isabelle2025-2`; not proved |
+| [`afp/`](afp/README.md) | The run bound of `THM-08` as an instance of the AFP’s bounded-deducibility security | Working; the only session that imports it |
 | [`refinement/`](refinement/README.md) | Proofs about the monitor’s C code, abstracted by AutoCorres2 (`THM-11`) | In progress; built by CI, not audited |
 | `crosscheck_scenarios.py`, `crosscheck_generate.py` | Comparison of the exported semantics with [`sandbox/model`](../sandbox/model), and its random scenarios | Working |
 | `crosscheck_cases/`, `crosscheck_planted.toml` | Extra edge-case scenarios, and deliberate errors that the comparison must catch | Working |
@@ -51,6 +52,7 @@ make crosscheck-proofs              # compare the semantics with the reference m
 make check-planted                  # plant deliberate errors and check that each is caught (about half an hour on four cores, needs Isabelle)
 make statements                     # rewrite statements/ after an intended change of meaning
 make check-skeleton                 # check the proof skeleton, where sorry is allowed
+make check-afp                      # check the run bound of THM-08 against the AFP’s definition (afp/README.md)
 make check-refinement               # check the C refinement proofs, which need AutoCorres2 (refinement/README.md)
 python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals
 python3 -m proofs.prover watch <theory> # check a theory each time it changes, with its imports in saved heaps

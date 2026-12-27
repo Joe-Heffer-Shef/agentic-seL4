@@ -113,6 +113,7 @@ nav:
           - Sandbox specification: docs/spec/sandbox.md
           - Kernel design proposals: docs/proposals/kernel-design.md
           - Hosting an LLM agent: docs/proposals/agent-hosting.md
+          - Networking and TLS: docs/proposals/networking.md
           - Red-teaming proposal: docs/proposals/red-teaming.md
           - Performance hardware proposal: docs/proposals/performance-hardware.md
           - Held-out benchmark protocol: docs/proposals/holdout-protocol.md
@@ -127,6 +128,7 @@ nav:
       - Provenance records: proofs/provenance/index.md
       - Docker worker pool: proofs/docker/index.md
       - Proof skeleton: proofs/theories/skeleton/index.md
+      - Bounded-deducibility security: proofs/afp/index.md
       - Refinement to C: proofs/refinement/index.md
       - HPC workflows: hpc/index.md
       - Stanage HPC: hpc/stanage/index.md

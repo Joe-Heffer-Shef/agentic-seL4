@@ -108,6 +108,7 @@ enum {
 /* Badges on its notification. */
 #define NETWORK_EVENT_IRQ 1u
 #define NETWORK_EVENT_LINK(service) (2u << (service))
+#define NETWORK_EVENT_CLOCK NETWORK_EVENT_LINK(AGENTIC_LINK_SERVICES) /* once a second */
 
 /* The clock domain's CSpace, which is laid out like the network domain's. */
 /* The first three only on pc99: on bcm2711 the clock is in memory, and polled. */
@@ -115,6 +116,7 @@ enum {
 #define CLOCK_SLOT_IRQ NETWORK_SLOT_IRQ
 #define CLOCK_SLOT_EVENTS NETWORK_SLOT_EVENTS
 #define CLOCK_SLOT_TICK(service) NETWORK_SLOT_WAKE(service)
+#define CLOCK_SLOT_TICK_NETWORK CLOCK_SLOT_TICK(AGENTIC_LINK_SERVICES)
 
 /* A tool server's addresses have more bits, which select a slot in its reply
  * CNode. Slot 0 of the root answers to every address below 2^8, which includes

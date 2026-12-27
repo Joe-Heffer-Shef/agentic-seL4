@@ -109,7 +109,7 @@ The sandbox specification defines nine core invariants (`I1`–`I9`) that must h
 | `I9` | A badge that selects a buffer works only for a domain that has the buffer | `THM-15` (badges and buffers) |
 
 * **Why standard seL4 proofs need extending (C5):** the classic [`l4v`](https://github.com/seL4/l4v) information-flow proofs assume a *static* communication graph fixed at boot. `agentic-seL4` extends this to *dynamic* permissions, already proved at the abstract level in `THM-12` (`Agentic_Dynamic_Flow.thy`).
-* **Declassification (O8):** strict non-interference forbids even harmless redacted summaries. Strand 2 models controlled release drawing on [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) from the [Archive of Formal Proofs](https://www.isa-afp.org/) (not yet connected to the AFP framework).
+* **Declassification (O8):** strict non-interference forbids even harmless redacted summaries. Strand 2 models controlled release drawing on [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) from the [Archive of Formal Proofs](https://www.isa-afp.org/) (`proofs/afp/` states one of our bounds as an instance of its definition).
 * **Axiom discipline and non-vacuity (C8):** Isabelle’s kernel guarantees every proved step is logically valid, but cannot spot a trivialised or contradictory theorem statement—especially when AI assists with proving. `proofs/audit.py` therefore enforces zero new axioms/oracles, requires proved **non-vacuity witness** lemmas for dynamic-policy theorems, and checks TOML provenance records for AI-generated proofs.
 
 ## Known limits of the guarantee
