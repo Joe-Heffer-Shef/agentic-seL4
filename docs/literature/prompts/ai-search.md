@@ -1,6 +1,6 @@
 # AI search prompts
 
-For tools such as Elicit, Undermind or Consensus. P1, P5, P7 and P8 have been run (see [`reports/`](../reports/)). The others have not, so expect to adjust them after the first results.
+For tools such as Elicit, Undermind or Consensus. P1, P3, P5, P7 and P8 have been run (see [`reports/`](../reports/)). The others have not, so expect to adjust them after the first results.
 
 ## P1: Sandboxing AI agents
 
@@ -16,8 +16,10 @@ How have capabilities, least privilege, taint tracking or information flow contr
 
 ## P3: seL4 proofs and dynamic policies
 
+This replaced a broader prompt about everything proved since 2009, which was never run.
+
 ```text
-What has been formally proved about seL4 since the 2009 functional correctness proof, including integrity, information flow, binary correctness, multicore and MCS? Which results assume a static access control policy, and what work addresses capabilities that are granted or revoked at run time? State the assumptions and the verified configurations.
+Which formal proofs about seL4, or systems built on it, cover integrity, confidentiality or information flow, and which of them assume an access control policy that is fixed while the system runs? What work extends such proofs to capabilities granted or revoked at run time, or to user-level servers and component frameworks such as CAmkES and Microkit? State the assumptions, the kernel configuration and what was left unproved.
 ```
 
 ## P4: Verified capability revocation

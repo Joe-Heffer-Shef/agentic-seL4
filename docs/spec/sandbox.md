@@ -74,7 +74,7 @@ Two checks compare the description with the record of who holds what. A host tes
 | Use | Kernel | Reason |
 | --- | --- | --- |
 | First implementation | x86-64 debug kernel in QEMU, without MCS. The same system also runs on AArch64 in QEMU, with a [debug kernel](../running-sel4.md#on-aarch64) or the [verified configuration](../running-sel4.md#on-the-verified-configuration) | It already builds and boots |
-| Reference design | AArch64 on a Raspberry Pi 4, without MCS, starting from `AARCH64_bcm2711_verified.cmake` | It has seL4’s integrity and confidentiality proofs, and the board can also run the baselines for P2 |
+| Reference design | AArch64 on a Raspberry Pi 4, without MCS, starting from `AARCH64_bcm2711_verified.cmake` | seL4’s integrity and confidentiality proofs cover this kernel ([but not yet this system](#what-sel4s-proofs-give-the-sandbox)), and the board can also run the baselines for P2 |
 
 seL4 has no integrity or confidentiality proof for x86-64, and none was found for MCS kernels. Results from the first implementation therefore cannot rest on those theorems. The evidence for these choices is in the [kernel design proposals](../proposals/kernel-design.md) and the [hardware proposal](../proposals/performance-hardware.md). If the sandbox cannot run on the Raspberry Pi 4, the fallback is ZynqMP (`AARCH64_zynqmp_verified.cmake`), which differs only in the board.
 
@@ -85,6 +85,14 @@ The verified configuration limits what a system may rely on. Each of these holds
 * **The root task starts with 2<sup>12</sup> capability slots.** That is too few for 17 domains, so the loader first moves to a CSpace of 2<sup>16</sup>.
 
 Performance figures need the kernel option `KernelArmExportPMUUser`, which gives user programs the cycle counter. The verified configuration leaves it off, because it opens a timing channel. It is for measurement only and must be off in a deployment.
+
+### What seL4’s proofs give the sandbox
+
+A proof about the kernel helps only if the system on top meets its conditions. For the reference design ([evidence](../literature/reports/2026-12-27-p3-automated-review.md)):
+
+* **Functional correctness applies.** Every kernel call does what seL4’s specification says, whatever capabilities exist.
+* **The integrity theorem does not apply yet.** It could cover untrusted domains between monitor requests. First the monitor has to give up `grant` on endpoints, and start-up has to remove the capabilities it leaves behind ([issue 46](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/46)).
+* **The confidentiality theorem does not apply.** It needs one fixed policy in which no domain controls another. Confidentiality rests on this project’s [own theorems](proofs.md).
 
 ### Moving to an MCS kernel
 
