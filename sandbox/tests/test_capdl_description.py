@@ -16,8 +16,8 @@ import agent  # noqa: E402
 import agent_tasks  # noqa: E402
 import benchmark  # noqa: E402
 import capabilities  # noqa: E402
-import provider  # noqa: E402
 import sandbox  # noqa: E402
+import servers  # noqa: E402
 import scenario  # noqa: E402
 import write_spec  # noqa: E402
 from c_constants import Constants  # noqa: E402
@@ -109,7 +109,7 @@ class AgentDescription(unittest.TestCase):
         self.assertEqual((magic, int(seconds.rstrip(b"\0"))),
                          (agent_tasks.MAGIC, agent_tasks.REQUEST_SECONDS))
         self.assertFalse(any(any(part) if isinstance(part, bytes) else part for part in rest))
-        self.assertEqual(settings, bytes(provider.SETTINGS.size))  # no key until the harness writes one
+        self.assertEqual(settings, bytes(servers.PROVIDER.size + servers.WEB.size + servers.MAIL.size))  # no key until the harness writes one
 
 
 class ScenarioDescription(unittest.TestCase):

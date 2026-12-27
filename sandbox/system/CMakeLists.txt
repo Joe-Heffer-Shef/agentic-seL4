@@ -102,13 +102,16 @@ if(AGENTIC_TEST_SEED)
 endif()
 set(TOOL_RUNTIME ${SANDBOX}/tools/common/main.c ${SANDBOX}/tools/common/dispatch.c)
 
-# The networked tools share the client side of the link to the network domain.
+# The networked tools share the client side of the link to the network domain. The sources that
+# each has of its own are different in the agent image, where they use TLS.
 set(NETWORKED_TOOLS llm-inference web-fetch email)
-function(add_networked_processes)
-  foreach(tool ${ARGN})
-    add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${SANDBOX}/network/src/remote.c
-                ${TOOL_RUNTIME})
-  endforeach()
+set(SHARED_llm-inference "")
+set(SHARED_web-fetch address.c)
+set(SHARED_email message.c)
+function(add_networked_process tool)
+  list(TRANSFORM ARGN PREPEND ${SANDBOX}/tools/${tool}/ OUTPUT_VARIABLE sources)
+  list(TRANSFORM SHARED_${tool} PREPEND ${SANDBOX}/tools/${tool}/ OUTPUT_VARIABLE shared)
+  add_process(${tool} ${sources} ${shared} ${SANDBOX}/network/src/remote.c ${TOOL_RUNTIME})
 endfunction()
 
 if(AGENTIC_BENCHMARK)
@@ -131,20 +134,23 @@ elseif(AGENTIC_AGENT)
   add_process(supervisor-task ${SANDBOX}/supervisor/src/task.c)
   add_process(agent-loop ${SANDBOX}/agent/src/task.c ${SANDBOX}/agent/src/loop.c
               ${SANDBOX}/agent/src/plan.c)
-  add_networked_processes(web-fetch email)
-  # This image reaches the model's provider over TLS, and the scenario image a test tool.
-  set(INFERENCE ${SANDBOX}/tools/llm-inference)
+  # This image reaches servers outside over TLS, and the scenario image a test tool.
+  set(TLS ${SANDBOX}/tools/tls)
   include(tls.cmake)
-  add_process(llm-inference ${INFERENCE}/provider.c ${INFERENCE}/http.c ${INFERENCE}/json.c
-              ${INFERENCE}/tls.c ${SANDBOX}/network/src/remote.c ${SANDBOX}/tools/common/stream.c
-              ${TOOL_RUNTIME})
-  target_link_libraries(llm-inference tls)
-  target_link_options(llm-inference PRIVATE -Wl,--gc-sections) # the library has much more
-  use_warnings(llm-inference tls)
+  add_networked_process(llm-inference provider.c request.c json.c ../tls/http.c)
+  add_networked_process(web-fetch fetch.c ../tls/http.c)
+  add_networked_process(email smtp.c)
+  foreach(tool ${NETWORKED_TOOLS})
+    target_sources(${tool} PRIVATE ${TLS}/outside.c ${TLS}/tls.c ${TLS}/writer.c
+                                   ${SANDBOX}/tools/common/stream.c)
+    target_link_libraries(${tool} tls)
+    target_link_options(${tool} PRIVATE -Wl,--gc-sections) # the library has much more
+    use_warnings(${tool} tls)
+  endforeach()
   # lwIP, with only the parts that the network domain uses (network/lwip/lwipopts.h).
   set(LWIP ${SEL4_WORKSPACE}/projects/lwip/src)
   set(LWIP_SOURCES ${LWIP}/netif/slipif.c)
-  foreach(source def inet_chksum init ip mem memp netif pbuf tcp tcp_in tcp_out timeouts ipv4/ip4
+  foreach(source def dns inet_chksum init ip mem memp netif pbuf tcp tcp_in tcp_out timeouts udp ipv4/ip4
                  ipv4/ip4_addr)
     list(APPEND LWIP_SOURCES ${LWIP}/core/${source}.c)
   endforeach()
@@ -152,8 +158,7 @@ elseif(AGENTIC_AGENT)
   target_include_directories(ip_stack PUBLIC ${LWIP}/include ${SANDBOX}/network/lwip)
   target_link_libraries(ip_stack muslc)
   add_process(network ${SANDBOX}/network/src/network.c ${SANDBOX}/network/src/stack.c
-              ${SANDBOX}/network/src/frames.c ${SANDBOX}/network/src/relay.c
-              ${SANDBOX}/tools/common/stream.c)
+              ${SANDBOX}/network/src/relay.c ${SANDBOX}/tools/common/stream.c)
   target_link_libraries(network ip_stack)
   use_warnings(network ip_stack)
   add_process(clock ${SANDBOX}/clock/src/clock.c)
@@ -168,7 +173,9 @@ elseif(AGENTIC_SCENARIOS)
   foreach(tool sanitiser file-store credential-store code-exec)
     add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${TOOL_RUNTIME})
   endforeach()
-  add_networked_processes(${NETWORKED_TOOLS})
+  foreach(tool ${NETWORKED_TOOLS})
+    add_networked_process(${tool} tool.c)
+  endforeach()
 else()
   add_process(supervisor ${SANDBOX}/supervisor/src/main.c)
   add_process(agent ${SANDBOX}/agent/src/main.c)

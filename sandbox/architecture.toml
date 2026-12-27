@@ -136,55 +136,99 @@ uses = ["tool-protocol"]
 links = ["agentic_tool_*"]
 tcb = true
 
-# Has the API key, and reads what the model's provider sends. tool.c is the plain version for the
-# scenario image, without either.
-[component.llm-inference]
+# What the networked tools share in the agent image: connections to the outside. In llm-inference it
+# sees the API key, and reads what the model's provider sends.
+[component.outside]
 files = [
-    "sandbox/tools/llm-inference/http.c",
-    "sandbox/tools/llm-inference/http.h",
-    "sandbox/tools/llm-inference/json.c",
-    "sandbox/tools/llm-inference/json.h",
-    "sandbox/tools/llm-inference/provider.c",
-    "sandbox/tools/llm-inference/tool.c",
+    "sandbox/tools/tls/http.c",
+    "sandbox/tools/tls/http.h",
+    "sandbox/tools/tls/outside.c",
+    "sandbox/tools/tls/outside.h",
+    "sandbox/tools/tls/writer.c",
+    "sandbox/tools/tls/writer.h",
 ]
 uses = ["tool-protocol", "tls"]
 system = ["stdbool.h", "stddef.h", "stdint.h"]
-links = ["agentic_remote_*", "agentic_stream_*", "agentic_tool_*", "http_*", "json_*", "tls_*"]
+links = ["agentic_remote_*", "agentic_stream_*", "agentic_tool_*", "put", "tls_*"]
 tcb = true
 
 # The only code that knows the TLS library.
 [component.tls]
 files = [
-    "sandbox/tools/llm-inference/crypto_config.h",
-    "sandbox/tools/llm-inference/tls.c",
-    "sandbox/tools/llm-inference/tls.h",
-    "sandbox/tools/llm-inference/tls_config.h",
+    "sandbox/tools/tls/crypto_config.h",
+    "sandbox/tools/tls/tls.c",
+    "sandbox/tools/tls/tls.h",
+    "sandbox/tools/tls/tls_config.h",
 ]
 uses = ["tool-protocol"]
 system = ["stdbool.h", "stddef.h", "stdint.h", "time.h", "mbedtls/*", "psa/*"]
 host = false
 tcb = true
 
+# Has the API key. tool.c is the plain version for the scenario image, without it.
+[component.llm-inference]
+files = [
+    "sandbox/tools/llm-inference/json.c",
+    "sandbox/tools/llm-inference/json.h",
+    "sandbox/tools/llm-inference/provider.c",
+    "sandbox/tools/llm-inference/request.c",
+    "sandbox/tools/llm-inference/request.h",
+    "sandbox/tools/llm-inference/tool.c",
+]
+uses = ["outside", "tool-protocol"]
+system = ["stdbool.h", "stddef.h", "stdint.h"]
+links = [
+    "agentic_remote_*",
+    "agentic_tool_*",
+    "http_*",
+    "is_plain",
+    "json_*",
+    "outside_*",
+    "put",
+    "put_*",
+    "request_*",
+]
+tcb = true
+
+# The web and email. They see only what agents send through them, and email has the password of
+# its mail account.
+[component.web-and-email]
+files = [
+    "sandbox/tools/email/message.c",
+    "sandbox/tools/email/message.h",
+    "sandbox/tools/email/smtp.c",
+    "sandbox/tools/email/tool.c",
+    "sandbox/tools/web-fetch/address.c",
+    "sandbox/tools/web-fetch/address.h",
+    "sandbox/tools/web-fetch/fetch.c",
+    "sandbox/tools/web-fetch/tool.c",
+]
+uses = ["outside", "tool-protocol"]
+system = ["stdbool.h", "stddef.h", "stdint.h"]
+links = [
+    "address_*",
+    "agentic_remote_*",
+    "agentic_tool_*",
+    "http_*",
+    "is_plain",
+    "message_*",
+    "outside_*",
+    "put",
+    "put_*",
+]
+
 [component.tools]
 files = [
     "sandbox/tools/code-exec/tool.c",
-    "sandbox/tools/email/tool.c",
     "sandbox/tools/file-store/tool.c",
-    "sandbox/tools/web-fetch/tool.c",
 ]
 uses = ["tool-protocol"]
 system = ["limits.h"]
-links = ["agentic_remote_*", "agentic_tool_*"]
+links = ["agentic_tool_*"]
 [component.tools.recursive]
 "sandbox/tools/code-exec/tool.c" = "the interpreter counts its depth and stops at MAX_DEPTH"
 
 # --- The network domain ----------------------------------------------------
-
-# The messages on the serial line. The bytes come from outside the system.
-[component.network-frames]
-files = ["sandbox/network/src/frames.c", "sandbox/network/src/frames.h"]
-uses = ["tool-protocol"]
-system = ["stdbool.h", "stdint.h"]
 
 # Drives the serial port for the networked tools, and runs TCP/IP over it with lwIP.
 [component.network]
@@ -197,7 +241,7 @@ files = [
     "sandbox/network/src/stack.c",
     "sandbox/network/src/stack.h",
 ]
-uses = ["network-frames", "tool-protocol", "system-description", "serial-port"]
+uses = ["tool-protocol", "system-description", "serial-port"]
 system = [
     "stdbool.h",
     "stddef.h",
@@ -216,7 +260,7 @@ uses = ["tool-protocol", "system-description", "clock-device"]
 system = ["stdbool.h", "sel4/sel4.h"]
 kernel = ["seL4_IRQHandler_Ack", "seL4_Signal", "seL4_Wait"]
 
-# Fills the page from which llm-inference takes its random numbers, once.
+# Fills the pages from which the networked tools take their random numbers, once.
 [component.random]
 files = ["sandbox/random/src/random.c", "sandbox/random/src/test_seed.h"]
 uses = ["tool-protocol", "system-description", "random-device"]
@@ -377,11 +421,18 @@ parameters = 8
 [component.host-tests]
 files = [
     "sandbox/tests/fake_platform.c",
-    "sandbox/tests/fuzz_provider.c",
+    "sandbox/tests/fuzz_outside.c",
     "sandbox/tests/fuzz_tools.c",
     "sandbox/tests/hook_platform.c",
     "sandbox/tests/plain_tls.c",
 ]
-uses = ["llm-inference", "monitor-core", "tls", "tool-protocol"]
+uses = [
+    "llm-inference",
+    "monitor-core",
+    "outside",
+    "tls",
+    "tool-protocol",
+    "web-and-email",
+]
 system = ["stdio.h", "stdlib.h", "string.h"]
 test = true

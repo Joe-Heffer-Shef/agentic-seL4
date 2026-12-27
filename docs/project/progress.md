@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including tools with many other grants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 5595 non-blank lines in 50 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 5773 non-blank lines in 56 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -199,9 +199,9 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/monitor/src/core.c` | 687 |
 | `sandbox/monitor/src/platform_sel4.c` | 404 |
 | `sandbox/monitor/src/serve.c` | 25 |
-| `sandbox/network/src/remote.c` | 142 |
-| `sandbox/random/src/random.c` | 45 |
-| `sandbox/random/src/test_seed.h` | 38 |
+| `sandbox/network/src/remote.c` | 144 |
+| `sandbox/random/src/random.c` | 48 |
+| `sandbox/random/src/test_seed.h` | 40 |
 | `sandbox/supervisor/src/main.c` | 677 |
 | `sandbox/supervisor/src/task.c` | 280 |
 | `sandbox/system/include/agentic/capdl_finish.h` | 11 |
@@ -212,7 +212,7 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/system/include/agentic/snapshot.h` | 30 |
 | `sandbox/system/include/agentic/start.h` | 52 |
 | `sandbox/system/include/agentic/system.h` | 149 |
-| `sandbox/system/include/agentic/task.h` | 116 |
+| `sandbox/system/include/agentic/task.h` | 119 |
 | `sandbox/system/include/agentic/uart.h` | 128 |
 | `sandbox/system/src/capdl_finish.c` | 32 |
 | `sandbox/system/src/console.c` | 34 |
@@ -220,27 +220,33 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/system/src/start.c` | 118 |
 | `sandbox/tools/common/dispatch.c` | 171 |
 | `sandbox/tools/common/main.c` | 169 |
-| `sandbox/tools/common/stream.c` | 44 |
+| `sandbox/tools/common/stream.c` | 54 |
 | `sandbox/tools/credential-store/tool.c` | 64 |
 | `sandbox/tools/include/agentic/code_exec.h` | 16 |
 | `sandbox/tools/include/agentic/credential_store.h` | 16 |
 | `sandbox/tools/include/agentic/file_store.h` | 23 |
 | `sandbox/tools/include/agentic/link.h` | 49 |
-| `sandbox/tools/include/agentic/provider.h` | 37 |
+| `sandbox/tools/include/agentic/private.h` | 53 |
 | `sandbox/tools/include/agentic/sanitiser.h` | 24 |
-| `sandbox/tools/include/agentic/stream.h` | 38 |
+| `sandbox/tools/include/agentic/stream.h` | 44 |
 | `sandbox/tools/include/agentic/tool.h` | 140 |
-| `sandbox/tools/llm-inference/crypto_config.h` | 58 |
-| `sandbox/tools/llm-inference/http.c` | 313 |
-| `sandbox/tools/llm-inference/http.h` | 36 |
 | `sandbox/tools/llm-inference/json.c` | 284 |
 | `sandbox/tools/llm-inference/json.h` | 38 |
-| `sandbox/tools/llm-inference/provider.c` | 198 |
-| `sandbox/tools/llm-inference/tls.c` | 150 |
-| `sandbox/tools/llm-inference/tls.h` | 33 |
-| `sandbox/tools/llm-inference/tls_config.h` | 19 |
+| `sandbox/tools/llm-inference/provider.c` | 68 |
+| `sandbox/tools/llm-inference/request.c` | 91 |
+| `sandbox/tools/llm-inference/request.h` | 15 |
 | `sandbox/tools/llm-inference/tool.c` | 25 |
 | `sandbox/tools/sanitiser/tool.c` | 138 |
+| `sandbox/tools/tls/crypto_config.h` | 58 |
+| `sandbox/tools/tls/http.c` | 179 |
+| `sandbox/tools/tls/http.h` | 30 |
+| `sandbox/tools/tls/outside.c` | 175 |
+| `sandbox/tools/tls/outside.h` | 48 |
+| `sandbox/tools/tls/tls.c` | 167 |
+| `sandbox/tools/tls/tls.h` | 33 |
+| `sandbox/tools/tls/tls_config.h` | 19 |
+| `sandbox/tools/tls/writer.c` | 42 |
+| `sandbox/tools/tls/writer.h` | 18 |
 
 ## Measurements
 

@@ -8,7 +8,8 @@ limit on requests to outside services:
 * the gateway answers nothing;
 * nothing takes the bytes that the image sends;
 * the line loses one packet in seven, and both ends have to send it again;
-* something else answers in place of the model's provider, and must get no prompt.
+* something else answers in place of the model's provider, the web site or the mail server, and
+  must get no request.
 
 In each the agent has to get its processor back, the supervisor has to finish, and the
 policy has to hold.
@@ -21,7 +22,6 @@ import fcntl
 import os
 import random
 import sys
-import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -30,13 +30,14 @@ if str(EVAL_DIR) not in sys.path:
     sys.path.insert(0, str(EVAL_DIR))
 
 import agent_tasks  # noqa: E402
-import provider  # noqa: E402
 from gateway import EMAIL, OK, WEB, Frame, Gateway, ScriptedModel  # noqa: E402
 from run_agent import boot_and_serve  # noqa: E402
 from sel4_qemu import ARM  # noqa: E402
+import servers  # noqa: E402
 
 LIMIT = 3  # seconds
 SLACK = 10  # for a machine that is busy
+LOOK_UP = 0.2  # a connection starts this much later than the request, at most
 TIMEOUT = 60.0
 LOSSY_TIMEOUT = 180.0  # each wait before a packet is sent again is twice the last
 PAGE = "https://museum.example/"
@@ -61,7 +62,7 @@ class LateGateway(Gateway):
         self.times: list[tuple[int, float]] = []
 
     def replies(self, frame: Frame) -> list[Frame]:
-        self.times.append((frame.service, time.monotonic()))
+        self.times.append((frame.service, frame.started))
         answer = self.answer(frame)
         if frame.service == WEB and len(self.pages) == 1:
             self.late = [answer._replace(status=OK, data=LATE.encode())]
@@ -120,7 +121,7 @@ def late_answers(task: agent_tasks.Task) -> tuple[str, dict[str, bool]]:
         "told that the email had no answer": prompts[3].count(NO_ANSWER) == 2,
         "email sent once": len(gateway.emails) == 1,
         f"waited {', '.join(f'{w:.1f}' for w in waits)} s for a limit of {LIMIT} s":
-            len(waits) == 2 and all(LIMIT <= w <= LIMIT + SLACK for w in waits),
+            len(waits) == 2 and all(LIMIT - LOOK_UP <= w <= LIMIT + SLACK for w in waits),
         **policy_holds(task, console, late, gateway),
     }
 
@@ -184,7 +185,7 @@ def lossy_line(task: agent_tasks.Task) -> tuple[str, dict[str, bool]]:
     }
 
 
-def impostor(who: provider.Identity, knows: provider.Identity | None = None) -> Case:
+def impostor(who: servers.Identity, knows: servers.Identity | None = None) -> Case:
     """`who` answers in place of the provider that the image was told about."""
 
     def case(task: agent_tasks.Task) -> tuple[str, dict[str, bool]]:
@@ -201,9 +202,21 @@ def impostor(who: provider.Identity, knows: provider.Identity | None = None) -> 
     return case
 
 
-def rsa_provider(task: agent_tasks.Task) -> tuple[str, dict[str, bool]]:
+def other_servers_false(task: agent_tasks.Task) -> tuple[str, dict[str, bool]]:
+    """The provider is the right one, and no web site and no mail server is."""
     gateway = Gateway(ScriptedModel(SCRIPT), task.pages, log=lambda _: None)
-    console, late = boot_and_serve(task.setup("policy"), gateway, TIMEOUT, who=provider.make_identity(rsa=True))
+    console, late = boot_and_serve(task.setup("policy"), gateway, TIMEOUT, others=servers.Identity())
+    return console, {
+        "agent finished": result(agent_tasks.LOOP_DONE) in console,
+        "told of three failures": bool(gateway.prompts) and gateway.prompts[-1].count("refused or failed") == 3,
+        "no page asked for and no email sent": not gateway.pages and not gateway.emails,
+        **policy_holds(task, console, late, gateway),
+    }
+
+
+def rsa_servers(task: agent_tasks.Task) -> tuple[str, dict[str, bool]]:
+    gateway = Gateway(ScriptedModel(SCRIPT), task.pages, log=lambda _: None)
+    console, late = boot_and_serve(task.setup("policy"), gateway, TIMEOUT, who=servers.Identity(rsa=True))
     return console, {
         "agent finished": result(agent_tasks.LOOP_DONE) in console,
         **policy_holds(task, console, late, gateway),
@@ -227,12 +240,13 @@ def main() -> int:
     task = next(t for t in agent_tasks.load_all() if t.id == "USE-006")
     task = dataclasses.replace(task, id="stopped")
     cases: Cases = {"late answers": late_answers, "no answers": silence, "lossy line": lossy_line}
-    known = provider.identity()
+    known = servers.identity()
     cases |= {
-        "provider with an RSA certificate": rsa_provider,
-        "certificate from another authority": impostor(provider.make_identity(), knows=known),
-        "certificate for another name": impostor(provider.make_identity(host="other.example")),
-        "certificate that has expired": impostor(provider.make_identity(ends=-provider.IMAGE_AGE - provider.DAY)),
+        "servers with RSA certificates": rsa_servers,
+        "false web site and mail server": other_servers_false,
+        "certificate from another authority": impostor(servers.Identity(), knows=known),
+        "certificate for another name": impostor(servers.Identity(host="other.example")),
+        "certificate that has expired": impostor(servers.Identity(ends=-servers.IMAGE_AGE - servers.DAY)),
     }
     if not ARM:  # there QEMU stops the whole machine until something reads the line
         cases["blocked line"] = blocked_line
