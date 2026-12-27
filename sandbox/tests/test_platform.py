@@ -86,6 +86,7 @@ class System:
         self.lib.core_taint.restype = ctypes.c_uint64
         self.arch = arch
         self.messages = set()  # (tool, badge)
+        self.stops_unseen = False  # may a domain be stopped before the core knows?
         self.lib.kernel_load()
         if start:
             self.lib.monitor_main()
@@ -115,6 +116,10 @@ class System:
                 found[slot] = tuple(row[1:])
         return found
 
+    def stopped(self, domain):
+        return self.lib.core_failed(domain) \
+            or self.stops_unseen and not self.lib.kernel_runs(domain)
+
     def problems(self):
         """How the kernel differs from the core's record. A domain that a failure stopped may
         have more than is on record, because it never runs again."""
@@ -136,7 +141,7 @@ class System:
                     want.add((SEND_SLOT + slot, ENDPOINT, target, badge, SEND_RIGHT))
             have = set(self.caps(domain))
             seen = {page: self.access(page, domain) for page in pages}
-            failed, runs = self.lib.core_failed(domain), self.lib.kernel_runs(domain)
+            failed, runs = self.stopped(domain), self.lib.kernel_runs(domain)
             stopped = stopped or failed
             if not failed:
                 if not runs:
@@ -225,7 +230,7 @@ class System:
         self.disturb(rng)
         before = self.outbound()
         request = self.random_request(rng)
-        had_failed = self.lib.core_failed(request[1])
+        had_failed = self.stopped(request[1])
         must_fail = self.leaves_write_alone(*request)
         status, _ = self.request(*request)
         found = self.problems()
@@ -308,16 +313,16 @@ class KernelMatchesTheCore(unittest.TestCase):
 
 
 class FailedCalls(unittest.TestCase):
-    """The kernel refuses one call. The monitor has to report it, and no domain may go on
+    """The kernel refuses calls. The monitor has to report it, and no domain may go on
     running with more than the monitor has on record."""
 
-    def fail_nth(self, system, seed, nth):
+    def fail_from(self, system, seed, nth, count=1):
         def action():
             rng = random.Random(seed)
             system.disturb(rng)
             request = system.random_request(rng)
             before = system.lib.kernel_calls()
-            system.lib.kernel_fail(nth, nth)
+            system.lib.kernel_fail(nth, nth + count - 1)
             status, _ = system.request(*request)
             if system.lib.kernel_calls() - before < nth:
                 return NOT_REACHED
@@ -327,7 +332,7 @@ class FailedCalls(unittest.TestCase):
             for _ in range(5):  # what a failure leaves behind must not matter later
                 found += system.problems() if system.step(rng) else []
             if found:
-                print(f"seed {seed}, call {nth} of {request} fails: {found}", file=sys.stderr, flush=True)
+                print(f"seed {seed}, {count} from call {nth} of {request} fail: {found}", file=sys.stderr, flush=True)
             return WRONG if found else 0
         return in_child(action)
 
@@ -338,12 +343,47 @@ class FailedCalls(unittest.TestCase):
             for _ in range(rng.randint(0, 15)):
                 system.step(rng)
             nth = 1
-            while (status := self.fail_nth(system, seed, nth)) != NOT_REACHED:
+            while (status := self.fail_from(system, seed, nth)) != NOT_REACHED:
                 # The monitor stops the system if it cannot get its priority back.
                 self.assertIn(status, (0, FATAL_AT_LOW_PRIORITY), (seed, nth))
                 failures += 1
                 nth += 1
         self.assertGreater(failures, 250)
+
+    def test_several_failures_in_a_row(self):
+        """The undo of a failed change can fail too. Without a way to stop a domain, nothing
+        could be promised then."""
+        failures = 0
+        for seed in range(150):
+            rng, system = random.Random(seed), System(("x86", "arm")[seed % 2])
+            system.lib.kernel_can_stop()
+            system.stops_unseen = True
+            for _ in range(rng.randint(0, 15)):
+                system.step(rng)
+            for count in (2, 3, 100):
+                nth = 1
+                while (status := self.fail_from(system, seed, nth, count)) != NOT_REACHED:
+                    self.assertIn(status, (0, FATAL, FATAL_AT_LOW_PRIORITY), (seed, nth, count))
+                    failures += 1
+                    nth += 1
+        self.assertGreater(failures, 500)
+
+    def test_an_installation_that_cannot_be_undone(self):
+        """The copy for calls is made. The copy for sends fails, and so does the undo."""
+        system = System()
+        system.stops_unseen = True
+        system.lib.kernel_fail(3, 4)
+        self.assertEqual(system.request("mint", 0, NET, WRITE | CALL, 200)[0], KERNEL_ERROR)
+        system.lib.kernel_fail(0, 0)
+        self.assertEqual([row[0] for row in system.caps(0)], [CALL_SLOT + 1])
+        self.assertFalse(system.lib.kernel_runs(0))
+        # It stays stopped, and the core learns of it when it tries to resume the domain.
+        self.assertEqual(system.request("grant", 0, SCRATCH, READ), (OK, 1))
+        self.assertEqual(system.request("mint", 0, INTERNAL, CALL, 201), (OK, 2))
+        self.assertFalse(system.lib.core_failed(0))
+        self.assertEqual(system.request("revoke", 0, 2)[0], CLEANUP_FAILED)
+        self.assertTrue(system.lib.core_failed(0))
+        self.assertFalse(system.lib.kernel_runs(0))
 
 
 class WaitingForAServer(unittest.TestCase):

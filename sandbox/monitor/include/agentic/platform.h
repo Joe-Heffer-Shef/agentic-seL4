@@ -23,7 +23,9 @@ bool agentic_plat_resume(agentic_pd_id_t pd);
  * derive the holder's capability from it. A buffer needs no capability in the
  * holder's CSpace: `map` gives access. `badge` is 0 for a buffer or store.
  * Fails for a right that seL4 cannot give safely: `grant` on anything, and `read`
- * on an endpoint, where it would let the holder receive other clients' messages. */
+ * on an endpoint, where it would let the holder receive other clients' messages.
+ * If it fails and cannot take back what it did, it suspends the holder, and `resume`
+ * fails for that domain from then on. */
 bool agentic_plat_install(agentic_pd_id_t holder, uint32_t slot, agentic_object_id_t object,
                           uint32_t rights, uint32_t badge);
 

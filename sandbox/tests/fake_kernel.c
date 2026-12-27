@@ -88,6 +88,7 @@ static uint32_t agents_ran;         /* turns that were given to every domain */
 static uint32_t calls;              /* that can fail, so far */
 static uint32_t fail_first;         /* the first call that fails, or 0 */
 static uint32_t fail_last;
+static bool can_stop;              /* suspending a thread never fails */
 static struct agentic_monitor *monitor;
 
 /* A tool server, which does one job at a time. */
@@ -254,7 +255,7 @@ static seL4_Error set_stopped(seL4_CPtr tcb, bool stop)
 {
     const struct cap *cap = own(tcb, THREAD);
 
-    if (fails() || cap == NULL || cap->object >= DOMAINS) {
+    if ((fails() && !(stop && can_stop)) || cap == NULL || cap->object >= DOMAINS) {
         return seL4_InvalidCapability;
     }
     stopped[cap->object] = stop;
@@ -544,6 +545,12 @@ void kernel_fail(uint32_t first, uint32_t last)
 {
     fail_first = first == 0 ? 0 : calls + first;
     fail_last = calls + last;
+}
+
+/* The refinement proofs assume this where several calls may fail (plat_can_stop). */
+void kernel_can_stop(void)
+{
+    can_stop = true;
 }
 
 uint32_t kernel_calls(void)

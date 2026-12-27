@@ -51,6 +51,9 @@ struct cspace {
 };
 static struct cspace cspaces[AGENTIC_MAX_PDS];
 
+/* A domain that may have a capability which the core has no record of. */
+static bool never_resume[AGENTIC_MAX_PDS];
+
 #define MAX_FREE_SLOTS 64u
 static seL4_CPtr free_slots[MAX_FREE_SLOTS];
 static uint32_t free_count;
@@ -128,7 +131,8 @@ bool agentic_plat_suspend(agentic_pd_id_t pd)
 
 bool agentic_plat_resume(agentic_pd_id_t pd)
 {
-    return tcbs[pd] != seL4_CapNull && seL4_TCB_Resume(tcbs[pd]) == seL4_NoError;
+    return tcbs[pd] != seL4_CapNull && !never_resume[pd]
+           && seL4_TCB_Resume(tcbs[pd]) == seL4_NoError;
 }
 
 /* What the monitor has to an endpoint, and the most that a holder can get. Grant-reply lets
@@ -178,7 +182,14 @@ static bool install_endpoint(agentic_pd_id_t holder, uint32_t slot, seL4_CPtr en
         return false;
     }
     if (!copy_endpoint_slots(c, middle, slot, rights)) {
-        if (seL4_CNode_Revoke(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError
+        bool undone =
+            seL4_CNode_Revoke(seL4_CapInitThreadCNode, middle, seL4_WordBits) == seL4_NoError;
+
+        if (!undone) {
+            never_resume[holder] = true;
+            (void)agentic_plat_suspend(holder);
+        }
+        if (!undone
             || seL4_CNode_Delete(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError) {
             free_count--; /* still in use, so do not hand it out again */
         }

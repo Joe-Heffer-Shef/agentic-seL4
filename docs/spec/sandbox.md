@@ -14,7 +14,7 @@ The control interface in [`monitor.h`](../../sandbox/monitor/include/agentic/mon
 
 The monitor has two halves. The **core** decides every request and keeps the state listed [below](#state-the-monitor-keeps). It makes no kernel calls. The **platform layer** carries out what the core decides, through the functions in [`platform.h`](../../sandbox/monitor/include/agentic/platform.h). The core can therefore be tested on a host against the reference model, and the refinement proof can treat the platform layer as an assumption.
 
-Each platform function either succeeds or leaves the capability as it was, or with less access if only the first of several kernel calls worked. If one fails while a capability is being issued, the monitor removes what it had done and returns `AGENTIC_KERNEL_ERROR`. If one fails during a clean-up, the monitor still attempts the remaining steps and returns `AGENTIC_CLEANUP_FAILED`. The holder then stays suspended for good.
+Each platform function either succeeds or leaves the capability as it was, or with less access if only the first of several kernel calls worked. If one fails while a capability is being issued, the monitor removes what it had done and returns `AGENTIC_KERNEL_ERROR`. If it cannot remove it, it suspends the holder for good, because the core has no record of that capability and could never revoke it. If one fails during a clean-up, the monitor still attempts the remaining steps and returns `AGENTIC_CLEANUP_FAILED`. The holder then stays suspended for good.
 
 ### When a domain is suspended
 
