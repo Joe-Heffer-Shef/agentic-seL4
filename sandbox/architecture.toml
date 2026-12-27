@@ -7,6 +7,7 @@
 # sel4/sel4.h in `system`, the code runs on a host as well. Its object files may
 # then refer to the functions in `links` alone, and `stateless` ones have no
 # variables of their own.
+# `host = false` is for code that needs a library which a host may not have.
 # `tcb` says whether metric P3 counts it. An entry that nothing needs is an error.
 
 # experiments/ is left out: it answers questions once and is not part of a system.
@@ -95,7 +96,11 @@ tcb = true
 # --- Tool servers ----------------------------------------------------------
 
 [component.tool-protocol]
-files = ["sandbox/tools/include/agentic/*.h", "sandbox/tools/common/dispatch.c"]
+files = [
+    "sandbox/tools/include/agentic/*.h",
+    "sandbox/tools/common/dispatch.c",
+    "sandbox/tools/common/stream.c",
+]
 uses = ["monitor-interface"]
 system = ["stdbool.h", "stddef.h", "stdint.h"]
 tcb = true
@@ -124,13 +129,47 @@ uses = ["tool-protocol"]
 links = ["agentic_tool_*"]
 tcb = true
 
+# Holds a networked tool's call until the answer comes. In llm-inference it sees every prompt.
+[component.networked-tools]
+files = ["sandbox/network/src/remote.c"]
+uses = ["tool-protocol"]
+links = ["agentic_tool_*"]
+tcb = true
+
+# Has the API key, and reads what the model's provider sends. tool.c is the plain version for the
+# scenario image, without either.
+[component.llm-inference]
+files = [
+    "sandbox/tools/llm-inference/http.c",
+    "sandbox/tools/llm-inference/http.h",
+    "sandbox/tools/llm-inference/json.c",
+    "sandbox/tools/llm-inference/json.h",
+    "sandbox/tools/llm-inference/provider.c",
+    "sandbox/tools/llm-inference/tool.c",
+]
+uses = ["tool-protocol", "tls"]
+system = ["stdbool.h", "stddef.h", "stdint.h"]
+links = ["agentic_remote_*", "agentic_stream_*", "agentic_tool_*", "http_*", "json_*", "tls_*"]
+tcb = true
+
+# The only code that knows the TLS library.
+[component.tls]
+files = [
+    "sandbox/tools/llm-inference/crypto_config.h",
+    "sandbox/tools/llm-inference/tls.c",
+    "sandbox/tools/llm-inference/tls.h",
+    "sandbox/tools/llm-inference/tls_config.h",
+]
+uses = ["tool-protocol"]
+system = ["stdbool.h", "stddef.h", "stdint.h", "time.h", "mbedtls/*", "psa/*"]
+host = false
+tcb = true
+
 [component.tools]
 files = [
-    "sandbox/network/src/remote.c",
     "sandbox/tools/code-exec/tool.c",
     "sandbox/tools/email/tool.c",
     "sandbox/tools/file-store/tool.c",
-    "sandbox/tools/llm-inference/tool.c",
     "sandbox/tools/web-fetch/tool.c",
 ]
 uses = ["tool-protocol"]
@@ -153,6 +192,8 @@ files = [
     "sandbox/network/lwip/arch/cc.h",
     "sandbox/network/lwip/lwipopts.h",
     "sandbox/network/src/network.c",
+    "sandbox/network/src/relay.c",
+    "sandbox/network/src/relay.h",
     "sandbox/network/src/stack.c",
     "sandbox/network/src/stack.h",
 ]
@@ -175,6 +216,14 @@ uses = ["tool-protocol", "system-description", "clock-device"]
 system = ["stdbool.h", "sel4/sel4.h"]
 kernel = ["seL4_IRQHandler_Ack", "seL4_Signal", "seL4_Wait"]
 
+# Fills the page from which llm-inference takes its random numbers, once.
+[component.random]
+files = ["sandbox/random/src/random.c", "sandbox/random/src/test_seed.h"]
+uses = ["tool-protocol", "system-description", "random-device"]
+system = ["stdbool.h", "stdint.h", "sel4/sel4.h"]
+kernel = ["seL4_Wait"]
+tcb = true
+
 # --- The sandbox image -----------------------------------------------------
 
 [component.system-description]
@@ -196,6 +245,13 @@ files = ["sandbox/system/include/agentic/clock.h"]
 uses = ["system-description"]
 system = ["stdbool.h", "stdint.h", "sel4/sel4.h"]
 kernel = ["seL4_X86_IOPort_In8", "seL4_X86_IOPort_Out8"]
+tcb = true
+
+# The driver for the device that makes random numbers, for the domain for them.
+[component.random-device]
+files = ["sandbox/system/include/agentic/random.h"]
+uses = ["system-description"]
+system = ["stdbool.h", "stdint.h", "sel4/sel4.h"]
 tcb = true
 
 # What programs print with on a kernel that cannot. Every program has the code, but only
@@ -244,6 +300,7 @@ uses = [
     "system-description",
     "serial-port",
     "clock-device",
+    "random-device",
     "console",
     "snapshot",
 ]
@@ -361,9 +418,11 @@ kernel = ["seL4_Call", "seL4_GetMR", "seL4_MessageInfo_*", "seL4_Recv", "seL4_Se
 [component.host-tests]
 files = [
     "sandbox/tests/fake_platform.c",
+    "sandbox/tests/fuzz_provider.c",
     "sandbox/tests/fuzz_tools.c",
     "sandbox/tests/hook_platform.c",
+    "sandbox/tests/plain_tls.c",
 ]
-uses = ["monitor-core", "tool-protocol"]
+uses = ["llm-inference", "monitor-core", "tls", "tool-protocol"]
 system = ["stdio.h", "stdlib.h", "string.h"]
 test = true

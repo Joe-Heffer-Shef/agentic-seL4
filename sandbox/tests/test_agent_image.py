@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_tools import ABORT, CC, DRAIN, FAILED, HELD, NO_ANSWER, OK, REFUSED, REQUEST, ROOT, TOOLS, Server
 
@@ -560,6 +561,20 @@ agent: model answered 1002, web answered 1002
         self.assertIn("    char magic[16];\n    char request_seconds[8];", task)
         self.assertEqual(agent_tasks.SETUP.format, "<16s8sQ" + "".join(f"{n}s" for n in rooms)
                          + f"{policy.STEP.size * policy.STEPS}s")
+
+    def test_the_test_seed_is_where_the_harness_writes_it(self):
+        header = (ROOT / "sandbox/random/src/test_seed.h").read_text(encoding="utf-8")
+        pages = (ROOT / "sandbox/tools/include/agentic/provider.h").read_text(encoding="utf-8")
+        magic = run_agent.TEST_SEED_MAGIC
+        self.assertIn(f"char magic[{len(magic)}];", header)
+        self.assertIn(f'.magic = "{magic.rstrip(bytes(1)).decode()}"', header)
+        self.assertIn(f"#define AGENTIC_SEED_BYTES {run_agent.TEST_SEED_BYTES}u", pages)
+        image = b"before" + magic + bytes(run_agent.TEST_SEED_BYTES) + b"after"
+        self.assertIs(run_agent.add_test_seed(image) == image, not run_agent.ARM)
+        with mock.patch.object(run_agent, "ARM", True):
+            seeded, again = run_agent.add_test_seed(image), run_agent.add_test_seed(image)
+        self.assertEqual((len(seeded), seeded[:6], seeded[-5:]), (len(image), b"before", b"after"))
+        self.assertFalse(seeded in (image, again))
 
     def test_the_gateway_reports_a_model_that_fails(self):
         def broken(prompt):

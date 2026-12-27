@@ -295,6 +295,9 @@ static void try_all(enum outcome outcome)
 int main(void)
 {
     agentic_console_open(CONSOLE_VADDR);
+#ifdef AGENTIC_TEST_SEED
+    printf("supervisor: this image is for tests, and its random numbers are not secret\n");
+#endif
 
     read_store(TASK_BRIEF);
     read_store(TASK_WORKSPACE);

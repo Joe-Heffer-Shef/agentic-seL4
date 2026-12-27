@@ -389,7 +389,7 @@ Agents and the monitor send tool servers the messages in [`tool.h`](../../sandbo
 
 ### Local tool protection domains
 
-Each local tool runs in its own protection domain, selects per-client shared buffers by the top two bits of the 8-bit badge (`badge >> 6`), and shares the tool runtime (`sandbox/tools/common/dispatch.c`: 130 non-blank lines; `sandbox/tools/common/main.c`: 167 non-blank lines).
+Each local tool runs in its own protection domain, selects per-client shared buffers by the top two bits of the 8-bit badge (`badge >> 6`), and shares the tool runtime (`sandbox/tools/common/dispatch.c`: 171 non-blank lines; `sandbox/tools/common/main.c`: 169 non-blank lines).
 
 | Tool | Role | Trusted for | Size (`tool.c`) |
 | --- | --- | --- | --- |
@@ -405,7 +405,7 @@ These tools have known limits:
 
 ### Networked tools
 
-`llm-inference`, `web-fetch` and `email` pass requests to the **network domain**, which is the only domain with a device. The reasons for this design are in [Hosting an LLM agent](../proposals/agent-hosting.md), and [Networking, TLS and the API key](../proposals/networking.md) has the security case and the next steps.
+`llm-inference`, `web-fetch` and `email` pass requests to the **network domain**, which is the only domain that reaches the outside. The reasons for this design are in [Hosting an LLM agent](../proposals/agent-hosting.md), and [Networking, TLS and the API key](../proposals/networking.md) has the security case and the next steps.
 
 ```mermaid
 flowchart LR
@@ -415,8 +415,9 @@ flowchart LR
     Inf <-->|link| Net[Network PD]
     Web <-->|link| Net
     Mail <-->|link| Net
+    Rand[Random PD] -->|one page| Inf
     Net <-->|TCP/IP over a serial line| Gate[Gateway outside seL4]
-    Gate -->|HTTPS| Model((Model))
+    Inf <-.->|TLS, through the network PD and the gateway| Model((Model))
 ```
 
 * **A link is two pages and two notifications** ([`link.h`](../../sandbox/tools/include/agentic/link.h)). Each side can write one of the pages and signal the other side. Signals do not block, so neither side can stop the other.
@@ -424,9 +425,11 @@ flowchart LR
 * **An abort withdraws the request.** If it has not been sent, it is not sent (RC-006). If it has, the answer is dropped, because its number is no longer the current one. An email that has left cannot be called back.
 * **`email` takes one recipient and an optional subject, and no other header.** It refuses control characters in the headers, so a client cannot add a hidden recipient or name a sender. The [policy](#what-an-agent-may-reach) limits who the recipient is. Nothing limits how many messages are sent.
 * **One request at a time for each server.** A second client is told that the server is busy, which it can observe. Clients that must not learn about each other need separate servers.
-* **The network domain has a serial port and an interrupt, and no direct memory access.** The port is a range of I/O ports on x86-64 and one page of device registers on AArch64. It can read what the networked tools send, and nothing else. The monitor lets only a domain whose taint is empty use those tools.
-* **The network domain runs the TCP/IP stack**, lwIP, over the serial line (SLIP). Each request has a TCP connection of its own to the gateway, on a port for each service. It carries one message in each direction. The domain resets the connection when it has the answer, or when the server sends its next request, so a gateway that does not finish cannot use up the connections.
-* **The gateway is outside the system.** It ends TLS, holds the API key and sees every request. It is trusted as much as the services behind it. Messages from it are checked, and one that is not valid ends its connection and fails that request.
+* **The network domain has a serial port and an interrupt, and no direct memory access.** The port is a range of I/O ports on x86-64 and one page of device registers on AArch64. It can read what the networked tools send, which is encrypted for `llm-inference`, and nothing else. The monitor lets only a domain whose taint is empty use those tools.
+* **The network domain runs the TCP/IP stack**, lwIP, over the serial line (SLIP). Each request has a TCP connection of its own, on a port for each service. For `web-fetch` and `email` it goes to the gateway and carries one message in each direction. For `llm-inference` it is a stream of bytes that the domain only passes on ([`stream.h`](../../sandbox/tools/include/agentic/stream.h)). The domain resets the connection when it has the answer, or when the server sends its next request, so a gateway that does not finish cannot use up the connections.
+* **`llm-inference` ends TLS with the model’s provider and holds the API key.** The key, the provider’s name and the one certificate authority that it trusts are in a page that no other domain has. The harness writes them into the image, so an image with a real key is as secret as the key. Without settings, or with a false certificate, no prompt leaves.
+* **The random domain** gives `llm-inference` its random numbers, once, before that server starts. It is trusted with every TLS connection, and can reach nothing but that page and, on AArch64, its device ([reasons](../proposals/networking.md#random-numbers-and-the-time)).
+* **The gateway is outside the system.** It passes the encrypted bytes on. It still fetches the pages and takes the emails itself, so it sees all of those and could change them. Messages from it are checked, and one that is not valid ends its connection and fails that request.
 
 #### What an agent may reach
 
@@ -442,7 +445,7 @@ In `make sandbox-agent` the lists come with each task. An [agent that a web page
 
 #### A limit on waiting
 
-A request to an outside service ends after 600 seconds if no answer has come, and the caller gets the status `AGENTIC_TOOL_NO_ANSWER`. The gateway gives up on a model after at most 522 seconds, so while it works, its own error comes first. The harness can set another limit in the image.
+A request to an outside service ends after 600 seconds if no answer has come, and the caller gets the status `AGENTIC_TOOL_NO_ANSWER`. The test provider gives up on a hosted model after at most 522 seconds, so while it works, its own error comes first. The harness can set another limit in the image.
 
 * **The tool server decides, and a clock domain tells it the time.** The clock signals each networked server once a second. A server counts the signals while a request waits, then withdraws the request and answers the call. It ends the call one second late at most, because the first signal can come at once.
 * **The clock is not part of the network domain**, which handles bytes from outside. If that domain stops or is taken over, the limit still works. The clock signals that domain too, so that TCP can send lost packets again.
@@ -528,7 +531,8 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 
 | Open point | Effect on the implementation |
 | --- | --- |
-| TLS and the API key are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware ([plan](../proposals/networking.md#steps), [#55](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/55)) |
+| `web-fetch` and `email` have no TLS of their own ([Networked tools](#networked-tools)) | The gateway outside the system and the network domain can read and change web pages and emails. TLS has to move inside before the system runs on hardware ([plan](../proposals/networking.md#steps), [#55](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/55)) |
+| The driver for the Raspberry Pi 4’s random numbers has never run | Nothing on that board can reach a model until it works ([random numbers](../proposals/networking.md#random-numbers-and-the-time), [#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
 | The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |

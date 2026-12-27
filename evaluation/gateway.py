@@ -1,8 +1,9 @@
 """The services that the agent image reaches outside seL4. The network domain
 (sandbox/network) opens a TCP connection for each request, to a port for each service.
 
-The model is a fixed script, or a hosted one over HTTPS. TLS ends here and the API key
-is added here, so neither is in the image. Web pages come from the task's file and email
+The model is a fixed script, or a hosted one. The image reaches it over TLS, with a made-up key,
+at the provider in provider.py. For a hosted model this program asks the real provider
+over HTTPS, and only it has the real key. Web pages come from the task's file and email
 goes into a list, so no test contacts an outside site or sends a message to anyone.
 """
 

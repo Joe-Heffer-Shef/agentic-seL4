@@ -6,9 +6,10 @@
  * (docs/proposals/networking.md).
  *
  * Its clients are the networked tools, never the agent. Each has a link of its own
- * (agentic/link.h), which decides the service that a request goes to. This domain sees
- * everything the tools send. The monitor lets only domains whose taint an external
- * service admits use those tools, so that is all it can disclose.
+ * (agentic/link.h), which decides the service that a request goes to. llm-inference encrypts
+ * what it sends, so this domain only passes its bytes on (relay.h). It still sees everything that
+ * web-fetch and email send. The monitor lets only domains whose taint an external service
+ * admits use those tools, so that is all it can disclose.
  */
 
 #include <stdbool.h>
@@ -18,9 +19,11 @@
 #include <sel4/sel4.h>
 
 #include <agentic/link.h>
+#include <agentic/stream.h>
 #include <agentic/system.h>
 #include <agentic/uart.h>
 
+#include "relay.h"
 #include "stack.h"
 
 #define NETWORK_UART UART_HANDLE(NETWORK_SLOT_UART)
@@ -90,6 +93,7 @@ static void close_if_stuck(void)
         printf("network: the port takes no more bytes, closing the line\n");
         uart_stop_interrupts(NETWORK_UART);
         closed = true;
+        relay_stop();
         stack_stop();
     }
 }
@@ -119,10 +123,28 @@ static void take_request(uint32_t service)
     stack_send(service, number, copy, length);
 }
 
+static void wake_inference(void)
+{
+    seL4_Signal(NETWORK_SLOT_WAKE(AGENTIC_LINK_INFERENCE));
+}
+
+/* A signal from a tool server. */
+static void look_at(uint32_t service)
+{
+    if (service == AGENTIC_LINK_INFERENCE) {
+        relay_look();
+    } else {
+        take_request(service);
+    }
+}
+
 int main(void)
 {
     uart_init(NETWORK_UART, true);
     stack_start(answer);
+    relay_start((struct agentic_stream_page *)page(AGENTIC_LINK_INFERENCE, 1),
+                (const struct agentic_stream_page *)page(AGENTIC_LINK_INFERENCE, 0),
+                wake_inference);
     /* An acknowledgement that fails stops further interrupts. The callers then wait
      * until their time is up. */
     (void)seL4_IRQHandler_Ack(NETWORK_SLOT_IRQ);
@@ -141,7 +163,7 @@ int main(void)
         }
         for (uint32_t s = 0; s < AGENTIC_LINK_SERVICES; s++) {
             if ((events & NETWORK_EVENT_LINK(s)) != 0) {
-                take_request(s);
+                look_at(s);
             }
         }
         close_if_stuck();

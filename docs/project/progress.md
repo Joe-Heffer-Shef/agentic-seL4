@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including tools with many other grants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 5082 non-blank lines in 37 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 6739 non-blank lines in 54 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -199,34 +199,51 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/monitor/src/core.c` | 687 |
 | `sandbox/monitor/src/platform_sel4.c` | 395 |
 | `sandbox/monitor/src/serve.c` | 25 |
+| `sandbox/network/src/remote.c` | 142 |
+| `sandbox/random/src/random.c` | 45 |
+| `sandbox/random/src/test_seed.h` | 38 |
 | `sandbox/supervisor/src/main.c` | 677 |
-| `sandbox/supervisor/src/task.c` | 277 |
+| `sandbox/supervisor/src/task.c` | 280 |
 | `sandbox/system/include/agentic/capdl_finish.h` | 11 |
 | `sandbox/system/include/agentic/clock.h` | 78 |
 | `sandbox/system/include/agentic/console.h` | 22 |
 | `sandbox/system/include/agentic/inspect.h` | 28 |
-| `sandbox/system/include/agentic/loader.h` | 77 |
+| `sandbox/system/include/agentic/loader.h` | 85 |
+| `sandbox/system/include/agentic/random.h` | 75 |
 | `sandbox/system/include/agentic/snapshot.h` | 41 |
 | `sandbox/system/include/agentic/start.h` | 52 |
-| `sandbox/system/include/agentic/system.h` | 137 |
-| `sandbox/system/include/agentic/task.h` | 113 |
+| `sandbox/system/include/agentic/system.h` | 144 |
+| `sandbox/system/include/agentic/task.h` | 116 |
 | `sandbox/system/include/agentic/uart.h` | 128 |
 | `sandbox/system/src/boot.c` | 198 |
-| `sandbox/system/src/boot_agent.c` | 154 |
+| `sandbox/system/src/boot_agent.c` | 175 |
 | `sandbox/system/src/capdl_finish.c` | 31 |
 | `sandbox/system/src/console.c` | 34 |
-| `sandbox/system/src/loader.c` | 654 |
+| `sandbox/system/src/loader.c` | 682 |
 | `sandbox/system/src/snapshot.c` | 69 |
 | `sandbox/system/src/start.c` | 118 |
-| `sandbox/tools/common/dispatch.c` | 162 |
-| `sandbox/tools/common/main.c` | 167 |
+| `sandbox/tools/common/dispatch.c` | 171 |
+| `sandbox/tools/common/main.c` | 169 |
+| `sandbox/tools/common/stream.c` | 44 |
 | `sandbox/tools/credential-store/tool.c` | 64 |
 | `sandbox/tools/include/agentic/code_exec.h` | 16 |
 | `sandbox/tools/include/agentic/credential_store.h` | 16 |
 | `sandbox/tools/include/agentic/file_store.h` | 23 |
 | `sandbox/tools/include/agentic/link.h` | 49 |
+| `sandbox/tools/include/agentic/provider.h` | 37 |
 | `sandbox/tools/include/agentic/sanitiser.h` | 24 |
-| `sandbox/tools/include/agentic/tool.h` | 137 |
+| `sandbox/tools/include/agentic/stream.h` | 38 |
+| `sandbox/tools/include/agentic/tool.h` | 140 |
+| `sandbox/tools/llm-inference/crypto_config.h` | 58 |
+| `sandbox/tools/llm-inference/http.c` | 313 |
+| `sandbox/tools/llm-inference/http.h` | 36 |
+| `sandbox/tools/llm-inference/json.c` | 284 |
+| `sandbox/tools/llm-inference/json.h` | 38 |
+| `sandbox/tools/llm-inference/provider.c` | 198 |
+| `sandbox/tools/llm-inference/tls.c` | 150 |
+| `sandbox/tools/llm-inference/tls.h` | 33 |
+| `sandbox/tools/llm-inference/tls_config.h` | 19 |
+| `sandbox/tools/llm-inference/tool.c` | 25 |
 | `sandbox/tools/sanitiser/tool.c` | 138 |
 
 ## Measurements

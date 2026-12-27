@@ -9,10 +9,12 @@
    at commit c92a2da705bee6efd69a8a5a329bba44f58c312e (2026-12-10).
    Every project is pinned to a commit, so builds are reproducible.
    To upgrade, copy a newer default.xml over this file and re-run `make fetch`.
-   Then add lwIP again, which is not in the original: its remote, and its project at the end.
+   Then add lwIP and Mbed TLS again, which are not in the original: their remotes, and their
+   projects at the end.
 -->
   <remote name="polly" fetch="https://github.com/ruslo"/>
   <remote name="lwip" fetch="https://github.com/lwip-tcpip/"/>
+  <remote name="mbedtls" fetch="https://github.com/Mbed-TLS/"/>
   <remote name="seL4" fetch="../seL4"/>
   <remote name="sel4proj" fetch="../sel4proj"/>
 
@@ -41,4 +43,10 @@
   <!-- The network domain's TCP/IP stack. The last release, 2.2.1, lacks fixes to the checks on
        the length of a packet, so this is a later commit (2026-12-04). -->
   <project name="lwip" path="projects/lwip" remote="lwip" revision="af676ca4fc19cdd4f2950a0ec3c8c2828ee7ef75" upstream="master" dest-branch="master"/>
+  <!-- llm-inference's TLS library: release 4.1.2, with the commits that its Git submodules name.
+       To upgrade, change all four, and see docs/proposals/networking.md. -->
+  <project name="mbedtls" path="projects/mbedtls" remote="mbedtls" revision="8808d31cdffb1a2c82645a531a96a0f26dd3e8c3" upstream="refs/tags/mbedtls-4.1.2" dest-branch="refs/tags/mbedtls-4.1.2"/>
+  <project name="mbedtls-framework" path="projects/mbedtls/framework" remote="mbedtls" revision="ced31491c5ec907a6be533512f19dc1779230ac1" upstream="main" dest-branch="main"/>
+  <project name="TF-PSA-Crypto" path="projects/mbedtls/tf-psa-crypto" remote="mbedtls" revision="6315e1554bc28fddeb1d8ef7646fc06a5da6aa8e" upstream="refs/tags/tf-psa-crypto-1.1.2" dest-branch="refs/tags/tf-psa-crypto-1.1.2"/>
+  <project name="mbedtls-framework" path="projects/mbedtls/tf-psa-crypto/framework" remote="mbedtls" revision="ced31491c5ec907a6be533512f19dc1779230ac1" upstream="main" dest-branch="main"/>
 </manifest>

@@ -28,13 +28,14 @@
 #define IP_OPTIONS_ALLOWED 0
 #define LWIP_STATS 0
 
-/* Memory, all of it static: a connection for each service, and a window of four packets. */
+/* Memory, all of it static: a connection for each service, and a window of four packets.
+ * The heap holds copies of what the relay sends until the other end has it. */
 #define MEM_ALIGNMENT 8
-#define MEM_SIZE (16 * 1024)
+#define MEM_SIZE (24 * 1024)
 #define MEMP_NUM_TCP_PCB 3
 #define MEMP_NUM_TCP_PCB_LISTEN 1
 #define MEMP_NUM_TCP_SEG 24
-#define PBUF_POOL_SIZE 12
+#define PBUF_POOL_SIZE 16
 #define TCP_MSS 1460
 #define TCP_WND (4 * TCP_MSS)
 #define TCP_SND_BUF (4 * TCP_MSS)

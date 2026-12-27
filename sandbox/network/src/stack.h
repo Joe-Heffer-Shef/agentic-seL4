@@ -1,7 +1,7 @@
 /*
  * TCP connections to the gateway, over IP packets on the serial line. lwIP does the
- * protocol work. Each request to a service has a connection of its own, which carries one
- * message in each direction (frames.h).
+ * protocol work. Each request to web-fetch or email has a connection of its own, which carries
+ * one message in each direction (frames.h). relay.h is for llm-inference.
  *
  * This code and lwIP read bytes from outside. Nothing that they do is trusted to keep a
  * secret or to be correct (docs/proposals/networking.md).
