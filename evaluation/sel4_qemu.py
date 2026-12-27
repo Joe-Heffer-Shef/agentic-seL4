@@ -87,11 +87,16 @@ def images(name: str) -> Path:
     return ROOT / "workspace" / f"{name}{suffix}_build" / "images"
 
 
+def image_files(root_task: str = "monitor") -> list[str]:
+    """The files of an image. Their names say which program the kernel starts."""
+    return [name.replace("monitor", root_task) for name in IMAGE_FILES]
+
+
 def qemu_command(directory: Path, console: Path, root_task: str = "monitor") -> list[str]:
     """Boot an image with the kernel's console in a file, and the serial port that leads
     out of the system on standard input and output."""
     common = ["-m", MEMORY, "-display", "none", "-monitor", "none", "-no-reboot"]
-    files = [str(directory / name.replace("monitor", root_task)) for name in IMAGE_FILES]
+    files = [str(directory / name) for name in image_files(root_task)]
     if ARM:
         # The PL011 is the machine's first port, and the kernel uses the second.
         # Without the option for its interrupt controller, no interrupt arrives

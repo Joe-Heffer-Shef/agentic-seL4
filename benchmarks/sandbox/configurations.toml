@@ -1,6 +1,6 @@
 # What to measure for P1 and P2 (docs/project/metrics.md). results.py checks each
 # results file against this list. README.md in this directory says how to run them.
-# benign-task has no program yet (issue #70).
+# benign-task has no program yet (issue #56).
 
 minimum_runs = 1000
 

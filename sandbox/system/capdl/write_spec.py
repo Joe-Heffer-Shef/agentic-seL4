@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Write what the capDL loader needs to start the sandbox image, from sandbox.py.
+"""Write what the capDL loader needs to start an image, from its description.
 
-Usage: write_spec.py tables PROGRAMS OUTPUT.c [--console]
-       write_spec.py spec ARCH OBJECT_SIZES PROGRAMS OUTPUT.cdl PAGES [--console] [--plain-cspaces]
+Usage: write_spec.py IMAGE PLATFORM tables PROGRAMS OUTPUT.c [--console]
+       write_spec.py IMAGE PLATFORM spec ARCH OBJECT_SIZES PROGRAMS OUTPUT.cdl PAGES
+                     [--console] [--plain-cspaces]
+
+IMAGE is sandbox (sandbox.py) or agent (agent.py).
 
 `tables` is what the monitor is told about its own capabilities (agentic/start.h). It comes
 first, because the monitor's program contains it, and after the other programs. `spec` is the specification, and the
@@ -17,8 +20,12 @@ import re
 import struct
 from pathlib import Path
 
+import agent
 import sandbox
-from system import HEADERS, PAGE, WORD_BITS, Cap, CNode, Domain, Object, System
+from system import (FLAGS_VADDR, HEADERS, PAGE, WORD_BITS, Cap, CNode, Domain, Interrupt, Object,
+                    Ports, Setup, System)
+
+IMAGES = {"sandbox": sandbox, "agent": agent}
 
 # Every domain has these at the same addresses, clear of its program and of what
 # agentic/system.h places.
@@ -66,12 +73,15 @@ def tables(system: System, entries: dict[str, int]) -> str:
     summary = {
         "domain_count": len(domains), "object_count": len(objects), "window_count": len(windows),
         "control": system.control_slot, "first_grant_slot": first, "grant_slot_count": count,
+        "flags": f"{FLAGS_VADDR if system.setup else 0:#x}", "no_labels": system.no_labels,
         "slots": 1 << system.monitor.cspace.bits, "held": system.held(),
     }
-    checks = [f'_Static_assert({name} == {value}ul, "{name}");' for name, value in c.used.items()]
+    checks = [f'_Static_assert({check}, "setup");' for check in system.checks]
+    checks += [f'_Static_assert({name} == {value}ul, "{name}");' for name, value in c.used.items()]
     headers = [f"#include <agentic/{path.name}>" for path in HEADERS]
     return "\n".join((
         "/* Written by sandbox/system/capdl/write_spec.py. */", "",
+        "#include <stddef.h>", "",
         *sorted([*headers, "#include <agentic/start.h>"]), "",
         "/* The headers mean the same to the compiler as to the script that read them. */",
         *checks, "",
@@ -86,10 +96,13 @@ def tables(system: System, entries: dict[str, int]) -> str:
 # The specification
 # ----------------------------------------------------------------------------
 
-def first_stack_page(top: int, arguments: list[int], vector: list[int]) -> tuple[bytes, int]:
+def first_stack_page(top: int, arguments: list[int | Setup],
+                     vector: list[int]) -> tuple[bytes, int, dict[int, Setup]]:
     """The last page of a stack as a program expects it: the number of arguments, pointers to
-    them, no environment, and the auxiliary vector. Returns it with the stack pointer."""
-    strings = [str(a).encode() + b"\0" for a in arguments]
+    them, no environment, and the auxiliary vector. Returns it with the stack pointer, and
+    where a part of the setup is to go. That has to be text that ends with a zero byte."""
+    strings = [bytes(a.length) if isinstance(a, Setup) else str(a).encode() + b"\0"
+               for a in arguments]
     text = b"".join(strings)
     pointers, at = [], top - len(text)
     for string in strings:
@@ -103,11 +116,13 @@ def first_stack_page(top: int, arguments: list[int], vector: list[int]) -> tuple
     offset = pointer - (top - PAGE)
     page[offset:offset + 8 * len(words)] = struct.pack(f"<{len(words)}Q", *words)
     page[PAGE - len(text):] = text
-    return bytes(page), pointer
+    parts = {at - (top - PAGE): argument for at, argument in zip(pointers, arguments)
+             if isinstance(argument, Setup)}
+    return bytes(page), pointer, parts
 
 
 class Writer:
-    """Turns a :class:`System` into the objects of the capDL library."""
+    """Turns a :class:`System` into the objects of the capDL """
 
     def __init__(self, system: System, arch: str, programs: Path, pages_name: str) -> None:
         import capdl
@@ -120,7 +135,7 @@ class Writer:
         self.allocator = ObjectAllocator()
         self.allocator.spec.arch = arch
         self.made: dict[Object, object] = {}
-        self.pages = bytearray()
+        self.pages = bytearray(system.setup)
 
     def _new(self, kind: str, name: str, **settings):
         types = self.types
@@ -140,20 +155,46 @@ class Writer:
         }[kind]
         return self.allocator.alloc(object_type, name=f"{name}_{suffix}", **settings)
 
-    def _contents(self, data: bytes) -> list[str]:
-        """Add a page to the file that the loader fills pages from."""
+    def _fill(self, at: int, part: Setup) -> str:
+        """Fill a page from the start of the file, where the setup is, or from a page in it."""
+        return f'{at} {part.length} CDL_FrameFill_FileData "{self.pages_name}" {part.offset}'
+
+    def _contents(self, data: bytes | Setup) -> list[str]:
+        if isinstance(data, Setup):
+            return [self._fill(0, data)]
+        if not data:
+            return []
         offset = len(self.pages)
         self.pages += data.ljust(PAGE, b"\0")
-        return [f'0 {PAGE} CDL_FrameFill_FileData "{self.pages_name}" {offset}']
+        return [self._fill(0, Setup(offset, PAGE))]
+
+    def _device(self, described: Interrupt | Ports):
+        """A device's interrupt or I/O ports, for which the kernel has no object."""
+        from capdl.Object import ARMIRQ, IOAPICIRQ, ARMIRQMode, IOPorts
+
+        name = described.name
+        if isinstance(described, Ports):
+            made = IOPorts(f"{name}_ports", described.first, described.last + 1)
+        elif self.system.arm:
+            made = ARMIRQ(f"{name}_irq", described.line, ARMIRQMode.seL4_ARM_IRQ_LEVEL)
+        else:
+            # An ISA interrupt: edge triggered and active high.
+            made = IOAPICIRQ(f"{name}_irq", described.vector, 0, described.line, 0, 0)
+        if isinstance(described, Interrupt):
+            made.set_notification(self.cap(described.signals))
+        self.allocator.spec.add_object(made)
+        return made
 
     def object(self, described: Object):
+        if described not in self.made and isinstance(described, (Interrupt, Ports)):
+            self.made[described] = self._device(described)
         if described not in self.made:
             settings: dict[str, object] = {}
             if isinstance(described, CNode):
                 settings["size_bits"] = described.bits
             elif described.kind == "frame":
                 settings = {"size": PAGE, "paddr": described.paddr,
-                            "fill": self._contents(described.data) if described.data else []}
+                            "fill": self._contents(described.data)}
             self.made[described] = self._new(described.kind, described.name, **settings)
             if isinstance(described, CNode):
                 for slot, cap in described.slots.items():
@@ -164,7 +205,7 @@ class Writer:
         made = self.object(cap.to)
         if cap.to.kind == "cnode":
             return self.capdl.Cap(made, guard_size=cap.guard_bits)
-        if cap.to.kind in ("thread", "vspace"):
+        if cap.to.kind in ("thread", "vspace", "interrupt", "ports"):
             return self.capdl.Cap(made)
         return self.capdl.Cap(
             made, read="R" in cap.rights, write="W" in cap.rights, grant="G" in cap.rights,
@@ -196,7 +237,7 @@ class Writer:
         vspace, thread = self.object(domain.vspace), self.object(domain.thread)
         space = AddressSpaceAllocator(name, vspace)
         top = STACK_VADDR + STACK_PAGES * PAGE
-        page, pointer = first_stack_page(top, domain.arguments, [
+        page, pointer, parts = first_stack_page(top, domain.arguments, [
             AT_SYSINFO, program.get_symbol_vaddr("sel4_vsyscall"),
             AT_SEL4_IPC_BUFFER_PTR, IPC_BUFFER_VADDR])
         ipc_buffer = Cap(Object("frame", f"{name}_ipc"), "RW")
@@ -204,6 +245,8 @@ class Writer:
         for i in range(STACK_PAGES):
             data = page if i == STACK_PAGES - 1 else b""
             pages[STACK_VADDR + i * PAGE] = Cap(Object("frame", f"{name}_stack_{i}", data), "RW")
+        last = self.object(pages[top - PAGE].to)
+        last.fill = last.fill + [self._fill(at, part) for at, part in parts.items()]
         for vaddr, cap in pages.items():
             space.add_external_region_with_caps(vaddr, [PAGE], [self.cap(cap)])
         self.allocator.merge(program.get_spec(infer_tcb=False, infer_asid=False, pd=vspace,
@@ -232,6 +275,8 @@ class Writer:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("image", choices=IMAGES)
+    parser.add_argument("platform", choices=("pc99", "bcm2711"))
     commands = parser.add_subparsers(dest="command", required=True)
     for_tables = commands.add_parser("tables")
     for_spec = commands.add_parser("spec")
@@ -245,9 +290,10 @@ def main() -> None:
     for_spec.add_argument("--plain-cspaces", action="store_true",
                           help="for an image that only lists its capabilities (agentic/snapshot.h)")
     args = parser.parse_args()
-    system = sandbox.describe(prints=not args.console)
+    image = IMAGES[args.image]
+    system = image.describe(args.platform, prints=not args.console)
     if args.command == "tables":
-        entries = {name: entry_point(args.programs / name) for name in sandbox.PROGRAMS}
+        entries = {name: entry_point(args.programs / name) for name in image.PROGRAMS}
         args.output.write_text(tables(system, entries), encoding="utf-8")
         return
 

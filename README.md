@@ -3,7 +3,10 @@
 _ARIA Trust Everything, Everywhere: Safeguarded AI._
 
 [![CI](https://github.com/Joe-Heffer-Shef/agentic-seL4/actions/workflows/ci.yml/badge.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/actions/workflows/ci.yml)
+[![Citations](https://github.com/Joe-Heffer-Shef/agentic-seL4/actions/workflows/citations.yml/badge.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/actions/workflows/citations.yml)
+[![DeepWiki](https://img.shields.io/badge/DeepWiki-Joe--Heffer--Shef%2Fagentic--seL4-blue.svg?logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACwAAAAyCAYAAAAnWDnqAAAAAXNSR0IArs4c6QAAA05JREFUaEPtmUtyEzEQhtWTQyQLHNak2AB7ZnyXZMEjXMGeK/AIi+QuHrMnbChYY7MIh8g01fJoopFb0uhhEqqcbWTp06/uv1saEDv4O3n3dV60RfP947Mm9/SQc0ICFQgzfc4CYZoTPAswgSJCCUJUnAAoRHOAUOcATwbmVLWdGoH//PB8mnKqScAhsD0kYP3j/Yt5LPQe2KvcXmGvRHcDnpxfL2zOYJ1mFwrryWTz0advv1Ut4CJgf5uhDuDj5eUcAUoahrdY/56ebRWeraTjMt/00Sh3UDtjgHtQNHwcRGOC98BJEAEymycmYcWwOprTgcB6VZ5JK5TAJ+fXGLBm3FDAmn6oPPjR4rKCAoJCal2eAiQp2x0vxTPB3ALO2CRkwmDy5WohzBDwSEFKRwPbknEggCPB/imwrycgxX2NzoMCHhPkDwqYMr9tRcP5qNrMZHkVnOjRMWwLCcr8ohBVb1OMjxLwGCvjTikrsBOiA6fNyCrm8V1rP93iVPpwaE+gO0SsWmPiXB+jikdf6SizrT5qKasx5j8ABbHpFTx+vFXp9EnYQmLx02h1QTTrl6eDqxLnGjporxl3NL3agEvXdT0WmEost648sQOYAeJS9Q7bfUVoMGnjo4AZdUMQku50McDcMWcBPvr0SzbTAFDfvJqwLzgxwATnCgnp4wDl6Aa+Ax283gghmj+vj7feE2KBBRMW3FzOpLOADl0Isb5587h/U4gGvkt5v60Z1VLG8BhYjbzRwyQZemwAd6cCR5/XFWLYZRIMpX39AR0tjaGGiGzLVyhse5C9RKC6ai42ppWPKiBagOvaYk8lO7DajerabOZP46Lby5wKjw1HCRx7p9sVMOWGzb/vA1hwiWc6jm3MvQDTogQkiqIhJV0nBQBTU+3okKCFDy9WwferkHjtxib7t3xIUQtHxnIwtx4mpg26/HfwVNVDb4oI9RHmx5WGelRVlrtiw43zboCLaxv46AZeB3IlTkwouebTr1y2NjSpHz68WNFjHvupy3q8TFn3Hos2IAk4Ju5dCo8B3wP7VPr/FGaKiG+T+v+TQqIrOqMTL1VdWV1DdmcbO8KXBz6esmYWYKPwDL5b5FA1a0hwapHiom0r/cKaoqr+27/XcrS5UwSMbQAAAABJRU5ErkJggg==)](https://deepwiki.com/Joe-Heffer-Shef/agentic-seL4)
 
+> [!NOTE]
 > **This is not the official Agentic-seL4 research project repository or website.** I am a collaborator who has not yet started work on the project. This is my own preparation for it. The designs, objectives, plans and progress reports here are mine to learn and experiment with, and do not represent the project or its partners.
 
 A sandbox for exploring safeguarded AI agents in environments based on the [seL4 microkernel](https://sel4.systems/).
@@ -17,6 +20,9 @@ The Agentic-seL4 research project aims to extend seL4 so that AI agents can be g
 * tooling for the official [seL4 tutorials](https://github.com/seL4/sel4-tutorials), starting with **capabilities** and **IPC**, built and booted in [QEMU](https://www.qemu.org/).
 
 ## Documentation and learning path
+
+> [!NOTE]
+> Please get in touch or use the [interactive documentation](https://deepwiki.com/Joe-Heffer-Shef/agentic-seL4) to ask questions.
 
 New to the project? Read the [documentation site](https://joe-heffer.github.io/agentic-seL4/) on GitHub Pages, or follow the progressive path from simple to complex in the [documentation hub](docs/README.md):
 
@@ -41,7 +47,7 @@ make scenarios     # run the agent-escape scenarios against the reference model
 make progress      # regenerate docs/project/progress.md after changing the register or scenarios
 ```
 
-The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) has the plan and what is left to do.
+The [GitHub issues](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues) have the plan and what is left to do.
 
 These need Python 3.11 or later and nothing else: no Docker, Isabelle or seL4 sources. See [docs/project/README.md](docs/project/README.md) for how objectives, criteria, metrics and the report fit together.
 

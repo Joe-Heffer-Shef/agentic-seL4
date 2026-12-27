@@ -1,4 +1,6 @@
-# Proposals for the open kernel questions (#62)
+# Proposals for the open kernel questions
+
+Issue numbers on this page are in the [earlier repository](https://github.com/Joe-Heffer/agentic-seL4/issues), unless they link to this one.
 
 **Status: questions 1 to 14 were decided by 2026-12-25, and [question 15](#15-badges-that-select-a-buffer) on 2026-12-27.** Questions 1 to 3, 5 and 6 were accepted, with options 2 and 1 for question 7. Questions 4, 8, 9 and 10 were settled as recommended, and question 13 with a limit on processor time until a timer is needed (#68). Questions 11, 12 and 14 were settled last, after more evidence was collected. Joe asked for these to be decided from existing practice, research literature and sensible assumptions. The board in question 2 changed on 2026-12-26 from ZynqMP to a Raspberry Pi 4, for the reasons in the [hardware proposal](performance-hardware.md). The design that resulted is in the [sandbox specification](../spec/sandbox.md), which also lists [what is still open](../spec/sandbox.md#open-questions). Question 10 is decided and not implemented. This document keeps the evidence for the answers to [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62).
 
@@ -15,7 +17,7 @@ The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buff
 | 5 | [Narrow and cut-off](#5-narrow-and-cut-off) | Endpoints: revoke or delete, then copy again, with the holder stopped. Buffers: map again with fewer rights | High |
 | 6 | [Copies a domain makes](#6-copies-that-a-domain-makes) | Make them impossible: no CNode capability and no seL4 grant right outside the monitor | High that it works, medium that it suits the tools |
 | 7 | [Stopping a domain and calls in flight](#7-stopping-a-domain-and-calls-in-flight) | Accept for the slice that suspension repeats a call. Decide before #66 | High on the behaviour, low on the remedy |
-| 8 | [Draining an endpoint](#8-draining-an-endpoint) | Add `seL4_CNode_CancelBadgedSends` before asking the server | High |
+| 8 | [Draining an endpoint](#8-draining-an-endpoint) | Rely on suspending the holder, so that the monitor needs no grant right | High |
 | 9 | [Mapping the model’s rights to seL4](#9-mapping-the-models-rights-to-sel4) | Refuse write-only buffers. Refuse `read` on tools. Let `call` include `write` | High |
 | 10 | [Labels on replies](#10-labels-on-replies) | Taint the client when the capability is minted, so that no server has to report | Medium |
 | 11 | [Microkit](#11-microkit) | Keep the dedicated monitor | High |
@@ -65,16 +67,16 @@ Move to capDL for the reference design. The capability distribution is then a fi
 **Steps to capDL.**
 
 1. Lower the programs’ heap (`LibSel4MuslcSysMorecoreBytes`). Done on 2026-12-27: it is 64 KB. No domain allocates memory, but `loader.c` does, and needs more than 16 KB.
-2. Write one description of the system in Python, and generate from it the specification and the slot numbers that `platform_sel4.c` needs. Done on 2026-12-27 for the sandbox image, in [`sandbox/system/capdl/`](../../sandbox/system/capdl/sandbox.py).
-3. Give the monitor its own program, which starts with its capabilities in place and calls no allocator. Done on the same day for the sandbox image ([`start.c`](../../sandbox/system/src/start.c)). It passes the whole of `make sandbox-check` on both debug kernels and on the verified configuration, in QEMU. On x86-64 the kernel lists for it exactly the [recorded distribution](../../evaluation/results/capabilities/sandbox.txt).
-4. Describe the agent image, the scenario image and the benchmark images in the same way. The agent image has interrupts and devices, which the description cannot express yet. The harness chooses each scenario’s system after the image has started, so that image needs a description that covers them all, or one for each scenario.
+2. Write one description of the system in Python, and generate from it the specification and the slot numbers that `platform_sel4.c` needs. Done on 2026-12-27 for the sandbox image and the agent image, in [`sandbox/system/capdl/`](../../sandbox/system/capdl/system.py).
+3. Give the monitor its own program, which starts with its capabilities in place and calls no allocator. Done on the same day for the same images ([`start.c`](../../sandbox/system/src/start.c)). They pass the whole of `make sandbox-check` and `make sandbox-agent` on both debug kernels and on the verified configuration, in QEMU. On x86-64 the kernel lists for them exactly the [recorded distributions](../../evaluation/README.md#who-holds-what).
+4. Describe the scenario image and the benchmark images in the same way. The harness chooses each scenario’s system after the image has started, so that image needs a description that covers them all, or one for each scenario.
 5. Prove the start-up conditions for `start.c`, then remove `boot.c` and `loader.c`.
 
 The start-up proofs assume that when the monitor first waits, every domain is started and none has run, no message is waiting, and only a buffer’s own server has it mapped. The new start-up has to keep all three. The loader and the monitor have the highest priority, and every domain is below them, so none can run before the monitor waits. The loader starts threads in the order of their names, and the specification names them so that the monitor is last: every domain has then been started when it waits.
 
 **What it gains and costs.** The specification can be reviewed before anything runs, and `loader.c` leaves the trusted code, with the allocator libraries that only it uses. The capDL loader joins it, with about 2,000 non-blank lines of C that have no proof, and so do the tools that write and translate the specification. Checking the result against the kernel’s own list reduces the trust in those tools.
 
-**Confidence.** High for both, which experiments ran. The sandbox image starts both ways. The agent image has devices and interrupts, which have not been tried.
+**Confidence.** High for both, which experiments ran. The sandbox image and the agent image, with its devices and interrupts, start both ways.
 
 **Effect on the model and theorems.** None. This supports I1 and the assumption that agents act only through capabilities they were given. Metric P3 should count the loader code that stays resident. `libsel4utils`, `libsel4allocman`, `libsel4vspace`, `libsel4vka` and `libsel4simple-default` total about 16,000 non-blank lines, of which the image links a part.
 
@@ -179,6 +181,8 @@ The experiment ran this sequence. After the revocation, the agent’s read fault
 | Install | `CNode_Mint(monitor slot ← endpoint, all rights, badge)`, then `CNode_Copy(agent slot ← monitor slot, reduced rights)`. If the second fails, delete the first |
 | Revoke | `CNode_Revoke(monitor slot)`, then the drain in question 8, then `CNode_Delete(monitor slot)` |
 
+**Changed on 2026-12-27:** the intermediate now has only send and grant-reply, and the drain is left to suspension (question 8). What follows is the original reasoning.
+
 The intermediate needs **all** rights, because `CancelBadgedSends` refuses a capability without them (`hasCancelSendRights`, `kernel/src/object/objecttype.c`). It stays in the monitor’s CSpace. In `core.c`, `agentic_revoke` calls `agentic_plat_revoke` before `clean_up` calls `agentic_plat_drain`, so either `agentic_plat_revoke` must run `CancelBadgedSends` before `CNode_Delete` (with `agentic_plat_drain` still calling it for `narrow` and `cut_off`, where the intermediate stays live) or deletion of the intermediate slot must wait until after drain.
 
 **Alternatives.** Copy the unbadged endpoint and badge it on the way to the agent. The intermediate would then be a child of the original and could not be a parent.
@@ -278,10 +282,14 @@ I would take the second and add the first for tools with outside effects.
 * A seL4 endpoint holds no messages, only blocked senders. A blocked sender’s message **still arrives after its capability is revoked** (`M3`).
 * `CancelBadgedSends` removes it (`M4`). The sender then tries again, fails, and goes on (`M5`).
 * Suspending the sender removes it as well (`M6`).
+* `CancelBadgedSends` needs a capability with every right, grant included. If anyone holds the grant right on an endpoint, seL4’s integrity theorem takes whoever receives there to control that holder (`policy_wellformed`, `proof/access-control/Access.thy`). The monitor would then count as controlled by every tool server.
+* Without the rights to receive and grant, the monitor’s capability can still be badged, copied and revoked, even when the first capability to the endpoint is gone (`M10` to `M12`).
 
-**Recommendation.** After `CNode_Revoke` and before `CNode_Delete`, call `CancelBadgedSends` on the intermediate. Then ask the server to drop what it has already received. The first part needs no cooperation from the server. It is redundant while every holder is suspended, and cheap protection if question 7 removes some suspensions. Because `core.c` currently calls `agentic_plat_revoke` before `agentic_plat_drain`, either `agentic_plat_revoke` must run `CancelBadgedSends` before `CNode_Delete` (with `agentic_plat_drain` still calling it for `narrow` and `cut_off`, where the intermediate stays live) or deletion must wait until after drain (question 4).
+**Recommendation (2026-12-27).** Rely on suspension alone. Only one domain can send with a badge, because domains cannot copy capabilities, and `core.c` suspends it before every change that takes away `write` or `call`. The monitor then needs no grant right.
 
-**Alternatives.** Rely on suspension alone. This is correct if copies are impossible and the holder is always suspended.
+**Earlier recommendation, replaced.** After `CNode_Revoke` and before `CNode_Delete`, call `CancelBadgedSends` on the intermediate. Then ask the server to drop what it has already received. The first part needs no cooperation from the server. It is redundant while every holder is suspended, and cheap protection if question 7 removes some suspensions. Because `core.c` currently calls `agentic_plat_revoke` before `agentic_plat_drain`, either `agentic_plat_revoke` must run `CancelBadgedSends` before `CNode_Delete` (with `agentic_plat_drain` still calling it for `narrow` and `cut_off`, where the intermediate stays live) or deletion must wait until after drain (question 4).
+
+**Alternatives.** Keep `CancelBadgedSends` as a second protection, and do without the integrity theorem.
 
 **Confidence.** High.
 

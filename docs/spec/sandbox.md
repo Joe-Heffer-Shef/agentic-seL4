@@ -50,24 +50,36 @@ The root task becomes the monitor, and starts with every capability in the syste
 
 * its own thread and CNode, and the control endpoint, on which it can only receive;
 * each domain’s thread and address space, and the CNodes of the domains that can be given endpoints;
-* each tool’s endpoint, and the notification that wakes its server;
+* each tool’s endpoint, without the rights to receive or to pass on capabilities, and the notification that wakes its server;
 * one capability for each page and each domain that can be granted it.
 
-Everything else stays in the old CNode: free memory, the control of interrupts and address spaces, devices, and the domains’ own pages. Those capabilities cannot be deleted, because that would unmap the pages. No thread can reach the CNode any more, since the only capabilities to it are inside it. The monitor counts its capabilities and stops if there is one too many. It also stops if any domain has run before it is ready, because [the proofs](../../proofs/refinement/README.md#setting-up-the-monitor) start from a system in which no message has been sent.
+Everything else stays in the old CNode: free memory, the control of interrupts and address spaces, devices, and the domains’ own pages. Most of those capabilities cannot be deleted, because that would unmap the pages. The [two kinds that matter](#conditions-of-sel4s-integrity-theorem) are. No thread can reach the CNode any more, since the only capabilities to it are inside it. The monitor counts its capabilities and stops if there is one too many. It also stops if any domain has run before it is ready, because [the proofs](../../proofs/refinement/README.md#setting-up-the-monitor) start from a system in which no message has been sent.
 
 This limits what a flaw in the monitor could do. It could still misuse every domain that it controls, and it still has its own view of each buffer, store and mailbox. It could not create objects, take over a device or interrupt, or reach a domain’s private memory through a capability to it. Control of a domain’s thread and address space is still enough to run code in that domain, so the monitor stays fully trusted.
 
 **The capability distribution is recorded** for the [sandbox image](../../evaluation/results/capabilities/sandbox.txt) and the [agent image](../../evaluation/results/capabilities/agent.txt), from the kernel’s own list. `make sandbox-capabilities` builds both, compares them with the record, and checks [rules](../../evaluation/README.md#who-holds-what) that every image has to keep. This gives the file to review that capDL would give, for the state after start-up. It does not make the loader simpler or remove it from the trusted code, which [capDL would](#starting-from-a-capdl-specification).
 
+#### Conditions of seL4’s integrity theorem
+
+seL4’s [integrity theorem](../literature/papers/sewell2011-sel4-integrity.md) could bound what an untrusted domain changes between two requests to the monitor. It asks for a policy that covers every capability in the system, even one that no thread can reach. Two of its conditions are about what start-up and the monitor hold, and both ways of starting keep them:
+
+* **No capability to an endpoint has the grant right** (`policy_wellformed` in l4v’s `Access.thy`). With it, everyone who receives on the endpoint would count as able to control the monitor.
+* **No capability controls the scheduler’s domains** (`domain_sep_inv`). The kernel gives one to the first thread, and start-up deletes it.
+
+`make sandbox-capabilities` checks what is left behind on x86-64. It finds an endpoint capability that has every right, and not one that has the grant right alone. **This does not yet show that the theorem applies.** For that, a policy for the running system has to be written down and shown to be well-formed for each untrusted domain, as [issue 46](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/46) says.
+
 #### Starting from a capDL specification
 
-The sandbox image can also be started by seL4’s capDL loader, which `make sandbox-capdl` tests. This is meant to replace the custom root task, and [the steps that are left](../proposals/kernel-design.md#1-boot-method) are to move the other images and the start-up proofs. Until then `boot.c` stays the image that everything else uses, and a change to it has to be made in the description too.
+The sandbox image and the agent image can also be started by seL4’s capDL loader, which `make sandbox-capdl` tests. This is meant to replace the custom root task, and [the steps that are left](../proposals/kernel-design.md#1-boot-method) are to move the scenario and benchmark images and the start-up proofs. Until then `boot.c` and `boot_agent.c` start the images that everything else uses, and a change to either has to be made in its description too.
 
-* [`sandbox.py`](../../sandbox/system/capdl/sandbox.py) describes the system: domains, objects, capabilities and pages. It takes its numbers from the C headers, and the compiler checks that it read them correctly.
+* [`sandbox.py`](../../sandbox/system/capdl/sandbox.py) and [`agent.py`](../../sandbox/system/capdl/agent.py) each describe a system: domains, objects, capabilities and pages, and for the agent image also the devices with their interrupts. They take their numbers from the C headers, and the compiler checks that they read them correctly.
 * [`write_spec.py`](../../sandbox/system/capdl/write_spec.py) turns that into the specification for the loader and into tables that tell the monitor which capability is in which slot.
 * [`start.c`](../../sandbox/system/src/start.c) is the start of the monitor, which is then a program like the others. It never holds free memory or any other capability that it does not use. It counts what it holds and stops if the number is not the one in the description, or if any domain has run.
+* [`capdl_finish.c`](../../sandbox/system/src/capdl_finish.c) runs at the end of the loader and deletes what the integrity theorem does not allow. The build adds the call to seL4’s source, and stops if that has changed.
 
-Two checks compare the description with the record of who holds what. A host test does so without booting anything, and `make sandbox-capabilities` asks the kernel after the loader has finished.
+The harness writes each task for the agent into the finished image. The loader copies the parts to where they belong: the stores, the brief, the lists of allowed sites and recipients, and the time limit. The monitor can read only the page with the flags, one of which starts the system without labels, to measure what the policy changes.
+
+Two checks compare each description with the record of who holds what. A host test does so without booting anything, and `make sandbox-capabilities` asks the kernel after the loader has finished.
 
 ### Kernel configuration
 
@@ -91,7 +103,7 @@ Performance figures need the kernel option `KernelArmExportPMUUser`, which gives
 A proof about the kernel helps only if the system on top meets its conditions. For the reference design ([evidence](../literature/reports/2026-12-27-p3-automated-review.md)):
 
 * **Functional correctness applies.** Every kernel call does what seL4’s specification says, whatever capabilities exist.
-* **The integrity theorem does not apply yet.** It could cover untrusted domains between monitor requests. First the monitor has to give up `grant` on endpoints, and start-up has to remove the capabilities it leaves behind ([issue 46](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/46)).
+* **The integrity theorem does not apply yet.** It could cover untrusted domains between monitor requests. The sandbox now meets [two conditions](#conditions-of-sel4s-integrity-theorem) that it used to break. The policy still has to be written down and checked ([issue 46](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/46)).
 * **The confidentiality theorem does not apply.** It needs one fixed policy in which no domain controls another. Confidentiality rests on this project’s [own theorems](proofs.md).
 
 ### Moving to an MCS kernel
@@ -192,7 +204,7 @@ An agent can still use a stronger remote model for planning if it is split into 
 | --- | --- | --- |
 | `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Granting a buffer takes it from its previous client and wipes it first, even if the grant is then refused. The previous client is [cut off from the buffer’s server](#a-lost-buffer-ends-access-to-its-server). Refused if the holder’s taint would make a write unsafe, or if the rights include `call`, which applies only to endpoints. | For both buffers and stores, the monitor maps its frame capability for that domain into the holder’s VSpace with the union of live rights (`seL4_X86_Page_Map` or `seL4_ARM_Page_Map`), and copies no capability. Stores allow concurrent clients and are unmapped without wiping on revocation |
 | `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. On seL4 a badge is at most 255. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the badge [selects a buffer](#a-badge-needs-its-buffer) that the holder does not have, or if the holder’s taint is not admitted by the tool. `call` taints the holder with the tool’s label at once, because a reply may contain anything that the label covers, and this can cut off its other tools. The new capability is cut off too if the tool’s label is above its own clearance. `write` alone returns nothing and does not taint. | `seL4_CNode_Mint` with the badge and all rights into the monitor’s own CSpace (the intermediate copy), then `seL4_CNode_Copy` into the holder’s `call` slot (write and grant-reply) if `call` is granted and `send` slot (write only) if `write` is granted. If copying fails, the intermediate copy is revoked and deleted |
-| `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, revoke the monitor’s intermediate copy, call `seL4_CNode_CancelBadgedSends` if neither `write` nor `call` remains, then copy any remaining `call` or `write` rights from the intermediate back into the holder’s `call` and `send` slots (left empty if removed). For buffers and stores, remap with the union of live rights or unmap if empty |
+| `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, revoke the monitor’s intermediate copy, then copy any remaining `call` or `write` rights from the intermediate back into the holder’s `call` and `send` slots (left empty if removed). For buffers and stores, remap with the union of live rights or unmap if empty |
 | `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
 | `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state. For an endpoint cut-off, delete the holder’s `call` and `send` slots only (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) and copy any remaining `call` or `write` rights from the intermediate. For a buffer or store, remap with the union of live rights or unmap if empty |
 | `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. Refused if the badge [selects a buffer](#a-badge-needs-its-buffer) that the holder does not have. | `seL4_CNode_Mint` on the sanitiser’s endpoint (and `seL4_CNode_Copy` from the monitor’s intermediate copy). The sanitiser copies text once from the client’s shared buffer (preventing time-of-check to time-of-use changes), enforces a printable ASCII allow-list, rejects known secret patterns, caps messages per badge (closed on `drain` or `abort`), and forwards approved output to a dedicated sink page. Its [limits](#local-tool-protection-domains) are listed below |
@@ -391,7 +403,7 @@ sequenceDiagram
 
     Sup->>Mon: revoke(slot) / narrow / taint cut-off
     Mon->>Agent: 1. Endpoints only: suspend affected threads (seL4_TCB_Suspend)
-    Mon->>Mon: 2. Revoke, cancel blocked sends &amp; delete intermediate cap, or unmap the buffer
+    Mon->>Mon: 2. Revoke &amp; delete intermediate cap, or unmap the buffer
     Mon->>Mon: 3. Wipe per-client shared buffers (label stays fixed)
     Mon->>Tool: 4 and 5. Drain queued messages and abort in-flight calls for revoked badge
     Tool-->>Mon: Both done (ack)
@@ -404,7 +416,7 @@ sequenceDiagram
 ```
 
 1. **Suspend** every thread of the domain that holds the capability (`seL4_TCB_Suspend`), if the monitor will have to wait for a tool server. This also cancels a call in flight, so a late reply goes nowhere.
-2. **Remove access.** For an endpoint, revoke the monitor’s intermediate copy, which removes the holder’s capability. A sender that is already blocked on the endpoint keeps its place, so call `seL4_CNode_CancelBadgedSends` on the intermediate, which removes the senders with its badge. Then delete it. A `narrow` keeps the intermediate copy, cancels blocked sends only if neither `write` nor `call` remains, and copies the remaining rights back to the holder. A cut-off keeps it too. The holder’s suspension also removes its blocked sends, so either call would do alone. For a buffer, unmap the monitor’s frame capability for that domain (`seL4_X86_Page_Unmap` or `seL4_ARM_Page_Unmap`). The monitor keeps the frame capability for later grants.
+2. **Remove access.** For an endpoint, revoke the monitor’s intermediate copy, which removes the holder’s capability. A sender that is already blocked on the endpoint would keep its place, but step 1 has suspended the only domain that can send with this badge, and that takes its message out of the queue. Then delete the copy. A `narrow` keeps the intermediate copy and copies the remaining rights back to the holder. A cut-off keeps it too. The monitor does not use `seL4_CNode_CancelBadgedSends`, because the kernel asks for [the grant right](#conditions-of-sel4s-integrity-theorem) for it. For a buffer, unmap the monitor’s frame capability for that domain (`seL4_X86_Page_Unmap` or `seL4_ARM_Page_Unmap`). The monitor keeps the frame capability for later grants.
 3. **Wipe buffers.** Shared buffers are allocated per client, so once the client has gone the monitor zeroes the buffer through its own mapping (RC-001). If the client’s taint is above the buffer’s label, the server would learn of it from the wipe, so the buffer is zeroed at the next grant instead. Its label stays the same.
 4. **Drain queues.** The kernel’s queue is already empty for this badge. The monitor tells the tool server to drop messages with the badge that it has received and not acted on, and [waits a limited time](#waiting-for-a-tool-server) for acknowledgement (RC-002).
 5. **Abort in-flight calls.** The server abandons calls from the revoked badge without replying, so a call started before revocation cannot complete after it (RC-003 to RC-005). When steps 4 and 5 are both needed, one message asks for both, and the server tries the second even if the first fails.
@@ -442,11 +454,11 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 
 | Open point | Effect on the implementation |
 | --- | --- |
-| TLS, the API key and the TCP/IP stack are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware (#68, #70) |
-| The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on (#70) |
+| TLS, the API key and the TCP/IP stack are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware ([#55](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/55)) |
+| The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
-| The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested (#70) |
-| Only the sandbox image has a [capDL specification](#starting-from-a-capdl-specification), and it is not the default | The custom loader stays in the trusted code. The monitor keeps only [what it uses](#starting-the-system), and the result is recorded and checked, but only on x86-64 |
+| The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
+| The scenario and benchmark images have no [capDL specification](#starting-from-a-capdl-specification), and for the other two it is not the default | The custom loader stays in the trusted code. The monitor keeps only [what it uses](#starting-the-system), and the result is recorded and checked, but only on x86-64 |
 
 ## What the model leaves out
 

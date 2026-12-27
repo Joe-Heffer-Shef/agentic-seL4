@@ -23,9 +23,17 @@
 
 static struct agentic_monitor monitor;
 
+/* Whether the objects keep their labels. The unconstrained agent is measured without. */
+static bool has_labels(void)
+{
+    return agentic_start.flags == 0
+           || (*(const volatile uint64_t *)agentic_start.flags & agentic_start.no_labels) == 0;
+}
+
 /* What the core has to know. */
 static void describe_system(void)
 {
+    const bool labels = has_labels();
     bool ok = true;
 
     agentic_init(&monitor);
@@ -34,7 +42,8 @@ static void describe_system(void)
     }
     for (agentic_object_id_t id = 0; id < agentic_start.object_count; id++) {
         const struct agentic_start_object *o = &agentic_start.objects[id];
-        ok = agentic_add_object(&monitor, o->kind, o->label, o->clearance, o->server) && ok;
+        ok = agentic_add_object(&monitor, o->kind, labels ? o->label : 0, o->clearance, o->server)
+             && ok;
         if (o->badge_first != 0) {
             ok = agentic_set_badges(&monitor, id, o->badge_first, o->badge_last) && ok;
         }

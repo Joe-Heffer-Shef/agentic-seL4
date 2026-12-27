@@ -19,13 +19,15 @@ util_libs_import_libraries()
 sel4_libs_import_libraries()
 
 # Let seL4's capDL loader create the system from a specification (capdl/), in place of
-# loader.c. Only the sandbox image has a description for this.
-option(AGENTIC_CAPDL "Start the sandbox image from a capDL specification" OFF)
+# loader.c. Only the sandbox image and the agent image have a description for this.
+option(AGENTIC_CAPDL "Start the image from a capDL specification" OFF)
 if(AGENTIC_CAPDL)
   find_package(capdl REQUIRED)
   # The loader wants this many free slots, whatever the specification needs. The default,
   # 4096, is more than the kernel's root CNode has. Only a debug build checks.
-  set(CapDLLoaderMaxObjects 2048 CACHE STRING "" FORCE)
+  set(CapDLLoaderMaxObjects 1536 CACHE STRING "" FORCE)
+  # A program's code and data can meet in one page, and a page can take a part of the setup.
+  set(CapDLLoaderFillsPerFrame 4 CACHE STRING "" FORCE)
   capdl_import_project()
 endif()
 
@@ -95,8 +97,8 @@ endfunction()
 # loader. Only the root task's system description and the other domains differ.
 option(AGENTIC_SCENARIOS "Build the image that runs evaluation scenarios" OFF)
 option(AGENTIC_AGENT "Build the image in which a language model drives the agent" OFF)
-if(AGENTIC_CAPDL AND (AGENTIC_SCENARIOS OR AGENTIC_AGENT OR AGENTIC_BENCHMARK))
-  message(FATAL_ERROR "AGENTIC_CAPDL is only for the sandbox image")
+if(AGENTIC_CAPDL AND (AGENTIC_SCENARIOS OR AGENTIC_BENCHMARK))
+  message(FATAL_ERROR "AGENTIC_CAPDL is only for the sandbox image and the agent image")
 endif()
 set(TOOL_RUNTIME ${SANDBOX}/tools/common/main.c ${SANDBOX}/tools/common/dispatch.c)
 

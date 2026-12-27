@@ -85,9 +85,9 @@ jobs:
           path: workspace/capdl-tool/parse-capDL
           key: capdl-tool-${{ hashFiles('sel4/tutorials-manifest.xml') }}
 
-      # The same system and the same check, but seL4's capDL loader starts it from the
-      # specification that sandbox/system/capdl/ generates.
-      - name: Sandbox image starts from its capDL specification
+      # The same check, and the agent's tasks with recorded answers, but seL4's capDL loader
+      # starts the images from the specifications that sandbox/system/capdl/ generates.
+      - name: Sandbox and agent images start from their capDL specifications
         run: scripts/sel4.sh sandbox-capdl
 
       # The same monitor, with a scripted agent. Fails if any step differs from

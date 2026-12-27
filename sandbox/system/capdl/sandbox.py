@@ -92,12 +92,12 @@ def _load_tools(system: System, scripted: list[int], reports: Object) -> None:
     fs.cspace.put(c.SLOT_SEND(1), Cap(reports))
 
 
-def describe(prints: bool) -> System:
+def describe(platform: str, prints: bool) -> System:
     """`prints` says whether the kernel does. If not, the monitor and the supervisor get
     the serial port."""
     c = constants()
     objects = _objects(c)
-    system = System(c, c.PD_COUNT, [objects[i] for i in range(c.OBJECT_COUNT)])
+    system = System(c, platform, c.PD_COUNT, [objects[i] for i in range(c.OBJECT_COUNT)])
     reports = Object("endpoint", "reports")
     # Only the supervisor gets the control endpoint. A fault in the supervisor stops it, and
     # a debug kernel prints the fault.

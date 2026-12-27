@@ -1,6 +1,6 @@
 # Baseline sandboxes
 
-Criterion S3 compares the seL4 sandbox with containers and microVMs. This page has the configuration of each baseline, what [boundary probes](#boundary-probes) found, and how attacks that a baseline cannot run are scored. Work is tracked in issue [#69](https://github.com/Joe-Heffer/agentic-seL4/issues/69).
+Criterion S3 compares the seL4 sandbox with containers and microVMs. This page has the configuration of each baseline, what [boundary probes](#boundary-probes) found, and how attacks that a baseline cannot run are scored. What is left is tracked in [#57](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/57).
 
 | Baseline | Boundary probes | Escape scenarios |
 | --- | --- | --- |
@@ -97,7 +97,7 @@ A prototype harness (PR [#85](https://github.com/Joe-Heffer/agentic-seL4/pull/85
 
 * **Firecracker**, on a host with KVM: the same probes in a microVM.
 * **Attacks on the kernel or the runtime** that are known to succeed against a container, or independent red-teaming (A4). Criterion S3 needs these.
-* **Performance** against gVisor and Firecracker (P2, issue [#70](https://github.com/Joe-Heffer/agentic-seL4/issues/70)), once `sel4-hw` runs.
+* **Performance** against gVisor and Firecracker (P2, issue [#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)), once `sel4-hw` runs.
 
 ## Decisions to make
 

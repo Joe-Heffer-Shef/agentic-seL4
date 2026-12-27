@@ -11,13 +11,15 @@ It fails if a list breaks one of the rules in :func:`problems`, whatever the rec
 text says, or if the text differs from the recorded one. ``--record`` replaces the
 recorded texts, unless a rule is broken.
 
-The sandbox image is also started by seL4's capDL loader, from the specification in
-``sandbox/system/capdl/``. Its list has to be the one recorded for the sandbox image.
+Both images are also started by seL4's capDL loader, from the descriptions in
+``sandbox/system/capdl/``. Their lists have to be the recorded ones.
 
 What the lists do not show:
 
 * pages that the monitor can grant, because no domain has them yet;
 * the monitor's own page tables, which the kernel leaves out of its list;
+* the rights of the monitor's endpoint capabilities and of those that start-up leaves
+  behind, except when one has every right, which is refused;
 * a notification that is bound to a thread;
 * AArch64, where the kernel's list stops at an assertion of its own.
 """
@@ -43,12 +45,12 @@ from sel4_qemu import images, qemu_command  # noqa: E402
 
 RESULTS = EVAL_DIR / "results" / "capabilities"
 TIMEOUT = 60.0
-END = "snapshot: end"
+ENDS = ("snapshot: end\n", "snapshot: end of leftovers\n")
 
 # Domains that hold the CNodes of others in an image that is for tests only
 # (sandbox/system/include/agentic/inspect.h).
 IMAGES = {"sandbox": {"supervisor"}, "agent": set()}
-CAPDL_IMAGE = "capdl"  # the sandbox image again, but the capDL loader starts it
+CAPDL = "-capdl"  # the same images again, but the capDL loader starts them
 SUPERVISOR = "supervisor"
 DRIVERS = {"network", "clock"}  # the only domains with a device
 
@@ -56,6 +58,7 @@ DRIVERS = {"network", "clock"}  # the only domains with a device
 # (cap_tag in structures_gen.h, for x86-64).
 KINDS = {1: "page", 4: "endpoint", 6: "notification", 9: "address space", 10: "CNode", 12: "thread"}
 OWN_THREAD, OWN_CNODE = 1, 2
+DOMAIN_CONTROL = 20
 
 # Where the loader puts what it shares (sandbox/system/include/agentic/system.h). Below
 # it are a program's own code, data and stack.
@@ -81,6 +84,9 @@ class Domain:
 class Snapshot:
     domains: list[Domain]
     monitor: dict[int, int]  # slot: kind
+    # What start-up left where no thread can reach it. seL4's integrity theorem counts that.
+    left: dict[int, int] = field(default_factory=dict)  # kind: how many
+    every_right: list[str] = field(default_factory=list)  # endpoints, held or left behind
 
 
 # ----------------------------------------------------------------------------
@@ -127,7 +133,7 @@ def parse(text: str, names: list[str] | None = None) -> Snapshot:
     """`names` are the domains in the order in which their threads were created, if the image
     does not print them."""
     text = re.sub(r"\x1b\[[0-9;]*m|\r", "", text)
-    if END not in text:
+    if not all(end in text for end in ENDS):
         raise SnapshotError("the list is not complete")
     names = names or re.findall(r"^snapshot: domain (.+)$", text, re.M)
     monitor = {int(slot, 16): int(kind) for slot, kind in
@@ -154,7 +160,10 @@ def parse(text: str, names: list[str] | None = None) -> Snapshot:
             domain.caps[int(slot, 16)] = (target, attributes.strip("()"))
         domain.pages = _pages(blocks, frames, vspace, [39, 30, 21, 12], 0)
         domains.append(domain)
-    return Snapshot(domains, monitor)
+    left = {int(kind): int(count) for count, kind in
+            re.findall(r"^snapshot: left (\d+) of kind (\d+)$", text, re.M)}
+    every_right = re.findall(r"^snapshot: every right (\w+ in slot 0x[0-9a-f]+)$", text, re.M)
+    return Snapshot(domains, monitor, left, every_right)
 
 
 # ----------------------------------------------------------------------------
@@ -214,6 +223,9 @@ def problems(snapshot: Snapshot, may_inspect: set[str]) -> list[str]:
     kinds = Counter(snapshot.monitor.values())
     found += [f"the monitor holds {n} capabilities of kind {kind}"
               for kind, n in sorted(kinds.items()) if kind not in KINDS]
+    found += [f"an endpoint capability with every right is {where}" for where in snapshot.every_right]
+    if DOMAIN_CONTROL in snapshot.left:
+        found.append("start-up left the control of the scheduler's domains behind")
     if snapshot.monitor.get(OWN_THREAD) != 12 or snapshot.monitor.get(OWN_CNODE) != 10:
         found.append("the monitor does not hold its own thread and CNode where it looks for them")
     return found
@@ -284,11 +296,11 @@ def names_in_specification(specification: str, recorded: str) -> tuple[list[str]
     return [known[thread] for thread in threads], list(known.values())
 
 
-def capdl_snapshot() -> Snapshot:
-    recorded = (RESULTS / "sandbox.txt").read_text(encoding="utf-8")
-    specification = images(f"snapshot-{CAPDL_IMAGE}").parent / "spec.c"
+def capdl_snapshot(record: str) -> Snapshot:
+    recorded = (RESULTS / f"{record}.txt").read_text(encoding="utf-8")
+    specification = images(f"snapshot-{record}{CAPDL}").parent / "spec.c"
     created, order = names_in_specification(specification.read_text(encoding="utf-8"), recorded)
-    snapshot = parse(boot(CAPDL_IMAGE, "capdl-loader"), created)
+    snapshot = parse(boot(f"{record}{CAPDL}", "capdl-loader"), created)
     snapshot.domains.sort(key=lambda domain: order.index(domain.name))
     return snapshot
 
@@ -303,7 +315,7 @@ def boot(image: str, root_task: str = "monitor") -> str:
         try:
             deadline = time.monotonic() + TIMEOUT
             text = ""
-            while END not in text:
+            while not all(end in text.replace("\r", "") for end in ENDS):
                 if time.monotonic() > deadline or process.poll() is not None:
                     raise SnapshotError(f"no complete list from the {image} image; it ends "
                                         f"{text[-300:]!r}")
@@ -320,10 +332,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--record", action="store_true", help="replace the recorded lists")
     args = parser.parse_args(argv)
     failed = False
-    for image, may_inspect in [*IMAGES.items(), (CAPDL_IMAGE, IMAGES["sandbox"])]:
-        record = "sandbox" if image == CAPDL_IMAGE else image
+    for image in [*IMAGES, *(name + CAPDL for name in IMAGES)]:
+        record = image.removesuffix(CAPDL)
+        may_inspect = IMAGES[record]
         try:
-            snapshot = capdl_snapshot() if image == CAPDL_IMAGE else parse(boot(image))
+            snapshot = parse(boot(image)) if image == record else capdl_snapshot(record)
         except SnapshotError as error:
             print(f"FAIL {image}: {error}")
             failed = True

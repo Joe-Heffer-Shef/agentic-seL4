@@ -131,16 +131,23 @@ bool agentic_plat_resume(agentic_pd_id_t pd)
     return tcbs[pd] != seL4_CapNull && seL4_TCB_Resume(tcbs[pd]) == seL4_NoError;
 }
 
+/* What the monitor has to an endpoint, and the most that a holder can get. Grant-reply lets
+ * the server answer a call. It cannot pass a capability, and neither can anyone else: with
+ * the grant right, seL4's integrity theorem would let each server control the monitor. */
+static seL4_CapRights_t call_rights(void)
+{
+    return seL4_CapRights_new(1, 0, 0, 1);
+}
+
 /* Fill the holder's slots for these rights. On failure the first may be filled. */
 static bool copy_endpoint_slots(const struct cspace *c, seL4_CPtr middle, uint32_t slot,
                                 uint32_t rights)
 {
-    /* Grant-reply lets the server answer a call. It cannot pass a capability.
-     * Separate slots stop seL4_Call on a narrowed write-only capability from
+    /* Separate slots stop seL4_Call on a narrowed write-only capability from
      * delivering the request and leaving the caller inactive. */
     if ((rights & AGENTIC_RIGHT_CALL) != 0
         && seL4_CNode_Copy(c->cnode, c->first + slot, c->bits, seL4_CapInitThreadCNode, middle,
-                           seL4_WordBits, seL4_CapRights_new(1, 0, 0, 1))
+                           seL4_WordBits, call_rights())
                != seL4_NoError) {
         return false;
     }
@@ -165,9 +172,8 @@ static bool install_endpoint(agentic_pd_id_t holder, uint32_t slot, seL4_CPtr en
         return false;
     }
     middle = free_slots[free_count - 1u];
-    /* All rights, which seL4_CNode_CancelBadgedSends requires. */
     if (seL4_CNode_Mint(seL4_CapInitThreadCNode, middle, seL4_WordBits, seL4_CapInitThreadCNode,
-                        endpoint, seL4_WordBits, seL4_AllRights, badge)
+                        endpoint, seL4_WordBits, call_rights(), badge)
         != seL4_NoError) {
         return false;
     }
@@ -280,16 +286,15 @@ bool agentic_plat_install(agentic_pd_id_t holder, uint32_t slot, agentic_object_
 }
 
 /* Revoking the intermediate copy removes the holder's capability. A sender that is
- * already blocked keeps its place in the endpoint's queue, so that is emptied
- * next, for this badge only. If a later call fails, the holder has lost its
- * capability and the core leaves it suspended. */
+ * already blocked would keep its place in the endpoint's queue, but only this holder can
+ * send with this badge, and the core has suspended it, which takes it out of the queue. If
+ * the second call fails, the holder has lost its capability and the core leaves it
+ * suspended. */
 static bool revoke_endpoint(agentic_pd_id_t holder, uint32_t slot)
 {
     seL4_CPtr middle = intermediates[holder][slot];
 
     if (seL4_CNode_Revoke(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError
-        || seL4_CNode_CancelBadgedSends(seL4_CapInitThreadCNode, middle, seL4_WordBits)
-               != seL4_NoError
         || seL4_CNode_Delete(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError) {
         return false;
     }
@@ -330,11 +335,6 @@ static bool replace_endpoint(agentic_pd_id_t holder, uint32_t slot, uint32_t rig
     }
     if (revoke_descendants) {
         if (seL4_CNode_Revoke(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError) {
-            return false;
-        }
-        if ((rights & (AGENTIC_RIGHT_WRITE | AGENTIC_RIGHT_CALL)) == 0
-            && seL4_CNode_CancelBadgedSends(seL4_CapInitThreadCNode, middle, seL4_WordBits)
-                   != seL4_NoError) {
             return false;
         }
     } else {
