@@ -36,6 +36,7 @@ READ, WRITE, CALL, GRANT = (1 << RIGHTS.index(r) for r in ("read", "write", "cal
 # As in fake_kernel.c.
 CLIENTS, SERVERS = range(3), (3, 4)
 SCRATCH, PRIVATE, SHARED, VAULT, PEOPLE, NET, INTERNAL, INBOX, CLEAN = range(9)
+OBJECTS = 9  # the first number that names nothing
 BUFFERS, STORES, TOOLS = (SCRATCH, PRIVATE, SHARED), (VAULT, PEOPLE), (NET, INTERNAL, INBOX)
 SERVER_OF = {SCRATCH: 3, PRIVATE: 4}
 FREE_BADGES = 121  # the first badge that selects no buffer
@@ -45,6 +46,8 @@ ENDPOINT, NOTIFICATION, FRAME, VSPACE, CNODE, THREAD = range(1, 7)
 CALL_SLOT, SEND_SLOT = 64, 128
 SEND_RIGHT, CALL_RIGHTS = 1, 9  # write, and write with grant-reply. Never read or grant
 CACHEABLE = {"x86": 0, "arm": 3 | 4}  # the default attributes, and on Arm execute-never
+DRAIN, ABORT = 1, 2  # as in tool.h
+MAX_SLOTS, MAX_DOMAINS, MAX_OBJECTS, MAX_FREE_SLOTS = 64, 16, 32, 64  # as in core.h and platform_sel4.c
 FATAL, FATAL_AT_LOW_PRIORITY, NOT_REACHED, WRONG = 3, 4, 10, 11
 _tmp = None
 _count = 0
@@ -58,9 +61,11 @@ def setUpModule():
     sources = ("tests/fake_kernel.c", "monitor/src/core.c", "monitor/src/platform_sel4.c",
                "system/src/start.c")
     includes = ("tests/kernel", "monitor/include", "system/include", "tools/include")
+    # An index beyond the end of a table ends the process, instead of changing the next one.
+    checks = ("-fsanitize=undefined", "-fsanitize-undefined-trap-on-error")
     for arch, flags in (("x86", ()), ("arm", ("-DCONFIG_ARCH_ARM",))):
         subprocess.run([CC, "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
-                        "-Dmain=monitor_main", *flags, *(f"-I{SANDBOX / i}" for i in includes),
+                        "-Dmain=monitor_main", *checks, *flags, *(f"-I{SANDBOX / i}" for i in includes),
                         *(str(SANDBOX / s) for s in sources), "-o", f"{_tmp.name}/{arch}.so"],
                        check=True)
 
@@ -83,6 +88,9 @@ class System:
         for name in ("kernel_ready", "kernel_has_message", "kernel_runs", "kernel_agents_ran",
                      "core_failed"):
             getattr(self.lib, name).restype = ctypes.c_bool
+        for name in ("suspend", "resume", "install", "revoke", "narrow", "cut_off", "map", "unmap",
+                     "wipe", "ask_server"):
+            getattr(self.lib, f"agentic_plat_{name}").restype = ctypes.c_bool
         self.lib.core_taint.restype = ctypes.c_uint64
         self.arch = arch
         self.messages = set()  # (tool, badge)
@@ -305,11 +313,109 @@ class KernelMatchesTheCore(unittest.TestCase):
         for _ in range(64):
             self.assertEqual(system.request("grant", 0, VAULT, READ)[0], OK)
         self.assertEqual(system.request("grant", 1, SCRATCH, READ | WRITE)[0], OK)
+        self.assertEqual(system.problems(), [])
         status, _ = system.request("grant", 0, SCRATCH, READ)
         self.assertNotEqual(status, OK)
         self.assertEqual((system.access(SCRATCH, 0), system.access(SCRATCH, 1)), (0, 0))
         self.assertEqual(system.lib.kernel_dirty(SCRATCH), 0)
         self.assertEqual(system.problems(), [])
+
+
+    def test_the_last_slot_counts_like_the_others(self):
+        system = System()
+        for _ in range(MAX_SLOTS - 1):
+            self.assertEqual(system.request("grant", 0, VAULT, READ)[0], OK)
+        self.assertEqual(system.request("grant", 0, VAULT, READ | WRITE), (OK, MAX_SLOTS))
+        self.assertEqual(system.request("revoke", 0, 1)[0], OK)
+        self.assertEqual(system.access(VAULT, 0), READ | WRITE)
+        self.assertEqual(system.problems(), [])
+        for request in (("grant", SCRATCH, READ), ("mint", INTERNAL, WRITE | CALL, 200)):
+            system = System()
+            for _ in range(MAX_SLOTS - 1):
+                self.assertEqual(system.request("grant", 0, VAULT, READ)[0], OK)
+            self.assertEqual(system.request(request[0], 0, *request[1:]), (OK, MAX_SLOTS))
+            self.assertEqual(system.problems(), [], request)
+            self.assertEqual(system.request("revoke", 0, MAX_SLOTS)[0], OK)
+            self.assertEqual(system.problems(), [], request)
+
+
+class WhatTheCoreNeverAsks(unittest.TestCase):
+    """The core checks each request before it calls the platform layer, which checks again.
+    Requests through the core therefore do not reach these checks."""
+
+    def setUp(self):
+        self.system = System()
+        self.before = [self.system.caps(domain) for domain in range(CLIENTS.stop + 1)]
+
+    def plat(self, name, *args):
+        return getattr(self.system.lib, f"agentic_plat_{name}")(*args)
+
+    def assert_nothing_changed(self, what):
+        self.assertEqual([self.system.caps(d) for d in range(CLIENTS.stop + 1)], self.before, what)
+        self.assertEqual(self.system.problems(), [], what)
+
+    def test_installations_that_are_refused(self):
+        client, server = CLIENTS[0], SERVERS[0]
+        for holder, target, rights, badge in (
+                (client, NET, READ | CALL, 200), (client, NET, GRANT | CALL, 200),
+                (client, NET, CALL, 0), (client, NET, CALL, 256), (server, NET, CALL, 200),
+                (client, VAULT, READ | CALL, 0), (client, VAULT, WRITE, 0), (client, VAULT, READ | GRANT, 0),
+                (server, VAULT, READ, 0), (server, VAULT, 0, 0), (server, SHARED, READ, 0),
+                (client, SCRATCH, READ | GRANT, 0), (client, OBJECTS, READ, 0)):
+            what = (holder, target, rights, badge)
+            self.assertFalse(self.plat("install", holder, 1, target, rights, badge), what)
+            self.assertFalse(self.plat("revoke", holder, 1), what)
+            self.assert_nothing_changed(what)
+
+    def test_no_slot_is_revoked_twice(self):
+        for target, rights in ((NET, CALL), (VAULT, READ), (SCRATCH, READ)):
+            self.assertTrue(self.plat("install", 0, 1, target, rights, 200), target)
+            self.assertTrue(self.plat("revoke", 0, 1), target)
+            self.assertFalse(self.plat("revoke", 0, 1), target)
+            self.assertFalse(self.plat("narrow", 0, 1, 0), target)
+            self.assert_nothing_changed(target)
+
+    def test_a_change_never_adds_a_kind_of_right(self):
+        for change in ("narrow", "cut_off"):
+            for target, had, wanted in ((NET, CALL, READ), (NET, CALL, GRANT), (NET, CALL, CALL | READ),
+                                        (NET, CALL, CALL | GRANT), (VAULT, READ, READ | CALL),
+                                        (SCRATCH, READ, READ | CALL), (SCRATCH, READ, GRANT)):
+                self.setUp()
+                self.assertTrue(self.plat("install", 0, 1, target, had, 200))
+                before = self.system.caps(0), self.system.access(VAULT, 0)
+                self.assertFalse(self.plat(change, 0, 1, wanted), (change, target, wanted))
+                self.assertEqual((self.system.caps(0), self.system.access(VAULT, 0)), before)
+
+    def test_a_store_that_would_be_left_with_write_alone_is_unmapped(self):
+        self.assertTrue(self.plat("install", 0, 1, VAULT, READ | WRITE, 0))
+        self.assertFalse(self.plat("narrow", 0, 1, WRITE))
+        self.assertEqual(self.system.access(VAULT, 0), 0)
+
+    def test_pages_and_servers_that_do_not_exist(self):
+        for name, *args in (("map", SERVERS[0], VAULT, READ), ("map", 0, SCRATCH, WRITE), ("map", 0, NET, READ),
+                            ("unmap", SERVERS[0], VAULT), ("unmap", 0, NET), ("wipe", NET), ("wipe", VAULT),
+                            ("suspend", MAX_DOMAINS - 1), ("resume", MAX_DOMAINS - 1),
+                            ("ask_server", SCRATCH, 0, True, True)):
+            self.assertFalse(self.plat(name, *args), (name, args))
+            self.assert_nothing_changed((name, args))
+
+    def test_a_description_beyond_the_tables_is_left_out(self):
+        def describe_too_much():
+            for objects, domain in ((MAX_OBJECTS, 0), (0, MAX_DOMAINS), (MAX_OBJECTS, MAX_DOMAINS)):
+                self.plat("set_frame", objects, domain, 1, 1, 0)
+            self.plat("set_tcb", MAX_DOMAINS, 1)
+            self.plat("set_cspace", MAX_DOMAINS, 1, 8, 64)
+            self.plat("set_buffer", MAX_OBJECTS, None)
+            self.plat("set_store", MAX_OBJECTS)
+            self.plat("set_endpoint", MAX_OBJECTS, 1, 1, None)
+            for _ in range(MAX_FREE_SLOTS + 1):
+                self.plat("add_slot", 1)
+            return 0
+        self.assertEqual(in_child(describe_too_much), 0)
+        # A CNode that ends before the last slot for grants does not replace the one it has.
+        self.plat("set_cspace", 0, 1, 7, 64)
+        self.plat("set_cspace", 0, 1, 8, 128)
+        self.assertTrue(self.plat("install", 0, 1, NET, CALL, 200))
 
 
 class FailedCalls(unittest.TestCase):
@@ -368,6 +474,22 @@ class FailedCalls(unittest.TestCase):
                     nth += 1
         self.assertGreater(failures, 500)
 
+    def test_a_slot_is_lost_only_while_it_is_in_use(self):
+        """The copy for the domain fails. The monitor takes its own copy back and can use the
+        slot again. If that fails too, it has to use another one."""
+        for last, spare in ((2, GRANT_SLOTS), (4, GRANT_SLOTS - 1)):
+            system = System()
+            system.stops_unseen = True
+            system.lib.kernel_fail(2, 2)
+            if last == 4:  # the copy fails, the revocation works, the deletion fails
+                system.lib.kernel_fail_also(4)
+            self.assertEqual(system.request("mint", 0, INTERNAL, CALL, 200)[0], KERNEL_ERROR)
+            system.lib.kernel_fail(0, 0)
+            granted = 0
+            while system.request("mint", 1, INTERNAL, CALL, 201 + granted)[0] == OK:
+                granted += 1
+            self.assertEqual(granted, spare)
+
     def test_an_installation_that_cannot_be_undone(self):
         """The copy for calls is made. The copy for sends fails, and so does the undo."""
         system = System()
@@ -399,6 +521,14 @@ class WaitingForAServer(unittest.TestCase):
             self.assertEqual(self.system.request("revoke", 0, 1)[0], expected, delay)
             self.assertEqual(self.system.lib.kernel_runs(0), expected == OK, delay)
             self.assertEqual(self.system.problems(), [], delay)
+
+    def test_the_server_is_asked_for_what_is_removed(self):
+        for held, kept, steps in ((CALL, 0, DRAIN | ABORT), (WRITE, 0, DRAIN), (WRITE | CALL, WRITE, ABORT),
+                                  (WRITE | CALL, CALL, DRAIN)):
+            system = System()
+            self.assertEqual(system.request("mint", 0, INTERNAL, held, 200), (OK, 1))
+            self.assertEqual(system.request("narrow", 0, 1, kept)[0], OK)
+            self.assertEqual(system.lib.kernel_asked(INTERNAL), steps, (held, kept))
 
     def test_a_refusal_is_a_failure(self):
         self.system.lib.kernel_servers(0, True)
