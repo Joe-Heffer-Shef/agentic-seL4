@@ -1,8 +1,8 @@
 /*
- * random: fills the page from which llm-inference takes its random numbers
- * (agentic/provider.h), once at the start, and then does nothing. It is a domain of its own
- * because on the Raspberry Pi 4 the numbers come from a device, and llm-inference should not have
- * one. It has a higher priority than the servers, so it has finished before they start.
+ * random: fills the pages from which the networked tools take their random numbers
+ * (agentic/private.h), once at the start, and then does nothing. Each tool has a page of its own.
+ * This is a domain of its own because on the Raspberry Pi 4 the numbers come from a device, which
+ * the tools should not have. It has a higher priority than the servers, so it has finished before they start.
  *
  * It is trusted with every TLS connection: whoever knows these bytes can read them all.
  */
@@ -11,7 +11,8 @@
 
 #include <sel4/sel4.h>
 
-#include <agentic/provider.h>
+#include <agentic/link.h>
+#include <agentic/private.h>
 #include <agentic/system.h>
 
 #ifdef AGENTIC_TEST_SEED
@@ -41,11 +42,12 @@ static bool fill(struct agentic_seed *seed, seL4_Word random)
 
 int main(void)
 {
-    struct agentic_seed *seed = (struct agentic_seed *)SEED_VADDR;
-
     random_init(RANDOM_HANDLE);
-    if (fill(seed, RANDOM_HANDLE)) {
-        seed->ready = 1;
+    for (uint32_t s = 0; s < AGENTIC_LINK_SERVICES; s++) {
+        struct agentic_seed *seed = (struct agentic_seed *)SEED_VADDR(s);
+        if (fill(seed, RANDOM_HANDLE)) {
+            seed->ready = 1;
+        }
     }
     for (;;) {
         seL4_Wait(RANDOM_SLOT_EVENTS, NULL); /* nobody signals it */

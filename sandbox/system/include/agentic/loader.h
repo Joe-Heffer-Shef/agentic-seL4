@@ -85,14 +85,16 @@ void agentic_load_limit(agentic_pd_id_t server, agentic_pd_id_t clock,
 /* Let the clock signal the network domain once a second too. */
 void agentic_load_ticks(agentic_pd_id_t network, agentic_pd_id_t clock);
 
-/* Give a tool server two pages that no client sees (agentic/provider.h): settings, which it can
+/* Give a tool server two pages that no client sees (agentic/private.h): settings, which it can
  * only read, and random numbers. Returns the root task's view of the first. */
 void *agentic_load_private(agentic_pd_id_t server);
 /* Take away the root task's view of a page that a function here returned. */
 void agentic_load_forget(void *view);
-/* Create the domain that fills in the random numbers, after agentic_load_private. */
+/* Create the domain that makes the random numbers, and let it fill in a server's page. */
 void agentic_load_random(agentic_pd_id_t pd, const char *name, const char *image,
-                         agentic_pd_id_t server, seL4_CPtr reports);
+                         seL4_CPtr reports);
+void agentic_load_seed(agentic_pd_id_t random, agentic_pd_id_t server,
+                       enum agentic_link_service service);
 
 /* Limit what the clients of a networked tool may reach (agentic/link.h). Returns the root
  * task's view of the list, which starts empty, so that nothing is allowed. The server can only

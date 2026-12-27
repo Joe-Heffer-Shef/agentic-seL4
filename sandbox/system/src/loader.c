@@ -624,18 +624,22 @@ void agentic_load_forget(void *view)
 }
 
 /* It runs before the servers, which have a lower priority. */
-void agentic_load_random(agentic_pd_id_t pd, const char *name, const char *image,
-                         agentic_pd_id_t server, seL4_CPtr reports)
+void agentic_load_random(agentic_pd_id_t pd, const char *name, const char *image, seL4_CPtr reports)
 {
     seL4_CPtr events = new_events(pd);
 
     agentic_load_domain(pd, name, image, PRIORITY_SUPERVISOR, reports, 0);
     agentic_load_give(pd, SLOT_FAULT, reports, seL4_CapRights_new(1, 0, 0, 1), BADGE_FAULT(pd));
     agentic_load_give(pd, RANDOM_SLOT_EVENTS, events, seL4_CanRead, 0);
-    map_for_good(pd, tool_pages[server].seed, SEED_VADDR, seL4_AllRights);
 #ifdef CONFIG_ARCH_ARM
     map_page(pd, memory_at(RANDOM_PADDR), RANDOM_VADDR, seL4_AllRights, false);
 #endif
+}
+
+void agentic_load_seed(agentic_pd_id_t random, agentic_pd_id_t server,
+                       enum agentic_link_service service)
+{
+    map_for_good(random, tool_pages[server].seed, SEED_VADDR(service), seL4_AllRights);
 }
 
 void agentic_load_give_cspace(agentic_pd_id_t pd, seL4_Word slot, agentic_pd_id_t of)

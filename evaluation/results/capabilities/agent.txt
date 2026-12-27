@@ -49,6 +49,8 @@ web-fetch
   page 0x60400000: RW, shared with network (R)
   page 0x60401000: R, shared with network (RW)
   page 0x60680000: R
+  page 0x60690000: R
+  page 0x60691000: R, shared with random (RW)
 
 email
   slot 0: endpoint received by supervisor: send, reply, badge 12
@@ -60,6 +62,8 @@ email
   page 0x60400000: RW, shared with network (R)
   page 0x60401000: R, shared with network (RW)
   page 0x60680000: R
+  page 0x60690000: R
+  page 0x60691000: R, shared with random (RW)
 
 sanitiser
   slot 0: endpoint received by supervisor: send, reply, badge 14
@@ -89,6 +93,8 @@ random
   slot 2: endpoint received by supervisor: send, reply, badge 20
   slot 10: notification received by random: receive
   page 0x60620000: RW, shared with llm-inference (R)
+  page 0x60621000: RW, shared with web-fetch (R)
+  page 0x60622000: RW, shared with email (R)
 
 clock
   slot 2: endpoint received by supervisor: send, reply, badge 18

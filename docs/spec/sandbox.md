@@ -405,7 +405,7 @@ These tools have known limits:
 
 ### Networked tools
 
-`llm-inference`, `web-fetch` and `email` pass requests to the **network domain**, which is the only domain that reaches the outside. The reasons for this design are in [Hosting an LLM agent](../proposals/agent-hosting.md), and [Networking, TLS and the API key](../proposals/networking.md) has the security case and the next steps.
+`llm-inference`, `web-fetch` and `email` pass requests to the **network domain**, which is the only domain that reaches the outside. The reasons for this design are in [Hosting an LLM agent](../proposals/agent-hosting.md), and [Networking, TLS and the API key](../proposals/networking.md) has the security case.
 
 ```mermaid
 flowchart LR
@@ -415,21 +415,25 @@ flowchart LR
     Inf <-->|link| Net[Network PD]
     Web <-->|link| Net
     Mail <-->|link| Net
-    Rand[Random PD] -->|one page| Inf
-    Net <-->|TCP/IP over a serial line| Gate[Gateway outside seL4]
-    Inf <-.->|TLS, through the network PD and the gateway| Model((Model))
+    Rand[Random PD] -->|a page for each tool| Inf
+    Net <-->|TCP/IP over a serial line| Router[Router outside seL4]
+    Inf <-.->|TLS| Model((Model))
+    Web <-.->|TLS| Sites((Web sites))
+    Mail <-.->|TLS| Account((Mail account))
 ```
 
 * **A link is two pages and two notifications** ([`link.h`](../../sandbox/tools/include/agentic/link.h)). Each side can write one of the pages and signal the other side. Signals do not block, so neither side can stop the other.
-* **The link decides the service.** The network domain knows which server a request comes from by the page it is in, so `web-fetch` cannot send a prompt to the model.
 * **An abort withdraws the request.** If it has not been sent, it is not sent (RC-006). If it has, the answer is dropped, because its number is no longer the current one. An email that has left cannot be called back.
 * **`email` takes one recipient and an optional subject, and no other header.** It refuses control characters in the headers, so a client cannot add a hidden recipient or name a sender. The [policy](#what-an-agent-may-reach) limits who the recipient is. Nothing limits how many messages are sent.
 * **One request at a time for each server.** A second client is told that the server is busy, which it can observe. Clients that must not learn about each other need separate servers.
-* **The network domain has a serial port and an interrupt, and no direct memory access.** The port is a range of I/O ports on x86-64 and one page of device registers on AArch64. It can read what the networked tools send, which is encrypted for `llm-inference`, and nothing else. The monitor lets only a domain whose taint is empty use those tools.
-* **The network domain runs the TCP/IP stack**, lwIP, over the serial line (SLIP). Each request has a TCP connection of its own, on a port for each service. For `web-fetch` and `email` it goes to the gateway and carries one message in each direction. For `llm-inference` it is a stream of bytes that the domain only passes on ([`stream.h`](../../sandbox/tools/include/agentic/stream.h)). The domain resets the connection when it has the answer, or when the server sends its next request, so a gateway that does not finish cannot use up the connections.
-* **`llm-inference` ends TLS with the model’s provider and holds the API key.** The key, the provider’s name and the one certificate authority that it trusts are in a page that no other domain has. The harness writes them into the image, so an image with a real key is as secret as the key. Without settings, or with a false certificate, no prompt leaves.
-* **The random domain** gives `llm-inference` its random numbers, once, before that server starts. It is trusted with every TLS connection, and can reach nothing but that page and, on AArch64, its device ([reasons](../proposals/networking.md#random-numbers-and-the-time)).
-* **The gateway is outside the system.** It passes the encrypted bytes on. It still fetches the pages and takes the emails itself, so it sees all of those and could change them. Messages from it are checked, and one that is not valid ends its connection and fails that request.
+* **The network domain has a serial port and an interrupt, and no direct memory access.** The port is a range of I/O ports on x86-64 and one page of device registers on AArch64. It can read what the networked tools send, which is encrypted, and nothing else. The monitor lets only a domain whose taint is empty use those tools.
+* **The network domain runs the TCP/IP stack**, lwIP, over the serial line (SLIP). Each request has a TCP connection of its own to the server that the tool names. The domain looks the name up, and then passes a stream of bytes on that it cannot read ([`stream.h`](../../sandbox/tools/include/agentic/stream.h)). It resets the connection when the tool has its answer or gives up, so a server that does not finish cannot use up the connections.
+* **Each tool ends its own TLS connection.** The server outside must have a certificate for its name from an authority that this tool’s settings list. Otherwise nothing of the request leaves.
+* **The API key is only in `llm-inference`, and the password of the mail account only in `email`.** Each tool has its settings in a page that no other domain has. The harness writes them into the image, so an image with a real key or password is as secret as they are.
+* **The random domain** gives each tool its random numbers, once, before the tools start. It is trusted with every TLS connection, and can reach nothing but those pages and, on AArch64, its device ([reasons](../proposals/networking.md#random-numbers-and-the-time)).
+* **Outside the system** a computer at the far end of the line passes the packets on and answers look-ups of names. It is trusted with nothing but learns which servers are contacted, when, and how much is sent.
+
+In the scenario image a test tool takes the place of the outside, and there is no TLS.
 
 #### What an agent may reach
 
@@ -438,7 +442,7 @@ Labels decide whether an agent can use the web or email at all. They do not stop
 * **An entry** is a whole address, or a site such as `https://site.example/`, which stands for every page there, or `*` for everything. The comparison is exact, byte for byte. An entry with a path stands for one address only, since `/a/../b` would get round anything else. An empty list allows nothing.
 * **The agent cannot change the list.** It is a page that the root task fills in before any domain starts. The server has it read-only and the agent does not have it at all. It stays the same until the system restarts.
 * **The servers enforce it, and not the monitor**, which does not look at the content of a request. A server that has been taken over could ignore its list. The lists therefore limit an agent, and the labels still hold if a server is dishonest.
-* **An allowed address can still be misused.** The agent chooses the text of an email and the rest of an address on an allowed site. A redirect is followed outside the system, if the gateway follows any, and is not checked against the list.
+* **An allowed address can still be misused.** The agent chooses the text of an email and the rest of an address on an allowed site. A redirect is not followed.
 * **A server without a list has no limit.** The scenario image is like that.
 
 In `make sandbox-agent` the lists come with each task. An [agent that a web page has taken over](../../evaluation/README.md#an-agent-that-a-web-page-has-taken-over) tests them.
@@ -455,7 +459,7 @@ A request to an outside service ends after 600 seconds if no answer has come, an
 * **A line that takes no more bytes is closed for good.** The network domain has a higher priority than the agent, so it must not wait for the port for ever. After a million looks it fails every request, including later ones.
 * **On the Raspberry Pi 4 the clock polls.** QEMU does not connect that board’s timer to the interrupt controller, so an interrupt could not be tested. The clock runs at the lowest priority and reads the timer. A domain that never stops computing therefore delays the limit until it is suspended or waits, and the processor is never idle. On x86-64 the clock has an interrupt and the priority of a tool server.
 
-`make sandbox-agent` tests this with [a gateway that stops](../../evaluation/README.md#a-gateway-that-stops).
+`make sandbox-agent` tests this with [servers that stop](../../evaluation/README.md#servers-that-stop-or-are-false).
 
 ### Calls that are repeated
 
@@ -531,8 +535,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 
 | Open point | Effect on the implementation |
 | --- | --- |
-| `web-fetch` and `email` have no TLS of their own ([Networked tools](#networked-tools)) | The gateway outside the system and the network domain can read and change web pages and emails. TLS has to move inside before the system runs on hardware ([plan](../proposals/networking.md#steps), [#55](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/55)) |
-| The driver for the Raspberry Pi 4’s random numbers has never run | Nothing on that board can reach a model until it works ([random numbers](../proposals/networking.md#random-numbers-and-the-time), [#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
+| The driver for the Raspberry Pi 4’s random numbers has never run | Nothing on that board can reach the outside until it works ([random numbers](../proposals/networking.md#random-numbers-and-the-time), [#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
 | The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |

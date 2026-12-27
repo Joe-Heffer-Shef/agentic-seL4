@@ -33,8 +33,8 @@ if str(EVAL_DIR) not in sys.path:
 
 import agent_tasks  # noqa: E402
 from agent_tasks import ARMS, Task  # noqa: E402
-import provider  # noqa: E402
-from gateway import FIRST_PORT, INFERENCE, OK, BadFrame, Decoder, Frame, Gateway, HostedModel, ScriptedModel, encode  # noqa: E402
+import servers  # noqa: E402
+from gateway import EMAIL, INFERENCE, OK, WEB, Frame, Gateway, HostedModel, ScriptedModel  # noqa: E402
 from ip_line import Connection, Line  # noqa: E402
 from sel4_qemu import ARM, QEMU, image_files, images, qemu_command  # noqa: E402
 
@@ -49,54 +49,40 @@ LAST_STEPS_TEXT = "supervisor: the last steps of the policy are done"
 FINISHED = "supervisor: done"
 # sandbox/random/src/test_seed.h
 TEST_SEED_MAGIC = b"agentic-test-seed-v1".ljust(24, b"\0")
-TEST_SEED_BYTES = 1024
+TEST_SEED_BYTES = 3 * 1024  # for three servers
 
 
 class Services:
-    """Carries requests from the image's TCP connections to the gateway, and the answers back.
-    Those for the model come over TLS, which ends in a provider.Session."""
+    """The servers at the other end of the image's TCP connections (servers.py). Every
+    connection carries one request. The gateway knows the answers."""
 
-    def __init__(self, gateway: Gateway, line: Line, who: provider.Identity) -> None:
+    def __init__(self, gateway: Gateway, line: Line, who: servers.Identity, others: servers.Identity) -> None:
         self.gateway = gateway
         self.line = line
-        self.who = who
-        self.sessions: dict[Connection, provider.Session] = {}
-        self.prompted: set[Connection] = set()  # those on which a prompt came
+        self.who, self.others = who, others  # the model's provider, and everyone else
+        self.sessions: dict[Connection, servers.Session] = {}
         self.seen = b""  # everything that the image has sent, as anyone on the way sees it
-        self.decoders: dict[Connection, Decoder] = {}
         self.asked: dict[tuple[int, int], Connection] = {}  # service and number of a request
         self.held: Frame | None = None
+
+    def open_session(self, connection: Connection) -> servers.Session:
+        host, port = connection.host, connection.port
+        if (host, port) == (servers.MODEL_HOST, servers.HTTPS):
+            return servers.ModelSession(self.who, host)
+        if (host, port) == (servers.MAIL_HOST, servers.SMTPS):
+            return servers.MailSession(self.others, host)
+        if port == servers.HTTPS:
+            return servers.WebSession(self.others, host)
+        raise servers.BadRequest(f"nobody listens on port {port} of {host}")
 
     def send(self, frame: Frame) -> None:
         """On the connection that the request came on, even if the image has closed it."""
         connection = self.asked[frame.service, frame.number]
-        send = connection.send if connection.open else connection.send_late
-        if frame.service != INFERENCE:
-            send(encode(frame))
-            return
         session = self.sessions[connection]
         text = frame.data.decode("utf-8", "replace") if frame.status == OK else None
         session.answer(text, chunked=frame.number % 2 == 0)
+        send = connection.send if connection.open else connection.send_late
         send(session.outgoing.read())
-
-    def take_encrypted(self, connection: Connection, data: bytes) -> None:
-        if connection not in self.sessions:
-            self.sessions[connection] = provider.Session(self.who)
-        session = self.sessions[connection]
-        if session.failed:
-            return
-        prompt = session.feed(data)
-        connection.send(session.outgoing.read())
-        if prompt is None:
-            return
-        self.prompted.add(connection)
-        frame = Frame(INFERENCE, OK, len(self.prompted), prompt.encode())
-        self.asked[INFERENCE, frame.number] = connection
-        if prompt == HELD_PROMPT:
-            self.held = frame._replace(data=b"too late")
-        else:
-            for reply in self.gateway.replies(frame):
-                self.send(reply)
 
     def send_late(self) -> bool:
         """Call this when the agent has lost the model. Answers the prompt that was held back. If
@@ -106,31 +92,44 @@ class Services:
             held, self.held = self.held, None
             self.send(held)
             return True
+        prompted = [connection for (service, _), connection in self.asked.items() if service == INFERENCE]
         for connection in self.line.connections.values():
             refused = connection in self.sessions and self.sessions[connection].failed
-            if connection.port == FIRST_PORT + INFERENCE and connection not in self.prompted and not refused:
+            if connection.host == servers.MODEL_HOST and connection not in prompted and not refused:
                 connection.send_late(b"too late")
                 return True
         return False
 
     def disclosed(self) -> str:
-        """What the image sent without encryption, although only the provider may see it."""
-        secrets = {"the API key": self.who.key, "a prompt": HELD_PROMPT, "a request": provider.PATH}
-        secrets |= {f"prompt {i}": p[-40:] for i, p in enumerate(self.gateway.prompts, 1)}
-        return ", ".join(name for name, text in secrets.items() if text.encode() in self.seen)
+        """What the image sent without encryption, although only one server may see it."""
+        texts = {"the API key": self.who.key, "the password": self.others.password, "a login": "AUTH PLAIN",
+                 "a prompt": HELD_PROMPT, "a request for the model": servers.PATH, "a request for a page": "GET /"}
+        texts |= {f"prompt {i}": p[-40:] for i, p in enumerate(self.gateway.prompts, 1)}
+        return ", ".join(name for name, text in texts.items() if text.encode() in self.seen)
 
     def take(self, data: bytes) -> None:
         self.seen += data
         for connection, new in self.line.feed(data):
-            if connection.port == FIRST_PORT + INFERENCE:
-                self.take_encrypted(connection, new)
+            if connection not in self.sessions:
+                self.sessions[connection] = self.open_session(connection)
+            session = self.sessions[connection]
+            if session.failed:
                 continue
-            for frame in self.decoders.setdefault(connection, Decoder()).feed(new):
-                if connection.port != FIRST_PORT + frame.service:
-                    raise BadFrame(f"service {frame.service} asked for on port {connection.port}")
-                self.asked[frame.service, frame.number] = connection
-                for reply in self.gateway.replies(frame):
-                    self.send(reply)
+            text = session.feed(new)
+            connection.send(session.outgoing.read())
+            if text is not None:
+                self.answer(connection, session, text)
+
+    def answer(self, connection: Connection, session: servers.Session, text: str) -> None:
+        service = {servers.ModelSession: INFERENCE, servers.WebSession: WEB, servers.MailSession: EMAIL}[type(session)]
+        number = 1 + sum(s == service for s, _ in self.asked)
+        self.asked[service, number] = connection
+        frame = Frame(service, OK, number, text.encode(), connection.started)
+        if service == INFERENCE and text == HELD_PROMPT:
+            self.held = frame._replace(data=b"too late")
+            return
+        for reply in self.gateway.replies(frame):
+            self.send(reply)
 
 
 def add_test_seed(image: bytes) -> bytes:
@@ -146,12 +145,15 @@ def add_test_seed(image: bytes) -> bytes:
 
 def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float, line: int = subprocess.PIPE,
                    loses: Callable[[], bool] = lambda: False,
-                   who: provider.Identity | None = None, knows: provider.Identity | None = None) -> tuple[str, int]:
+                   who: servers.Identity | None = None, others: servers.Identity | None = None,
+                   knows: servers.Identity | None = None) -> tuple[str, int]:
     """Run the image until its supervisor has finished. Returns the console text and how
     many answers came only after the cut-off. `line` is a file for what the image
     sends, in place of the gateway. `loses` says whether to lose the next packet. `who`
-    answers as the model's provider, and `knows` is the provider that the image has the settings of."""
-    who = who or provider.identity()
+    answers as the model's provider and `others` as every other server. `knows` is the one that the
+    image has the settings of."""
+    who = who or servers.identity()
+    others = others or who
     setup += (knows or who).settings()
     directory = Path(tempfile.mkdtemp(prefix="sel4-agent-"))
     console = directory / "console.log"
@@ -176,7 +178,7 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float, line: int = s
         proc.stdin.write(data)
         proc.stdin.flush()
 
-    services = Services(gateway, Line(write, loses), who)
+    services = Services(gateway, Line(write, loses), who, others)
 
     def wait(seconds: float) -> bool:
         """Serve the image for this long at most. False if it has ended."""
@@ -214,7 +216,7 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float, line: int = s
             elif not wait(0.05):
                 break
         return result(), late
-    except (BadFrame, provider.BadRequest, OSError) as e:
+    except (servers.BadRequest, OSError) as e:
         return f"{result()}\nharness: {e}", late
     finally:
         proc.kill()

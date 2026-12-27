@@ -1,7 +1,7 @@
 /*
- * Random answers of a provider, and random link pages of a compromised network domain, to
- * the code of llm-inference that reads them, for a build with the compiler's sanitisers.
- * test_provider.py compiles and runs it.
+ * Random answers of a provider, random link pages of a compromised network domain, and random
+ * addresses and messages of a client, to the code of the networked tools that reads them, for a
+ * build with the compiler's sanitisers. test_outside.py compiles and runs it.
  *
  * Arguments: a seed and the number of rounds. Prints how many answers were accepted.
  */
@@ -12,7 +12,11 @@
 
 #include <agentic/stream.h>
 
-#include "../tools/llm-inference/http.h"
+#include "../tools/email/message.h"
+#include "../tools/llm-inference/json.h"
+#include "../tools/llm-inference/request.h"
+#include "../tools/tls/http.h"
+#include "../tools/web-fetch/address.h"
 
 static uint64_t state;
 
@@ -71,13 +75,21 @@ static enum http_state give(struct http_answer *answer, const char *text)
     return result;
 }
 
+static struct json_answer json;
+
+static bool take_body(uint8_t byte)
+{
+    return json_take(&json, byte);
+}
+
 static bool answer_round(void)
 {
     static struct http_answer parser;
     struct http_answer *answer = &parser;
     enum http_state result;
 
-    http_start(answer);
+    json_start(&json);
+    http_start(answer, take_body);
     result = draw(4) == 0 ? HTTP_MORE : give(answer, start);
     if (result == HTTP_MORE && draw(3) == 0) {
         result = give(answer, "hello\"}}]}  ");
@@ -85,10 +97,10 @@ static bool answer_round(void)
     for (int i = 0; i < 200 && result == HTTP_MORE; i++) {
         result = give(answer, pieces[draw(COUNT(pieces))]);
     }
-    if (answer->json.length > sizeof answer->json.text) {
+    if (json.length > sizeof json.text) {
         abort();
     }
-    return result == HTTP_DONE;
+    return result == HTTP_DONE && json_done(&json);
 }
 
 /* The sanitiser sees a step outside either page. */
@@ -113,19 +125,54 @@ static void stream_round(void)
 static void request_round(void)
 {
     static const struct agentic_provider provider = {
-        .host = "h", .path = "/", .model = "m", .key = "k", .root_length = 1};
+        .host = "h", .path = "/", .model = "m", .key = "k"};
     const uint32_t length = (uint32_t)draw(AGENTIC_LINK_DATA + 1);
-    static uint8_t room[AGENTIC_LINK_DATA], to[HTTP_REQUEST_ROOM];
+    static uint8_t room[AGENTIC_LINK_DATA], to[REQUEST_ROOM];
     uint8_t *prompt = room + sizeof room - length; /* the sanitiser sees a read past its end */
 
     for (uint32_t i = 0; i < length; i++) {
         prompt[i] = (uint8_t)draw(256);
     }
-    if (http_request(to, sizeof to, &provider, prompt, length) == 0) {
+    if (request_write(to, sizeof to, &provider, prompt, length) == 0) {
         abort(); /* the longest prompt fits */
     }
     /* With less room than that. */
-    (void)http_request(to + sizeof to - 5000, 5000, &provider, prompt, length);
+    (void)request_write(to + sizeof to - 5000, 5000, &provider, prompt, length);
+}
+
+/* Every part that is found lies inside the text, and the sanitiser sees a read past its end. */
+static void client_round(void)
+{
+    static const char *const starts[] = {"https://a.b:443/x#", "https://",
+                                         "To: a@b\nSubject: c\n\nd", "To: a@b\n\n"};
+    const char *begin = starts[draw(COUNT(starts))];
+    const size_t known = strlen(begin), length = known + (size_t)draw(300);
+    static uint8_t room[1024];
+    uint8_t *text = room + sizeof room - length;
+    struct address address;
+    struct message message;
+
+    for (size_t i = 0; i < length; i++) {
+        text[i] = (uint8_t)(i < known && draw(50) != 0 ? (uint8_t)begin[i] : ' ' + draw(100));
+    }
+    if (address_read(&address, text, length)
+        && (address.path > address.end || address.end > length || address.port > 65535)) {
+        abort();
+    }
+    if (message_read(&message, text, length)
+        && (message.to.start + message.to.length > length || message.to.length > MAX_RECIPIENT
+            || message.subject.start + message.subject.length > length
+            || message.body.start + message.body.length != length)) {
+        abort();
+    }
+}
+
+/* The parsers need only its name. */
+bool agentic_remote_may_reach(const volatile uint8_t *address, uint64_t length)
+{
+    (void)address;
+    (void)length;
+    return true;
 }
 
 int main(int argc, char **argv)
@@ -139,6 +186,7 @@ int main(int argc, char **argv)
     for (unsigned long rounds = strtoul(argv[2], NULL, 10); rounds > 0; rounds--) {
         accepted += answer_round();
         stream_round();
+        client_round();
         if (rounds % 16 == 0) {
             request_round();
         }

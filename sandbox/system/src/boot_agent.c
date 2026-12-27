@@ -84,16 +84,16 @@ static void load_allowed(agentic_pd_id_t reader, const volatile void *from, size
     }
 }
 
-/* The settings for the model's provider, with the API key, for llm-inference alone. This task
- * becomes the monitor, which has no use for the key, so it keeps neither its copy in the image
- * nor its view of the page. */
-static void load_provider(agentic_pd_id_t server)
+/* The settings of a server that reaches the outside, such as the API key, for that server alone.
+ * This task becomes the monitor, which has no use for them, so it keeps neither its copy in the
+ * image nor its view of the page. */
+static void load_settings(agentic_pd_id_t server, volatile void *settings, size_t length)
 {
-    volatile char *from = (volatile char *)&setup.provider;
+    volatile char *from = settings;
     void *view = agentic_load_private(server);
     volatile char *to = view;
 
-    for (size_t i = 0; i < sizeof setup.provider; i++) {
+    for (size_t i = 0; i < length; i++) {
         to[i] = from[i];
         from[i] = 0;
     }
@@ -135,8 +135,13 @@ static void load_services(seL4_CPtr reports)
     load_allowed(TASK_PD_WEB, setup.may_fetch, sizeof setup.may_fetch);
     load_allowed(TASK_PD_EMAIL, setup.may_email, sizeof setup.may_email);
 
-    load_provider(TASK_PD_INFERENCE);
-    agentic_load_random(TASK_PD_RANDOM, "random", "random", TASK_PD_INFERENCE, reports);
+    load_settings(TASK_PD_INFERENCE, &setup.provider, sizeof setup.provider);
+    load_settings(TASK_PD_WEB, &setup.web, sizeof setup.web);
+    load_settings(TASK_PD_EMAIL, &setup.mail, sizeof setup.mail);
+    agentic_load_random(TASK_PD_RANDOM, "random", "random", reports);
+    agentic_load_seed(TASK_PD_RANDOM, TASK_PD_INFERENCE, AGENTIC_LINK_INFERENCE);
+    agentic_load_seed(TASK_PD_RANDOM, TASK_PD_WEB, AGENTIC_LINK_WEB);
+    agentic_load_seed(TASK_PD_RANDOM, TASK_PD_EMAIL, AGENTIC_LINK_EMAIL);
 
     const seL4_Word seconds = request_seconds();
     agentic_load_clock(TASK_PD_CLOCK, "clock", "clock", reports);

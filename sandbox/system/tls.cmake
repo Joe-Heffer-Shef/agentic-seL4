@@ -1,6 +1,6 @@
-# Mbed TLS as the library `tls`, for llm-inference. It has the settings in
-# tools/llm-inference/{tls,crypto}_config.h, which leave out what the server does not use.
-# Set INFERENCE to that directory first.
+# Mbed TLS as the library `tls`, for the networked tools. It has the settings in
+# tools/tls/{tls,crypto}_config.h, which leave out what they do not use. Set TLS to that directory
+# first.
 
 set(MBEDTLS ${SEL4_WORKSPACE}/projects/mbedtls)
 set(TF_PSA ${MBEDTLS}/tf-psa-crypto)
@@ -26,7 +26,7 @@ foreach(directory core dispatch extras platform utilities drivers/builtin/src)
 endforeach()
 
 add_library(tls STATIC EXCLUDE_FROM_ALL ${TLS_SOURCES})
-target_include_directories(tls PUBLIC ${INFERENCE} ${MBEDTLS}/include ${TF_PSA}/include
+target_include_directories(tls PUBLIC ${TLS} ${MBEDTLS}/include ${TF_PSA}/include
                                       ${TF_PSA}/drivers/builtin/include)
 target_include_directories(tls PRIVATE ${GENERATED} ${MBEDTLS}/library)
 foreach(directory core dispatch extras platform utilities drivers/builtin/src

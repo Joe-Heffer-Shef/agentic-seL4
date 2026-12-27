@@ -439,23 +439,25 @@ class System:
         domain.map(self.c.ALLOWED_VADDR, Cap(Object("frame", f"{domain.name}_allowed", part), READ))
         domain.arguments[ALLOWED] = self.c.ALLOWED_VADDR
 
-    def private(self, server: int, settings: Setup) -> Object:
-        """Two pages for a server alone: settings, and random numbers. Returns the second,
-        which random() fills."""
+    def private(self, server: int, settings: Setup) -> None:
+        """A page of settings for a server alone. The next one is for seed()."""
         c, domain = self.c, self.domains[server]
-        seed = Object("frame", f"{domain.name}_seed")
         domain.map(c.PRIVATE_VADDR, Cap(Object("frame", f"{domain.name}_settings", settings), READ))
-        domain.map(c.PRIVATE_VADDR + PAGE, Cap(seed, READ))
         domain.arguments[PRIVATE] = c.PRIVATE_VADDR
-        return seed
 
-    def random(self, pd: int, name: str, seed: Object, reports: Object) -> None:
+    def seed(self, random: int, server: int, service: int) -> None:
+        """A page of random numbers that one domain writes and one server reads."""
+        c, domain = self.c, self.domains[server]
+        page = Object("frame", f"{domain.name}_seed")
+        domain.map(c.PRIVATE_VADDR + PAGE, Cap(page, READ))
+        self.domains[random].map(c.SEED_VADDR(service), Cap(page, READ_WRITE))
+
+    def random(self, pd: int, name: str, reports: Object) -> None:
         """The domain that makes the random numbers. It runs before the servers, which have a
         lower priority."""
         c = self.c
         domain = self.domain(pd, name, name, c.PRIORITY_SUPERVISOR, fault=reports)
         domain.cspace.put(c.RANDOM_SLOT_EVENTS, Cap(Object("notification", name), RECEIVE))
-        domain.map(c.SEED_VADDR, Cap(seed, READ_WRITE))
         if self.arm:
             page = Object("frame", "random", paddr=c.RANDOM_PADDR)
             domain.map(c.RANDOM_VADDR, Cap(page, READ_WRITE))
