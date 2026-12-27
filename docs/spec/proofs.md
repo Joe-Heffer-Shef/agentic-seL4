@@ -358,6 +358,7 @@ AI-assisted and neurosymbolic proving tools are tracked through metrics **AI1** 
 
 * Every theorem marked `proved_by = "ai-assisted"` or `proved_by = "ai-auto"` must link to a validated TOML record under [`proofs/provenance/`](../../proofs/provenance/) containing `theorem`, `model`, `prompt`, `tool_version` and `date` (metric **AI5**).
 * Evaluation on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs (**AI2**) must document checks for training-data contamination. See [Held-out benchmark](#held-out-benchmark-ai2).
+* `benchmarks/proving/theorem_suite.toml` asks the prover for each proved theorem of `project/plan.toml` again, with its theory cut just before it. Because the earlier lemmas remain, it tests only the last step and does not change **AI1**.
 * Human effort (**AI3**), rejection/misleading-attempt rate (**AI4**) and compute cost (**AI6**) are recorded as manual `[[measurement]]` entries so AI speed-ups are backed by evidence rather than anecdote.
 
 ### Feedback loops
