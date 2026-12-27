@@ -46,7 +46,7 @@ flowchart LR
     Unw --> Dyn
     Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
     Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]
-    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "possible instance (#125)" .-> Decl
+    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "possible instance (Joe-Heffer/agentic-seL4#125)" .-> Decl
     L4V["seL4 l4v<br/>(post-split)"] -. "planned: THM-11 / C7" .-> Skel
 ```
 

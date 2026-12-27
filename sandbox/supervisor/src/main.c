@@ -5,7 +5,7 @@
  * revoke one, with requests queued and calls in flight, then narrow, cut-off and
  * the sanitiser. Then a buffer: grant it, revoke it, narrow it and give it to
  * another client, after scenario RC-001. The policy
- * engine replaces it (#68). Outside the trusted base for safety: the monitor's
+ * engine replaces it (#54). Outside the trusted base for safety: the monitor's
  * invariants hold whatever is requested here.
  */
 

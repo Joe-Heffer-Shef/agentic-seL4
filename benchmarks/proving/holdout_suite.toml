@@ -1,4 +1,4 @@
-# The held-out benchmark for metric AI2 (issue #32).
+# The held-out benchmark for metric AI2 (issue Joe-Heffer/agentic-seL4#32).
 #
 # Lemmas are named here and not quoted, because this repository is public and a
 # quoted statement could end up in training data. proofs/prover/holdout.py rebuilds

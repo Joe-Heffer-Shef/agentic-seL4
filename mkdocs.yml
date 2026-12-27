@@ -133,7 +133,7 @@ nav:
   - Project:
       - docs/project/index.md
       - Objectives and criteria: docs/project/objectives.md
-      - Plan (GitHub project): https://github.com/users/Joe-Heffer/projects/1
+      - Plan (GitHub issues): https://github.com/Joe-Heffer-Shef/agentic-seL4/issues
       - Metrics: docs/project/metrics.md
       - Progress report: docs/project/progress.md
       - Agent activity log: agentlog/index.md

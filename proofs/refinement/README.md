@@ -210,4 +210,4 @@ What the property leaves out:
 
 The proofs summarise the C state as plain functions (`view`) and keep one invariant (`safe_inv`). A domain that has not failed is within its taint, and each of its writable mappings has a grant behind it. A domain that has failed is stopped.
 
-Work is tracked in issue #30 and its sub-issues.
+The work that is left is tracked in [#53](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/53).

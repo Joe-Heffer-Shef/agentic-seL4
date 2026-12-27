@@ -1,4 +1,4 @@
-# Kernel experiments for issue #62. Built by run.sh; not part of the sandbox.
+# Kernel experiments for issue Joe-Heffer/agentic-seL4#62. Built by run.sh; not part of the sandbox.
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/settings.cmake)
 

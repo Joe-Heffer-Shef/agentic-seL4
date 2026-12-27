@@ -18,10 +18,11 @@ Step-by-step skills for common tasks are in [`.claude/skills/`](.claude/skills/)
 
 ## Planning
 
-Plans live in the [GitHub project](https://github.com/users/Joe-Heffer/projects/1) and its issues. Do not add roadmaps, task lists or milestones to this repository.
+Plans live in this repository’s [issues](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues). Do not add roadmaps, task lists or milestones to this repository.
 
 * Order of work is recorded with “blocked by” links between issues, and larger pieces of work with sub-issues.
-* `needs: decision` marks an issue that a person must settle. Do not guess the answer.
+* Some issues list decisions that a person must settle. Do not guess the answer.
+* `#12` means an issue or pull request in this repository. Write one in the earlier repository in full, as `Joe-Heffer/agentic-seL4#12`. Pages in `docs/proposals/` say where they differ.
 * `project/plan.toml` holds what the checks measure: objectives, criteria, metrics, and the status of operations, tools and theorems.
 
 ## Working here

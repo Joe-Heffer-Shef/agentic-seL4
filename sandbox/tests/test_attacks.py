@@ -1,4 +1,4 @@
-"""Attacks on the monitor's C core and the tool servers together (issue #41).
+"""Attacks on the monitor's C core and the tool servers together (issue Joe-Heffer/agentic-seL4#41).
 
 test_core.py runs the core without servers, and test_tools.py the servers without the
 core. Here two hostile clients use the real servers through the access that the real core

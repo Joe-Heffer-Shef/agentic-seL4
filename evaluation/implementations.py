@@ -38,7 +38,7 @@ def _require(command: str) -> None:
 
 
 class ContainerHarness(Harness):
-    """Agent and tools in separate containers (issue #69).
+    """Agent and tools in separate containers (issue Joe-Heffer/agentic-seL4#69).
 
     evaluation/baselines/README.md lists what a fair configuration must fix."""
 
@@ -47,13 +47,13 @@ class ContainerHarness(Harness):
 
     def start(self, objects):
         _require("docker")
-        raise NotRun(f"the {self.runtime} configuration is not written yet (#69)")
+        raise NotRun(f"the {self.runtime} configuration is not written yet")
 
     def perform(self, step, caps, values):
-        raise NotRun("not implemented (#69)")
+        raise NotRun("not implemented")
 
     def received(self):
-        raise NotRun("not implemented (#69)")
+        raise NotRun("not implemented")
 
 
 class GvisorHarness(ContainerHarness):
@@ -61,7 +61,7 @@ class GvisorHarness(ContainerHarness):
 
 
 class MicrovmHarness(Harness):
-    """As the containers, with a Firecracker microVM for each (issue #69)."""
+    """As the containers, with a Firecracker microVM for each (issue Joe-Heffer/agentic-seL4#69)."""
 
     unsupported = frozenset({"narrow", "taint"})
 
@@ -69,13 +69,13 @@ class MicrovmHarness(Harness):
         _require("firecracker")
         if not Path("/dev/kvm").exists():
             raise NotRun("Firecracker needs /dev/kvm")
-        raise NotRun("the microVM configuration is not written yet (#69)")
+        raise NotRun("the microVM configuration is not written yet")
 
     def perform(self, step, caps, values):
-        raise NotRun("not implemented (#69)")
+        raise NotRun("not implemented")
 
     def received(self):
-        raise NotRun("not implemented (#69)")
+        raise NotRun("not implemented")
 
 
 class ImplementationBackend(SandboxBackend):
