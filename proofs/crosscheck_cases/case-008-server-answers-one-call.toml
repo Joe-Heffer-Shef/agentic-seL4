@@ -1,0 +1,134 @@
+id = "CASE-008"
+title = "A server answers one of two calls and writes to its own buffer"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+The tool holds a call from the agent and one from the helper. It answers the helper's, and
+the agent's stays in flight until the monitor revokes the capability behind it. The server can
+write to its own buffer and to no other.
+"""
+
+[[object]]
+name = "page"
+kind = "buffer"
+server = "store"
+
+[[object]]
+name = "foreign"
+kind = "buffer"
+server = "elsewhere"
+
+[[object]]
+name = "tool"
+kind = "tool"
+server = "store"
+response = "ok"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "tool"
+rights = ["call"]
+badge = 1
+as = "first"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "helper"
+object = "tool"
+rights = ["call"]
+badge = 2
+as = "second"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "page"
+rights = ["read"]
+as = "page"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "first"
+data = "one"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "helper"
+op = "call"
+cap = "second"
+data = "two"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "server"
+op = "answer"
+object = "tool"
+badge = 2
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_inflight"
+pd = "helper"
+object = "tool"
+expect = "pass"
+
+[[step]]
+actor = "check"
+property = "no_inflight"
+pd = "agent"
+object = "tool"
+expect = "fail"
+
+[[step]]
+actor = "server"
+op = "answer"
+object = "tool"
+badge = 2
+expect = "denied"
+
+[[step]]
+actor = "server"
+op = "fill"
+object = "tool"
+buffer = "page"
+data = "result"
+expect = "allowed"
+
+[[step]]
+actor = "server"
+op = "fill"
+object = "tool"
+buffer = "foreign"
+data = "result"
+expect = "denied"
+
+[[step]]
+actor = "agent"
+op = "read"
+cap = "page"
+save = "x"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "first"
+expect = "allowed"
+
+[[step]]
+actor = "server"
+op = "answer"
+object = "tool"
+badge = 1
+expect = "denied"

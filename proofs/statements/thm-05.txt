@@ -407,6 +407,8 @@ datatype action =
 
   | SrvProcess   obj_id
   | SrvReply     obj_id
+  | SrvAnswer    obj_id badge
+  | SrvFill      obj_id obj_id string
 
 [Agentic_Semantics]
 definition exec_raw :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_val \<times> monitor_state) option" where
@@ -617,7 +619,28 @@ definition exec_raw :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_va
                             if m_pds st caller \<noteq> None then do_taint caller (o_label obj) st else st)
                           infl s1
             in Some (RetNat (length infl), s2)
-        | None \<Rightarrow> None))"
+        | None \<Rightarrow> None)
+
+    | SrvAnswer oid b \<Rightarrow>
+        (case m_objects s oid of
+          Some obj \<Rightarrow>
+            (case find (\<lambda>(b', _, _). b' = b) (o_inflight obj) of
+              Some held \<Rightarrow>
+                let caller = fst (snd held);
+                    obj' = obj\<lparr> o_received := o_received obj @ [snd (snd held)],
+                                o_inflight := remove1 held (o_inflight obj) \<rparr>;
+                    s1 = s\<lparr> m_objects := (m_objects s)(oid \<mapsto> obj') \<rparr>
+                in Some (RetStr (o_answer obj (o_response obj) (o_received obj')),
+                         if m_pds s1 caller \<noteq> None then do_taint caller (o_label obj) s1 else s1)
+            | None \<Rightarrow> None)
+        | None \<Rightarrow> None)
+
+    | SrvFill oid buf dat \<Rightarrow>
+        (case (m_objects s oid, m_objects s buf) of
+          (Some obj, Some bo) \<Rightarrow>
+            if o_kind bo \<noteq> Buffer \<or> o_server obj = None \<or> o_server bo \<noteq> o_server obj then None
+            else Some (RetUnit, s\<lparr> m_objects := (m_objects s)(buf \<mapsto> bo\<lparr> o_contents := dat \<rparr>) \<rparr>)
+        | _ \<Rightarrow> None))"
 
 [Agentic_Semantics]
 definition lost_buffer :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> pd_id \<Rightarrow> pd_id \<Rightarrow> bool" where

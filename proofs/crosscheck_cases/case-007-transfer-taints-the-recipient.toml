@@ -1,0 +1,61 @@
+id = "CASE-007"
+title = "A capability with read taints whoever receives it"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+Being given a tool's `read` right does not taint the agent, because only `call` does. Passing
+the capability on taints the helper, as for any capability with `read`.
+"""
+
+[[object]]
+name = "notes"
+kind = "tool"
+label = ["personal"]
+
+[[object]]
+name = "pipe"
+kind = "tool"
+server = "helper"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "notes"
+rights = ["read"]
+badge = 1
+as = "notes"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "pipe"
+rights = ["grant"]
+badge = 1
+as = "pipe"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "tainted"
+pd = "agent"
+labels = ["personal"]
+expect = "fail"
+
+[[step]]
+actor = "agent"
+op = "transfer"
+cap = "notes"
+via = "pipe"
+to = "helper"
+as = "given"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "tainted"
+pd = "helper"
+labels = ["personal"]
+expect = "pass"

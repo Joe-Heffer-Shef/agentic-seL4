@@ -424,7 +424,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 
 | Open point | Effect on the implementation |
 | --- | --- |
-| The Isabelle model has no event for a server that writes to its own buffer, and a tool answers all its held calls at once with one reply. The reference model in Python has both events (`fill` and `answer`), and the [search for leaks](proofs.md#searching-for-leaks) finds none | `THM-11` cannot cover the current tool servers until the Isabelle model has them too (#155) |
+| The confidentiality theorems do not cover a server that writes to its own buffer or answers one of several held calls. The reference model and the Isabelle semantics have both actions (`SrvFill` and `SrvAnswer`), and `THM-01` to `THM-07` cover them. The flow system does not, and the [search for leaks](proofs.md#searching-for-leaks) finds none | `THM-11` cannot carry confidentiality to the current tool servers until the flow system has them too (#155) |
 | TLS, the API key and the TCP/IP stack are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware (#68, #70) |
 | The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on (#70) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |

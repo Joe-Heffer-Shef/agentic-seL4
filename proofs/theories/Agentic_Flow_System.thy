@@ -6,7 +6,8 @@
  * each domain's observations are recorded.
  *
  * This is not a second design. Agentic_Flow_Bridge.thy proves that every run of the
- * reference semantics is a run of this system.
+ * reference semantics is a run of this system, apart from two actions of tool servers that
+ * this system does not have yet: SrvAnswer and SrvFill.
  *)
 
 theory Agentic_Flow_System

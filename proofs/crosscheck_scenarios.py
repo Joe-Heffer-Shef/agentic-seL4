@@ -477,6 +477,13 @@ def _sml_action_expr(step: dict[str, Any]) -> str:
         return f"M.SrvProcess (isa_str {sml_escape(step['object'])})"
     if op == "reply":
         return f"M.SrvReply (isa_str {sml_escape(step['object'])})"
+    if op == "answer":
+        return f"M.SrvAnswer (isa_str {sml_escape(step['object'])}, nat_of_int {step['badge']})"
+    if op == "fill":
+        return (
+            f"M.SrvFill (isa_str {sml_escape(step['object'])}, "
+            f"isa_str {sml_escape(step['buffer'])}, {data_s})"
+        )
     raise ValueError(f"unknown op {op!r}")
 
 
