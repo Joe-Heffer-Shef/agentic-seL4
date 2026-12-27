@@ -57,9 +57,9 @@ Points 2 to 4 are easier to do while `outside_step` is being split up. None chan
 
 [Nickel](../papers/sigurbjarnarson2018-nickel.md) shows that a resource that runs out can carry a secret. The monitor has such limits: slots for each domain, and one pool of badged capabilities for all. If an agent could decide who gets the last one, whether a request `fits` would depend on a secret.
 
-**We found no such channel when capabilities are not passed on**, which seL4 requires here. In that case only the supervisor’s requests change taints, capabilities and used badges, because a domain already carries the label of whatever it can read or call. We tested this in the reference model: in 20,000 random runs, 314,353 actions by agents never changed any of them. With copying and passing allowed, 16,342 of 20,000 runs did change, so the test can detect it.
+**We found no such channel when agents neither copy capabilities nor pass them on.** `fits` already requires both, because seL4 allows neither here. A copy matters even if it is never passed on, since it uses a slot. Without either, only the supervisor’s requests change taints, capabilities and used badges, because a domain already carries the label of whatever it can read or call. We tested this in the reference model: in 20,000 random runs, 314,353 actions by agents never changed any of them. With copying and passing allowed, 16,342 of 20,000 runs did change, so the test can detect it.
 
-This is a test and not a proof. It could become a lemma: two runs with the same requests either both fit or both do not. The hypothesis that the second run fits could then be dropped from `THM-11`.
+This is a test and not a proof. It could become a lemma: if agents make no copies and pass nothing on, two runs with the same requests either both fit or both do not. The part about taints needs an invariant: whoever holds `call` on a tool, or has a call pending there, already carries the tool’s label. The hypothesis that the second run fits could then be dropped from `THM-11`.
 
 ## Papers kept
 

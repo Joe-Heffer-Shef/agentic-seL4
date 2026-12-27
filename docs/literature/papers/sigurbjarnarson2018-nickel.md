@@ -26,4 +26,4 @@ The rule for which label may flow to which cannot change while the system runs. 
 ## Relevance to agentic-seL4
 
 * **Its list of covert channels in interfaces is a checklist for us:** resources that run out, shared names, and error codes that say too much.
-* **We checked the first for the monitor’s limits**, and found no such channel when capabilities are not passed on. See the [search report](../reports/2026-12-27-p5-automated-review.md#checks-on-our-own-model).
+* **We checked the first for the monitor’s limits**, and found no such channel when agents neither copy capabilities nor pass them on. See the [search report](../reports/2026-12-27-p5-automated-review.md#checks-on-our-own-model).
