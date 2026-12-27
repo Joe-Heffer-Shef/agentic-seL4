@@ -6,14 +6,14 @@ what the theorem means: review it against docs/spec/ before accepting it.
 == Theorem ==
 
 theorem revocation_no_covert_channel:
-  assumes "tight_config g" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "ylow g L s t"
+  assumes "tight_config g" "sys_ok g s" "sys_ok g t" "callers_ok g L s" "ylow g L s t"
   shows "ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t)"
     and "ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)"
 
 == Witness ==
 
 lemma revocation_no_covert_channel_nonvacuous:
-  "\<exists>s t. sys_ok x_config s \<and> sys_ok x_config t \<and> sole_caller s \<and> sole_caller t \<and>
+  "\<exists>s t. sys_ok x_config s \<and> sys_ok x_config t \<and> callers_ok x_config {} s \<and>
      tight_config x_config \<and> ylow x_config {} s t \<and> \<not> y_taint s ''agent'' \<subseteq> {} \<and>
      kcap_at s (''agent'', 1) \<noteq> None \<and> kcap_at t (''agent'', 1) = None \<and>
      (\<forall>p i c. y_taint s p \<subseteq> {} \<and> y_caps s p i = Some c \<longrightarrow> (''agent'', 1) \<notin> fst ` set (k_line c))"
@@ -101,8 +101,13 @@ definition open_sanitisers :: "config \<Rightarrow> bool" where
   "open_sanitisers g \<equiv> \<forall>x. g_kind g x = Some Sanitiser \<longrightarrow> g_clear g x = None"
 
 [Agentic_Flow_System]
+definition covering_buffers :: "config \<Rightarrow> bool" where
+  "covering_buffers g \<equiv> \<forall>x y. g_kind g x = Some Tool \<and> g_kind g y = Some Buffer \<and>
+     g_server g x \<noteq> None \<and> g_server g y = g_server g x \<longrightarrow> g_label g x \<subseteq> g_label g y"
+
+[Agentic_Flow_System]
 definition tight_config :: "config \<Rightarrow> bool" where
-  "tight_config g \<equiv> open_sanitisers g \<and>
+  "tight_config g \<equiv> open_sanitisers g \<and> covering_buffers g \<and>
     (\<forall>x. g_kind g x \<noteq> Some Sanitiser \<longrightarrow> (\<exists>C. g_clear g x = Some C \<and> C \<subseteq> g_label g x))"
 
 [Agentic_Flow_System]
@@ -148,12 +153,12 @@ datatype sup_request =
   | SNarrow slot "right set"
   | SRevoke slot
   | STaint pd_id label
-  | SServe obj_id                     \<comment> \<open>a tool handles its queue\<close>
-  | SReply obj_id                     \<comment> \<open>a tool answers its calls in flight\<close>
 
 [Agentic_Flow_System]
-definition tell :: "pd_id set \<Rightarrow> obs \<Rightarrow> sys \<Rightarrow> sys" where
-  "tell P a s \<equiv> s\<lparr>y_seen := \<lambda>p. if p \<in> P then y_seen s p @ [a] else y_seen s p\<rparr>"
+definition yobj_view :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> obj_id \<Rightarrow>
+    (string \<times> string list \<times> string \<times> message list \<times> message list) option" where
+  "yobj_view g L s x \<equiv> if g_label g x \<subseteq> L
+    then Some (y_mem s x, y_recv s x, y_resp s x, y_queue s x, y_calls s x) else None"
 
 [Agentic_Flow_System]
 definition add_kcap :: "pd_id \<Rightarrow> kcap \<Rightarrow> sys \<Rightarrow> sys" where
@@ -232,14 +237,6 @@ fun sup_raw :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rightarrow>
      Some c \<Rightarrow> settle g s (drop_below k (set_kcap k None s))
    | None \<Rightarrow> s)"
 | "sup_raw g (STaint p l) s = raise g p l s"
-| "sup_raw g (SServe x) s =
-     s\<lparr>y_recv := (y_recv s)(x := y_recv s x @ map (snd \<circ> snd) (y_queue s x)),
-       y_queue := (y_queue s)(x := [])\<rparr>"
-| "sup_raw g (SReply x) s =
-     (let d = y_recv s x @ map (snd \<circ> snd) (y_calls s x); ps = map (fst \<circ> snd) (y_calls s x)
-      in fold (\<lambda>p. raise g p (g_label g x)) ps
-           (tell (set ps) (Data (g_answer g x (y_resp s x) d))
-             (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := [])\<rparr>)))"
 
 [Agentic_Flow_System]
 definition lost_server :: "config \<Rightarrow> sys \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow> pd_id \<Rightarrow> bool" where
@@ -297,20 +294,19 @@ definition ydom_view :: "label \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarro
     else None"
 
 [Agentic_Flow_System]
-definition yobj_view :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> obj_id \<Rightarrow>
-    (string \<times> string list \<times> string \<times> message list \<times> message list) option" where
-  "yobj_view g L s x \<equiv> if g_label g x \<subseteq> L
-    then Some (y_mem s x, y_recv s x, y_resp s x, y_queue s x, y_calls s x) else None"
-
-[Agentic_Flow_System]
 definition ylow :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> sys \<Rightarrow> bool" where
   "ylow g L s t \<equiv>
     ydom_view L s = ydom_view L t \<and> yobj_view g L s = yobj_view g L t \<and> y_badges s = y_badges t"
 
 [Agentic_Flow_System]
-definition sole_caller :: "sys \<Rightarrow> bool" where
-  "sole_caller s \<equiv> \<forall>x b p d q.
-     (b, p, d) \<in> set (y_calls s x) \<and> holds s q x b Call \<longrightarrow> q = p"
+definition waiting_ok :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> bool" where
+  "waiting_ok g L s \<equiv> \<forall>x b p d. (b, p, d) \<in> set (y_calls s x) \<and> y_taint s p \<subseteq> L \<longrightarrow> g_label g x \<subseteq> L"
+
+[Agentic_Flow_System]
+definition callers_ok :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> bool" where
+  "callers_ok g L s \<equiv> waiting_ok g L s \<and> (\<forall>p k c.
+     y_caps s p k = Some c \<and> g_kind g (k_obj c) = Some Tool \<and> Call \<in> k_rights c \<and> y_taint s p \<subseteq> L \<longrightarrow>
+       g_label g (k_obj c) \<subseteq> L)"
 
 [Agentic_Declassification]
 definition x_config :: config where

@@ -396,7 +396,7 @@ class Monitor:
         """The server writes to a buffer of its own. It has the buffer mapped for good, so
         the monitor cannot refuse this."""
         o, b = self._object(tool), self._object(buffer)
-        if b.kind != "buffer" or o.server is None or b.server != o.server:
+        if o.kind != "tool" or b.kind != "buffer" or o.server is None or b.server != o.server:
             raise Denied(f"the server of {tool} does not have {buffer}")
         b.contents = data
 

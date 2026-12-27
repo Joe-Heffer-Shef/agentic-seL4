@@ -6,8 +6,7 @@
  * each domain's observations are recorded.
  *
  * This is not a second design. Agentic_Flow_Bridge.thy proves that every run of the
- * reference semantics is a run of this system, apart from two actions of tool servers that
- * this system does not have yet: SrvAnswer and SrvFill.
+ * reference semantics is a run of this system.
  *)
 
 theory Agentic_Flow_System
@@ -65,8 +64,17 @@ text \<open>A sanitiser accepts any taint, because its filter decides what goes 
 definition open_sanitisers :: "config \<Rightarrow> bool" where
   "open_sanitisers g \<equiv> \<forall>x. g_kind g x = Some Sanitiser \<longrightarrow> g_clear g x = None"
 
+text \<open>
+  A tool server may write to its own buffers whatever it has learnt, and the monitor does not
+  see it do so. Each of those buffers therefore has to carry at least the label of the tool.
+\<close>
+
+definition covering_buffers :: "config \<Rightarrow> bool" where
+  "covering_buffers g \<equiv> \<forall>x y. g_kind g x = Some Tool \<and> g_kind g y = Some Buffer \<and>
+     g_server g x \<noteq> None \<and> g_server g y = g_server g x \<longrightarrow> g_label g x \<subseteq> g_label g y"
+
 definition tight_config :: "config \<Rightarrow> bool" where
-  "tight_config g \<equiv> open_sanitisers g \<and>
+  "tight_config g \<equiv> open_sanitisers g \<and> covering_buffers g \<and>
     (\<forall>x. g_kind g x \<noteq> Some Sanitiser \<longrightarrow> (\<exists>C. g_clear g x = Some C \<and> C \<subseteq> g_label g x))"
 
 definition is_mem :: "config \<Rightarrow> obj_id \<Rightarrow> bool" where
@@ -126,8 +134,6 @@ datatype sup_request =
   | SNarrow slot "right set"
   | SRevoke slot
   | STaint pd_id label
-  | SServe obj_id                     \<comment> \<open>a tool handles its queue\<close>
-  | SReply obj_id                     \<comment> \<open>a tool answers its calls in flight\<close>
 
 datatype dom_action =
     DRead nat
@@ -139,7 +145,31 @@ datatype dom_action =
 
 type_synonym program = "obs list \<Rightarrow> label \<Rightarrow> (nat \<Rightarrow> kcap option) \<Rightarrow> dom_action"
 
-datatype sys_event = Ask sup_request | Go pd_id
+text \<open>What can be read at a label: the contents and messages of every object within it.\<close>
+
+definition yobj_view :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> obj_id \<Rightarrow>
+    (string \<times> string list \<times> string \<times> message list \<times> message list) option" where
+  "yobj_view g L s x \<equiv> if g_label g x \<subseteq> L
+    then Some (y_mem s x, y_recv s x, y_resp s x, y_queue s x, y_calls s x) else None"
+
+text \<open>
+  A tool server may be any program at all. Before each step it reads everything within the
+  tool's label, which is more than a real server can see, and then picks one action. The
+  monitor takes no part. What a server says in a reply is fixed by g_answer, and what it
+  writes to a buffer is not.
+\<close>
+
+datatype srv_action =
+    VTake                             \<comment> \<open>handle the queue\<close>
+  | VReply                            \<comment> \<open>answer all calls in flight\<close>
+  | VAnswer badge                     \<comment> \<open>answer one call and leave the others waiting\<close>
+  | VFill obj_id string               \<comment> \<open>write to a buffer of the same server\<close>
+  | VRest
+
+type_synonym server =
+  "(obj_id \<Rightarrow> (string \<times> string list \<times> string \<times> message list \<times> message list) option) \<Rightarrow> srv_action"
+
+datatype sys_event = Ask sup_request | Go pd_id | Serve obj_id server
 
 definition tell :: "pd_id set \<Rightarrow> obs \<Rightarrow> sys \<Rightarrow> sys" where
   "tell P a s \<equiv> s\<lparr>y_seen := \<lambda>p. if p \<in> P then y_seen s p @ [a] else y_seen s p\<rparr>"
@@ -227,14 +257,26 @@ fun sup_raw :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rightarrow>
      Some c \<Rightarrow> settle g s (drop_below k (set_kcap k None s))
    | None \<Rightarrow> s)"
 | "sup_raw g (STaint p l) s = raise g p l s"
-| "sup_raw g (SServe x) s =
+
+fun srv_raw :: "config \<Rightarrow> obj_id \<Rightarrow> srv_action \<Rightarrow> sys \<Rightarrow> sys" where
+  "srv_raw g x VTake s =
      s\<lparr>y_recv := (y_recv s)(x := y_recv s x @ map (snd \<circ> snd) (y_queue s x)),
        y_queue := (y_queue s)(x := [])\<rparr>"
-| "sup_raw g (SReply x) s =
+| "srv_raw g x VReply s =
      (let d = y_recv s x @ map (snd \<circ> snd) (y_calls s x); ps = map (fst \<circ> snd) (y_calls s x)
       in fold (\<lambda>p. raise g p (g_label g x)) ps
            (tell (set ps) (Data (g_answer g x (y_resp s x) d))
              (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := [])\<rparr>)))"
+| "srv_raw g x (VAnswer b) s = (case find (\<lambda>(b', _, _). b' = b) (y_calls s x) of
+     Some m \<Rightarrow>
+       let d = y_recv s x @ [snd (snd m)]; p = fst (snd m)
+       in raise g p (g_label g x) (tell {p} (Data (g_answer g x (y_resp s x) d))
+            (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := remove1 m (y_calls s x))\<rparr>))
+   | None \<Rightarrow> s)"
+| "srv_raw g x (VFill y d) s =
+     (if g_kind g x = Some Tool \<and> g_kind g y = Some Buffer \<and> g_server g x \<noteq> None \<and> g_server g y = g_server g x
+      then s\<lparr>y_mem := (y_mem s)(y := d)\<rparr> else s)"
+| "srv_raw g x VRest s = s"
 
 definition put :: "obj_id \<Rightarrow> string \<Rightarrow> sys \<Rightarrow> sys" where
   "put x d s \<equiv> s\<lparr>y_recv := (y_recv s)(x := y_recv s x @ [d])\<rparr>"
@@ -326,11 +368,15 @@ definition sup_step :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rig
 definition dom_step :: "config \<Rightarrow> pd_id \<Rightarrow> dom_action \<Rightarrow> sys \<Rightarrow> sys" where
   "dom_step g p a s \<equiv> leave g s (dom_raw g p a s)"
 
-lemmas leave_defs = sup_step_def dom_step_def leave_def strip_def unserved_def lost_server_def
+definition srv_step :: "config \<Rightarrow> obj_id \<Rightarrow> srv_action \<Rightarrow> sys \<Rightarrow> sys" where
+  "srv_step g x a s \<equiv> leave g s (srv_raw g x a s)"
+
+lemmas leave_defs = sup_step_def dom_step_def srv_step_def leave_def strip_def unserved_def lost_server_def
 
 fun ystep :: "config \<Rightarrow> (pd_id \<Rightarrow> program) \<Rightarrow> sys_event \<Rightarrow> sys \<Rightarrow> sys" where
   "ystep g prog (Ask r) s = sup_step g r s"
 | "ystep g prog (Go p) s = dom_step g p (prog p (y_seen s p) (y_taint s p) (y_caps s p)) s"
+| "ystep g prog (Serve x server) s = srv_step g x (server (yobj_view g (g_label g x) s)) s"
 
 definition yrun :: "config \<Rightarrow> (pd_id \<Rightarrow> program) \<Rightarrow> sys_event list \<Rightarrow> sys \<Rightarrow> sys" where
   "yrun g prog es s \<equiv> fold (ystep g prog) es s"
@@ -864,16 +910,39 @@ next
 next
   case (STaint p l)
   then show ?thesis using sys_ok_raise[OF ok] by simp
+qed
+
+lemma find_call:
+  assumes "find (\<lambda>(b', _, _). b' = b) ms = Some m"
+  obtains p d where "m = (b, p, d)" "m \<in> set ms"
+proof -
+  obtain b' p d where m: "m = (b', p, d)" by (cases m)
+  have "m \<in> set ms" "b' = b" using assms unfolding find_Some_iff m by (auto dest: nth_mem)
+  then show thesis using that m by blast
+qed
+
+lemma sys_ok_srv_raw:
+  assumes ok: "sys_ok g s"
+  shows "sys_ok g (srv_raw g x a s)"
+proof (cases a)
+  case VTake
+  have "sys_ok g (srv_raw g x VTake s)" by (rule sys_ok_cong[OF ok]) (auto split: if_split_asm)
+  then show ?thesis using VTake by simp
 next
-  case (SServe x)
-  have "sys_ok g (sup_raw g (SServe x) s)" by (rule sys_ok_cong[OF ok]) (auto split: if_split_asm)
-  then show ?thesis using SServe by simp
-next
-  case (SReply x)
+  case VReply
   have "sys_ok g (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := [])\<rparr>)" for d
     by (rule sys_ok_cong[OF ok]) (auto split: if_split_asm)
-  then show ?thesis unfolding SReply by (simp add: Let_def sys_ok_raises)
-qed
+  then show ?thesis unfolding VReply by (simp add: Let_def sys_ok_raises)
+next
+  case (VAnswer b)
+  have "sys_ok g (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := remove1 m (y_calls s x))\<rparr>)" for d m
+    by (rule sys_ok_cong[OF ok]) (auto split: if_split_asm dest: subsetD[OF set_remove1_subset])
+  then show ?thesis unfolding VAnswer using ok by (auto simp: Let_def sys_ok_raise split: option.split)
+next
+  case (VFill y d)
+  have "sys_ok g (s\<lparr>y_mem := m\<rparr>)" for m by (rule sys_ok_cong[OF ok]) auto
+  then show ?thesis unfolding VFill using ok by simp
+qed (use ok in simp)
 
 lemma line_derive:
   assumes ok: "sys_ok g s" and c: "y_caps s p k = Some c" and i: "(j, I) \<in> set (k_line (derive (p, k) c R))"
@@ -1010,8 +1079,11 @@ lemma sys_ok_sup: "sys_ok g s \<Longrightarrow> open_sanitisers g \<Longrightarr
 lemma sys_ok_dom: "sys_ok g s \<Longrightarrow> sys_ok g (dom_step g p a s)"
   by (simp add: dom_step_def sys_ok_leave sys_ok_dom_raw)
 
+lemma sys_ok_srv: "sys_ok g s \<Longrightarrow> sys_ok g (srv_step g x a s)"
+  by (simp add: srv_step_def sys_ok_leave sys_ok_srv_raw)
+
 lemma sys_ok_step: "open_sanitisers g \<Longrightarrow> sys_ok g s \<Longrightarrow> sys_ok g (ystep g prog e s)"
-  by (cases e) (simp_all add: sys_ok_sup sys_ok_dom)
+  by (cases e) (simp_all add: sys_ok_sup sys_ok_dom sys_ok_srv)
 
 lemma sys_ok_run: "open_sanitisers g \<Longrightarrow> sys_ok g s \<Longrightarrow> sys_ok g (yrun g prog es s)"
   unfolding yrun_def by (induction es arbitrary: s) (simp_all add: sys_ok_step)
@@ -1031,11 +1103,6 @@ definition ydom_view :: "label \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarro
     then Some (y_taint s p, y_caps s p, y_next s p, y_seen s p,
                \<lambda>x. filter (\<lambda>m. fst (snd m) = p) (y_calls s x))
     else None"
-
-definition yobj_view :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> obj_id \<Rightarrow>
-    (string \<times> string list \<times> string \<times> message list \<times> message list) option" where
-  "yobj_view g L s x \<equiv> if g_label g x \<subseteq> L
-    then Some (y_mem s x, y_recv s x, y_resp s x, y_queue s x, y_calls s x) else None"
 
 definition ylow :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> sys \<Rightarrow> bool" where
   "ylow g L s t \<equiv>
@@ -1074,222 +1141,260 @@ lemma ylow_boot:
   "(\<And>x. g_label g x \<subseteq> L \<Longrightarrow> d x = d' x \<and> r x = r' x) \<Longrightarrow> ylow g L (yboot d r) (yboot d' r')"
   by (auto simp: ylow_defs yboot_def fun_eq_iff)
 
-section \<open>Sharing the right to call\<close>
+section \<open>Whoever may call a tool carries its label\<close>
 
 text \<open>
-  Each call in flight is backed by its caller alone. The confidentiality theorems need
-  this. Clean-up goes by badge, so if another domain held a copy of the capability, that
-  domain would decide whether the call outlives the caller's own capability. The caller
-  is tainted by the reply, or not, and could tell an observer which it was.
+  An answer tells its caller what the tool knows. A domain is therefore given the label of a
+  tool along with the right to call it, and keeps the label while it waits. So a domain that
+  an observer sees can call, and wait for, only tools that the observer sees as well. A tool
+  that the observer does not see answers domains that the observer does not see, and it does
+  not matter to the observer when it answers or in what order.
 \<close>
 
-definition sole_caller :: "sys \<Rightarrow> bool" where
-  "sole_caller s \<equiv> \<forall>x b p d q.
-     (b, p, d) \<in> set (y_calls s x) \<and> holds s q x b Call \<longrightarrow> q = p"
+definition waiting_ok :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> bool" where
+  "waiting_ok g L s \<equiv> \<forall>x b p d. (b, p, d) \<in> set (y_calls s x) \<and> y_taint s p \<subseteq> L \<longrightarrow> g_label g x \<subseteq> L"
 
-text \<open>
-  The condition always holds when capabilities to tools are never passed on, that is,
-  when no request issues the right to pass one on (Grant on a tool). A badge then names
-  one holder for good.
-\<close>
+definition callers_ok :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> bool" where
+  "callers_ok g L s \<equiv> waiting_ok g L s \<and> (\<forall>p k c.
+     y_caps s p k = Some c \<and> g_kind g (k_obj c) = Some Tool \<and> Call \<in> k_rights c \<and> y_taint s p \<subseteq> L \<longrightarrow>
+       g_label g (k_obj c) \<subseteq> L)"
 
-definition no_passing :: "sys_event list \<Rightarrow> bool" where
-  "no_passing es \<equiv> \<forall>p x R b. Ask (SMint p x R b) \<in> set es \<longrightarrow> Grant \<notin> R"
+lemma callers_waiting: "callers_ok g L s \<Longrightarrow> waiting_ok g L s"
+  by (simp add: callers_ok_def)
 
-definition badge_held :: "sys \<Rightarrow> pd_id \<Rightarrow> obj_id \<Rightarrow> badge \<Rightarrow> bool" where
-  "badge_held s p x b \<equiv> \<exists>k c. y_caps s p k = Some c \<and> k_obj c = x \<and> k_badge c = Some b"
+lemma waitingD: "waiting_ok g L s \<Longrightarrow> (b, p, d) \<in> set (y_calls s x) \<Longrightarrow> y_taint s p \<subseteq> L \<Longrightarrow> g_label g x \<subseteq> L"
+  unfolding waiting_ok_def by blast
 
-definition private_badges :: "config \<Rightarrow> sys \<Rightarrow> bool" where
-  "private_badges g s \<equiv>
-    (\<forall>p x b. badge_held s p x b \<longrightarrow> b \<in> y_badges s x \<and> (\<forall>q. badge_held s q x b \<longrightarrow> q = p)) \<and>
-    (\<forall>x b p d. (b, p, d) \<in> set (y_calls s x) \<longrightarrow> b \<in> y_badges s x \<and> (\<forall>q. badge_held s q x b \<longrightarrow> q = p)) \<and>
-    (\<forall>p k c. y_caps s p k = Some c \<and> g_kind g (k_obj c) = Some Tool \<longrightarrow> Grant \<notin> k_rights c)"
+lemma callersD:
+  "callers_ok g L s \<Longrightarrow> y_caps s p k = Some c \<Longrightarrow> g_kind g (k_obj c) = Some Tool \<Longrightarrow> Call \<in> k_rights c \<Longrightarrow>
+    y_taint s p \<subseteq> L \<Longrightarrow> g_label g (k_obj c) \<subseteq> L"
+  unfolding callers_ok_def by blast
 
-lemma private_sole: "private_badges g s \<Longrightarrow> sole_caller s"
-  unfolding private_badges_def sole_caller_def holds_def badge_held_def by blast
+lemma callers_boot: "callers_ok g L (yboot d r)"
+  by (simp add: callers_ok_def waiting_ok_def yboot_def)
 
-lemma private_boot: "private_badges g (yboot d r)"
-  by (simp add: private_badges_def badge_held_def yboot_def)
-
-lemma private_less:
-  assumes s: "private_badges g s" and less: "shrinks s t" and badges: "\<And>x. y_badges s x \<subseteq> y_badges t x"
-    and calls: "\<And>x. set (y_calls t x) \<subseteq> set (y_calls s x)"
-  shows "private_badges g t"
-proof -
-  have held: "badge_held s p x b" if h: "badge_held t p x b" for p x b
-  proof -
-    obtain k c where c: "y_caps t p k = Some c" "k_obj c = x" "k_badge c = Some b"
-      using h unfolding badge_held_def by blast
-    obtain d where "y_caps s p k = Some d" "kfewer d c" using shrinksE[OF less c(1)] .
-    then show ?thesis using c(2,3) unfolding badge_held_def kfewer_def by metis
-  qed
-  have "Grant \<notin> k_rights c" if c: "y_caps t p k = Some c" "g_kind g (k_obj c) = Some Tool" for p k c
-  proof -
-    obtain d where "y_caps s p k = Some d" "kfewer d c" using shrinksE[OF less c(1)] .
-    then show ?thesis using s c(2) unfolding private_badges_def kfewer_def by (metis subsetD)
-  qed
-  moreover have "b \<in> y_badges t x \<and> (\<forall>q. badge_held t q x b \<longrightarrow> q = p)" if "badge_held t p x b" for p x b
-    using held[OF that] held s badges unfolding private_badges_def by blast
-  moreover have "b \<in> y_badges t x \<and> (\<forall>q. badge_held t q x b \<longrightarrow> q = p)" if "(b, p, d) \<in> set (y_calls t x)" for b p d x
-    using that calls held s badges unfolding private_badges_def by blast
-  ultimately show ?thesis unfolding private_badges_def by blast
+lemma waiting_ylow: "waiting_ok g L s \<Longrightarrow> ylow g L s t \<Longrightarrow> waiting_ok g L t"
+  unfolding waiting_ok_def
+proof (intro allI impI, elim conjE)
+  fix x b p d
+  assume s: "\<forall>x b p d. (b, p, d) \<in> set (y_calls s x) \<and> y_taint s p \<subseteq> L \<longrightarrow> g_label g x \<subseteq> L"
+    and low: "ylow g L s t" and m: "(b, p, d) \<in> set (y_calls t x)" "y_taint t p \<subseteq> L"
+  have p: "y_taint s p \<subseteq> L" using m(2) ylow_high[OF low] by blast
+  have "filter (\<lambda>m. fst (snd m) = p) (y_calls t x) = filter (\<lambda>m. fst (snd m) = p) (y_calls s x)"
+    using ylow_domD[OF low, of p] p by (simp add: ydom_view_def fun_eq_iff split: if_splits)
+  from arg_cong[OF this, of "\<lambda>ms. (b, p, d) \<in> set ms"] show "g_label g x \<subseteq> L" using m(1) s p by auto
 qed
+
+lemma callers_ylow:
+  assumes s: "callers_ok g L s" and low: "ylow g L s t"
+  shows "callers_ok g L t"
+  using waiting_ylow[OF callers_waiting[OF s] low] callersD[OF s] ylow_high[OF low] ylow_dom(2)[OF low]
+  unfolding callers_ok_def by metis
+
+lemma waiting_less:
+  assumes "waiting_ok g L s" "\<And>p. y_taint s p \<subseteq> y_taint t p" "\<And>x. set (y_calls t x) \<subseteq> set (y_calls s x)"
+  shows "waiting_ok g L t"
+  using assms unfolding waiting_ok_def by (meson subset_trans subsetD)
 
 lemma shrinks_refl: "y_caps t = y_caps s \<Longrightarrow> shrinks s t"
   by (simp add: shrinks_def kfewer_def)
 
-lemma private_settle:
-  "private_badges g t \<Longrightarrow> private_badges g (settle g' s t)"
-  by (erule private_less) (auto simp: shrinks_refl settle_calls)
-
-lemma private_raise: "private_badges g s \<Longrightarrow> private_badges g (raise g' p l s)"
-  using private_settle[OF private_less[OF _ raised_shrinks]] by (simp add: raise_raised)
-
-lemma private_add:
-  assumes s: "private_badges g s"
-    and grant: "g_kind g (k_obj c) = Some Tool \<Longrightarrow> Grant \<notin> k_rights c"
-    and badge: "\<And>b. k_badge c = Some b \<Longrightarrow> b \<in> y_badges s (k_obj c) \<and>
-      (\<forall>q. badge_held s q (k_obj c) b \<longrightarrow> q = p) \<and> (\<forall>q d. (b, q, d) \<in> set (y_calls s (k_obj c)) \<longrightarrow> q = p)"
-  shows "private_badges g (add_kcap p c s)"
-proof -
-  let ?t = "add_kcap p c s"
-  note caps = add_kcap_at[of p c s]
-  have held: "badge_held ?t q x b \<Longrightarrow> badge_held s q x b \<or> q = p \<and> x = k_obj c \<and> k_badge c = Some b" for q x b
-    unfolding badge_held_def caps by (auto split: if_split_asm)
-  have "Grant \<notin> k_rights e" if "y_caps ?t q k = Some e" "g_kind g (k_obj e) = Some Tool" for q k e
-    using that s grant unfolding private_badges_def caps by (auto split: if_split_asm)
-  moreover have "b \<in> y_badges ?t x \<and> (\<forall>r. badge_held ?t r x b \<longrightarrow> r = q)" if "badge_held ?t q x b" for q x b
-    using held[OF that] held[of _ x b] s badge[of b] unfolding private_badges_def add_kcap_fields by blast
-  moreover have "b \<in> y_badges ?t x \<and> (\<forall>r. badge_held ?t r x b \<longrightarrow> r = q)" if "(b, q, d) \<in> set (y_calls ?t x)" for q x b d
-    using that held[of _ x b] s badge[of b] unfolding private_badges_def add_kcap_fields by blast
-  ultimately show ?thesis unfolding private_badges_def by blast
+lemma callers_less:
+  assumes s: "callers_ok g L s" and less: "shrinks s t" and up: "\<And>p. y_taint s p \<subseteq> y_taint t p"
+    and calls: "\<And>x. set (y_calls t x) \<subseteq> set (y_calls s x)"
+  shows "callers_ok g L t"
+  unfolding callers_ok_def
+proof (intro conjI allI impI)
+  show "waiting_ok g L t" by (rule waiting_less[OF callers_waiting[OF s] up calls])
+  fix p k c
+  assume c: "y_caps t p k = Some c \<and> g_kind g (k_obj c) = Some Tool \<and> Call \<in> k_rights c \<and> y_taint t p \<subseteq> L"
+  obtain d where d: "y_caps s p k = Some d" "kfewer d c" using shrinksE[OF less] c by blast
+  then have "k_obj d = k_obj c" "Call \<in> k_rights d" using c unfolding kfewer_def by auto
+  moreover have "y_taint s p \<subseteq> L" using c up[of p] by blast
+  ultimately show "g_label g (k_obj c) \<subseteq> L" using callersD[OF s d(1)] c by simp
 qed
 
-lemma private_mint:
-  assumes s: "private_badges g s" and b: "b \<notin> y_badges s x" and R: "g_kind g x = Some Tool \<Longrightarrow> Grant \<notin> R"
-  shows "private_badges g (add_kcap p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr> (use_kbadge x b s))"
-proof -
-  let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>" and ?u = "use_kbadge x b s"
-  have u: "private_badges g ?u"
-    by (rule private_less[OF s]) (auto simp: use_kbadge_def intro: shrinks_refl)
-  have none: "\<not> badge_held s q x b" "(b, q, d) \<notin> set (y_calls s x)" for q d
-    using s b unfolding private_badges_def by blast+
-  have same: "badge_held ?u = badge_held s" "y_calls ?u = y_calls s" "b \<in> y_badges ?u x"
-    by (simp_all add: badge_held_def use_kbadge_def fun_eq_iff)
-  show ?thesis
-    by (rule private_add[OF u]) (use R none same in simp_all)
-qed
+lemma callers_settle: "callers_ok g L t \<Longrightarrow> callers_ok g L (settle g' s t)"
+  by (erule callers_less) (auto simp: shrinks_refl settle_calls)
 
-lemma private_tell: "private_badges g (tell P a s) = private_badges g s"
-  by (simp add: private_badges_def badge_held_def tell_def)
+lemma callers_raise: "callers_ok g L s \<Longrightarrow> callers_ok g L (raise g' p l s)"
+  unfolding raise_raised by (auto intro!: callers_settle intro: callers_less[OF _ raised_shrinks])
 
-lemma private_same:
-  assumes "private_badges g s" "y_caps t = y_caps s" "y_badges t = y_badges s"
+lemma callers_raises: "callers_ok g L s \<Longrightarrow> callers_ok g L (fold (\<lambda>p. raise g' p l) ps s)"
+  by (induction ps arbitrary: s) (simp_all add: callers_raise)
+
+lemma callers_tell [simp]: "callers_ok g L (tell P a s) = callers_ok g L s"
+  by (simp add: callers_ok_def waiting_ok_def tell_def)
+
+lemma callers_same:
+  assumes "callers_ok g L s" "y_caps t = y_caps s" "y_taint t = y_taint s"
     and "\<And>x. set (y_calls t x) \<subseteq> set (y_calls s x)"
-  shows "private_badges g t"
-  by (rule private_less[OF assms(1) shrinks_refl[OF assms(2)] _ assms(4)]) (simp add: assms(3))
+  shows "callers_ok g L t"
+  by (rule callers_less[OF assms(1) shrinks_refl[OF assms(2)] _ assms(4)]) (simp add: assms(3))
 
-lemma private_without:
-  assumes "private_badges g s" "weakened s k e"
-  shows "private_badges g (settle g s (without k e s))"
-  by (rule private_settle, rule private_less[OF assms(1) without_shrinks[OF assms(2)]]) simp_all
+lemma callers_add:
+  assumes s: "callers_ok g L s"
+    and c: "g_kind g (k_obj c) = Some Tool \<Longrightarrow> Call \<in> k_rights c \<Longrightarrow> y_taint s p \<subseteq> L \<Longrightarrow> g_label g (k_obj c) \<subseteq> L"
+  shows "callers_ok g L (add_kcap p c s)"
+  unfolding callers_ok_def add_kcap_at add_kcap_fields
+proof (intro conjI allI impI)
+  show "waiting_ok g L (add_kcap p c s)" using callers_waiting[OF s] by (simp add: waiting_ok_def)
+  fix q k e
+  assume e: "(if q = p \<and> k = y_next s p then Some c else y_caps s q k) = Some e \<and> g_kind g (k_obj e) = Some Tool \<and>
+    Call \<in> k_rights e \<and> y_taint s q \<subseteq> L"
+  show "g_label g (k_obj e) \<subseteq> L"
+  proof (cases "q = p \<and> k = y_next s p")
+    case True then show ?thesis using e c by simp
+  next
+    case False
+    then have "y_caps s q k = Some e" using e by (simp only: if_False)
+    then show ?thesis using callersD[OF s] e by blast
+  qed
+qed
 
-lemma private_raises: "private_badges g s \<Longrightarrow> private_badges g (fold (\<lambda>p. raise g p l) ps s)"
-  by (induction ps arbitrary: s) (simp_all add: private_raise)
+lemma callers_put [simp]: "callers_ok g L (put x d s) = callers_ok g L s"
+  by (simp add: callers_ok_def waiting_ok_def put_def)
 
-lemma private_sup_raw:
-  assumes s: "private_badges g s" and R: "\<And>p x R b. r = SMint p x R b \<Longrightarrow> Grant \<notin> R"
-  shows "private_badges g (sup_raw g r s)"
+lemma callers_mint:
+  assumes s: "callers_ok g L s" and p: "p \<noteq> monitor_pd"
+  shows "callers_ok g L (mint_kcap g p c s)"
+proof (cases "Call \<in> k_rights c")
+  case False
+  have "callers_ok g L (add_kcap p c s)" by (rule callers_add[OF s]) (use False in blast)
+  then show ?thesis using False by (simp add: mint_kcap_def)
+next
+  case call: True
+  let ?l = "g_label g (k_obj c)" and ?u = "add_kcap p c s"
+  show ?thesis
+  proof (cases "?l \<subseteq> y_taint s p")
+    case True
+    then have "callers_ok g L ?u" by (intro callers_add[OF s]) blast
+    then show ?thesis by (simp add: mint_kcap_def callers_raise)
+  next
+    case False
+    let ?s = "s\<lparr>y_taint := (y_taint s)(p := y_taint s p \<union> ?l)\<rparr>"
+    have "callers_ok g L ?s" by (rule callers_less[OF s]) (auto simp: shrinks_refl)
+    then have w: "callers_ok g L (add_kcap p c ?s)" by (rule callers_add) simp
+    have "y_caps (add_kcap p c ?s) = y_caps ?u" by (simp add: add_kcap_def)
+    then have "shrinks (add_kcap p c ?s) (raised g {p} ?l ?u)"
+      using raised_shrinks[of ?u g "{p}" ?l] by (simp add: shrinks_def)
+    then have "callers_ok g L (raised g {p} ?l ?u)" by (rule callers_less[OF w]) auto
+    then show ?thesis using call False p by (simp add: mint_kcap_def raise_raised callers_settle)
+  qed
+qed
+
+lemma callers_without:
+  assumes "callers_ok g L s" "weakened s k e"
+  shows "callers_ok g L (settle g s (without k e s))"
+  by (rule callers_settle, rule callers_less[OF assms(1) without_shrinks[OF assms(2)]]) simp_all
+
+lemma callers_sup_raw:
+  assumes s: "callers_ok g L s"
+  shows "callers_ok g L (sup_raw g r s)"
 proof (cases r)
   case (SGrant p x R)
   let ?t = "grant_from g x p R s"
   let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>"
-  have t: "private_badges g ?t"
-    unfolding grant_from_def using s private_less[OF s take_back_shrinks[of s g x p]] by simp
-  moreover have "private_badges g (issue_kcap g p ?c ?t)" if "is_mem g x"
+  have t: "callers_ok g L ?t"
+    unfolding grant_from_def using s callers_less[OF s take_back_shrinks[of s g x p]] by simp
+  moreover have "callers_ok g L (issue_kcap g p ?c ?t)" if "is_mem g x"
   proof -
-    have "private_badges g (add_kcap p ?c ?t)" by (rule private_add[OF t]) (use that in \<open>auto simp: is_mem_def\<close>)
-    then show ?thesis by (simp add: issue_kcap_def private_raise)
+    have "callers_ok g L (add_kcap p ?c ?t)" by (rule callers_add[OF t]) (use that in \<open>auto simp: is_mem_def\<close>)
+    then show ?thesis by (simp add: issue_kcap_def callers_raise)
   qed
   ultimately show ?thesis unfolding SGrant sup_raw_grant using s t by simp
 next
   case (SMint p x R b)
-  have "private_badges g (use_kbadge x b s)"
-    by (rule private_less[OF s]) (auto simp: use_kbadge_def intro: shrinks_refl)
-  then show ?thesis unfolding SMint using s private_mint[OF s, of b x R p] R[OF SMint]
-    by (simp add: mint_kcap_def private_raise)
+  have "callers_ok g L (use_kbadge x b s)" by (rule callers_same[OF s]) (simp_all add: use_kbadge_def)
+  then show ?thesis unfolding SMint using s callers_mint by simp
 next
   case (SDeclassify p x b)
-  have "private_badges g (use_kbadge x b s)"
-    by (rule private_less[OF s]) (auto simp: use_kbadge_def intro: shrinks_refl)
-  then show ?thesis unfolding SDeclassify using s private_mint[OF s, of b x "{Call}" p] by simp
+  have "callers_ok g L (use_kbadge x b s)" by (rule callers_same[OF s]) (simp_all add: use_kbadge_def)
+  moreover from this have "callers_ok g L (add_kcap p \<lparr>k_obj = x, k_rights = {Call}, k_issued = {Call}, k_badge = Some b, k_line = []\<rparr>
+      (use_kbadge x b s))" if "g_kind g x = Some Sanitiser"
+    by (rule callers_add) (use that in simp)
+  ultimately show ?thesis unfolding SDeclassify using s by simp
 next
   case (SNarrow k R)
-  then show ?thesis using s by (auto split: option.split intro!: private_without[unfolded without_def] simp: kfewer_def)
+  then show ?thesis using s by (auto split: option.split intro!: callers_without[unfolded without_def] simp: kfewer_def)
 next
   case (SRevoke k)
-  then show ?thesis using s by (auto split: option.split intro!: private_without[unfolded without_def])
+  then show ?thesis using s by (auto split: option.split intro!: callers_without[unfolded without_def])
 next
   case (STaint p l)
-  then show ?thesis using private_raise[OF s] by simp
-next
-  case (SServe x)
-  then show ?thesis using private_same[OF s] by simp
-next
-  case (SReply x)
-  have "private_badges g (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := [])\<rparr>)" for d
-    by (rule private_same[OF s]) auto
-  then show ?thesis unfolding SReply by (simp add: Let_def private_raises private_tell)
+  then show ?thesis using callers_raise[OF s] by simp
 qed
 
-lemma private_dom_raw:
-  assumes s: "private_badges g s"
-  shows "private_badges g (dom_raw g p a s)"
+text \<open>The right to call can be passed on only to a domain with at least the same taint.\<close>
+
+lemma callers_dom_raw:
+  assumes s: "callers_ok g L s"
+  shows "callers_ok g L (dom_raw g p a s)"
 proof (cases a)
   case (DRead k)
-  then show ?thesis using s by (auto simp: Let_def private_raise private_tell split: option.split)
+  then show ?thesis using s by (auto simp: Let_def callers_raise split: option.split)
 next
   case (DWrite k d)
-  have "private_badges g (s\<lparr>y_mem := m\<rparr>)" "private_badges g (s\<lparr>y_queue := q\<rparr>)" for m q
-    by (rule private_same[OF s]; simp)+
-  then show ?thesis unfolding DWrite using s by (auto simp: Let_def private_tell split: option.split)
+  have "callers_ok g L (s\<lparr>y_mem := m\<rparr>)" "callers_ok g L (s\<lparr>y_queue := q\<rparr>)" for m q
+    by (rule callers_same[OF s]; simp)+
+  then show ?thesis unfolding DWrite using s by (auto simp: Let_def split: option.split)
 next
   case (DCall k d hold)
-  have put: "private_badges g (put x d s)" for x by (rule private_same[OF s]) (simp_all add: put_def)
-  have "private_badges g (s\<lparr>y_calls := (y_calls s)(x := y_calls s x @ [(b, p, d)])\<rparr>)"
-    if c: "y_caps s p k = Some c" "k_obj c = x" "k_badge c = Some b" for c x b
+  have "callers_ok g L (s\<lparr>y_calls := (y_calls s)(x := y_calls s x @ [(b, p, d)])\<rparr>)"
+    if c: "y_caps s p k = Some c" "k_obj c = x" "Call \<in> k_rights c" "g_kind g x = Some Tool" for c x b
   proof -
     let ?t = "s\<lparr>y_calls := (y_calls s)(x := y_calls s x @ [(b, p, d)])\<rparr>"
-    have held: "badge_held ?t = badge_held s" by (simp add: badge_held_def fun_eq_iff)
-    have "badge_held s p x b" using c unfolding badge_held_def by blast
-    then have "b \<in> y_badges s x \<and> (\<forall>q. badge_held s q x b \<longrightarrow> q = p)" using s unfolding private_badges_def by blast
-    moreover have "(b', q, e) \<in> set (y_calls s y) \<or> b' = b \<and> q = p \<and> y = x"
-      if "(b', q, e) \<in> set (y_calls ?t y)" for b' q e y
-      using that by (auto split: if_split_asm)
-    moreover have "y_badges ?t = y_badges s" "y_caps ?t = y_caps s" by simp_all
-    ultimately show ?thesis using s unfolding private_badges_def held by metis
+    have "g_label g y \<subseteq> L" if m: "(b', q, e) \<in> set (y_calls ?t y)" "y_taint ?t q \<subseteq> L" for y b' q e
+    proof (cases "(b', q, e) \<in> set (y_calls s y)")
+      case True then show ?thesis using waitingD[OF callers_waiting[OF s]] m(2) by simp
+    next
+      case False
+      then have "q = p" "y = x" using m(1) by (auto split: if_split_asm)
+      then show ?thesis using callersD[OF s c(1)] m(2) c(2-4) by simp
+    qed
+    then have "waiting_ok g L ?t" unfolding waiting_ok_def by blast
+    then show ?thesis using s unfolding callers_ok_def by simp blast
   qed
-  then show ?thesis unfolding DCall using s put
-    by (auto simp: Let_def private_raise private_tell split: option.split)
+  then show ?thesis unfolding DCall using s
+    by (auto simp: Let_def callers_raise split: option.split)
 next
   case (DCopy k R)
-  have "private_badges g (add_kcap p (derive (p, k) c R) s)" if c: "y_caps s p k = Some c" "R \<subseteq> k_rights c" for c
-  proof (rule private_add[OF s])
-    show "Grant \<notin> k_rights (derive (p, k) c R)" if "g_kind g (k_obj (derive (p, k) c R)) = Some Tool"
-      using that c s unfolding private_badges_def derive_fields by blast
-    fix b assume "k_badge (derive (p, k) c R) = Some b"
-    then have "badge_held s p (k_obj c) b" using c(1) unfolding badge_held_def derive_fields by blast
-    then show "b \<in> y_badges s (k_obj (derive (p, k) c R)) \<and>
-        (\<forall>q. badge_held s q (k_obj (derive (p, k) c R)) b \<longrightarrow> q = p) \<and>
-        (\<forall>q d. (b, q, d) \<in> set (y_calls s (k_obj (derive (p, k) c R))) \<longrightarrow> q = p)"
-      using s unfolding private_badges_def derive_fields by blast
-  qed
-  then show ?thesis unfolding DCopy using s by (auto simp: private_tell split: option.split)
+  have "callers_ok g L (add_kcap p (derive (p, k) c R) s)" if "y_caps s p k = Some c" "R \<subseteq> k_rights c" for c
+    by (rule callers_add[OF s]) (use callersD[OF s that(1)] that(2) in \<open>simp, blast\<close>)
+  then show ?thesis unfolding DCopy using s by (auto split: option.split)
 next
   case (DGive k via q)
-  have "\<not> (Grant \<in> k_rights v \<and> g_kind g (k_obj v) = Some Tool)" if "y_caps s p via = Some v" for v
-    using that s unfolding private_badges_def by blast
-  then show ?thesis unfolding DGive using s by (auto simp: private_tell split: option.split)
+  have "callers_ok g L (issue_kcap g q (derive (p, k) c (k_rights c)) s)"
+    if c: "y_caps s p k = Some c" "\<not> refused_quietly g s p q c" for c
+  proof -
+    have "y_taint s q \<subseteq> L \<Longrightarrow> y_taint s p \<subseteq> L" using c(2) unfolding refused_quietly_def by blast
+    then have "callers_ok g L (add_kcap q (derive (p, k) c (k_rights c)) s)"
+      by (intro callers_add[OF s]) (use callersD[OF s c(1)] in simp)
+    then show ?thesis by (simp add: issue_kcap_def callers_raise)
+  qed
+  then show ?thesis unfolding DGive using s by (auto split: option.split)
+qed (use s in simp)
+
+lemma callers_srv_raw:
+  assumes s: "callers_ok g L s"
+  shows "callers_ok g L (srv_raw g x a s)"
+proof (cases a)
+  case VTake
+  then show ?thesis using callers_same[OF s] by simp
+next
+  case VReply
+  have "callers_ok g L (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := [])\<rparr>)" for d
+    by (rule callers_same[OF s]) auto
+  then show ?thesis unfolding VReply by (simp add: Let_def callers_raises)
+next
+  case (VAnswer b)
+  have "callers_ok g L (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := remove1 m (y_calls s x))\<rparr>)" for d m
+    by (rule callers_same[OF s]) (auto split: if_split_asm dest: subsetD[OF set_remove1_subset])
+  then show ?thesis unfolding VAnswer using s by (auto simp: Let_def callers_raise split: option.split)
+next
+  case (VFill y d)
+  have "callers_ok g L (s\<lparr>y_mem := m\<rparr>)" for m by (rule callers_same[OF s]) simp_all
+  then show ?thesis unfolding VFill using s by simp
 qed (use s in simp)
 
 text \<open>Clean-up does nothing if no right has gone.\<close>
@@ -1314,31 +1419,15 @@ proof -
   then show ?thesis using settle_idle[OF assms(1)] by (simp add: leave_def)
 qed
 
-lemma private_leave: "private_badges g t \<Longrightarrow> private_badges g (leave g s t)"
-  unfolding leave_def by (rule private_settle, erule private_less[OF _ strip_shrinks]) simp_all
+lemma callers_leave: "callers_ok g L t \<Longrightarrow> callers_ok g L (leave g s t)"
+  unfolding leave_def by (rule callers_settle, erule callers_less[OF _ strip_shrinks]) simp_all
 
-lemma private_sup:
-  "private_badges g s \<Longrightarrow> (\<And>p x R b. r = SMint p x R b \<Longrightarrow> Grant \<notin> R) \<Longrightarrow> private_badges g (sup_step g r s)"
-  unfolding sup_step_def by (rule private_leave, rule private_sup_raw)
+lemma callers_ok_step: "callers_ok g L s \<Longrightarrow> callers_ok g L (ystep g prog e s)"
+  by (cases e) (simp_all add: sup_step_def dom_step_def srv_step_def callers_leave callers_sup_raw
+      callers_dom_raw callers_srv_raw)
 
-lemma private_dom: "private_badges g s \<Longrightarrow> private_badges g (dom_step g p a s)"
-  unfolding dom_step_def by (rule private_leave, rule private_dom_raw)
-
-lemma no_passing_sole:
-  assumes "no_passing es" "private_badges g s"
-  shows "sole_caller (yrun g prog (take n es) s)"
-proof -
-  have "no_passing es \<Longrightarrow> private_badges g s \<Longrightarrow> private_badges g (yrun g prog es s)" for es s
-    unfolding yrun_def
-  proof (induction es arbitrary: s)
-    case (Cons e es)
-    have "private_badges g (ystep g prog e s)"
-      using Cons.prems private_sup[of g s] private_dom[of g s] by (cases e) (auto simp: no_passing_def)
-    then show ?case using Cons.IH[of "ystep g prog e s"] Cons.prems(1) by (simp add: no_passing_def) blast
-  qed simp
-  moreover have "no_passing (take n es)" using assms(1) set_take_subset[of n es] unfolding no_passing_def by blast
-  ultimately show ?thesis using private_sole assms(2) by blast
-qed
+lemma callers_ok_run: "callers_ok g L s \<Longrightarrow> callers_ok g L (yrun g prog es s)"
+  unfolding yrun_def by (induction es arbitrary: s) (simp_all add: callers_ok_step)
 
 section \<open>A badge does not outlive its buffer\<close>
 
@@ -1369,7 +1458,7 @@ proof -
   have caps: "y_caps (leave g s t) = y_caps (strip g s t)" for t by (rule leave_parts)
   have "client g a = client g b" if "y_caps a = y_caps b" for a b using that by (simp add: client_def fun_eq_iff)
   then have client: "client g (leave g s t) = client g t" for t using caps strip_client by metis
-  have "\<exists>t. ystep g prog e s = leave g s t" by (cases e) (auto simp: sup_step_def dom_step_def)
+  have "\<exists>t. ystep g prog e s = leave g s t" by (cases e) (auto simp: sup_step_def dom_step_def srv_step_def)
   then obtain t where "ystep g prog e s = leave g s t" by blast
   then show ?thesis using strip_ends_access[OF assms(1) _ assms(3) _ assms(5,6)] assms(2,4) caps client by simp
 qed
