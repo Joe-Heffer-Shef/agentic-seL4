@@ -47,7 +47,7 @@ python3 proofs/audit.py --json      # machine-readable output
 python3 proofs/lint.py              # style errors, and warnings about unused lemmas
 make check-proofs                   # machine-check Agentic_seL4 in Isabelle2025-2 (Docker or ISABELLE_NATIVE=1)
 make crosscheck-proofs              # compare the semantics with the reference model (scenarios and planted errors)
-make check-planted                  # plant deliberate errors and check that each is caught (about eight minutes, needs Isabelle)
+make check-planted                  # plant deliberate errors and check that each is caught (about half an hour on four cores, needs Isabelle)
 make statements                     # rewrite statements/ after an intended change of meaning
 make check-skeleton                 # check the proof skeleton, where sorry is allowed
 make check-refinement               # check the C refinement proofs, which need AutoCorres2 (refinement/README.md)

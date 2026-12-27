@@ -30,9 +30,8 @@ jobs:
           path: |
             workspace/.isabelle
             workspace/proof-sources
-          key: isabelle2025-2-refinement-v2-${{ hashFiles('proofs/docker/Dockerfile', 'proofs/refinement/Dockerfile', 'scripts/isabelle.sh', 'scripts/fetch-proof-sources.sh') }}-${{ hashFiles('proofs/refinement/**', 'proofs/theories/*.thy', 'proofs/theories/ROOT', 'sandbox/monitor/src/core.c', 'sandbox/monitor/include/agentic/*.h') }}
-          restore-keys: |
-            isabelle2025-2-refinement-v2-${{ hashFiles('proofs/docker/Dockerfile', 'proofs/refinement/Dockerfile', 'scripts/isabelle.sh', 'scripts/fetch-proof-sources.sh') }}-
+          key: isabelle2025-2-refinement-v2-${{ hashFiles('proofs/refinement/**', 'proofs/theories/*.thy', 'proofs/theories/ROOT', 'proofs/docker/Dockerfile', 'sandbox/monitor/src/core.c', 'sandbox/monitor/include/agentic/*.h', 'scripts/isabelle.sh', 'scripts/fetch-proof-sources.sh') }}
+          restore-keys: isabelle2025-2-refinement-v2-
 
       # The container's user is not the runner's, and has to write to what was restored.
       - name: Prepare cache directory permissions
