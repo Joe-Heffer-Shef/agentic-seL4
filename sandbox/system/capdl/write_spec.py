@@ -5,7 +5,8 @@ Usage: write_spec.py IMAGE PLATFORM tables PROGRAMS OUTPUT.c [--console]
        write_spec.py IMAGE PLATFORM spec ARCH OBJECT_SIZES PROGRAMS OUTPUT.cdl PAGES
                      [--console] [--plain-cspaces]
 
-IMAGE is sandbox (sandbox.py), agent (agent.py) or scenario (scenario.py).
+IMAGE is sandbox (sandbox.py), agent (agent.py), scenario (scenario.py) or benchmark
+(benchmark.py). For the last, --limits is a directory with headers that replace the usual ones.
 
 `tables` is what the monitor is told about its own capabilities (agentic/start.h). It comes
 first, because the monitor's program contains it, and after the other programs. `spec` is the specification, and the
@@ -21,12 +22,13 @@ import struct
 from pathlib import Path
 
 import agent
+import benchmark
 import sandbox
 import scenario
 from system import (FLAGS_VADDR, HEADERS, PAGE, WORD_BITS, Cap, CNode, Domain, Interrupt, Object,
                     Ports, Setup, System)
 
-IMAGES = {"sandbox": sandbox, "agent": agent, "scenario": scenario}
+IMAGES = {"sandbox": sandbox, "agent": agent, "scenario": scenario, "benchmark": benchmark}
 
 # Every domain has these at the same addresses, clear of its program and of what
 # agentic/system.h places.
@@ -312,11 +314,13 @@ def main() -> None:
         for_spec.add_argument(name, type=Path)
     for command in (for_tables, for_spec):
         command.add_argument("--console", action="store_true", help="for a kernel that does not print")
+        command.add_argument("--limits", type=Path, help="headers for the benchmark image")
     for_spec.add_argument("--plain-cspaces", action="store_true",
                           help="for an image that only lists its capabilities (agentic/snapshot.h)")
     args = parser.parse_args()
     image = IMAGES[args.image]
-    system = image.describe(args.platform, prints=not args.console)
+    options = {"limits": args.limits} if args.limits else {}
+    system = image.describe(args.platform, prints=not args.console, **options)
     if args.command == "tables":
         entries = {name: entry_point(args.programs / name) for name in image.PROGRAMS}
         args.output.write_text(tables(system, entries), encoding="utf-8")

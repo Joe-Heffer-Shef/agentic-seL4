@@ -3,7 +3,8 @@
  * that it prints. benchmarks/sandbox/run_sel4.py reads those lines and repeats the
  * numbers; benchmarks/tests/test_run_sel4.py compares them.
  *
- * There are two images with the same boot.c, client.c and tool.c. One has revoke.c as
+ * There are two images with the same forget.c, client.c and tool.c, and one description
+ * (sandbox/system/capdl/benchmark.py). One has revoke.c as
  * its driver, for P1, and a monitor with higher limits. The other has call.c, for P2,
  * and the normal limits.
  *

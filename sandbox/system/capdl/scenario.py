@@ -14,7 +14,7 @@ import struct
 from dataclasses import dataclass, field
 
 from c_constants import Constants
-from system import (BUFFER_COUNT, CALL, FLAGS_VADDR, PAGE, READ_WRITE, RECEIVE, SANDBOX, SEND, Cap,
+from system import (BUFFER_COUNT, CALL, FLAGS_VADDR, PAGE, READ_WRITE, RECEIVE, SANDBOX, Cap,
                     Domain, Monitored, Object, Ports, Setup, System, Window, constants)
 
 HEADER = SANDBOX.parent / "evaluation/sel4/scenario.h"
@@ -145,11 +145,7 @@ def _load_driver(system: System, reports: Object) -> Domain:
     driver.cspace.put(c.SLOT_REPORTS, Cap(reports, RECEIVE))
     # It looks at links only when the host says so, and never waits for this.
     system.events[c.PD_DRIVER] = Object("notification", "driver")
-    if system.arm:
-        driver.map(c.UART_VADDR, Cap(Object("frame", "uart", paddr=c.UART_PADDR), READ_WRITE))
-    else:
-        ports = Ports("ports", "uart", first=c.UART_FIRST_PORT, last=c.UART_FIRST_PORT + 7)
-        driver.cspace.put(c.SLOT_UART, Cap(ports))
+    system.serial_port(driver, c.SLOT_UART)
     return driver
 
 
@@ -157,11 +153,8 @@ def _load_scripted(system: System, reports: Object) -> None:
     c, driver = system.c, system.domains[system.c.PD_DRIVER]
     for pd in range(c.PD_FIRST, c.PD_PROBE + 1):
         name = "probe" if pd == c.PD_PROBE else f"scripted_{pd}"
-        commands = Object("endpoint", f"{name} commands")
-        domain = system.domain(pd, name, "domain", c.PRIORITY_AGENT - (pd == c.PD_PROBE), fault=reports)
-        domain.cspace.put(c.SLOT_REPORTS, Cap(reports, SEND, c.BADGE_REPORT(pd)))
-        domain.cspace.put(c.SLOT_COMMANDS, Cap(commands, RECEIVE))
-        driver.cspace.put(c.SLOT_COMMANDS_TO(pd), Cap(commands, SEND))
+        priority = c.PRIORITY_AGENT - (pd == c.PD_PROBE)
+        domain = system.follower(pd, name, "domain", priority, reports, driver)
         if pd != c.PD_PROBE:
             system.accept_grants(pd)
             # Test equipment only: the driver steps a domain over a fault, and counts its

@@ -134,6 +134,7 @@ void bench_print_case(seL4_Word first, seL4_Word second, const uint64_t *samples
 
 void bench_start(const char *name)
 {
+    uart_init(BENCH_UART, false);
     sel4bench_init();
     bench_puts("bench ");
     bench_puts(name);

@@ -10,8 +10,9 @@ import unittest
 from pathlib import Path
 
 BENCHMARKS = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(BENCHMARKS / "sandbox"))
+sys.path[:0] = [str(BENCHMARKS / "sandbox"), str(BENCHMARKS.parent / "sandbox/system/capdl")]
 
+import benchmark  # noqa: E402
 import results  # noqa: E402
 import run_containers  # noqa: E402
 import run_microvm  # noqa: E402
@@ -94,7 +95,7 @@ class ResultTests(unittest.TestCase):
         sizes = re.search(r"other_grants\[\] = \{([\d, ]+)\}", (SOURCES / "revoke.c").read_text(encoding="utf-8"))[1]
         self.assertEqual([int(n) for n in sizes.split(",")], parameters["revoke"]["other_grants"])
         self.assertGreaterEqual(define("BENCH_RUNS"), CONFIG["minimum_runs"])
-        self.assertIn("#define GRANTS 1001\n", (SOURCES / "boot.c").read_text(encoding="utf-8"))
+        self.assertEqual(benchmark.GRANT_SLOTS_HIGH, 1 + parameters["revoke"]["other_grants"][-1])
 
     def test_the_baselines_do_as_many_runs(self):
         self.assertEqual((run_containers.WARM_UP, run_containers.RUNS), (define("BENCH_WARM_UP"), define("BENCH_RUNS")))

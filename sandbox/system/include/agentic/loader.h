@@ -65,13 +65,6 @@ void *agentic_load_store(agentic_object_id_t object, uint32_t domains, seL4_Word
 /* A page that a tool server writes and another domain reads, both from the start. */
 void agentic_load_sink(agentic_pd_id_t server, agentic_pd_id_t reader);
 
-/* The serial port that leads out of the system (agentic/uart.h), for one domain. `slot`
- * is used only where the port is a capability. The root task's own view is a `uart` as
- * the driver takes it. */
-seL4_CPtr agentic_load_uart(void);
-void agentic_load_give_uart(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr port);
-seL4_Word agentic_load_view_uart(seL4_CPtr port);
-
 /* Let a domain print on the console, if the kernel does not print for it
  * (agentic/console.h). The root task can from agentic_load_init on. */
 void agentic_load_console(agentic_pd_id_t pd);

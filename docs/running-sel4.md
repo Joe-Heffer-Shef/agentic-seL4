@@ -81,7 +81,7 @@ The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, wh
 
 `make sandbox-capdl` runs the checks of `make sandbox-check` and `make sandbox-agent` on images that seL4’s [capDL loader starts](spec/sandbox.md#starting-from-a-capdl-specification). The first run also builds the capDL tool, which takes about half a minute. The specifications are in `workspace/sandbox-capdl_build/sandbox.cdl` and `workspace/sandbox-agent-capdl_build/agent.cdl`. It works on every platform and kernel below.
 
-If a build fails with “the scenario image needs AGENTIC_CAPDL”, the build directory is from before 27 December 2026. Run `make clean` once.
+If a build fails with “the scenario and benchmark images need AGENTIC_CAPDL”, the build directory is from before 27 December 2026. Run `make clean` once.
 
 ### On AArch64
 

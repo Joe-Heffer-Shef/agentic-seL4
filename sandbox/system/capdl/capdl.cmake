@@ -12,6 +12,10 @@ elseif(AGENTIC_SCENARIOS)
   set(IMAGE scenario)
   set(PROGRAMS driver domain tool sanitiser file-store credential-store code-exec ${NETWORKED_TOOLS})
   list(APPEND DESCRIPTION_FILES ${SCENARIO}/scenario.h)
+elseif(AGENTIC_BENCHMARK)
+  set(IMAGE benchmark)
+  set(PROGRAMS driver client tool)
+  list(APPEND DESCRIPTION_FILES ${BENCHMARK}/bench.h)
 else()
   set(IMAGE sandbox)
   set(PROGRAMS supervisor agent file-store sanitiser credential-store code-exec)
@@ -19,6 +23,11 @@ endif()
 set(WRITE_SPEC python3 ${DESCRIPTION}/write_spec.py ${IMAGE} ${AGENTIC_PLATFORM})
 set(CONSOLE_PAGE "")
 set(PLAIN_CSPACES "")
+set(OTHER_LIMITS "")
+if(AGENTIC_BENCHMARK)
+  file(MAKE_DIRECTORY ${LIMITS}/include/agentic)
+  set(OTHER_LIMITS --limits ${LIMITS}/include/agentic)
+endif()
 if(AGENTIC_SNAPSHOT)
   set(PLAIN_CSPACES --plain-cspaces)
 endif()
@@ -30,13 +39,18 @@ endif()
 set(TABLES ${CMAKE_BINARY_DIR}/start_tables.c)
 add_custom_command(
   OUTPUT ${TABLES}
-  COMMAND ${WRITE_SPEC} tables ${CMAKE_BINARY_DIR} ${TABLES} ${CONSOLE_PAGE}
+  COMMAND ${WRITE_SPEC} tables ${CMAKE_BINARY_DIR} ${TABLES} ${CONSOLE_PAGE} ${OTHER_LIMITS}
   DEPENDS ${DESCRIPTION_FILES} ${PROGRAMS})
 add_process(monitor src/start.c ${TABLES} ${SANDBOX}/monitor/src/core.c
             ${SANDBOX}/monitor/src/serve.c ${MONITOR_PLATFORM} ${SNAPSHOT})
 
 if(AGENTIC_SCENARIOS)
   target_include_directories(monitor PRIVATE ${SCENARIO}) # the tables check its numbers
+elseif(AGENTIC_BENCHMARK)
+  target_sources(monitor PRIVATE ${BENCHMARK}/forget.c)
+  target_include_directories(monitor PRIVATE ${BENCHMARK})
+  target_link_libraries(monitor sel4bench) # bench.h includes it
+  use_warnings(monitor sel4bench)
 endif()
 
 list(APPEND PROGRAMS monitor)
@@ -61,7 +75,7 @@ add_custom_command(
   COMMAND
     ${CMAKE_COMMAND} -E env PYTHONPATH=${PYTHON_CAPDL_PATH} ${WRITE_SPEC} spec ${KernelSel4Arch}
     $<TARGET_PROPERTY:object_sizes,FILE_PATH> ${STRIPPED} ${SPEC} ${PAGES} ${CONSOLE_PAGE}
-    ${PLAIN_CSPACES}
+    ${PLAIN_CSPACES} ${OTHER_LIMITS}
   DEPENDS ${DESCRIPTION_FILES} ${files} object_sizes)
 add_custom_target(spec DEPENDS ${SPEC} ${PAGES} ${files})
 CapDLToolCFileGen(

@@ -1,7 +1,6 @@
 /*
  * Loader: creates protection domains, tool endpoints, buffers and stores for a root task.
- * The sandbox image (boot.c), the agent image (boot_agent.c) and the benchmark images share
- * it. Each domain's CSpace holds only what agentic_load_give puts there, and the
+ * The sandbox image (boot.c) and the agent image (boot_agent.c) share it. Each domain's CSpace holds only what agentic_load_give puts there, and the
  * monitor's only what keep() names.
  */
 
@@ -476,7 +475,7 @@ static seL4_CPtr io_ports(seL4_Word first, seL4_Word last)
 }
 #endif
 
-seL4_CPtr agentic_load_uart(void)
+static seL4_CPtr uart(void)
 {
 #ifdef CONFIG_ARCH_ARM
     return memory_at(UART_PADDR);
@@ -485,25 +484,14 @@ seL4_CPtr agentic_load_uart(void)
 #endif
 }
 
-void agentic_load_give_uart(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr port)
+/* `slot` is used only where the port is a capability. */
+static void give_uart(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr port)
 {
 #ifdef CONFIG_ARCH_ARM
     (void)slot;
     map_page(pd, port, UART_VADDR, seL4_AllRights, false);
 #else
     agentic_load_give(pd, slot, port, seL4_AllRights, 0);
-#endif
-}
-
-seL4_Word agentic_load_view_uart(seL4_CPtr port)
-{
-#ifdef CONFIG_ARCH_ARM
-    seL4_CPtr copy = copy_frame(port);
-    void *view = vspace_map_pages(&vspace, &copy, NULL, seL4_AllRights, 1, seL4_PageBits, 0);
-    ZF_LOGF_IF(view == NULL, "cannot map the serial port for the root task");
-    return (seL4_Word)view;
-#else
-    return port;
 #endif
 }
 
@@ -560,7 +548,7 @@ void agentic_load_network(agentic_pd_id_t pd, const char *name, const char *imag
 #else
     load_driver(pd, name, image, UART_IRQ_PIN, reports);
 #endif
-    agentic_load_give_uart(pd, NETWORK_SLOT_UART, agentic_load_uart());
+    give_uart(pd, NETWORK_SLOT_UART, uart());
 }
 
 void agentic_load_clock(agentic_pd_id_t pd, const char *name, const char *image, seL4_CPtr reports)

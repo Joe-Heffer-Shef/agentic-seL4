@@ -23,7 +23,7 @@ This builds two images and boots each in QEMU, which takes a few seconds once th
 ## On the board
 
 1. Commit everything, then build with the command above. The results name the commit that the image was built from, and `results.py` refuses one with other changes.
-2. Fix the clock speed, and have the boot loader load `images/monitor-image-arm-bcm2711` from `workspace/sandbox-bench-revoke-bcm2711-verified_build/` or `workspace/sandbox-bench-tool-call-bcm2711-verified_build/`.
+2. Fix the clock speed, and have the boot loader load `images/capdl-loader-image-arm-bcm2711` from `workspace/sandbox-bench-revoke-bcm2711-verified_build/` or `workspace/sandbox-bench-tool-call-bcm2711-verified_build/`.
 3. Start the reader, then the board. The output is on the first serial port (GPIO 14 and 15), at 115200 baud:
 
    ```sh
@@ -108,7 +108,7 @@ Each benchmark has 100 runs to warm up, and then 1000 that count. Cases alternat
 
 * **The kernel** has the settings of `AARCH64_bcm2711_verified.cmake` with two differences, which let programs read the cycle counter and the timer. Its memory is set to 1 GB, as in the [other images](../../docs/running-sel4.md#on-the-verified-configuration). It is therefore not the verified kernel, and neither counter may be switched on in a deployment.
 * **The monitor for `revoke` has higher limits**, which 1000 grants need. The build copies the normal sources and replaces five constants (`raise_limit` in [`CMakeLists.txt`](../../sandbox/system/CMakeLists.txt)). The monitor’s sources do not change, and each result records the values. `tool-call` uses the normal limits, because the tool runtime searches its whole table of clients on every call.
-* **The state is reset between runs.** The monitor never reuses a badge or a slot number, and its loops run over every slot that a domain has had. Without a reset, each run would be slower than the one before. [`boot.c`](sel4/boot.c) answers one more request that forgets a client’s revoked grants. This adds one comparison to every request that is timed.
+* **The state is reset between runs.** The monitor never reuses a badge or a slot number, and its loops run over every slot that a domain has had. Without a reset, each run would be slower than the one before. [`forget.c`](sel4/forget.c) answers one more request that forgets a client’s revoked grants. This adds one comparison to every request that is timed.
 * **Timer interrupts are left in.** seL4 has one every 2 ms, so some samples include one.
 * **The cycle counter is checked.** The kernel runs at EL2, where the counter stands still unless it is told otherwise, and a revocation would then look almost free. The image compares the counter with the timer in user mode and in the kernel, and `run_sel4.py` refuses the run if they differ by more than 2%.
 * **The two designs differ.** seL4 passes data in shared memory and the baselines use TCP. This is how each would normally be built, so the comparison is of designs, and not of kernels alone.

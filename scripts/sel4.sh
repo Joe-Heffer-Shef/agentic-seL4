@@ -514,7 +514,7 @@ cmd_sandbox_bench() {
     # that is checked out when it runs.
     commit="$(git -c safe.directory='*' -C "$REPO_ROOT" describe --always --dirty --abbrev=40 --exclude='*')"
     for name in revoke tool-call; do
-        build_image "sandbox-bench-$name" -DAGENTIC_BENCHMARK="$name"
+        build_capdl_image "sandbox-bench-$name" -DAGENTIC_BENCHMARK="$name"
         echo "$commit" > "$(build_dir "$(image_name "sandbox-bench-$name")")/commit"
     done
     python3 "$REPO_ROOT/benchmarks/sandbox/run_sel4.py" "$@"

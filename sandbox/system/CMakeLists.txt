@@ -19,8 +19,7 @@ util_libs_import_libraries()
 sel4_libs_import_libraries()
 
 # Let seL4's capDL loader create the system from a specification (capdl/), in place of
-# loader.c. The benchmark images have no description for this, and the scenario image has
-# no other way to start.
+# loader.c. The scenario image and the benchmark images have no other way to start.
 option(AGENTIC_CAPDL "Start the image from a capDL specification" OFF)
 if(AGENTIC_CAPDL)
   find_package(capdl REQUIRED)
@@ -98,10 +97,8 @@ endfunction()
 # description of the system and the other domains differ.
 option(AGENTIC_SCENARIOS "Build the image that runs evaluation scenarios" OFF)
 option(AGENTIC_AGENT "Build the image in which a language model drives the agent" OFF)
-if(AGENTIC_CAPDL AND AGENTIC_BENCHMARK)
-  message(FATAL_ERROR "the benchmark images have no capDL specification")
-elseif(AGENTIC_SCENARIOS AND NOT AGENTIC_CAPDL)
-  message(FATAL_ERROR "the scenario image needs AGENTIC_CAPDL. If this build directory is from before it did, run `make clean`")
+if((AGENTIC_SCENARIOS OR AGENTIC_BENCHMARK) AND NOT AGENTIC_CAPDL)
+  message(FATAL_ERROR "the scenario and benchmark images need AGENTIC_CAPDL. If this build directory is from before they did, run `make clean`")
 endif()
 set(TOOL_RUNTIME ${SANDBOX}/tools/common/main.c ${SANDBOX}/tools/common/dispatch.c)
 
@@ -116,23 +113,20 @@ endfunction()
 
 if(AGENTIC_BENCHMARK)
   set(BENCHMARK ${SANDBOX}/../benchmarks/sandbox/sel4)
-  set(BOOT ${BENCHMARK}/boot.c)
   if(AGENTIC_BENCHMARK STREQUAL "revoke")
     set(DRIVER ${BENCHMARK}/revoke.c)
-    set_source_files_properties(${BOOT} PROPERTIES COMPILE_DEFINITIONS BENCH_HIGH_LIMITS)
   elseif(AGENTIC_BENCHMARK STREQUAL "tool-call")
     set(DRIVER ${BENCHMARK}/call.c)
   else()
     message(FATAL_ERROR "AGENTIC_BENCHMARK must be revoke or tool-call")
   endif()
-  # boot.c answers one more request, and passes the others on.
+  # forget.c answers one more request, and passes the others on.
   set_source_files_properties(${SANDBOX}/monitor/src/serve.c
                               PROPERTIES COMPILE_DEFINITIONS agentic_dispatch=bench_dispatch)
   list(APPEND PROCESS_LIBS sel4bench)
   add_process(driver ${BENCHMARK}/driver.c ${DRIVER})
   add_process(client ${BENCHMARK}/client.c)
   add_process(tool ${BENCHMARK}/tool.c ${TOOL_RUNTIME})
-  set(images "$<TARGET_FILE:driver>;$<TARGET_FILE:client>;$<TARGET_FILE:tool>")
 elseif(AGENTIC_AGENT)
   set(BOOT src/boot_agent.c)
   add_process(supervisor-task ${SANDBOX}/supervisor/src/task.c)
@@ -188,9 +182,6 @@ else()
   target_include_directories(monitor PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
                                              ${CMAKE_CURRENT_SOURCE_DIR}/include)
   set(MONITOR_LIBS sel4 muslc utils sel4muslcsys sel4platsupport sel4utils sel4debug sel4allocman)
-  if(AGENTIC_BENCHMARK)
-    list(APPEND MONITOR_LIBS sel4bench) # bench.h includes it
-  endif()
   target_link_libraries(monitor ${MONITOR_LIBS})
   use_warnings(monitor ${MONITOR_LIBS})
 endif()

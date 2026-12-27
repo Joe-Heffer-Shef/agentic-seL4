@@ -14,6 +14,7 @@ sys.path[:0] = [str(ROOT / "evaluation"), str(ROOT / "sandbox" / "system" / "cap
 
 import agent  # noqa: E402
 import agent_tasks  # noqa: E402
+import benchmark  # noqa: E402
 import capabilities  # noqa: E402
 import sandbox  # noqa: E402
 import scenario  # noqa: E402
@@ -168,10 +169,27 @@ class ScenarioDescription(unittest.TestCase):
                 scenario.set_up(other, "pc99", True, self.scenario)
 
 
+class BenchmarkDescription(unittest.TestCase):
+    def test_the_limits_come_from_the_headers_that_the_build_changed(self):
+        usual = benchmark.describe("bcm2711", prints=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            same = benchmark.describe("bcm2711", prints=False, limits=Path(tmp))
+            text = (ROOT / "sandbox/system/include/agentic/system.h").read_text(encoding="utf-8")
+            self.assertEqual(text.count("#define CSPACE_BITS 8"), 1)
+            (Path(tmp) / "system.h").write_text(text.replace("CSPACE_BITS 8", "CSPACE_BITS 10"), encoding="utf-8")
+            high = benchmark.describe("bcm2711", prints=False, limits=Path(tmp))
+        self.assertEqual([s.domains[1].cspace.bits for s in (usual, same, high)], [8, 8, 10])
+        self.assertEqual([s.grant_slots[1] for s in (usual, same, high)], [1, 1, 1001])
+
+    def test_there_is_none_for_a_pc(self):
+        with self.assertRaises(ValueError):
+            benchmark.describe("pc99", prints=True)
+
+
 class NobodyCanPassCapabilitiesOn(unittest.TestCase):
     def test_no_capability_has_the_grant_right(self):
-        for image in (sandbox, agent, scenario):
-            for platform in ("pc99", "bcm2711"):
+        for image in (sandbox, agent, scenario, benchmark):
+            for platform in ("bcm2711",) if image is benchmark else ("pc99", "bcm2711"):
                 system = image.describe(platform, prints=True)
                 caps = [cap for domain in (*system.domains, system.monitor)
                         for cap in domain.cspace.slots.values() if cap.to.kind == "endpoint"]
