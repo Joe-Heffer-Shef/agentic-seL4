@@ -1,6 +1,6 @@
 # Proof skeleton
 
-Planned theorems, stated in Isabelle, with `sorry` where a proof is still missing. No `sorry` is left at present.
+Planned theorems, stated in Isabelle, with `sorry` where a proof is still missing. There are none at present.
 
 ```sh
 make check-skeleton    # Isabelle checks the statements and the proofs that connect them
@@ -8,29 +8,13 @@ make check-skeleton    # Isabelle checks the statements and the proofs that conn
 
 Nothing here counts as proved. `sorry` tells Isabelle to accept a statement without a proof, so a false one would make everything above it worthless. The session is therefore separate from `Agentic_seL4`, which never contains `sorry`, and `make audit-proofs` rejects a theorem marked `proved` while it is still in this directory.
 
-## What is here
+## What was here
 
-| File | Theorems | `sorry` left |
-| --- | --- | --- |
-| `Agentic_Refinement.thy` | `THM-11`: what an implementation must show, and what it gets in return | 0, but see below |
+Nothing is left to prove here at present, so the session is empty. It is kept for the next theorem that is stated before it is proved.
 
-`THM-01` to `THM-07` started here and are now proved in [`Agentic_Preservation.thy`](../Agentic_Preservation.thy), `THM-08` in [`Agentic_Declassification.thy`](../Agentic_Declassification.thy), and `THM-09`, `THM-10`, `THM-13` and `THM-14` in [`Agentic_Confidentiality.thy`](../Agentic_Confidentiality.thy). `THM-10` was one theorem with three parts here, and is now three theorems. The model that these and `THM-08` use is in [`Agentic_Flow_System.thy`](../Agentic_Flow_System.thy), and [`Agentic_Flow_Bridge.thy`](../Agentic_Flow_Bridge.thy) proves that every run of the reference semantics is a run of it.
+`THM-01` to `THM-07` started here and are now proved in [`Agentic_Preservation.thy`](../Agentic_Preservation.thy), `THM-08` in [`Agentic_Declassification.thy`](../Agentic_Declassification.thy), and `THM-09`, `THM-10`, `THM-13` and `THM-14` in [`Agentic_Confidentiality.thy`](../Agentic_Confidentiality.thy). `THM-10` was one theorem with three parts here, and is now three theorems.
 
-```mermaid
-flowchart BT
-    P["THM-01 to THM-07<br/>(proved in Agentic_seL4)"]
-    D["THM-08<br/>(proved in Agentic_seL4)"]
-    F["The flow model keeps I5<br/>(proved in Agentic_seL4)"] --> C
-    F --> S["Semantics follow the flow model<br/>(proved in Agentic_seL4)"]
-    S --> R
-    D --> C["THM-09, THM-10, THM-13, THM-14<br/>(proved in Agentic_seL4)"]
-    P --> R["THM-11"]
-    A["What is held does not depend on data<br/>(proved in Agentic_seL4)"] --> R
-    C --> R
-    I["C monitor refines the semantics<br/>(locale assumptions)"] -.-> R
-```
-
-`Agentic_Refinement.thy` has no `sorry` because its missing part is not a lemma. The refinement proof is a list of locale assumptions. Those about the C code are [proved separately](../../refinement/README.md#a-step-of-the-monitor), [including start-up](../../refinement/README.md#the-start-in-the-model), but are not yet joined to it. The others concern agents, the kernel and the tool servers, and are [proved from stated assumptions](../../refinement/README.md#between-requests) ([specification](../../../docs/spec/proofs.md#refinement-microkit-and-upstream-l4v-c6-c7)). `THM-11` stays `planned` until then.
+`THM-11` was the last. [`Agentic_Refinement.thy`](../Agentic_Refinement.thy) says what an implementation has to show and what follows from it, and [`proofs/refinement/`](../../refinement/README.md#the-main-theorem) proves that the C monitor shows it. It stays `planned` until the audit reads the proofs there.
 
 ## Filling in a blank
 

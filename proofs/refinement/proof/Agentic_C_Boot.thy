@@ -454,10 +454,10 @@ qed
 
 text \<open>The monitor can start with any secret data, if it accepts the table.\<close>
 
-theorem c_starts_some:
+lemma c_starts_works:
   assumes start: "zeroed cf m s" and rows: "rows_ok s rows n"
     and acc: "all_accepted m (table_calls labels pds (row s rows) n) (c_init m s)"
-  shows "\<exists>c. c_starts cf m pds rows n labels s v c"
+  shows "\<exists>c. c_starts cf m pds rows n labels s v c \<and> plat_ok (c_plat c)"
 proof -
   have mv: "mon_valid s m" using start unfolding zeroed_def by blast
   note run = agentic_set_up'_does[OF mv rows, of pds labels]
@@ -471,6 +471,11 @@ proof -
   ultimately show ?thesis unfolding c_starts_def using t by (intro exI conjI) (assumption | rule refl | simp)+
 qed
 
+theorem c_starts_some:
+  assumes "zeroed cf m s" "rows_ok s rows n" "all_accepted m (table_calls labels pds (row s rows) n) (c_init m s)"
+  shows "\<exists>c. c_starts cf m pds rows n labels s v c"
+  using c_starts_works[OF assms] by blast
+
 section \<open>The assumptions can be met\<close>
 
 text \<open>
@@ -478,37 +483,38 @@ text \<open>
   confidentiality theorems allow, and some state satisfies @{const c_rel}.
 \<close>
 
+lemma c_table_tight: "tight_config (c_config w_cfg 1 (row t_state t_rows) 2 T)"
+proof -
+  let ?z = "\<lparr>v_contents = \<lambda>_. '''', v_response = \<lambda>_. ''''\<rparr>"
+  let ?b = "c_boot w_cfg 1 (row t_state t_rows) 2 T ?z"
+  have at: "m_objects ?b x = None \<or> (\<exists>ob. m_objects ?b x = Some ob \<and>
+      (o_kind ob = Sanitiser \<and> o_clearance ob = None \<or> o_kind ob = Buffer))" for x
+  proof (cases "x \<in> dom (m_objects ?b)")
+    case True
+    then obtain i :: nat where i: "i < 2" "x = c_obj_name w_cfg (of_nat i)"
+      using c_boot_objects(2)[OF w_cfg_ok, of 2] by auto
+    obtain M where "m_objects ?b x = Some (described w_cfg 1 T ?z i (row t_state t_rows i)\<lparr>o_mapped := M\<rparr>)"
+      using c_boot_objects(3)[OF w_cfg_ok _ i(1), of 1 "row t_state t_rows" T ?z] unfolding i(2) by auto
+    moreover have "i = 0 \<or> i = 1" using i(1) by auto
+    ultimately show ?thesis using t_table(3,4) by (auto simp: described_def Let_def to_clearance_def)
+  qed auto
+  have clear: "g_kind (cfg ?b) x \<noteq> Some Tool \<and> (g_kind (cfg ?b) x = Some Sanitiser \<longrightarrow> g_clear (cfg ?b) x = None) \<and>
+      (g_kind (cfg ?b) x \<noteq> Some Sanitiser \<longrightarrow> (\<exists>C. g_clear (cfg ?b) x = Some C \<and> C \<subseteq> g_label (cfg ?b) x))" for x
+    using at[of x] by (auto simp: cfg_def obj_field_def eff_clearance_def split: option.split)
+  show ?thesis
+    unfolding tight_config_def open_sanitisers_def covering_buffers_def c_config_def using clear by blast
+qed
+
 theorem c_starts_witness:
   "\<exists>cf m s rows. zeroed cf m s \<and> rows_ok s rows 2 \<and> (\<forall>T. tight_config (c_config cf 1 (row s rows) 2 T)) \<and>
     (\<forall>v T. \<exists>c. c_starts cf m 2 rows 2 1 s v c \<and>
       c_rel (c_config cf 1 (row s rows) 2 T) cf m 2 2 c (c_boot cf 1 (row s rows) 2 T v, \<lambda>_. []))"
 proof -
-  have tight: "tight_config (c_config w_cfg 1 (row t_state t_rows) 2 T)" for T
-  proof -
-    let ?z = "\<lparr>v_contents = \<lambda>_. '''', v_response = \<lambda>_. ''''\<rparr>"
-    let ?b = "c_boot w_cfg 1 (row t_state t_rows) 2 T ?z"
-    have at: "m_objects ?b x = None \<or> (\<exists>ob. m_objects ?b x = Some ob \<and>
-        (o_kind ob = Sanitiser \<and> o_clearance ob = None \<or> o_kind ob = Buffer))" for x
-    proof (cases "x \<in> dom (m_objects ?b)")
-      case True
-      then obtain i :: nat where i: "i < 2" "x = c_obj_name w_cfg (of_nat i)"
-        using c_boot_objects(2)[OF w_cfg_ok, of 2] by auto
-      obtain M where "m_objects ?b x = Some (described w_cfg 1 T ?z i (row t_state t_rows i)\<lparr>o_mapped := M\<rparr>)"
-        using c_boot_objects(3)[OF w_cfg_ok _ i(1), of 1 "row t_state t_rows" T ?z] unfolding i(2) by auto
-      moreover have "i = 0 \<or> i = 1" using i(1) by auto
-      ultimately show ?thesis using t_table(3,4) by (auto simp: described_def Let_def to_clearance_def)
-    qed auto
-    have clear: "g_kind (cfg ?b) x \<noteq> Some Tool \<and> (g_kind (cfg ?b) x = Some Sanitiser \<longrightarrow> g_clear (cfg ?b) x = None) \<and>
-        (g_kind (cfg ?b) x \<noteq> Some Sanitiser \<longrightarrow> (\<exists>C. g_clear (cfg ?b) x = Some C \<and> C \<subseteq> g_label (cfg ?b) x))" for x
-      using at[of x] by (auto simp: cfg_def obj_field_def eff_clearance_def split: option.split)
-    show ?thesis
-      unfolding tight_config_def open_sanitisers_def covering_buffers_def c_config_def using clear by blast
-  qed
   have two: "unat (2 :: 32 word) = 2" by simp
   have "\<exists>c. c_starts w_cfg w_mon 2 t_rows 2 1 t_state v c \<and>
       c_rel (c_config w_cfg 1 (row t_state t_rows) 2 T) w_cfg w_mon 2 2 c (c_boot w_cfg 1 (row t_state t_rows) 2 T v, \<lambda>_. [])" for v T
     using c_starts_some[OF t_table(1,2,6), of v] c_starts_rel[OF t_table(1,2), of 2 1 v _ T] unfolding two by blast
-  then show ?thesis using t_table(1,2) tight by blast
+  then show ?thesis using t_table(1,2) c_table_tight by blast
 qed
 
 end
