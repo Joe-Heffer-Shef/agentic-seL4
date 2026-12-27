@@ -13,6 +13,7 @@ repos:
         exclude: ^mkdocs\.yml$  # uses custom !!python tags
       - id: end-of-file-fixer
       - id: trailing-whitespace
+        exclude: \.patch$  # an empty line of context is one space
         args: [--markdown-linebreak-ext=md]
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.11.0.1

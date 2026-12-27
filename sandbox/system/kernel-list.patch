@@ -1,0 +1,65 @@
+--- a/src/arch/arm/64/machine/capdl.c
++++ b/src/arch/arm/64/machine/capdl.c
+@@ -55,9 +55,15 @@
+ /* use when only have access to pte of frames */
+ static void cap_frame_print_attrs_pt(pte_t *ptSlot)
+ {
+-    cap_frame_print_attrs_impl(pte_pte_page_ptr_get_SH(ptSlot),
+-                               pte_pte_page_ptr_get_AP(ptSlot),
+-                               pte_pte_page_ptr_get_UXN(ptSlot));
++    if (pte_4k_page_ptr_get_present(ptSlot)) {
++        cap_frame_print_attrs_impl(pte_pte_4k_page_ptr_get_SH(ptSlot),
++                                   pte_pte_4k_page_ptr_get_AP(ptSlot),
++                                   pte_pte_4k_page_ptr_get_UXN(ptSlot));
++    } else {
++        cap_frame_print_attrs_impl(pte_pte_page_ptr_get_SH(ptSlot),
++                                   pte_pte_page_ptr_get_AP(ptSlot),
++                                   pte_pte_page_ptr_get_UXN(ptSlot));
++    }
+ }
+ 
+ static void cap_frame_print_attrs_impl(word_t SH, word_t AP, word_t NXN)
+@@ -118,13 +124,13 @@
+     word_t table_index;
+     switch (ret.ptBitsLeft) {
+ 
+-    case ARMHugePage:
++    case ARMHugePageBits:
+         table_index = GET_UPT_INDEX(vptr, ULVL_FRM_ARM_PT_LVL(1));
+         break;
+-    case ARMLargePage:
++    case ARMLargePageBits:
+         table_index = GET_UPT_INDEX(vptr, ULVL_FRM_ARM_PT_LVL(2));
+         break;
+-    case ARMSmallPage:
++    case ARMSmallPageBits:
+         table_index = GET_UPT_INDEX(vptr, ULVL_FRM_ARM_PT_LVL(3));
+         break;
+     default:
+@@ -153,7 +159,7 @@
+ 
+         if (pte_4k_page_ptr_get_present(ptSlot)) {
+             // print pte entries
+-            printf("0x%lx: frame_%p_%04lu", i, ptSlot, i);
++            printf("0x%lx: frame_%p_%04lu ", i, ptSlot, i);
+             cap_frame_print_attrs_pt(ptSlot);
+         }
+     }
+@@ -171,7 +177,7 @@
+         switch (pte_ptr_get_pte_type(pdSlot)) {
+ 
+         case pte_pte_page:
+-            printf("0x%lx: frame_%p_%04lu", i, pdSlot, i);
++            printf("0x%lx: frame_%p_%04lu ", i, pdSlot, i);
+             cap_frame_print_attrs_pt(pdSlot);
+             break;
+ 
+@@ -213,7 +219,7 @@
+     printf("}\n"); /* pgd/pud */
+ 
+     for (word_t i = 0; i < BIT(index_bits); i++) {
+-        pte_t *pudSlot = pud + GET_UPT_INDEX(i, ULVL_FRM_ARM_PT_LVL(1));
++        pte_t *pudSlot = pud + i;
+         if (pte_ptr_get_pte_type(pudSlot) == pte_pte_table) {
+             arm64_cap_pd_print_slots(pudSlot, vptr + (i * GET_ULVL_PGSIZE(ULVL_FRM_ARM_PT_LVL(1))));
+         }

@@ -94,6 +94,19 @@ class ReadingTests(unittest.TestCase):
         self.assertNotIn("0x401000", text)
 
 
+    def test_a_page_of_a_device_is_for_drivers_only(self):
+        text = listing(private="0xfe201000")  # a serial port of the Raspberry Pi 4
+        self.assertIn("agent, address 0x401000: it controls a device",
+                      c.problems(c.parse(text, NAMES), set()))
+        network = c.parse(text, ["supervisor", "network"])
+        self.assertFalse([p for p in c.problems(network, set()) if "device" in p])
+
+    def test_the_kernel_is_corrected_only_where_it_prints_the_list(self):
+        patch = (ROOT / "sandbox/system/kernel-list.patch").read_text(encoding="utf-8")
+        self.assertEqual({line.split()[1].partition("/")[2] for line in patch.splitlines()
+                          if line.startswith(("--- ", "+++ "))}, {"src/arch/arm/64/machine/capdl.c"})
+
+
 class IntegrityTests(unittest.TestCase):
     def broken(self, **changes) -> list[str]:
         return integrity.broken_rules(integrity.authority(c.parse(listing(**changes), NAMES)), "agent")
@@ -210,7 +223,9 @@ class SpecificationTests(unittest.TestCase):
 
 class RecordedTests(unittest.TestCase):
     def test_every_image_is_recorded(self):
-        self.assertEqual({p.stem for p in c.RESULTS.glob("*.txt")}, set(c.IMAGES))
+        self.assertEqual(set(c.RESULTS.glob("*.txt")),
+                         {c.recorded_path(image, platform) for image in c.IMAGES
+                          for platform in ("pc99", "bcm2711")})
 
 
 if __name__ == "__main__":

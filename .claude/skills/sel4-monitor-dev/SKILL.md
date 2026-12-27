@@ -42,7 +42,7 @@ python3 -m unittest discover -s sandbox/tests   # the core, its kernel calls and
 make sandbox-check                              # build and boot; Docker set-up is in docs/running-sel4.md
 make sandbox-agent                              # the agent's tasks, with recorded answers as the model
 make sandbox-scenarios                          # escape scenarios, compared with the recorded run
-make sandbox-capabilities                       # who holds what, compared with the record (x86-64)
+make sandbox-capabilities                       # who holds what, compared with the record; also with SEL4_PLAT=bcm2711
 ```
 
 When behaviour in QEMU changes, update `sandbox/system/check_texts.py`. Break the code once to confirm that the check fails. If `make sandbox-scenarios` differs from the recorded run on purpose, record it again (`evaluation/README.md`) and point out the difference for review.
