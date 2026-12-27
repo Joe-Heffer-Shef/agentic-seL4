@@ -71,7 +71,7 @@ seL4 has no integrity or confidentiality proof for x86-64, and none was found fo
 The verified configuration limits what a system may rely on. Each of these holds for the reference design, and the current code follows them:
 
 * **The kernel prints nothing**, and has no debug system calls. A program prints only if the loader gives it a port. A thread that faults without a fault handler stops without a message.
-* **The kernel lists only 50 regions of memory** for the root task, and the rest is lost. On the Raspberry Pi 4 at least 39 of them are devices. How much memory the rest hold depends on where the root task’s image ends, and it can be under 4 MB on any size of board. [`pad_bcm2711.ld`](../../sandbox/system/pad_bcm2711.ld) places the end so that at least 123 MB is left. More would need a different kernel configuration, which the proofs do not cover.
+* **The kernel lists only 50 regions of memory** for the root task, and the rest is lost. On the Raspberry Pi 4 40 of them are devices when it has 1 GB. How much memory the rest hold depends on where the root task’s image ends, and it can be under 4 MB on any size of board. [`pad_bcm2711.ld`](../../sandbox/system/pad_bcm2711.ld) places the end so that at least 124 MB is left. More would need a different kernel configuration, which the proofs do not cover.
 * **The root task starts with 2<sup>12</sup> capability slots.** That is too few for 17 domains, so the loader first moves to a CSpace of 2<sup>16</sup>.
 
 Performance figures need the kernel option `KernelArmExportPMUUser`, which gives user programs the cycle counter. The verified configuration leaves it off, because it opens a timing channel. It is for measurement only and must be off in a deployment.
