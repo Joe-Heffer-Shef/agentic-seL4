@@ -225,16 +225,22 @@ Strict non-interference forbids any flow from labelled data to external services
 
 ### The run bound as bounded-deducibility security
 
-`sanitiser_bd_secure` in [`proofs/afp/`](../../proofs/afp/README.md) derives from `high_run_bounded` that the system satisfies the AFP’s definition of bounded-deducibility security. A trace is a starting state and a schedule, which includes the tool servers’ programs. The definition has four parameters, and the result means only as much as these choices, which a person has to review:
+`any_run_bd_secure` in [`proofs/afp/`](../../proofs/afp/README.md) derives from `dynamic_confidentiality` ([`THM-09`](#end-to-end-confidentiality-thm-09)) that the system satisfies the AFP’s definition of bounded-deducibility security. It covers every run that `THM-09` covers, with supervisor requests and actions by any domain or tool. A trace is a starting state and a schedule, which includes the tool servers’ programs. The definition has four parameters, and the result means only as much as these choices, which a person has to review:
 
 | Parameter | Choice |
 | --- | --- |
 | Secret | The starting state, the schedule, and what the sanitisers released to the observer |
 | Observation | The schedule, and what the observer sees after each event |
 | Bound | The starting state could be any other that satisfies `sys_ok`, looks the same to the observer and leads to the same releases |
-| Trigger | Only domains and tools above the observer act |
+| Trigger | Always true, so no run is left out |
 
-This shows that our bound is a case of a published definition. It does not strengthen the guarantee. The starting states satisfy the invariants `sys_ok` and `callers_ok`, and the configuration is `tight`. `sanitiser_bd_secure_nonvacuous` has a run with a release that the observer sees, and two different secrets that the bound relates.
+This shows that our bound is a case of a published definition. It does not strengthen the guarantee, and the [limits of `THM-09`](#limits-of-the-confidentiality-theorem) stay. In particular, the supervisor’s requests are part of the schedule, which the observer sees and which is the same for both secrets. The starting states satisfy the invariants `sys_ok` and `callers_ok`, and the configuration is `tight`.
+
+`THM-09` compares the ends of two runs, and the observation here has every state on the way. `run_bounded` closes that gap by applying `THM-09` to each prefix of the run.
+
+`any_run_bd_secure_nonvacuous` has a run from boot in which the supervisor makes requests, a domain acts while the observer can see it, and the observer sees a release. The bound relates two different secrets for it.
+
+**The narrower result.** `sanitiser_bd_secure` has the same parameters except for the trigger, which allows only runs in which domains and tools above the observer act. These are the runs that `high_run_bounded` covers. It is now a corollary of `any_run_bd_secure` and says nothing more. It is kept, with its own witness, only to show how the bound of `THM-08` relates to that of `THM-09`. A person reviewing the parameters needs to review the wider result alone.
 
 ## Importing from the Archive of Formal Proofs
 
@@ -265,7 +271,7 @@ Premise search downloads and reads AFP sources without running them, and this po
 * **Pinned.** The release is pinned by SHA-256, and so is the theory itself ([`reviewed.sha256`](../../proofs/afp/reviewed.sha256)). The build gives Isabelle no other file of the entry.
 * **Reviewed.** The theory has 49 lines and imports only `Main`. It has one locale, one definition and one lemma. It has no axiom, oracle or ML, and defines no command or proof method. `BD_Security_TS` and the rest of the entry are neither used nor reviewed.
 * **Audited.** [`library_imports.py`](../../proofs/library_imports.py) fixes the session, its imports and its files. The checks on `sorry`, axioms and ML cover the project’s own theory in it.
-* **Not covered.** The statement snapshot does not include this session, so a person has to review the instance. [What it says](#the-run-bound-as-bounded-deducibility-security) is described with `THM-08`.
+* **Not covered.** The statement snapshot does not include this session, so a person has to review the instances. [What it says](#the-run-bound-as-bounded-deducibility-security) is described with `THM-08`.
 
 ### seL4’s integrity proofs
 
@@ -460,8 +466,9 @@ A hypothesis can still be hidden in a definition, or in a conclusion such as `P 
 `proofs/planted_errors.toml` lists deliberate errors, such as a taint that does not cut off outbound rights, an object that admits every label, or an extra assumption in `THM-12`. `make check-planted` applies each to a copy and requires a named lemma, statement check, scenario or unit test to fail. It also requires the unchanged sources to pass. A copy is built only up to the theory whose lemma must fail, since later theories cannot change the result. Theories that an error cannot affect are checked once and shared: a copy checks again only the changed theory and those that depend on it. CI splits these errors between six runners, each of which also builds its own unchanged copy. If an error is not caught, nothing in the proofs or tests depends on that part of the definition.
 
 * Errors in the Python reference model are run by `make test`. Errors in the theories need Isabelle and run in `.github/workflows/isabelle.yml`, on pull requests that change a file they depend on (`planted` in `scripts/ci_plan.py`) and every night.
-* The monitor’s C code has [a list of its own](../../sandbox/README.md#testing-the-tests), which its host tests must catch.
-* A third kind, `[[audit]]`, holds errors that Isabelle accepts, such as ML that turns off proof checking. `make test` requires the audit to reject each. The Isabelle run requires Isabelle to accept each, which shows that the audit is what catches it.
+* The C proofs have a list too, `[[c]]`, with errors in [`core.c`](../../sandbox/monitor/src/core.c), in the description of seL4 around it and in the definitions that `THM-11`, `THM-16` and `THM-17` rest on. `make check-planted-c` requires a named lemma in `proofs/refinement/` to fail for each. An error in the C code is slow to check, because AutoCorres2 has to read the code again. CI runs these in `.github/workflows/refinement.yml` (`planted_c` in `scripts/ci_plan.py`) and every night.
+* The host tests have [another list of errors in the C code](../../sandbox/README.md#testing-the-tests), which they must catch without Isabelle.
+* Another kind, `[[audit]]`, holds errors that Isabelle accepts, such as ML that turns off proof checking. `make test` requires the audit to reject each. The Isabelle run requires Isabelle to accept each, which shows that the audit is what catches it.
 * A caught error shows that a proof depends on the definition. It does not show that the theorem became false, since a proof can fail for a statement that is still true.
 * The list is chosen by hand and covers only the errors on it. Add one for each new transition, and for each definition that a new theorem’s meaning rests on.
 

@@ -30,4 +30,4 @@ The paper does not cover delayed replies as such, though a pending call could be
 
 * **The composition theorem does not fit agents.** A tainted agent can decide whether to call a tool by looking at a secret. If the call itself is observable, the agent alone is already insecure. `THM-08` and `THM-09` hide what happens above the observer’s level, including whether it happened.
 * **There is more than one source of secrets** in our system: every labelled store and buffer, and whatever the tools hold.
-* **The basic framework, without composition, still fits** the bound on what a sanitiser releases. `proofs/afp/` does this ([#61](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/61)).
+* **The basic framework, without composition, still fits** the bound on what a sanitiser releases. `proofs/afp/` does this for whole runs ([#61](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/61), [#68](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/68)).

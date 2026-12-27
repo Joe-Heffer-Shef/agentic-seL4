@@ -61,6 +61,8 @@ This needs Docker. The first run downloads the AFP release pinned in [`proofs/do
 
 CI runs this on every pull request that changes `core.c`, a header it includes, or a theory (`refinement` in `scripts/ci_plan.py`), and every night. A change to `core.c` that breaks a proof therefore blocks merging. Either the change is wrong, or the proof has to be updated in the same pull request.
 
+`make check-planted-c` tests the proofs themselves. It plants errors in `core.c`, `Agentic_C_Plat.thy` and the definitions, and requires a named lemma to fail for each ([planted errors](../../docs/spec/proofs.md#planted-errors)). Add an error to `[[c]]` in [`planted_errors.toml`](../planted_errors.toml) for each new part of the C code or definition that the theorems depend on.
+
 ## What the proof assumes about the platform
 
 The proof assumes that each function in `platform.h` does what `Agentic_C_Plat.thy` says. Those functions make the kernel calls and talk to tool servers, so they need a separate argument based on the seL4 proofs. The main assumptions are:
@@ -285,7 +287,7 @@ These definitions are the assumptions. A person has to check that seL4 and our p
 | `c_slot` | A domain can reach objects only through the slots that the monitor has filled, with the object, rights and badge that the platform holds for that slot. For a buffer, the right stands for the mapping |
 | `dom_does` | Using a slot needs the right for it. A message arrives with the badge of the capability it was sent with. A sanitiser passes on only what its filter lets through. A domain cannot copy a capability or pass one on |
 | `srv_does` | A tool server takes its messages, answers calls, or writes to a buffer that it serves |
-| `c_outside` | An agent may be any program that knows what it has been told, its own taint and its own capabilities. A tool server may be any program that reads whatever its tool’s label covers. A suspended domain does nothing |
+| `c_outside` | An agent may be any program that knows what it has been told, its own taint and its own capabilities. A tool server may be any program that reads whatever its tool’s label covers. A suspended domain does nothing. The three theorems do not need that last part: every proof still passes if a suspended domain can act |
 | `c_silent` | Any other step leaves the monitor’s tables and the platform’s state alone. seL4 keeps other domains out of the monitor’s memory |
 
 From these it is proved that:

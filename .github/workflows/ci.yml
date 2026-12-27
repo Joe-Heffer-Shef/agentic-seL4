@@ -38,6 +38,7 @@ jobs:
       isabelle: ${{ steps.plan.outputs.isabelle }}
       planted: ${{ steps.plan.outputs.planted }}
       refinement: ${{ steps.plan.outputs.refinement }}
+      planted_c: ${{ steps.plan.outputs.planted_c }}
       unifier: ${{ steps.plan.outputs.unifier }}
       sel4: ${{ steps.plan.outputs.sel4 }}
       docs: ${{ steps.plan.outputs.docs }}
@@ -75,6 +76,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.refinement == 'true'
     uses: ./.github/workflows/refinement.yml
+    with:
+      planted: ${{ needs.plan.outputs.planted_c == 'true' }}
 
   unifier:
     name: Unifier

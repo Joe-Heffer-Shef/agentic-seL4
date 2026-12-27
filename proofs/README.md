@@ -28,9 +28,9 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/Agentic_Integrity_Policy.thy` | Three rules about who holds what are enough for a policy that seL4’s integrity theorem accepts. Not a registered theorem | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Checks.thy` | Restates each proved theorem, shows that each hypothesis is needed, and checks that none depends on an oracle | Checked by `Isabelle2025-2` |
 | `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py`, `make check-proofs` and `make check-refinement` |
-| `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`) | Working |
+| `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`, `make check-planted-c`) | Working |
 | [`theories/skeleton/`](theories/skeleton/README.md) | Theorems that are stated before they are proved | Empty at present |
-| [`afp/`](afp/README.md) | The run bound of `THM-08` as an instance of the AFP’s bounded-deducibility security | Working; the only session that imports it |
+| [`afp/`](afp/README.md) | `THM-09` and the run bound of `THM-08` as instances of the AFP’s bounded-deducibility security | Working; the only session that imports it |
 | [`integrity/`](integrity/README.md) | seL4’s own integrity theorem, applied to the policy in `Agentic_Integrity_Policy.thy` | Working; the only session that imports l4v; not run by CI |
 | [`refinement/`](refinement/README.md) | Proofs about the monitor’s C code, abstracted by AutoCorres2 (`THM-11`, `THM-16`, `THM-17`), with checks like those of `Agentic_Checks.thy` | Proved from [stated assumptions](refinement/README.md#the-main-theorems) |
 | `unifier/` | Isabelle with a type check on what its kernel takes from the unifier, which has a soundness bug ([why](../docs/spec/proofs.md#the-unifier-bug-in-isabelle2025-2)) | Working; CI checks the proofs with it each night |
@@ -55,6 +55,7 @@ python3 proofs/lint.py              # style errors, and warnings about unused le
 make check-proofs                   # machine-check Agentic_seL4 in Isabelle2025-2 (Docker or ISABELLE_NATIVE=1)
 make crosscheck-proofs              # compare the semantics with the reference model (scenarios and planted errors)
 make check-planted                  # plant deliberate errors and check that each is caught (about half an hour on four cores, needs Isabelle)
+make check-planted-c                # the same for core.c and the C refinement proofs (about an hour on four cores)
 make statements                     # rewrite statements/ after an intended change of meaning
 make check-skeleton                 # check the proof skeleton, where sorry is allowed
 make check-afp                      # check the run bound of THM-08 against the AFP’s definition (afp/README.md)

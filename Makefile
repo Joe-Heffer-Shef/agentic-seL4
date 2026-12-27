@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-integrity check-unifier check-planted statements agents docs docs-serve clean check-citations references
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-integrity check-unifier check-planted check-planted-c statements agents docs docs-serve clean check-citations references
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-integrity check-unifier check-planted statements agents docs docs-serve clean references check-citations"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-integrity check-unifier check-planted check-planted-c statements agents docs docs-serve clean references check-citations"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -129,7 +129,7 @@ crosscheck-proofs:
 check-skeleton:
 	@scripts/isabelle.sh skeleton
 
-# Check THM-08's run bound against the definition in the AFP (proofs/afp/README.md).
+# Check THM-09 and THM-08's run bound against the definition in the AFP (proofs/afp/README.md).
 check-afp:
 	@scripts/isabelle.sh afp
 
@@ -151,6 +151,10 @@ check-planted:
 	@python3 proofs/planted.py model
 	@python3 proofs/planted.py audit
 	@scripts/isabelle.sh planted
+
+# The same for the monitor's C code and the proofs about it. Slow, so set ISABELLE_CACHE_DIR.
+check-planted-c:
+	@scripts/isabelle.sh planted-c
 
 # Rewrite proofs/statements/ after a theorem or definition changes on purpose.
 statements:

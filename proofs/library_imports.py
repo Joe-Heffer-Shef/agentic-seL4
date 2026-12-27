@@ -36,7 +36,7 @@ class Session:
 SESSIONS = {
     "afp": Session(
         theory="Agentic_BD_Security",
-        imports="Agentic_seL4.Agentic_Declassification Bounded_Deducibility_Security.Abstract_BD_Security",
+        imports="Agentic_seL4.Agentic_Confidentiality Bounded_Deducibility_Security.Abstract_BD_Security",
         root="session Agentic_seL4_AFP = Agentic_seL4 + description options [timeout = 300] "
         "sessions Bounded_Deducibility_Security theories Agentic_BD_Security",
         other_files=("reviewed.sha256",),

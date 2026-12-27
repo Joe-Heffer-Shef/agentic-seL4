@@ -83,20 +83,20 @@ class AfpTests(SessionTests, unittest.TestCase):
         ),
         (
             "Agentic_BD_Security.thy",
-            "theorem sanitiser_bd_secure:",
-            "ML \\<open>val x = 1\\<close>\ntheorem sanitiser_bd_secure:",
+            "theorem any_run_bd_secure:",
+            "ML \\<open>val x = 1\\<close>\ntheorem any_run_bd_secure:",
             "'ML'",
         ),
         (
             "Agentic_BD_Security.thy",
-            'show "tight_config x_config" by (rule x_tight)',
-            'show "tight_config x_config" sorry',
+            'show "valid_trace x_config {} (s v, es)" by (simp add: valid_trace_def s_def sys_ok_boot callers_boot)',
+            'show "valid_trace x_config {} (s v, es)" sorry',
             "'sorry' is not allowed",
         ),
         (
             "Agentic_BD_Security.thy",
-            "theorem sanitiser_bd_secure:",
-            "axiomatization where x: False\ntheorem sanitiser_bd_secure:",
+            "theorem any_run_bd_secure:",
+            "axiomatization where x: False\ntheorem any_run_bd_secure:",
             "axiomatization",
         ),
         (
