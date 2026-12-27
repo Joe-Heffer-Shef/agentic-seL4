@@ -27,6 +27,9 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Witness.thy` | A C state and a reachable abstract state that satisfy the relations, [so that the theorems are not vacuous](#a-state-that-satisfies-the-relations) |
 | `Agentic_C_Revoke_Narrow.thy` | `agentic_revoke` and `agentic_narrow` match `OpRevoke` and `OpNarrow`, when every platform call succeeds |
 | `Agentic_C_Mint.thy` | `agentic_mint` and `agentic_declassify` match `OpMint` and `OpDeclassify`, when every platform call succeeds and the holder has a free slot |
+| `Agentic_C_Evict.thy` | `change_client` matches the model’s step of the same name followed by `leave_servers`, when every platform call succeeds |
+| `Agentic_C_Grant_Order.thy` | Facts about the abstract state alone: leaving servers before the capability is issued, and again after the taint, ends in the state that the model reaches |
+| `Agentic_C_Grant.thy` | `agentic_grant` matches `OpGrant`, when every platform call succeeds and the holder has a free slot |
 | `Agentic_C_Setup.thy` | `agentic_init`, `agentic_add_pd` and `agentic_add_object` [set up a state that satisfies `state_rel`](#setting-up-the-monitor) |
 | `Agentic_C_Failure_View.thy` | [What must stay true when a platform call fails](#when-a-platform-call-fails), stated about a summary of the C state. It does not mention the C code |
 | `Agentic_C_Failure_Helpers.thy`, `Agentic_C_Failure_Slot.thy` | The helpers of `core.c` up to `clean_up`, and `cut_off`, keep it true |
@@ -85,7 +88,7 @@ When a domain loses a buffer, `unmap` in `core.c` cuts it off from the buffer’
 
 * `clean_up'_refines_cleanup_one` proves the first part.
 * `leave_server'_refines` proves the second.
-* `clean_up'_refines` joins them for a request that takes rights from one capability, as `narrow` and `revoke` do. The `taint` operation cuts capabilities off one at a time, so its proof uses this theorem for each one and then [combines the results](#raising-a-taint). A `grant` that evicts a client takes the rights from all of the client’s capabilities to the buffer before it cleans up, so this theorem does not cover it.
+* `clean_up'_refines` joins them for a request that takes rights from one capability, as `narrow` and `revoke` do. The `taint` operation cuts capabilities off one at a time, so its proof uses this theorem for each one and then [combines the results](#raising-a-taint). A `grant` that evicts a client takes the rights from all of the client’s capabilities to the buffer before it cleans up, so this theorem does not cover it. That case has [its own proof](#granting-memory).
 
 The C code cuts endpoints off in the order of a domain’s slots, and the model in the order of capability identifiers. `cut_set` describes the result without an order, and both sides are proved equal to it.
 
@@ -130,6 +133,28 @@ The C code is stricter than the model in four cases, where the model issues a ca
 | The domain has used all 64 slots | `AGENTIC_NO_SPACE`, but the badge is used up | `agentic_declassify'_no_space`, `agentic_mint'_no_space` |
 
 In the last case the C state matches the model state in which only the badge has been used. In the first three, a mint in the model can also end in a denial, if the tool does not admit the domain’s taint.
+
+## Granting memory
+
+A grant issues a capability to a buffer or a store. If it lets a new domain read or write a buffer, every other client loses the buffer first and its contents are wiped. A grant with `read` also raises the holder’s taint.
+
+The C code cuts each evicted domain off from the buffer’s server as it goes, and cuts the holder off when its taint rises. The model does both in one `leave_servers` at the end. `leave_once` proves that the two orders give the same state.
+
+* `change_client'_refines` proves that `change_client` matches the model’s step of the same name followed by `leave_servers`, for any number of evicted domains.
+* `agentic_grant'_refines` proves that `agentic_grant` matches the model’s step for `OpGrant`, if the object admits the holder’s taint or the rights leave out `write`. It covers buffers and stores, a buffer’s own server as the holder, and every set of rights without `call`.
+* `agentic_grant'_not_admitted` covers a grant with `write` that the holder’s taint rules out. Both sides deny it, but only after the buffer has changed hands. The former clients have lost the buffer, and the new holder gets nothing.
+* `agentic_grant'_refused` says which answer the C code gives to every other bad request, and that nothing changes. `grant_refused_by_both` lists the ones that the model refuses too.
+* `grant_witness` applies the first two results about `agentic_grant` to reachable states with three domains. The client loses its buffer to a third domain, and with it a tool of the same server.
+
+The C code is stricter than the model in three cases, where the C code issues nothing and the model does not refuse the request:
+
+| Request | Answer of the C code | Theorem |
+| --- | --- | --- |
+| The rights include a bit that stands for no right, such as 18 (write and a stray bit) | `AGENTIC_BAD_RIGHTS`, and nothing changes | `grant_stray_bit_accepted` |
+| The domain does not exist. The model creates it | `AGENTIC_NO_SUCH_OBJECT`, and nothing changes | `grant_missing_domain` |
+| The domain has used all 64 slots | `AGENTIC_NO_SPACE`, but the buffer has already changed hands | `agentic_grant'_no_space` |
+
+In the last case the C state matches the model state after the change of client and before the capability is issued. In the first two, the model can also end in a denial, if the object does not admit the domain’s taint.
 
 ## Setting up the monitor
 
