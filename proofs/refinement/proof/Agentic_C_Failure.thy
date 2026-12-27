@@ -582,59 +582,50 @@ theorem requests_within_taint:
   by (rule runs_to_weaken[OF requests_safe[OF state_rel_safe_inv[OF rel]]])
     (auto intro: safe_inv_within_taint split: exception_or_result_splits)
 
-text \<open>The same from the moment the monitor starts, for any domains and objects that the caller adds.\<close>
+text \<open>
+  The same from the moment the monitor starts, for any domains and objects that the caller adds. The
+  boot task may change the platform in between, as long as it is ready before the first request.
+\<close>
 
 theorem start_within_taint:
-  assumes start: "before_setup cfg m s" and kinds: "\<forall>r \<in> set cs. kind_ok r"
-  shows "(do { _ \<leftarrow> agentic_init' m; _ \<leftarrow> setup_calls m cs; request_calls m rs }) \<bullet> s \<lbrace> \<lambda>Res _ t. \<forall>pd < pd_cnt t m.
-    (failed_C (get_c_pd t m pd) = 0 \<longrightarrow> within_taint m t pd) \<and>
-    (plat_can_stop (phantom_machine_state_'' s) \<and> plat_running (phantom_machine_state_'' t) pd \<longrightarrow> within_taint m t pd) \<rbrace>"
-proof -
-  have "(do { _ \<leftarrow> (do { _ \<leftarrow> agentic_init' m; setup_calls m cs }); request_calls m rs }) \<bullet> s \<lbrace> \<lambda>Res _ t. \<forall>pd < pd_cnt t m.
-    (failed_C (get_c_pd t m pd) = 0 \<longrightarrow> within_taint m t pd) \<and>
-    (plat_can_stop (phantom_machine_state_'' s) \<and> plat_running (phantom_machine_state_'' t) pd \<longrightarrow> within_taint m t pd) \<rbrace>"
-    apply (rule runs_to_bind)
-    apply (rule runs_to_weaken[OF setup_establishes_state_rel[OF start kinds]])
-    subgoal for r t
-      apply (cases r rule: exception_or_result_cases; clarsimp)
+  assumes start: "zeroed cfg m s" and kinds: "\<forall>r \<in> set cs. kind_ok r"
+  shows "(do { _ \<leftarrow> agentic_init' m; setup_calls m cs }) \<bullet> s \<lbrace> \<lambda>Res _ s'. \<forall>ps. ready_plat m s' ps \<longrightarrow>
+    request_calls m rs \<bullet> (put_plat ps s') \<lbrace> \<lambda>Res _ t. \<forall>pd < pd_cnt t m.
+      (failed_C (get_c_pd t m pd) = 0 \<longrightarrow> within_taint m t pd) \<and>
+      (plat_can_stop ps \<and> plat_running (phantom_machine_state_'' t) pd \<longrightarrow> within_taint m t pd) \<rbrace> \<rbrace>"
+  apply (rule runs_to_weaken[OF start_establishes_state_rel[OF start kinds]])
+  subgoal for r t
+    apply (cases r rule: exception_or_result_cases; clarsimp)
+    subgoal for ps
+      apply (drule spec[of _ ps], clarsimp)
       apply (drule requests_within_taint[where rs = rs])
-      apply (erule runs_to_weaken)
-      apply (auto split: exception_or_result_splits)
+      apply simp
       done
     done
-  then show ?thesis by (simp add: bind_assoc)
-qed
+  done
 
 section \<open>What the assumptions rule out\<close>
 
 text \<open>
   The assumptions can be met when platform calls fail and only suspending always works. Two domains
-  and two objects are then added.
+  and two objects are then added, and the buffer is mapped for its server.
 \<close>
 
-definition f_c_state :: lifted_globals where
-  "f_c_state \<equiv> z_c_state\<lparr>phantom_machine_state_'' := z_plat\<lparr>plat_ok := False\<rparr>\<rparr>"
-
 theorem start_within_taint_witness:
-  "before_setup w_cfg w_mon f_c_state \<and> (\<forall>r \<in> set z_calls. kind_ok r) \<and>
-    \<not> plat_ok (phantom_machine_state_'' f_c_state) \<and> plat_can_stop (phantom_machine_state_'' f_c_state) \<and>
-    ((do { _ \<leftarrow> agentic_init' w_mon; setup_calls w_mon z_calls }) \<bullet> f_c_state
-      \<lbrace> \<lambda>Res _ t. pd_cnt t w_mon = 2 \<and> obj_cnt t w_mon = 2 \<rbrace>)"
+  "\<exists>cfg m s ps. zeroed cfg m s \<and> (\<forall>r \<in> set z_calls. kind_ok r) \<and>
+    \<not> plat_ok ps \<and> plat_can_stop ps \<and> plat_access ps 0 1 \<noteq> 0 \<and>
+    ((do { _ \<leftarrow> agentic_init' m; setup_calls m z_calls }) \<bullet> s
+      \<lbrace> \<lambda>Res _ t. pd_cnt t m = 2 \<and> obj_cnt t m = 2 \<and> ready_plat m t ps \<rbrace>)"
 proof -
-  have b: "before_setup w_cfg w_mon f_c_state"
-  proof -
-    have "mon_valid f_c_state w_mon" by (rule w_mon_valid[of _ undefined]) (simp add: f_c_state_def z_c_state_def)
-    then show ?thesis
-      unfolding before_setup_def using w_cfg_ok
-      by (simp add: f_c_state_def z_c_state_def z_plat_def idle_plat_def unused_pd_def unused_obj_def heap_agentic_pd_C_def)
-  qed
-  have "pd_cnt (fold (c_setup_call w_mon) z_calls (c_init w_mon f_c_state)) w_mon = 2 \<and>
-      obj_cnt (fold (c_setup_call w_mon) z_calls (c_init w_mon f_c_state)) w_mon = 2"
-    by (simp add: z_calls_def known_server_def)
-  then have "(do { _ \<leftarrow> agentic_init' w_mon; setup_calls w_mon z_calls }) \<bullet> f_c_state
-      \<lbrace> \<lambda>Res _ t. pd_cnt t w_mon = 2 \<and> obj_cnt t w_mon = 2 \<rbrace>"
-    by (intro runs_to_weaken[OF setup_establishes_state_rel[OF b z_kinds]]) (auto split: exception_or_result_splits)
-  then show ?thesis using b z_kinds by (simp add: f_c_state_def z_plat_def)
+  let ?ps = "z_ready\<lparr>plat_ok := False\<rparr>"
+  have ready: "ready_plat w_mon t ?ps = ready_plat w_mon t z_ready" for t by (simp add: ready_plat_def)
+  have "(do { _ \<leftarrow> agentic_init' w_mon; setup_calls w_mon z_calls }) \<bullet> z_c_state
+      \<lbrace> \<lambda>Res _ t. pd_cnt t w_mon = 2 \<and> obj_cnt t w_mon = 2 \<and> ready_plat w_mon t ?ps \<rbrace>"
+    unfolding ready
+    by (rule runs_to_weaken[OF start_establishes_state_rel[OF z_zeroed z_kinds]])
+      (use z_after(1,2,10) in \<open>auto split: exception_or_result_splits\<close>)
+  moreover have "\<not> plat_ok ?ps \<and> plat_can_stop ?ps \<and> plat_access ?ps 0 1 \<noteq> 0" by (simp add: z_ready_def z_plat_def)
+  ultimately show ?thesis using z_zeroed z_kinds by blast
 qed
 
 text \<open>

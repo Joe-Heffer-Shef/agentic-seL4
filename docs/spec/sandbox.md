@@ -53,7 +53,7 @@ The root task becomes the monitor, and starts with every capability in the syste
 * each tool’s endpoint, and the notification that wakes its server;
 * one capability for each page and each domain that can be granted it.
 
-Everything else stays in the old CNode: free memory, the control of interrupts and address spaces, devices, and the domains’ own pages. Those capabilities cannot be deleted, because that would unmap the pages. No thread can reach the CNode any more, since the only capabilities to it are inside it. The monitor counts its capabilities and stops if there is one too many.
+Everything else stays in the old CNode: free memory, the control of interrupts and address spaces, devices, and the domains’ own pages. Those capabilities cannot be deleted, because that would unmap the pages. No thread can reach the CNode any more, since the only capabilities to it are inside it. The monitor counts its capabilities and stops if there is one too many. It also stops if any domain has run before it is ready, because [the proofs](../../proofs/refinement/README.md#setting-up-the-monitor) start from a system in which no message has been sent.
 
 This limits what a flaw in the monitor could do. It could still misuse every domain that it controls, and it still has its own view of each buffer, store and mailbox. It could not create objects, take over a device or interrupt, or reach a domain’s private memory through a capability to it. Control of a domain’s thread and address space is still enough to run code in that domain, so the monitor stays fully trusted.
 
@@ -429,7 +429,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on (#70) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested (#70) |
-| No capDL specification has been written | The custom loader stays in the trusted code. The monitor keeps only [what it uses](#starting-the-system), and the result is recorded and checked, but only on x86-64 |
+| The sandbox has no capDL specification. An [experiment](../proposals/kernel-design.md#1-boot-method) shows that seL4’s capDL loader can start a system of its size on the verified configuration | The custom loader stays in the trusted code. The monitor keeps only [what it uses](#starting-the-system), and the result is recorded and checked, but only on x86-64 |
 
 ## What the model leaves out
 

@@ -159,20 +159,27 @@ In the last case the C state matches the model state after the change of client 
 
 ## Setting up the monitor
 
-The theorems about the operations assume that `state_rel` holds before the operation. `setup_establishes_state_rel` proves that it holds when the first request arrives. The caller runs `agentic_init`. It then adds domains and objects, and says with `agentic_set_badges` which badges select a buffer, in any order. The result satisfies `state_rel` with an abstract state that the model can reach, even if some of the calls are refused because a table is full or a server does not exist.
+The theorems about the operations assume that `state_rel` holds before the operation. `start_establishes_state_rel` proves that it holds when the monitor starts to wait for its first request. The caller runs `agentic_init`. It then adds domains and objects, and says with `agentic_set_badges` which badges select a buffer, in any order. The result satisfies `state_rel` with an abstract state that the model can reach, even if some of the calls are refused because a table is full or a server does not exist.
 
-It assumes (`before_setup`, `kind_ok`):
+It assumes:
 
-* the memory is valid, and the fields for domains and objects that the proof reads are zero, as in static storage
-* no domain is suspended, no endpoint has a message or a call in progress, and `map` has given no domain access to a buffer
-* the kind of each object is one of those in `core.h`. `agentic_add_object` does not check this.
+* the memory is valid, and the fields for domains and objects that the proof reads are zero, as in static storage (`zeroed`)
+* the kind of each object is one of those in `core.h` (`kind_ok`). `agentic_add_object` does not check this.
+* when the set-up is over and the monitor starts to wait, every domain can run, no endpoint has a message or a call in progress, and no domain apart from a buffer’s own server has the buffer mapped (`ready_plat`).
 
-What the buffers contain does not matter. The set-up does not wipe them, and the model’s objects start with the same contents.
+The last assumption is about the boot task ([`loader.c`](../../sandbox/system/src/loader.c)), which sets up the monitor’s tables before it creates any domain. The set-up makes no platform call, so the theorem assumes nothing about the platform until the boot task has finished. The loader is not proved to meet `ready_plat`. These are the reasons to believe that it does:
+
+| Part of `ready_plat` | Evidence |
+| --- | --- |
+| Every domain can run, and no message is waiting | `check_nothing_ran` stops the system at boot unless every domain is still at its entry point. Such a domain was started and has sent nothing. The boot task has the highest priority and does not wait for anything before the first request, so nothing runs after the check either. The loader refuses a domain with that priority |
+| No buffer is mapped for a client | The loader removes the mapping that it made to create the page tables, and stops if that fails. For the sandbox and agent images, `make sandbox-capabilities` compares the kernel’s list of what each domain has mapped with a recorded one. The list is made just before the servers’ buffers are mapped |
+
+What the buffers contain does not matter. The set-up does not wipe them, and the model’s objects start with the contents that the boot task leaves.
 
 * `agentic_init'_starts`, `agentic_add_pd'_refines` and `agentic_add_object'_refines` prove that each function matches the model: `init_state`, `ensure_pd` and `add_object`.
 * `agentic_set_badges'_refines` proves that the state after `agentic_set_badges` is the one that the model reaches when the buffer is added with these badges (`select_by_add_object`). The model has no separate step for them.
 * `agentic_add_pd'_full`, `agentic_add_object'_refused` and `agentic_set_badges'_refused` prove that a refused call returns false and changes nothing.
-* `setup_witness` runs the whole set-up from zeroed memory, with a client, a server, a buffer and a sanitiser. The badges 1 to 8 select the buffer. `agentic_declassify` then issues the sanitiser to the client with badge 9, and denies badge 5 because the client does not have the buffer.
+* `setup_witness` runs the whole set-up from zeroed memory, while no domain can run. The boot task then fills the buffer, starts the domains and maps the buffer for its server. There is a client, a server, a buffer and a sanitiser. The badges 1 to 8 select the buffer. `agentic_declassify` issues the sanitiser to the client with badge 9, and denies badge 5 because the client does not have the buffer.
 
 In the model, only a server’s domain exists before the first request, and `add_object` creates it. The C monitor also counts domains that serve nothing. `set_up_reachable` proves that the model can still reach the state, because a taint with no labels creates a domain and changes nothing else.
 
@@ -181,7 +188,7 @@ In the model, only a server’s domain exists before the first request, and `add
 After a platform call fails, the monitor may stop a domain for good, and the model no longer describes the state. One property is proved for every run, whatever the calls return: a domain that can run does not hold `write` or `call` on an object that its taint rules out. `within_taint` states it about what the kernel and the page tables really give the domain, and not about what the monitor has recorded.
 
 * `requests_within_taint` starts from any state that satisfies `state_rel` and allows any sequence of the six requests, with any arguments. These include requests that the monitor refuses and rights that seL4 cannot give.
-* `start_within_taint` proves the same from the moment the monitor starts, for any domains, objects and buffer badges that the caller sets up.
+* `start_within_taint` proves the same from the moment the monitor starts, for any domains, objects and buffer badges that the caller sets up, once the platform is ready (`ready_plat`).
 
 Both have two conclusions:
 
