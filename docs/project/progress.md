@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including tools with many other grants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 4202 non-blank lines in 30 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 4373 non-blank lines in 32 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -201,14 +201,16 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/supervisor/src/task.c` | 209 |
 | `sandbox/system/include/agentic/console.h` | 22 |
 | `sandbox/system/include/agentic/inspect.h` | 28 |
-| `sandbox/system/include/agentic/loader.h` | 69 |
+| `sandbox/system/include/agentic/loader.h` | 77 |
+| `sandbox/system/include/agentic/snapshot.h` | 34 |
 | `sandbox/system/include/agentic/system.h` | 122 |
 | `sandbox/system/include/agentic/task.h` | 83 |
 | `sandbox/system/include/agentic/uart.h` | 128 |
-| `sandbox/system/src/boot.c` | 198 |
-| `sandbox/system/src/boot_agent.c` | 123 |
+| `sandbox/system/src/boot.c` | 197 |
+| `sandbox/system/src/boot_agent.c` | 122 |
 | `sandbox/system/src/console.c` | 34 |
-| `sandbox/system/src/loader.c` | 474 |
+| `sandbox/system/src/loader.c` | 571 |
+| `sandbox/system/src/snapshot.c` | 34 |
 | `sandbox/tools/common/dispatch.c` | 162 |
 | `sandbox/tools/common/main.c` | 154 |
 | `sandbox/tools/credential-store/tool.c` | 64 |

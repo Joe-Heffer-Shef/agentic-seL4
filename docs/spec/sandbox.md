@@ -46,6 +46,19 @@ This limits the processor time a server gets, which is about one second with the
 
 The first implementation starts from a **custom root task**. It supplies the agent’s CNode itself, so that the loader adds no capabilities to it, and gives the agent no capability to its own CNode, address space or thread. The reference design moves to a **capDL** specification, which puts the capability distribution in a file that can be reviewed. The way buffers are handled works under both.
 
+The root task becomes the monitor, and starts with every capability in the system. In the sandbox image that is about 17,600. Before it takes its first request, it moves to a new CSpace that holds only what the monitor uses, which is 166 there:
+
+* its own thread and CNode, and the control endpoint, on which it can only receive;
+* each domain’s thread and address space, and the CNodes of the domains that can be given endpoints;
+* each tool’s endpoint, and the notification that wakes its server;
+* one capability for each page and each domain that can be granted it.
+
+Everything else stays in the old CNode: free memory, the control of interrupts and address spaces, devices, and the domains’ own pages. Those capabilities cannot be deleted, because that would unmap the pages. No thread can reach the CNode any more, since the only capabilities to it are inside it. The monitor counts its capabilities and stops if there is one too many.
+
+This limits what a flaw in the monitor could do. It could still misuse every domain that it controls, and it still has its own view of each buffer, store and mailbox. It could not create objects, take over a device or interrupt, or reach a domain’s private memory through a capability to it. Control of a domain’s thread and address space is still enough to run code in that domain, so the monitor stays fully trusted.
+
+**The capability distribution is recorded** for the [sandbox image](../../evaluation/results/capabilities/sandbox.txt) and the [agent image](../../evaluation/results/capabilities/agent.txt), from the kernel’s own list. `make sandbox-capabilities` builds both, compares them with the record, and checks [rules](../../evaluation/README.md#who-holds-what) that every image has to keep. This gives the file to review that capDL would give, for the state after start-up. It does not make the loader simpler or remove it from the trusted code, which capDL would.
+
 ### Kernel configuration
 
 | Use | Kernel | Reason |
@@ -58,7 +71,7 @@ seL4 has no integrity or confidentiality proof for x86-64, and none was found fo
 The verified configuration limits what a system may rely on. Each of these holds for the reference design, and the current code follows them:
 
 * **The kernel prints nothing**, and has no debug system calls. A program prints only if the loader gives it a port. A thread that faults without a fault handler stops without a message.
-* **The kernel lists only 50 regions of memory** for the root task, and the rest is lost. On the Raspberry Pi 4 at least 39 of them are devices. How much memory the rest hold depends on where the root task’s image ends, and it can be under 4 MB on any size of board. [`pad_bcm2711.ld`](../../sandbox/system/pad_bcm2711.ld) places the end so that at least 123 MB is left. More would need a different kernel configuration, which the proofs do not cover.
+* **The kernel lists only 50 regions of memory** for the root task, and the rest is lost. On the Raspberry Pi 4 40 of them are devices when it has 1 GB. How much memory the rest hold depends on where the root task’s image ends, and it can be under 4 MB on any size of board. [`pad_bcm2711.ld`](../../sandbox/system/pad_bcm2711.ld) places the end so that at least 124 MB is left. More would need a different kernel configuration, which the proofs do not cover.
 * **The root task starts with 2<sup>12</sup> capability slots.** That is too few for 17 domains, so the loader first moves to a CSpace of 2<sup>16</sup>.
 
 Performance figures need the kernel option `KernelArmExportPMUUser`, which gives user programs the cycle counter. The verified configuration leaves it off, because it opens a timing channel. It is for measurement only and must be off in a deployment.
@@ -378,7 +391,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested (#70) |
 | The monitor does not connect a badge with a buffer, so a badge that selects someone else’s buffer is accepted ([Local tools](#local-tool-protection-domains)) | The supervisor is meant to be trusted for availability only, and here it can also harm confidentiality. The [options](../proposals/kernel-design.md#15-badges-that-select-a-buffer) are set out, and none is chosen |
-| No capDL specification has been written | The first implementation keeps the custom root task, which holds more authority than the reference design allows |
+| No capDL specification has been written | The custom loader stays in the trusted code. The monitor keeps only [what it uses](#starting-the-system), and the result is recorded and checked, but only on x86-64 |
 
 ## What the model leaves out
 

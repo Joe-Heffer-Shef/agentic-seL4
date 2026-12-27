@@ -77,6 +77,8 @@ The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, wh
 
 `SEL4_PLAT=bcm2711 make sandbox-bench` builds the two [benchmark images](../benchmarks/sandbox/README.md) and runs them in QEMU, to test them. The timings mean nothing there.
 
+`make sandbox-capabilities` builds the sandbox and agent images once more, so that they print [who holds what](../evaluation/README.md#who-holds-what) instead of starting, and compares the result with the record.
+
 ### On AArch64
 
 `SEL4_PLAT=bcm2711` builds the same three images for the board of the [reference design](spec/sandbox.md#kernel-configuration), a Raspberry Pi 4, and boots them on QEMU’s `raspi4b` machine:
@@ -89,7 +91,8 @@ SEL4_PLAT=bcm2711 make sandbox-agent
 
 The expected output and the recorded scenario results are the same files as for `pc99`. Build output is in `workspace/sandbox-bcm2711_build/` and so on. CI runs both platforms, and the [verified configuration](#on-the-verified-configuration).
 
-* **Kernel.** It has the board and hypervisor setting of `AARCH64_bcm2711_verified.cmake`. It is a debug kernel for 2 GB of memory, which is what QEMU’s machine has, so the seL4 proofs do not cover it.
+* **Kernel.** It has the board and hypervisor setting of `AARCH64_bcm2711_verified.cmake`. It is a debug kernel, so the seL4 proofs do not cover it.
+* **Memory.** The kernel is built for 1 GB, the smallest board and the one that the project has ordered. It would leave the rest of a larger board unused, as it does with QEMU’s machine, which always has 2 GB.
 * **Interrupts.** QEMU needs `-global arm_gic.has-security-extensions=on`. With hypervisor support, seL4 puts every interrupt in group 1 of the interrupt controller and sets the lowest enable bit. For a non-secure kernel on a controller with security extensions, that bit enables group 1. QEMU’s `raspi4b` has no such extensions, so the bit enables group 0 and no interrupt arrives, not even the timer’s.
 * **Serial ports.** The kernel’s console is the board’s second UART. The line out of the system is the first, a PL011.
 
@@ -107,7 +110,7 @@ make sandbox-probes
 make sandbox-agent
 ```
 
-`make sandbox-check` also builds a kernel straight from seL4’s own file, with the memory set to the 2 GB that QEMU’s machine has, and fails unless the two `kernel.elf` files are identical. Build output is in `workspace/sandbox-bcm2711-verified_build/` and so on.
+`make sandbox-check` also builds a kernel straight from seL4’s own file, with the memory set to 1 GB, and fails unless the two `kernel.elf` files are identical. Build output is in `workspace/sandbox-bcm2711-verified_build/` and so on.
 
 The fixed sequence, the recorded scenario results and the agent task are the same as on the debug kernels. These things differ:
 

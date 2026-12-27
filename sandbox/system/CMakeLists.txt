@@ -158,8 +158,13 @@ endif()
 include(cpio)
 MakeCPIO(archive.o "${images}")
 
+# An image that prints who holds what, instead of starting (agentic/snapshot.h).
+if(AGENTIC_SNAPSHOT)
+  set(SNAPSHOT src/snapshot.c)
+endif()
+
 add_executable(
-  monitor archive.o ${BOOT} ${CONSOLE} src/loader.c ${SANDBOX}/monitor/src/core.c ${SANDBOX}/monitor/src/serve.c
+  monitor archive.o ${BOOT} ${CONSOLE} ${SNAPSHOT} src/loader.c ${SANDBOX}/monitor/src/core.c ${SANDBOX}/monitor/src/serve.c
           ${MONITOR_PLATFORM})
 target_include_directories(monitor PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
                                            ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -169,6 +174,9 @@ if(AGENTIC_BENCHMARK)
 endif()
 target_link_libraries(monitor ${MONITOR_LIBS})
 use_warnings(monitor ${MONITOR_LIBS})
+if(AGENTIC_SNAPSHOT)
+  target_compile_definitions(monitor PRIVATE AGENTIC_SNAPSHOT)
+endif()
 if(AGENTIC_PLATFORM STREQUAL "bcm2711")
   set(PADDING ${CMAKE_CURRENT_SOURCE_DIR}/pad_bcm2711.ld)
   target_link_options(monitor PRIVATE -Wl,-T,${PADDING})

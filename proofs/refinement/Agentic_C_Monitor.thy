@@ -55,7 +55,7 @@ definition
       (\<lambda>(pd::32 word).
         L2_pre_post_read_write phantom_machine_state_' phantom_machine_state_'_update
           True (\<lambda>ps. plat_outcome ps (plat_do_suspend pd ps)
-                      {ps}))
+                      (if plat_can_stop ps then {} else {ps})))
       (\<lambda>upd. locals_update (cupdate 1 upd))"
 end
 declare_prototype agentic_plat_suspend_body_def by read_write_confined
