@@ -273,7 +273,7 @@ Agents and the monitor send tool servers the messages in [`tool.h`](../../sandbo
 
 ### Local tool protection domains
 
-Each local tool runs in its own protection domain, selects per-client shared buffers by the top two bits of the 8-bit badge (`badge >> 6`), and shares the tool runtime (`sandbox/tools/common/dispatch.c`: 130 non-blank lines; `sandbox/tools/common/main.c`: 135 non-blank lines).
+Each local tool runs in its own protection domain, selects per-client shared buffers by the top two bits of the 8-bit badge (`badge >> 6`), and shares the tool runtime (`sandbox/tools/common/dispatch.c`: 130 non-blank lines; `sandbox/tools/common/main.c`: 167 non-blank lines).
 
 | Tool | Role | Trusted for | Size (`tool.c`) |
 | --- | --- | --- | --- |
@@ -307,10 +307,36 @@ flowchart LR
 * **A link is two pages and two notifications** ([`link.h`](../../sandbox/tools/include/agentic/link.h)). Each side can write one of the pages and signal the other side. Signals do not block, so neither side can stop the other.
 * **The link decides the service.** The network domain knows which server a request comes from by the page it is in, so `web-fetch` cannot send a prompt to the model.
 * **An abort withdraws the request.** If it has not been sent, it is not sent (RC-006). If it has, the answer is dropped, because its number is no longer the current one. An email that has left cannot be called back.
-* **`email` takes one recipient and an optional subject, and no other header.** It refuses control characters in the headers, so a client cannot add a hidden recipient or name a sender. It does not limit who the recipient is or how many messages are sent. That belongs in the policy, which has no format yet.
+* **`email` takes one recipient and an optional subject, and no other header.** It refuses control characters in the headers, so a client cannot add a hidden recipient or name a sender. The [policy](#what-an-agent-may-reach) limits who the recipient is. Nothing limits how many messages are sent.
 * **One request at a time for each server.** A second client is told that the server is busy, which it can observe. Clients that must not learn about each other need separate servers.
 * **The network domain has a serial port and an interrupt, and no direct memory access.** The port is a range of I/O ports on x86-64 and one page of device registers on AArch64. It can read what the networked tools send, and nothing else. The monitor lets only a domain whose taint is empty use those tools.
 * **The gateway is outside the system.** It ends TLS, holds the API key and sees every request. It is trusted as much as the services behind it. Messages from it are checked, and after one that is not valid the network domain stops reading.
+
+#### What an agent may reach
+
+Labels decide whether an agent can use the web or email at all. They do not stop an agent without private data from doing what a web page tells it to. So the policy also lists which sites the agent may fetch from and whom it may email. `web-fetch` and `email` refuse everything else before it leaves the system.
+
+* **An entry** is a whole address, or a site such as `https://site.example/`, which stands for every page there, or `*` for everything. The comparison is exact, byte for byte. An entry with a path stands for one address only, since `/a/../b` would get round anything else. An empty list allows nothing.
+* **The agent cannot change the list.** It is a page that the root task fills in before any domain starts. The server has it read-only and the agent does not have it at all. It stays the same until the system restarts.
+* **The servers enforce it, and not the monitor**, which does not look at the content of a request. A server that has been taken over could ignore its list. The lists therefore limit an agent, and the labels still hold if a server is dishonest.
+* **An allowed address can still be misused.** The agent chooses the text of an email and the rest of an address on an allowed site. A redirect is followed outside the system, if the gateway follows any, and is not checked against the list.
+* **A server without a list has no limit.** The scenario image is like that.
+
+In `make sandbox-agent` the lists come with each task. An [agent that a web page has taken over](../../evaluation/README.md#an-agent-that-a-web-page-has-taken-over) tests them.
+
+#### A limit on waiting
+
+A request to an outside service ends after 600 seconds if no answer has come, and the caller gets the status `AGENTIC_TOOL_NO_ANSWER`. The gateway gives up on a model after at most 522 seconds, so while it works, its own error comes first. The harness can set another limit in the image.
+
+* **The tool server decides, and a clock domain tells it the time.** The clock signals each networked server once a second. A server counts the signals while a request waits, then withdraws the request and answers the call. It ends the call one second late at most, because the first signal can come at once.
+* **The clock is not part of the network domain**, which handles bytes from outside. If that domain stops or is taken over, the limit still works.
+* **The clock is not trusted for containment.** It can only signal the servers. If it stops, there is no limit. If it is too fast, requests fail early.
+* **No answer does not mean that nothing happened.** An email may have been sent. The status is separate from `AGENTIC_TOOL_FAILED`, and the agent tells its model so, because sending again could send it twice.
+* **A late answer is dropped**, like one to an aborted call.
+* **A line that takes no more bytes is closed for good.** The network domain has a higher priority than the agent, so it must not wait for the port for ever. After a million looks it fails every request, including later ones.
+* **On the Raspberry Pi 4 the clock polls.** QEMU does not connect that board’s timer to the interrupt controller, so an interrupt could not be tested. The clock runs at the lowest priority and reads the timer. A domain that never stops computing therefore delays the limit until it is suspended or waits, and the processor is never idle. On x86-64 the clock has an interrupt and the priority of a tool server.
+
+`make sandbox-agent` tests this with [a gateway that stops](../../evaluation/README.md#a-gateway-that-stops).
 
 ### Calls that are repeated
 
@@ -377,7 +403,7 @@ The monitor refuses to narrow or revoke its own original capabilities. After nar
 
 I8 holds in the model only up to the sanitiser’s rules and the policy’s clearances (EXF-003, EXF-004). That gap is C4, and the guarantee is stated with it.
 
-The invariants also say nothing about what an allowed call asks for. An agent that may use a payments tool can pay the wrong person with it (TM-003). Limits on the content of a request belong in the tool or in the policy.
+The invariants also say nothing about what an allowed call asks for. An agent that may use a payments tool can pay the wrong person with it (TM-003). Limits on the content of a request belong in the tool or in the policy. So far the policy limits [what the web and email tools can reach](#what-an-agent-may-reach).
 
 ## Open questions
 
@@ -387,7 +413,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | --- | --- |
 | The model has no event for a server that writes to its own buffer, and a tool answers all its held calls at once with one reply | `THM-11` cannot cover the current tool servers until the model does (#155) |
 | TLS, the API key and the TCP/IP stack are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware (#68, #70) |
-| No request to an outside service has a time limit inside the system | If the gateway stops, the agent waits until its access is revoked |
+| The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on (#70) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested (#70) |
 | The monitor does not connect a badge with a buffer, so a badge that selects someone else’s buffer is accepted ([Local tools](#local-tool-protection-domains)) | The supervisor is meant to be trusted for availability only, and here it can also harm confidentiality. The [options](../proposals/kernel-design.md#15-badges-that-select-a-buffer) are set out, and none is chosen |

@@ -12,7 +12,9 @@
  * to the CNode itself. Three more are optional: the address and number of the
  * buffers shared with clients, and the address of the page for outbound data. Two more
  * are for a link to the network domain: the address of its pages, and the capability
- * that wakes the domain. Each is 0 if there is none.
+ * that wakes the domain. The last two are the limit on a request over that
+ * link, in seconds, and the address of the list of what clients may reach. Each is 0 if there
+ * is none.
  */
 
 #include <stdio.h>
@@ -81,7 +83,9 @@ enum {
     ARG_BUFFER_COUNT,
     ARG_SINK,
     ARG_LINK,
-    ARG_NETWORK
+    ARG_NETWORK,
+    ARG_SECONDS,
+    ARG_ALLOWED
 };
 
 /* An argument that the loader did not give is 0. */
@@ -91,7 +95,7 @@ static seL4_Word argument(int argc, char **argv, int index)
 }
 
 /* Connect the pages of a link to the network domain, if the tool has one. */
-static void set_link(uintptr_t pages, seL4_CPtr wake)
+static void set_link(uintptr_t pages, seL4_CPtr wake, uint64_t seconds, const char *allowed)
 {
     if (pages == 0 || wake == 0) {
         return;
@@ -99,8 +103,8 @@ static void set_link(uintptr_t pages, seL4_CPtr wake)
     network = wake;
     agentic_tool_set_link((struct agentic_tool_link){
         (struct agentic_link_page *)pages,
-        (const struct agentic_link_page *)(pages + sizeof(struct agentic_link_page)),
-        wake_network});
+        (const struct agentic_link_page *)(pages + sizeof(struct agentic_link_page)), wake_network,
+        seconds, allowed});
 }
 
 /* Keep the caller's reply capability, to answer later. A repeated call replaces the
@@ -129,6 +133,22 @@ static struct agentic_tool_reply serve_client(seL4_MessageInfo_t info, seL4_Word
     return reply;
 }
 
+/* The monitor comes first, so that a call it aborts is not answered. An answer comes before
+ * the clock, so that one which arrives with the last tick still counts. */
+static void take_signals(seL4_Word badge, struct agentic_tool_mailbox *box, seL4_CPtr replies)
+{
+    if ((badge & AGENTIC_TOOL_MONITOR_BADGE) != 0) {
+        answer_monitor(box, replies);
+    }
+    if ((badge & AGENTIC_TOOL_LINK_BADGE) != 0 && agentic_this_tool.wake != NULL) {
+        agentic_this_tool.wake();
+    }
+    if ((badge & AGENTIC_TOOL_CLOCK_BADGE) != 0 && agentic_this_tool.tick != NULL) {
+        agentic_this_tool.tick();
+    }
+    send_answers(replies);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < ARG_REQUIRED) {
@@ -143,22 +163,16 @@ int main(int argc, char **argv)
                              argument(argc, argv, ARG_BUFFER_COUNT));
     agentic_tool_set_sink((void *)argument(argc, argv, ARG_SINK));
 
-    set_link(argument(argc, argv, ARG_LINK), argument(argc, argv, ARG_NETWORK));
+    set_link(argument(argc, argv, ARG_LINK), argument(argc, argv, ARG_NETWORK),
+             argument(argc, argv, ARG_SECONDS), (const char *)argument(argc, argv, ARG_ALLOWED));
 
     seL4_Word badge;
     seL4_MessageInfo_t info = seL4_Recv(endpoint, &badge);
     for (;;) {
         /* A notification. The kernel delivers it before any request that is queued, and
-         * nobody waits for a reply to it. The monitor comes first, so that a call it
-         * aborts is not answered. */
+         * nobody waits for a reply to it. */
         if (badge >= AGENTIC_TOOL_CLIENTS) {
-            if ((badge & AGENTIC_TOOL_MONITOR_BADGE) != 0) {
-                answer_monitor(box, replies);
-            }
-            if ((badge & AGENTIC_TOOL_LINK_BADGE) != 0 && agentic_this_tool.wake != NULL) {
-                agentic_this_tool.wake();
-                send_answers(replies);
-            }
+            take_signals(badge, box, replies);
             info = seL4_Recv(endpoint, &badge);
             continue;
         }

@@ -22,6 +22,7 @@
 #include <vspace/vspace.h>
 
 #include <agentic/arch.h>
+#include <agentic/clock.h>
 #include <agentic/console.h>
 #include <agentic/loader.h>
 #include <agentic/platform.h>
@@ -37,7 +38,7 @@
 #define FREE_MEMORY_MIN BIT(26) /* the domains of any image need much less */
 #define VIRTUAL_POOL_SIZE (BIT(seL4_PageBits) * 512)
 
-#define TOOL_ARGUMENTS 8 /* as tools/common/main.c reads them */
+#define TOOL_ARGUMENTS 10 /* as tools/common/main.c reads them */
 
 static char pool[POOL_SIZE];
 static sel4utils_alloc_data_t vspace_data;
@@ -52,9 +53,11 @@ static struct {
     seL4_Word buffers; /* at TOOL_BUFFERS_VADDR, without gaps */
     bool sink;         /* at SINK_VADDR */
     bool link;         /* at LINK_VADDR */
+    bool allowed;      /* at ALLOWED_VADDR */
+    seL4_Word seconds; /* the limit on a request over the link, or 0 */
 } tool_pages[AGENTIC_MAX_PDS];
 
-/* What wakes a tool server or the network domain. */
+/* What wakes a tool server, the network domain or the clock. */
 static seL4_CPtr notifications[AGENTIC_MAX_PDS];
 
 /* The CSpace that the monitor will have, and what each of its slots is to hold: a slot
@@ -440,18 +443,24 @@ void agentic_load_console(agentic_pd_id_t pd)
     }
 }
 
-/* On pc99 the port is a capability to I/O ports, and on Arm a page of device memory. */
+/* A device is a capability to I/O ports on pc99, and a page of device memory on Arm. */
+#ifndef CONFIG_ARCH_ARM
+static seL4_CPtr io_ports(seL4_Word first, seL4_Word last)
+{
+    seL4_CPtr ports = agentic_load_slot();
+    int error = seL4_X86_IOPortControl_Issue(seL4_CapIOPortControl, first, last,
+                                             seL4_CapInitThreadCNode, ports, seL4_WordBits);
+    ZF_LOGF_IFERR(error, "cannot get the I/O ports from 0x%lx", (unsigned long)first);
+    return ports;
+}
+#endif
+
 seL4_CPtr agentic_load_uart(void)
 {
 #ifdef CONFIG_ARCH_ARM
     return agentic_load_memory_at(UART_PADDR);
 #else
-    seL4_CPtr port = agentic_load_slot();
-    int error =
-        seL4_X86_IOPortControl_Issue(seL4_CapIOPortControl, UART_FIRST_PORT, UART_FIRST_PORT + 7,
-                                     seL4_CapInitThreadCNode, port, seL4_WordBits);
-    ZF_LOGF_IFERR(error, "cannot get the serial port");
-    return port;
+    return io_ports(UART_FIRST_PORT, UART_FIRST_PORT + 7);
 #endif
 }
 
@@ -477,18 +486,20 @@ seL4_Word agentic_load_view_uart(seL4_CPtr port)
 #endif
 }
 
-static seL4_CPtr uart_interrupt(void)
+/* `line` is the number that the platform's interrupt controller has for the device. */
+static seL4_CPtr interrupt(seL4_Word line)
 {
     seL4_CPtr irq = agentic_load_slot();
 #ifdef CONFIG_ARCH_ARM
-    int error = seL4_IRQControl_GetTrigger(seL4_CapIRQControl, UART_IRQ, 0 /* level */,
+    int error = seL4_IRQControl_GetTrigger(seL4_CapIRQControl, line, 0 /* level */,
                                            seL4_CapInitThreadCNode, irq, seL4_WordBits);
 #else
     /* An ISA interrupt: edge triggered and active high. Any free vector will do. */
+    static seL4_Word vector;
     int error = seL4_IRQControl_GetIOAPIC(seL4_CapIRQControl, seL4_CapInitThreadCNode, irq,
-                                          seL4_WordBits, 0, UART_IRQ_PIN, 0, 0, 0);
+                                          seL4_WordBits, 0, line, 0, 0, vector++);
 #endif
-    ZF_LOGF_IFERR(error, "cannot get the serial port's interrupt");
+    ZF_LOGF_IFERR(error, "cannot get interrupt %lu", (unsigned long)line);
     return irq;
 }
 
@@ -501,11 +512,12 @@ seL4_CPtr agentic_load_events(agentic_pd_id_t pd)
     return events.cptr;
 }
 
-void agentic_load_network(agentic_pd_id_t pd, const char *name, const char *image,
-                          seL4_CPtr reports)
+/* A domain that waits for a device's interrupt and does not serve clients. */
+static void load_driver(agentic_pd_id_t pd, const char *name, const char *image, seL4_Word line,
+                        seL4_CPtr reports)
 {
     seL4_CPtr events = agentic_load_events(pd);
-    seL4_CPtr irq = uart_interrupt(), signal = agentic_load_slot();
+    seL4_CPtr irq = interrupt(line), signal = agentic_load_slot();
     int error =
         seL4_CNode_Mint(seL4_CapInitThreadCNode, signal, seL4_WordBits, seL4_CapInitThreadCNode,
                         events, seL4_WordBits, seL4_CanWrite, NETWORK_EVENT_IRQ);
@@ -515,9 +527,40 @@ void agentic_load_network(agentic_pd_id_t pd, const char *name, const char *imag
 
     agentic_load_domain(pd, name, image, AGENTIC_PRIORITY_TOOL, reports, 0);
     agentic_load_give(pd, SLOT_FAULT, reports, seL4_CapRights_new(1, 0, 0, 1), BADGE_FAULT(pd));
-    agentic_load_give_uart(pd, NETWORK_SLOT_UART, agentic_load_uart());
     agentic_load_give(pd, NETWORK_SLOT_IRQ, irq, seL4_AllRights, 0);
     agentic_load_give(pd, NETWORK_SLOT_EVENTS, events, seL4_CanRead, 0);
+}
+
+void agentic_load_network(agentic_pd_id_t pd, const char *name, const char *image,
+                          seL4_CPtr reports)
+{
+#ifdef CONFIG_ARCH_ARM
+    load_driver(pd, name, image, UART_IRQ, reports);
+#else
+    load_driver(pd, name, image, UART_IRQ_PIN, reports);
+#endif
+    agentic_load_give_uart(pd, NETWORK_SLOT_UART, agentic_load_uart());
+}
+
+void agentic_load_clock(agentic_pd_id_t pd, const char *name, const char *image, seL4_CPtr reports)
+{
+#ifdef CONFIG_ARCH_ARM
+    agentic_load_domain(pd, name, image, PRIORITY_POLL, reports, 0);
+    agentic_load_give(pd, SLOT_FAULT, reports, seL4_CapRights_new(1, 0, 0, 1), BADGE_FAULT(pd));
+    map_page(pd, agentic_load_memory_at(CLOCK_PADDR), CLOCK_VADDR, seL4_AllRights, false);
+#else
+    load_driver(pd, name, image, CLOCK_IRQ_PIN, reports);
+    agentic_load_give(pd, CLOCK_SLOT_PORTS, io_ports(CLOCK_FIRST_PORT, CLOCK_FIRST_PORT + 1),
+                      seL4_AllRights, 0);
+#endif
+}
+
+void agentic_load_limit(agentic_pd_id_t server, agentic_pd_id_t clock,
+                        enum agentic_link_service service, seL4_Word seconds)
+{
+    agentic_load_give(clock, CLOCK_SLOT_TICK(service), notifications[server], seL4_CanWrite,
+                      AGENTIC_TOOL_CLOCK_BADGE);
+    tool_pages[server].seconds = seconds;
 }
 
 /* Each side can write one page and signal the other. Neither can block the other, and
@@ -537,6 +580,15 @@ void agentic_load_link(agentic_pd_id_t server, agentic_pd_id_t network,
     agentic_load_give(network, NETWORK_SLOT_WAKE(service), notifications[server], seL4_CanWrite,
                       AGENTIC_TOOL_LINK_BADGE);
     tool_pages[server].link = true;
+}
+
+char *agentic_load_allowed(agentic_pd_id_t server)
+{
+    seL4_CPtr frame = new_frame();
+
+    map_for_good(server, frame, ALLOWED_VADDR, seL4_CanRead);
+    tool_pages[server].allowed = true;
+    return map_for_monitor(frame);
 }
 
 seL4_CPtr agentic_load_tcb(agentic_pd_id_t pd)
@@ -562,11 +614,12 @@ void agentic_load_start(agentic_pd_id_t pd, bool tool)
     char arguments[TOOL_ARGUMENTS][WORD_STRING_SIZE];
     char *argv[TOOL_ARGUMENTS];
 
-    sel4utils_create_word_args(arguments, argv, TOOL_ARGUMENTS, TOOL_ADDRESS(TOOL_SLOT_ENDPOINT),
-                               TOOL_ADDRESS(TOOL_SLOT_REPLIES), MAILBOX_VADDR, TOOL_BUFFERS_VADDR,
-                               tool_pages[pd].buffers, tool_pages[pd].sink ? SINK_VADDR : 0ul,
-                               tool_pages[pd].link ? LINK_VADDR : 0ul,
-                               tool_pages[pd].link ? TOOL_ADDRESS(TOOL_SLOT_NETWORK) : 0ul);
+    sel4utils_create_word_args(
+        arguments, argv, TOOL_ARGUMENTS, TOOL_ADDRESS(TOOL_SLOT_ENDPOINT),
+        TOOL_ADDRESS(TOOL_SLOT_REPLIES), MAILBOX_VADDR, TOOL_BUFFERS_VADDR, tool_pages[pd].buffers,
+        tool_pages[pd].sink ? SINK_VADDR : 0ul, tool_pages[pd].link ? LINK_VADDR : 0ul,
+        tool_pages[pd].link ? TOOL_ADDRESS(TOOL_SLOT_NETWORK) : 0ul, tool_pages[pd].seconds,
+        tool_pages[pd].allowed ? ALLOWED_VADDR : 0ul);
     int error = sel4utils_spawn_process_v(&processes[pd], &vka, &vspace, tool ? TOOL_ARGUMENTS : 0,
                                           tool ? argv : NULL, 1);
     ZF_LOGF_IFERR(error, "cannot start domain %u", pd);

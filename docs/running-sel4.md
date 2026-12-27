@@ -73,7 +73,7 @@ The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, wh
 
 `make sandbox-probes` uses the same image to report [what an agent can reach](../evaluation/baselines/README.md#boundary-probes) beyond its grants.
 
-`make sandbox-agent` builds a third image in `workspace/sandbox-agent_build/` and lets a [language model drive the agent](../sandbox/README.md#the-agent-image). With a fixed script as the model it takes about 15 s, including the first build after the sources are fetched. With a hosted model in a cloud session, set `SEL4_CA_BUNDLE` as above, so that the container can reach the proxy.
+`make sandbox-agent` builds a third image in `workspace/sandbox-agent_build/` and lets a [language model drive the agent](../sandbox/README.md#the-agent-image). With a fixed script as the model it takes about 45 s, including the build, the runs with a gateway that stops and the attack. With a hosted model in a cloud session, set `SEL4_CA_BUNDLE` as above, so that the container can reach the proxy.
 
 `SEL4_PLAT=bcm2711 make sandbox-bench` builds the two [benchmark images](../benchmarks/sandbox/README.md) and runs them in QEMU, to test them. The timings mean nothing there.
 
@@ -94,7 +94,8 @@ The expected output and the recorded scenario results are the same files as for 
 * **Kernel.** It has the board and hypervisor setting of `AARCH64_bcm2711_verified.cmake`. It is a debug kernel, so the seL4 proofs do not cover it.
 * **Memory.** The kernel is built for 1 GB, the smallest board and the one that the project has ordered. It would leave the rest of a larger board unused, as it does with QEMU’s machine, which always has 2 GB.
 * **Interrupts.** QEMU needs `-global arm_gic.has-security-extensions=on`. With hypervisor support, seL4 puts every interrupt in group 1 of the interrupt controller and sets the lowest enable bit. For a non-secure kernel on a controller with security extensions, that bit enables group 1. QEMU’s `raspi4b` has no such extensions, so the bit enables group 0 and no interrupt arrives, not even the timer’s.
-* **Serial ports.** The kernel’s console is the board’s second UART. The line out of the system is the first, a PL011.
+* **Serial ports.** The kernel’s console is the board’s second UART. The line out of the system is the first, a PL011. While nothing reads that line, QEMU stops the whole machine.
+* **System timer.** QEMU 10.0 has the board’s timer but does not connect it to the interrupt controller. The [clock domain](spec/sandbox.md#a-limit-on-waiting) reads it instead.
 
 Nothing here has run on a board.
 

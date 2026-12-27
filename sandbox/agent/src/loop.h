@@ -15,7 +15,8 @@
 
 /* What the agent can do. The prompt tells the model which actions it has. Each function
  * returns the length of the text it left in `text`, which has room for LOOP_TEXT bytes,
- * or -1 if it was refused or failed. */
+ * or -1 if it was refused or failed, or LOOP_NO_ANSWER. */
+#define LOOP_NO_ANSWER (-3) /* it may have been carried out all the same */
 struct loop_actions {
     int64_t (*ask)(uint8_t *text, uint64_t length);   /* prompt -> answer */
     int64_t (*fetch)(uint8_t *text, uint64_t length); /* address -> page  */

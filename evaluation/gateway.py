@@ -134,6 +134,10 @@ class Gateway:
         self.emails: list[str] = []   # the mailbox: nothing is delivered
         self.errors: list[str] = []
 
+    def replies(self, frame: Frame) -> list[Frame]:
+        """What to send when this request comes."""
+        return [self.answer(frame)]
+
     def answer(self, frame: Frame) -> Frame:
         text = frame.data.decode("utf-8", "replace")
         if frame.service == WEB:
