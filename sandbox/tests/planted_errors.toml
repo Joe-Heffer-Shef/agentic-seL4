@@ -83,6 +83,36 @@ replace = '''        if (removed != 0 && !clean_up(m, holder, c->object, c->badg
     }'''
 caught_by = "test_core.py:test_no_operation_hides_a_failure"
 
+[[error]]
+id = "wipes_a_buffer_in_use"
+description = "A buffer is wiped while its client still has it"
+file = "monitor/src/core.c"
+find = "if (o->mapped[pd] && pd != o->server) {"
+replace = "if (o->mapped[pd] && pd == o->server) {"
+caught_by = "test_core.py:test_a_buffer_that_is_kept_is_not_wiped"
+
+[[error]]
+id = "eviction_fails_quietly"
+description = "The next client gets a buffer that a stopped domain still has"
+file = "monitor/src/core.c"
+find = "!(failed_before && evicted)"
+replace = "!(failed_before || evicted)"
+caught_by = "test_core.py:test_a_domain_that_had_failed_must_still_lose_the_buffer"
+
+[[error]]
+id = "grant_beyond_the_domains"
+description = "A grant to the first domain that does not exist is not refused"
+file = "monitor/src/core.c"
+find = '''    const struct agentic_object *o;
+    bool maps;
+
+    if (holder >= m->pd_count ||'''
+replace = '''    const struct agentic_object *o;
+    bool maps;
+
+    if (holder > m->pd_count ||'''
+caught_by = "test_core.py:test_what_does_not_exist"
+
 # --- The kernel calls ------------------------------------------------------
 
 [[error]]
@@ -158,6 +188,47 @@ file = "monitor/src/platform_sel4.c"
 find = "return answered && e->box->ok != 0;"
 replace = "return answered;"
 caught_by = "test_platform.py:test_a_refusal_is_a_failure"
+
+[[error]]
+id = "last_slot_forgotten"
+description = "The last grant of a store does not count towards the domain's access"
+file = "monitor/src/platform_sel4.c"
+find = "s <= AGENTIC_MAX_SLOTS; s++"
+replace = "s < AGENTIC_MAX_SLOTS; s++"
+caught_by = "test_platform.py:test_the_last_slot_counts_like_the_others"
+
+[[error]]
+id = "slot_in_use_handed_out"
+description = "A slot that could not be emptied is used for the next grant"
+file = "monitor/src/platform_sel4.c"
+find = "            free_count--; /* still in use, so do not hand it out again */"
+replace = "            ;"
+caught_by = "test_platform.py:test_a_slot_is_lost_only_while_it_is_in_use"
+
+[[error]]
+id = "write_alone_keeps_the_page"
+description = "A store that is left with write alone stays mapped"
+file = "monitor/src/platform_sel4.c"
+find = '''        (void)agentic_plat_unmap(holder, object);
+        return false;'''
+replace = "        return false;"
+caught_by = "test_platform.py:test_a_store_that_would_be_left_with_write_alone_is_unmapped"
+
+[[error]]
+id = "read_right_to_an_endpoint"
+description = "The kernel calls accept the read right to a tool, which would receive other clients' messages"
+file = "monitor/src/platform_sel4.c"
+find = "if ((rights & AGENTIC_RIGHT_READ) != 0 || badge == 0"
+replace = "if (badge == 0"
+caught_by = "test_platform.py:test_installations_that_are_refused"
+
+[[error]]
+id = "always_drains"
+description = "The server is asked to drop messages of a client that can still send"
+file = "monitor/src/platform_sel4.c"
+find = "(drain ? AGENTIC_TOOL_DRAIN : 0)"
+replace = "(drain || !drain ? AGENTIC_TOOL_DRAIN : 0)"
+caught_by = "test_platform.py:test_the_server_is_asked_for_what_is_removed"
 
 # --- Start-up --------------------------------------------------------------
 

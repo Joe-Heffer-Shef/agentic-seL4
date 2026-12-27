@@ -51,7 +51,7 @@ enum {
 };
 #define PAGES (PEOPLE + 1u)
 #define TOOLS (OBJECTS - PAGES)
-#define WINDOWS (PAGES * CLIENTS + 2u) /* and one for the server of each of the first two */
+#define WINDOWS (2u + PAGES * CLIENTS) /* one for the server of each of the first two pages */
 
 /* The monitor's CSpace, in this order after its own thread and CNode. */
 #define THREAD_SLOT(domain) (3u + (domain))
@@ -88,6 +88,7 @@ static uint32_t agents_ran;         /* turns that were given to every domain */
 static uint32_t calls;              /* that can fail, so far */
 static uint32_t fail_first;         /* the first call that fails, or 0 */
 static uint32_t fail_last;
+static uint32_t fail_also;         /* one more call that fails, or 0 */
 static bool can_stop;              /* suspending a thread never fails */
 static struct agentic_monitor *monitor;
 
@@ -121,7 +122,8 @@ int kernel_print(const char *format, ...)
 static bool fails(void)
 {
     calls++;
-    return fail_first != 0 && calls >= fail_first && calls <= fail_last;
+    return (fail_first != 0 && calls >= fail_first && calls <= fail_last)
+           || (fail_also != 0 && calls == fail_also);
 }
 
 /* ------------------------------------------------------------------------
@@ -507,11 +509,11 @@ void kernel_load(void)
     for (uint32_t o = 0; o < PAGES; o++) {
         objects[o].view = setups[o].kind == AGENTIC_KIND_BUFFER ? (seL4_Word)pages[o] : 0;
         for (uint32_t d = 0; d < CLIENTS; d++) {
-            describe_window(o * CLIENTS + d, o, d, false);
+            describe_window(2u + o * CLIENTS + d, o, d, false);
         }
     }
-    describe_window(WINDOWS - 2u, SCRATCH, SERVER_A, true);
-    describe_window(WINDOWS - 1u, PRIVATE, SERVER_B, true);
+    describe_window(0, SCRATCH, SERVER_A, true);
+    describe_window(1, PRIVATE, SERVER_B, true);
 }
 
 /* start.c calls this last, when the monitor is ready. */
@@ -547,6 +549,18 @@ void kernel_fail(uint32_t first, uint32_t last)
 {
     fail_first = first == 0 ? 0 : calls + first;
     fail_last = calls + last;
+}
+
+/* The nth call from now fails as well. */
+void kernel_fail_also(uint32_t nth)
+{
+    fail_also = calls + nth;
+}
+
+/* What the monitor asked an object's server to do last. */
+uint32_t kernel_asked(uint32_t object)
+{
+    return (uint32_t)boxes[object].steps;
 }
 
 /* The refinement proofs assume this where several calls may fail (plat_can_stop). */
