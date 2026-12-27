@@ -267,8 +267,8 @@ tcb = true
 [component.system-start]
 files = ["sandbox/system/include/agentic/start.h", "sandbox/system/src/start.c"]
 uses = ["monitor-core", "monitor-platform", "system-description", "console", "snapshot"]
-system = ["stdbool.h", "stdio.h", "sel4/sel4.h", "utils/*"]
-kernel = ["seL4_CNode_Copy"]
+system = ["stdbool.h", "stdio.h", "sel4/sel4.h", "sel4utils/*", "utils/*"]
+kernel = ["seL4_CNode_Copy", "seL4_TCB_ReadRegisters"]
 tcb = true
 
 # Asks the monitor over its endpoint, and cannot reach into it.

@@ -62,6 +62,10 @@ class SandboxDescription(unittest.TestCase):
         self.assertEqual(count, self.system.c.ENDPOINT_GRANTS)
         self.assertFalse(set(range(first, first + count)) & self.system.monitor.cspace.slots.keys())
 
+    def test_no_domain_can_run_before_the_monitor(self):
+        with self.assertRaises(ValueError):
+            self.system.domain(0, "early", "agent", self.system.monitor.priority)
+
     def test_what_is_in_use_cannot_be_used_again(self):
         c, agent = self.system.c, self.system.domains[self.system.c.PD_AGENT]
         with self.assertRaises(ValueError):
@@ -75,10 +79,11 @@ class SandboxDescription(unittest.TestCase):
 class WhatTheMonitorIsTold(unittest.TestCase):
     def test_every_number_is_checked_by_the_compiler(self):
         system = sandbox.describe(prints=True)
-        text = write_spec.tables(system)
+        text = write_spec.tables(system, dict.fromkeys(sandbox.PROGRAMS, 0x401000))
         self.assertIn('_Static_assert(BADGE_FAULT(1) == 4ul, "BADGE_FAULT(1)");', text)
         self.assertEqual(text.count("_Static_assert("), len(system.c.used))
         self.assertIn(".held = 163,", text)
+        self.assertEqual(text.count(", 0x401000},"), len(system.domains))
 
 
 class FirstStackPage(unittest.TestCase):

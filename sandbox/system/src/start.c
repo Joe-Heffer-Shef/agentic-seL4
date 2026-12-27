@@ -7,7 +7,10 @@
 #include <stdio.h>
 
 #include <sel4/sel4.h>
-#include <utils/util.h>
+#include <utils/util.h> /* sets the level of the log, so before what logs */
+
+#include <sel4utils/sel4_zf_logif.h>
+#include <sel4utils/util.h>
 #include <utils/zf_log.h>
 #include <utils/zf_log_if.h>
 
@@ -100,6 +103,24 @@ static void map_for_servers(void)
     }
 }
 
+/* The proofs about core.c start from a platform on which every domain can run and no
+ * message has been sent (ready_plat in Agentic_C_Setup.thy). A domain that is still at its
+ * entry point has not run, so it has sent nothing. This thread has the top priority, which
+ * keeps this true until it waits for the first request. */
+static void check_nothing_ran(void)
+{
+    for (agentic_pd_id_t pd = 0; pd < agentic_start.domain_count; pd++) {
+        const struct agentic_start_domain *d = &agentic_start.domains[pd];
+        seL4_UserContext regs = {0};
+
+        /* The program counter comes first, on x86-64 and on AArch64. */
+        int error = seL4_TCB_ReadRegisters(d->thread, false, 0, 1, &regs);
+        ZF_LOGF_IFERR(error, "cannot read the registers of domain %u", pd);
+        ZF_LOGF_IF(sel4utils_get_instruction_pointer(regs) != d->entry,
+                   "domain %u is not ready to start", pd);
+    }
+}
+
 int main(void)
 {
     agentic_console_open(CONSOLE_VADDR);
@@ -111,6 +132,7 @@ int main(void)
     agentic_snapshot_domains();
     agentic_snapshot_self(agentic_start.slots);
     map_for_servers();
+    check_nothing_ran();
     printf("monitor: capabilities held: 0x%lx\n", (unsigned long)held);
     printf("monitor: ready\n");
     agentic_serve(&monitor, agentic_start.control);

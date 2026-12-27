@@ -14,10 +14,12 @@
 
 #include <agentic/core.h>
 
-/* Slots of the monitor's CSpace, for the domain with the same number as the entry. */
+/* For the domain with the same number as the row. The first two are slots of the monitor's
+ * CSpace. */
 struct agentic_start_domain {
     seL4_CPtr thread;
     seL4_CPtr cnode; /* 0 if the domain can be given no capability to an endpoint */
+    seL4_Word entry; /* where its program starts */
 };
 
 struct agentic_start_object {

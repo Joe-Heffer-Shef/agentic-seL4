@@ -15,16 +15,18 @@ if(AGENTIC_KERNEL STREQUAL "verified")
   set(CONSOLE_PAGE --console)
 endif()
 
+set(PROGRAMS supervisor agent file-store sanitiser credential-store code-exec)
+
 # What the monitor is told about its own capabilities.
 set(TABLES ${CMAKE_BINARY_DIR}/start_tables.c)
 add_custom_command(
   OUTPUT ${TABLES}
-  COMMAND ${WRITE_SPEC} tables ${TABLES} ${CONSOLE_PAGE}
-  DEPENDS ${DESCRIPTION_FILES})
+  COMMAND ${WRITE_SPEC} tables ${CMAKE_BINARY_DIR} ${TABLES} ${CONSOLE_PAGE}
+  DEPENDS ${DESCRIPTION_FILES} ${PROGRAMS})
 add_process(monitor src/start.c ${TABLES} ${SANDBOX}/monitor/src/core.c
             ${SANDBOX}/monitor/src/serve.c ${MONITOR_PLATFORM} ${SNAPSHOT})
 
-set(PROGRAMS supervisor agent file-store sanitiser credential-store code-exec monitor)
+list(APPEND PROGRAMS monitor)
 set(SPEC ${CMAKE_BINARY_DIR}/sandbox.cdl)
 set(PAGES ${CMAKE_BINARY_DIR}/start-pages)
 add_custom_command(

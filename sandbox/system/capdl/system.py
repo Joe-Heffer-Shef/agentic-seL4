@@ -177,6 +177,8 @@ class System:
                extra_bits: int = 0) -> Domain:
         """A domain with an empty CSpace, apart from its fault handler."""
         c = self.c
+        if priority >= self.monitor.priority:
+            raise ValueError(f"{name} could run before the monitor")
         domain = Domain(name, program, priority, 0, CNode("cnode", name, bits=c.CSPACE_BITS),
                         extra_bits=extra_bits)
         if fault is not None:

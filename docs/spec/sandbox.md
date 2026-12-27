@@ -65,7 +65,7 @@ The sandbox image can also be started by seL4’s capDL loader, which `make sand
 
 * [`sandbox.py`](../../sandbox/system/capdl/sandbox.py) describes the system: domains, objects, capabilities and pages. It takes its numbers from the C headers, and the compiler checks that it read them correctly.
 * [`write_spec.py`](../../sandbox/system/capdl/write_spec.py) turns that into the specification for the loader and into tables that tell the monitor which capability is in which slot.
-* [`start.c`](../../sandbox/system/src/start.c) is the start of the monitor, which is then a program like the others. It never holds free memory or any other capability that it does not use. It counts what it holds and stops if the number is not the one in the description.
+* [`start.c`](../../sandbox/system/src/start.c) is the start of the monitor, which is then a program like the others. It never holds free memory or any other capability that it does not use. It counts what it holds and stops if the number is not the one in the description, or if any domain has run.
 
 Two checks compare the description with the record of who holds what. A host test does so without booting anything, and `make sandbox-capabilities` asks the kernel after the loader has finished.
 

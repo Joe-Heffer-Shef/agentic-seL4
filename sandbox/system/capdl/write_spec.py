@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Write what the capDL loader needs to start the sandbox image, from sandbox.py.
 
-Usage: write_spec.py tables OUTPUT.c [--console]
+Usage: write_spec.py tables PROGRAMS OUTPUT.c [--console]
        write_spec.py spec ARCH OBJECT_SIZES PROGRAMS OUTPUT.cdl PAGES [--console] [--plain-cspaces]
 
 `tables` is what the monitor is told about its own capabilities (agentic/start.h). It comes
-first, because the monitor's program contains it. `spec` is the specification, and the
+first, because the monitor's program contains it, and after the other programs. `spec` is the specification, and the
 contents of the pages that do not come from a program. PROGRAMS is the directory with the
 programs. It needs the capDL library on PYTHONPATH (projects/capdl/python-capdl-tool).
 """
@@ -42,9 +42,20 @@ def _rows(kind: str, name: str, rows: list[str]) -> str:
         f"    {{{row}}},\n" for row in rows) + "};\n"
 
 
-def tables(system: System) -> str:
+def entry_point(program: Path) -> int:
+    """Where a 64-bit little-endian ELF file starts (e_entry in its header)."""
+    with program.open("rb") as file:
+        header = file.read(32)
+    if header[:6] != b"\x7fELF\2\1":
+        raise ValueError(f"{program} is not a program for this kernel")
+    return struct.unpack_from("<Q", header, 24)[0]
+
+
+def tables(system: System, entries: dict[str, int]) -> str:
+    """`entries` has the entry point of each program."""
     c = system.c
-    domains = [f"{thread}, {cnode}" for thread, cnode in zip(system.threads, system.cnodes)]
+    domains = [f"{thread}, {cnode}, {entries[domain.program]:#x}" for thread, cnode, domain
+               in zip(system.threads, system.cnodes, system.domains)]
     objects = [", ".join((o.kind, o.label, o.clearance,
                           "AGENTIC_NO_SERVER" if o.server is None else str(o.server),
                           str(o.badges[0]), str(o.badges[1]), str(o.endpoint), str(o.signal),
@@ -224,6 +235,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     for_tables = commands.add_parser("tables")
     for_spec = commands.add_parser("spec")
+    for_tables.add_argument("programs", type=Path)
     for_tables.add_argument("output", type=Path)
     for_spec.add_argument("arch")
     for name in ("object_sizes", "programs", "output", "pages"):
@@ -235,7 +247,8 @@ def main() -> None:
     args = parser.parse_args()
     system = sandbox.describe(prints=not args.console)
     if args.command == "tables":
-        args.output.write_text(tables(system), encoding="utf-8")
+        entries = {name: entry_point(args.programs / name) for name in sandbox.PROGRAMS}
+        args.output.write_text(tables(system, entries), encoding="utf-8")
         return
 
     import yaml
