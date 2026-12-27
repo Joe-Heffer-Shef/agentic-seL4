@@ -339,6 +339,8 @@ later "reference model unit tests pass" 0 \
 if command -v cc >/dev/null; then
     later "monitor core matches the reference model, and tool stubs fail closed" 0 \
         python3 -m unittest discover -s "$ROOT/sandbox/tests"
+    later "every planted error in the monitor's C code is caught" 0 \
+        python3 "$ROOT/sandbox/tests/planted.py"
 else
     echo "skip sandbox C tests (no C compiler)"
 fi
