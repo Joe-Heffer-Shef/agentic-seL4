@@ -77,7 +77,8 @@ def unused_lemmas(theories: dict[str, str], registered: set[str]) -> list[str]:
 def main(root: Path = ROOT) -> int:
     theories = {
         str(path.relative_to(root)): path.read_text(encoding="utf-8")
-        for path in sorted((root / "proofs" / "theories").rglob("*.thy"))
+        for folder in ("theories", "afp")
+        for path in sorted((root / "proofs" / folder).rglob("*.thy"))
     }
     with open(root / "project" / "plan.toml", "rb") as f:
         plan = tomllib.load(f)

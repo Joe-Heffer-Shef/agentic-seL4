@@ -29,6 +29,9 @@ GATE = "ci-ok"
 PATTERNS: dict[str, list[str]] = {
     "isabelle": [
         "proofs/theories/**",
+        "proofs/afp/**",
+        "proofs/afp_import.py",
+        "scripts/fetch-proof-sources.sh",
         "proofs/audit.py",
         "proofs/ml_guard.py",
         "proofs/planted.py",

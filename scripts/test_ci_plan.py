@@ -26,6 +26,7 @@ class PlanTests(unittest.TestCase):
         for path, parts in {
             "proofs/theories/Agentic_Model.thy": {"isabelle", "planted", "refinement"},
             "proofs/theories/skeleton/X.thy": {"isabelle"},
+            "proofs/afp/Agentic_BD_Security.thy": {"isabelle"},
             "evaluation/scenarios/x.toml": {"isabelle", "sel4"},
             "sandbox/model/agentic_model/monitor.py": {"isabelle"},
             "project/plan.toml": {"isabelle"},
