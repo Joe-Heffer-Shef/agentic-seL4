@@ -51,7 +51,7 @@ The board has 1 GB, of which its graphics processor keeps 76 MB. Everything that
 
 | Test | Memory | How this is known |
 | --- | --- | --- |
-| Either seL4 image, with 1000 grants | 36 MB | Pages used in QEMU, with a kernel built for 1 GB. None is above the board’s memory |
+| Either seL4 image, with 1000 grants | 36 MB | Pages used in QEMU, with a kernel built for 1 GB, before each program’s heap was cut from 1 MB to 64 KB. None is above the board’s memory |
 | Docker with the two containers | About 180 MB | Fall in free memory on an x86-64 machine |
 | Docker with gVisor | About 210 MB | The same |
 | Two microVMs | At most 266 MB | 128 MiB each, and the 5 MiB that Firecracker [allows itself](https://github.com/firecracker-microvm/firecracker/blob/main/SPECIFICATION.md) for each |

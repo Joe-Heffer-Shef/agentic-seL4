@@ -18,12 +18,10 @@ elfloader_import_project()
 musllibc_setup_build_environment_with_sel4runtime()
 sel4_import_libsel4()
 util_libs_import_libraries()
-# The library's 1 MB heap is a page for each 4 KB of it, and the loader needs a slot for each.
-set(LibSel4MuslcSysMorecoreBytes 16384 CACHE STRING "" FORCE)
 sel4_libs_import_libraries()
 # The loader wants this many free slots, whatever the specification needs. The default, 4096,
 # is more than the kernel's root CNode has. Only a debug build checks.
-set(CapDLLoaderMaxObjects 1024 CACHE STRING "" FORCE)
+set(CapDLLoaderMaxObjects 2048 CACHE STRING "" FORCE)
 capdl_import_project()
 
 set(LIBS sel4runtime sel4 muslc utils sel4muslcsys sel4platsupport sel4utils sel4debug)
