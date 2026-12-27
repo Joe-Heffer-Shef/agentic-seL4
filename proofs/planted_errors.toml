@@ -549,6 +549,14 @@ replace = '''Some c \<Rightarrow> settle g s (drop_below k (set_kcap k None s))
 caught_by = "revoke_eq"
 
 [[theory]]
+id = "agents_may_copy"
+description = "What a domain holds is said not to depend on data although agents may copy capabilities"
+file = "Agentic_Authority.thy"
+find = 'prog p h l cs = DCopy k R \<longrightarrow> R = {}"'
+replace = 'prog p h l cs = DCopy k R \<longrightarrow> R = R"'
+caught_by = "ystep_auth"
+
+[[theory]]
 id = "extra_assumption_confidentiality"
 description = "THM-09 also assumes that both runs end in the same state"
 file = "Agentic_Confidentiality.thy"

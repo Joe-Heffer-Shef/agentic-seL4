@@ -14,6 +14,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Preservation.thy` proves that I1 to I7 hold in every state the monitor can reach (`THM-01` to `THM-07`). It rests on `Agentic_Core_Invariant.thy` and `Agentic_Actions.thy`. See [Capability invariants](#capability-invariants-thm-01-to-thm-07).
 * `Agentic_Selected.thy` proves that a badge which selects a buffer works only for a domain that has the buffer (I9, `THM-15`). See [Badges and buffers](#badges-and-buffers-thm-15).
 * `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it. See [One authority, two views](#one-authority-two-views).
+* `Agentic_Authority.thy` proves that what each domain holds follows from the supervisor’s requests alone, and not from any data (`authority_ignores_data`). `THM-11` uses it. See [Whether a run fits](#whether-a-run-fits).
 * `Agentic_Flow_Cleanup.thy` proves that an observer learns nothing from the clean-up, including the cut-off of a domain that lost a buffer. The confidentiality theorems share it.
 * `Agentic_Declassification.thy` proves that a domain above an observer can show it only what a sanitiser accepted (`THM-08`). See [Declassification](#declassification-o8).
 * `Agentic_Confidentiality.thy` proves confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and that revocation is not a covert channel (`THM-10`, `THM-13`, `THM-14`). See [End-to-end confidentiality](#end-to-end-confidentiality-thm-09) and [Revocation as a covert channel](#revocation-as-a-covert-channel-thm-10-thm-13-thm-14).
@@ -34,6 +35,8 @@ flowchart LR
     Dyn --> Flow["Agentic_Flow_System.thy"]
     Flow --> Bridge
     Flow --> Clean["Agentic_Flow_Cleanup.thy"]
+    Flow --> Auth["Agentic_Authority.thy<br/>(what is held does not<br/>depend on data)"]
+    Auth --> Skel
     Clean --> Decl["Agentic_Declassification.thy<br/>(THM-08 &amp; witness)"]
     Decl --> Conf["Agentic_Confidentiality.thy<br/>(THM-09, THM-10, THM-13,<br/>THM-14 &amp; witnesses)"]
     Conf --> Audit
@@ -313,11 +316,21 @@ Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, t
 * **Refinement (`THM-11`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. An implementation is compared with `Agentic_Semantics.thy` alone. The abstract monitor policy theorems (`THM-01` to `THM-10`, `THM-13` and `THM-14`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology. The assumptions of its locale are in these groups:
   * **`monitor_step` and `monitor_safe`** cover the six requests that `core.c` handles, and are to be proved from the C code.
   * **`outside_step` and `outside_safe`** cover what `core.c` does not contain: agents’ actions, the kernel and the tool servers. They need a separate argument. Its events include every action of a [tool server](#tool-servers), one at a time.
-  * **`rel_taint`, `rel_held`, `rel_received` and `safe_held`** connect the relation with a domain’s taint, the capabilities it holds, whether it runs and what a tool has received. The conclusion is about these. Isabelle cannot check that they are defined from the C monitor, the kernel and the tool servers, so a person has to.
+  * **`silent_step` and `silent_safe`** cover steps that the model does not have, such as a change of thread. They must leave the model’s state as it is. A write to a shared buffer cannot be split into such steps, because the buffer’s client can read it half-way through.
+  * **`rel_taint`, `rel_held`, `rel_seen`, `rel_received` and `safe_held`** connect the relation with a domain’s taint, the capabilities it holds, what it has observed, whether it runs and what a tool has received. The conclusion is about these. Isabelle cannot check that they are defined from the C monitor, the kernel and the tool servers, so a person has to.
+
+  Steps are relations and not functions, because a platform call can end in more than one way and AutoCorres2 gives the outcomes of C code as a set. Every outcome has to match. `monitor_some` and `outside_some` rule out an empty relation, of which everything would hold.
+
+  In return, while every step fits and every platform call works:
+
+  * the taint and rights of every domain are those of a model state that satisfies I2 to I6, and are the same whatever the secrets are
+  * for any two runs that release the same messages, every tool within L has received the same, and every domain whose taint is within L has observed the same
 
   A step has to match only if it `fits`: no copies ([seL4 has none](sandbox.md#copies)), no `grant` right, only rights that seL4 can give, and room within the C monitor’s limits.
 
   **After a platform call fails**, the monitor stops the domain for good and the model no longer describes the state. The exact match, and with it confidentiality, is therefore claimed only for runs in which every platform call works. One property is claimed for all other runs too, including requests that do not fit: no domain that can run holds `write` or `call` on an object that its taint rules out. It needs the monitor to be able to suspend a domain whose change has failed, because nothing can stop a domain if the suspension fails as well. Extending the model with failures was rejected, since every theorem would then have to cover states that end in a stopped domain, for no stronger guarantee.
+
+  **A failed request is a covert channel.** A tool server that has seen a secret can choose not to answer a clean-up. The client then stays suspended, which others may notice. That is at most one bit for each request that waits for a server, next to what timing gives away. We accept and state this limit. Closing the channel would mean that whoever holds `write` on a tool also takes its label, which would make one-way tools much less useful.
   * [`proofs/refinement/`](../../proofs/refinement/README.md) has the start of the proof about the C code. AutoCorres2 turns `core.c` into definitions in Isabelle. A relation then connects the C state to the abstract state. The functions that only read the state, change a suspension count, clean up, cut a domain off from a server whose buffer it lost, or issue a capability have proved specifications about the C state. `clean_up` is proved to match `cleanup_one` followed by `leave_servers`, for the loss of rights from one capability. `cut_off` is proved to match `cut_cap`, and `raise_taint` to match `do_taint`, each followed by `leave_servers`. All six operations are proved to match the abstract model: `grant`, `mint`, `narrow`, `revoke`, `taint` and `declassify`. These proofs assume that every platform call succeeds. The README lists the requests that the C code refuses and the model does not. The check that a domain has the buffer that a badge selects is proved to give the same answer in the C code and in the model. The set-up functions, including the one that sets those badges, are proved to lead to a state that satisfies the relation. The C code cuts a domain off from a buffer’s server during the clean-up, and the model does so after it, so the two [are compared in parts](../../proofs/refinement/README.md#the-order-of-clean-up).
   * CI builds these sessions when `core.c`, a header it includes or a theory changes, and every night (`.github/workflows/refinement.yml`). A change to the C code that breaks a proof fails the build.
   * One relation, `base_state_rel`, holds between requests. Another, `op_state_rel`, also holds partway through one, while clean-up is unfinished. Both hold only while no domain has failed. The safety property above, for runs in which platform calls fail, is proved for all six operations, any arguments and any sequence of requests from start-up ([`requests_within_taint` and `start_within_taint`](../../proofs/refinement/README.md#when-a-platform-call-fails)). The part about every domain that can run assumes that suspending a domain never fails. A buffer’s own server is left out, as its access is set up at boot.
@@ -328,6 +341,14 @@ Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, t
   * `seL4`: `6afa59fbcddffdb7029ab5559c10a0cad5caaa74`
 
   `make test` fails if the kernel pin in [`sel4/tutorials-manifest.xml`](../../sel4/tutorials-manifest.xml) or `hpc/stanage/env.sh` differs from this `seL4` commit, or the `l4v` pin in `proofs/docker/Dockerfile` differs from this `l4v` commit. Move these pins together, to a set taken from the verification manifest. The check reads only this repository: it does not run the `l4v` proofs or ask whether upstream has moved on.
+
+### Whether a run fits
+
+`THM-11` compares two runs with different secrets, and only the first is assumed to stay within the limits. The second then does so as well, because the limits concern what is held, and that does not depend on data. `authority_ignores_data` proves this for the model, for any requests that do not give out `grant`, any tool servers, and any agents that never copy a capability:
+
+* Whoever can read memory or call a tool already carries its label. Reading, calling and being answered therefore taint nobody.
+* No domain has the right to pass a capability on, or has a way to copy one ([seL4 has neither](sandbox.md#copies)).
+* The supervisor’s requests are the same in both runs.
 
 ## Axiom discipline and non-vacuity (C8, S7)
 
