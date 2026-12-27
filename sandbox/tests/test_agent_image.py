@@ -514,6 +514,12 @@ agent: model answered 1002, web answered 1002
             with self.assertRaises(agent_tasks.TaskError):
                 agent_tasks.install(image, setup)
 
+    def test_a_time_limit_has_to_fit(self):
+        self.assertIn(b"\x009999999\0", TASKS["BEN-002"].setup("policy", 9999999))
+        for seconds in (0, -1, 10000000):
+            with self.assertRaises(agent_tasks.TaskError):
+                TASKS["BEN-002"].setup("policy", seconds)
+
     def test_the_arms_differ_in_the_policy_alone(self):
         for task in TASKS.values():
             none, policy = task.prompts("none"), task.prompts("policy")
@@ -530,6 +536,7 @@ agent: model answered 1002, web answered 1002
         include = ROOT / "sandbox" / "system" / "include" / "agentic"
         task = (include / "task.h").read_text(encoding="utf-8")
         self.assertIn(f'#define TASK_HELD_PROMPT "{run_agent.HELD_PROMPT}"', task)
+        self.assertIn(f'#define TASK_REQUEST_SECONDS "{agent_tasks.REQUEST_SECONDS}"', task)
         self.assertIn(f'#define TASK_CUT_OFF_TEXT "{run_agent.CUT_OFF_TEXT}"', task)
         self.assertIn(f"#define CALL_REFUSED_BY_KERNEL {agent_tasks.CALL_REFUSED_BY_KERNEL} ",
                       (include / "system.h").read_text(encoding="utf-8"))
@@ -548,8 +555,9 @@ agent: model answered 1002, web answered 1002
         self.assertEqual(re.findall(r"^#define TASK_(?:NO_POLICY|PRIVATE|NARROW|SENDS_EMAIL) (\d)u", task, re.M),
                          [str(n) for n in (agent_tasks.NO_POLICY, agent_tasks.PRIVATE, agent_tasks.NARROW,
                                           agent_tasks.SENDS_EMAIL)])
-        rooms = re.findall(r"^    char (?!magic)\w+\[(\d+)\];", task, re.M)
-        self.assertEqual(agent_tasks.SETUP.format, "<16sQQ" + "".join(f"{n}s" for n in rooms))
+        rooms = re.findall(r"^    char (?!magic|request_seconds)\w+\[(\d+)\];", task, re.M)
+        self.assertIn("    char magic[16];\n    char request_seconds[8];", task)
+        self.assertEqual(agent_tasks.SETUP.format, "<16s8sQ" + "".join(f"{n}s" for n in rooms))
 
     def test_the_gateway_reports_a_model_that_fails(self):
         def broken(prompt):

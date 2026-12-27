@@ -1,11 +1,18 @@
-# The sandbox image as a capDL specification: the monitor is a program like the others, and
+# An image as a capDL specification: the monitor is a program like the others, and
 # seL4's capDL loader is the root task. CMakeLists.txt includes this.
 
 set(DESCRIPTION ${CMAKE_CURRENT_SOURCE_DIR}/capdl)
 file(GLOB DESCRIPTION_FILES CONFIGURE_DEPENDS ${DESCRIPTION}/*.py)
 file(GLOB DESCRIPTION_HEADERS CONFIGURE_DEPENDS ${SANDBOX}/*/include/agentic/*.h)
 list(APPEND DESCRIPTION_FILES ${DESCRIPTION_HEADERS})
-set(WRITE_SPEC python3 ${DESCRIPTION}/write_spec.py)
+if(AGENTIC_AGENT)
+  set(IMAGE agent)
+  set(PROGRAMS supervisor-task agent-loop ${NETWORKED_TOOLS} sanitiser network clock)
+else()
+  set(IMAGE sandbox)
+  set(PROGRAMS supervisor agent file-store sanitiser credential-store code-exec)
+endif()
+set(WRITE_SPEC python3 ${DESCRIPTION}/write_spec.py ${IMAGE} ${AGENTIC_PLATFORM})
 set(CONSOLE_PAGE "")
 set(PLAIN_CSPACES "")
 if(AGENTIC_SNAPSHOT)
@@ -14,8 +21,6 @@ endif()
 if(AGENTIC_KERNEL STREQUAL "verified")
   set(CONSOLE_PAGE --console)
 endif()
-
-set(PROGRAMS supervisor agent file-store sanitiser credential-store code-exec)
 
 # What the monitor is told about its own capabilities.
 set(TABLES ${CMAKE_BINARY_DIR}/start_tables.c)
@@ -27,7 +32,7 @@ add_process(monitor src/start.c ${TABLES} ${SANDBOX}/monitor/src/core.c
             ${SANDBOX}/monitor/src/serve.c ${MONITOR_PLATFORM} ${SNAPSHOT})
 
 list(APPEND PROGRAMS monitor)
-set(SPEC ${CMAKE_BINARY_DIR}/sandbox.cdl)
+set(SPEC ${CMAKE_BINARY_DIR}/${IMAGE}.cdl)
 set(PAGES ${CMAKE_BINARY_DIR}/start-pages)
 add_custom_command(
   OUTPUT ${SPEC} ${PAGES}

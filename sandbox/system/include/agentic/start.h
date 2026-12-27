@@ -55,6 +55,8 @@ struct agentic_start {
     seL4_CPtr control;          /* where requests to the monitor arrive */
     seL4_CPtr first_grant_slot; /* the first of the empty slots for grants */
     uint32_t grant_slot_count;
+    seL4_Word flags;     /* where the monitor sees the flags that a harness sets, or 0 */
+    uint64_t no_labels; /* the flag with which no object has a label */
     seL4_Word slots; /* the size of the monitor's CSpace */
     seL4_Word held;  /* and how many of its slots are full */
 };
