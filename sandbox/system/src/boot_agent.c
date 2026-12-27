@@ -122,12 +122,14 @@ int main(void)
                              reports);
     agentic_load_tool_server(TASK_PD_WEB, TASK_WEB, "web-fetch", "web-fetch", reports);
     agentic_load_tool_server(TASK_PD_EMAIL, TASK_EMAIL, "email", "email", reports);
-    agentic_load_tool_buffer(TASK_INFERENCE_BUFFER, TASK_PD_INFERENCE, agent, TASK_INFERENCE_VADDR);
-    agentic_load_tool_buffer(TASK_WEB_BUFFER, TASK_PD_WEB, agent, TASK_WEB_VADDR);
-    agentic_load_tool_buffer(TASK_EMAIL_BUFFER, TASK_PD_EMAIL, agent, TASK_EMAIL_VADDR);
+    agentic_load_tool_buffer(&monitor, TASK_INFERENCE_BUFFER, TASK_PD_INFERENCE, agent,
+                             TASK_INFERENCE_VADDR);
+    agentic_load_tool_buffer(&monitor, TASK_WEB_BUFFER, TASK_PD_WEB, agent, TASK_WEB_VADDR);
+    agentic_load_tool_buffer(&monitor, TASK_EMAIL_BUFFER, TASK_PD_EMAIL, agent, TASK_EMAIL_VADDR);
     agentic_load_tool_server(TASK_PD_SANITISER, TASK_SANITISER, "sanitiser", "sanitiser", reports);
-    agentic_load_tool_buffer(TASK_SANITISER_BUFFER, TASK_PD_SANITISER, agent, TASK_SANITISER_VADDR);
-    agentic_load_tool_buffer(TASK_SANITISER_VAULT_BUFFER, TASK_PD_SANITISER, agent,
+    agentic_load_tool_buffer(&monitor, TASK_SANITISER_BUFFER, TASK_PD_SANITISER, agent,
+                             TASK_SANITISER_VADDR);
+    agentic_load_tool_buffer(&monitor, TASK_SANITISER_VAULT_BUFFER, TASK_PD_SANITISER, agent,
                              TASK_SANITISER_VAULT_VADDR);
     agentic_load_sink(TASK_PD_SANITISER, TASK_PD_SUPERVISOR);
 

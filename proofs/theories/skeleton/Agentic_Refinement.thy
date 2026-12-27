@@ -258,7 +258,7 @@ text \<open>
 
 definition x_object :: obj_state where
   "x_object \<equiv> \<lparr>o_name = '''', o_kind = Tool, o_label = {}, o_clearance = Some {}, o_external = False,
-    o_contents = '''', o_response = '''', o_answer = \<lambda>r _. r, o_server = None, o_sink = None, o_filter = \<lambda>_. True,
+    o_contents = '''', o_response = '''', o_answer = \<lambda>r _. r, o_server = None, o_sink = None, o_filter = \<lambda>_. True, o_selected_by = {},
     o_mapped = {}, o_badges = {}, o_queue = [], o_inflight = [], o_received = []\<rparr>"
 
 definition x_objects :: "string \<Rightarrow> obj_state list" where

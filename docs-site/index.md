@@ -141,7 +141,7 @@ flowchart TB
     Plan["project/plan.toml<br/>Objectives, criteria, metrics &amp; theorems"]
 
     subgraph S1["Strand 1: Secure sandbox (O1–O5)"]
-        Spec1["Sandbox spec<br/>Invariants I1–I8"]
+        Spec1["Sandbox spec<br/>Invariants I1–I9"]
         Model["Python reference model<br/>&amp; monitor.h"]
         Eval["Agent-escape scenarios<br/>&amp; safeguarding gates"]
         Spec1 --> Model --> Eval

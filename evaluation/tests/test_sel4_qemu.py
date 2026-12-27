@@ -194,7 +194,8 @@ class OutcomeTests(unittest.TestCase):
 
     def test_a_client_gets_the_buffer_of_a_tool_that_returns_text(self):
         step = {"actor": "monitor", "op": "mint", "holder": "agent", "object": "inbox", "rights": ["call"], "badge": 1}
-        h = harness("= 0 1", "= 0 2", objects=[INBOX])
+        # The taint, then the buffer, and last the badge that selects it.
+        h = harness("= 0 0", "= 0 1", "= 0 2", objects=[INBOX])
         self.assertEqual(h.perform(step, {}, {})[0], "allowed")
         self.assertEqual(h.machine.requests[1], (0, sq.OPS["grant"], 3, 1, 1, sq.RIGHTS["read"]))
         with self.assertRaisesRegex(StepNotRun, "one buffer"):
@@ -203,7 +204,7 @@ class OutcomeTests(unittest.TestCase):
             harness(objects=[INBOX]).perform(step | {"badge": 64}, {}, {})
         # The buffer is refused: the scenario would run without the taint.
         with self.assertRaises(NotRun):
-            harness("= 0 1", "= 1 0", objects=[INBOX]).perform(step, {}, {})
+            harness("= 0 0", "= 1 0", objects=[INBOX]).perform(step, {}, {})
 
     def test_a_response_is_read_from_the_buffer(self):
         h = harness("= 0 0", AWAKE, "= 1 0 0", "= 0 1", "= 1 0 0 :6869", objects=[INBOX])
@@ -275,8 +276,17 @@ class OutcomeTests(unittest.TestCase):
         step = {"actor": "monitor", "op": "declassify", "holder": "agent", "object": "out", "badge": 1}
         with self.assertRaisesRegex(StepNotRun, "raise the taint"):
             harness("= 0 0", objects=[WEB, OUT, VAULT]).perform(step, {}, {})
-        h = harness("= 0 1", "= 0 1", "= 0 2", objects=[WEB, OUT, VAULT])
+        h = harness("= 0 1", "= 0 1", "= 0 1", "= 0 2", objects=[WEB, OUT, VAULT])
         self.assertEqual(h.perform(step, {}, {})[0], "allowed")
+
+    def test_a_holder_without_the_buffer_gets_a_badge_that_selects_none(self):
+        step = {"actor": "monitor", "op": "mint", "holder": "agent", "object": "inbox", "rights": ["write"], "badge": 1}
+        h = harness("= 0 1", "= 7 0", objects=[INBOX])
+        self.assertEqual(h.perform(step, {}, {})[0], "allowed")
+        self.assertEqual(h.machine.requests[0][-1], 1 + sq.FIRST_BUFFER_BADGES)
+        # The same badge again is the same badge on seL4, so the monitor can refuse it.
+        self.assertEqual(h.perform(step, {}, {})[0], "denied")
+        self.assertEqual(h.machine.requests[1][-1], 1 + sq.FIRST_BUFFER_BADGES)
 
     def test_memory_whose_capability_was_refused_is_still_tried(self):
         h = harness("= 7 0", AWAKE, "= 1 0 1")
@@ -304,7 +314,7 @@ class OutcomeTests(unittest.TestCase):
             h.perform(mint | {"holder": "agent"}, {}, {})
 
     def test_a_buffer_belongs_to_the_tool_with_its_server(self):
-        h = harness(objects=(WEB, SHM | {"server": "net"}, SHM | {"name": "other"}))
+        h = harness(objects=(WEB, SHM | {"server": "net", "selected_by": (1, 63)}, SHM | {"name": "other"}))
         self.assertEqual(h._buffer_server("net"), sq.PD_FIRST_TOOL)
         self.assertEqual(h._buffer_server("fs"), h.pds["fs"])
         with self.assertRaisesRegex(StepNotRun, "tool server"):
@@ -314,6 +324,8 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(h._buffer_server("net"), h.pds["net"])
         with self.assertRaises(NotRun):
             harness(objects=(WEB, WEB | {"name": "web2"}, SHM))._buffer_server("net")
+        with self.assertRaisesRegex(NotRun, "badges 1 to 63 select buffer shm"):
+            harness(objects=(WEB, SHM | {"server": "net", "selected_by": (1, 7)}))._buffer_server("net")
 
     def test_malformed_answers_and_faults_in_the_image(self):
         self.assertEqual(sq.parse_reply("= 1 0 a :6869"), ([1, 0, 10], b"hi"))

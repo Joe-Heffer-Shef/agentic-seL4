@@ -407,7 +407,9 @@ proof -
   qed
   have fields: "kind_C (get_c_obj ?t m x) = kind_C (get_c_obj s m x)" "label_C (get_c_obj ?t m x) = label_C (get_c_obj s m x)"
     "clearance_C (get_c_obj ?t m x) = clearance_C (get_c_obj s m x)" "server_C (get_c_obj ?t m x) = server_C (get_c_obj s m x)"
-    "badge_used_C (get_c_obj ?t m x) = badge_used_C (get_c_obj s m x)" if "x < 32" for x
+    "badge_used_C (get_c_obj ?t m x) = badge_used_C (get_c_obj s m x)"
+    "badge_first_C (get_c_obj ?t m x) = badge_first_C (get_c_obj s m x)"
+    "badge_last_C (get_c_obj ?t m x) = badge_last_C (get_c_obj s m x)" if "x < 32" for x
     unfolding obj[OF that] by simp_all
   have small: "q < 16" if "q < pd_cnt s m" for q using that r(7) by simp
   have o2: "obj_rel cfg (phantom_machine_state_'' ?t) (pd_cnt s m) ob (get_c_obj ?t m ob) (ao\<lparr>o_mapped := ?mp\<rparr>)"

@@ -520,6 +520,18 @@ lemma issue'_near:
   by (intro runs_to_weaken[OF issue'_view[OF safe_inv_mid[OF sf] pd]])
     (auto simp: near_def split: exception_or_result_splits)
 
+text \<open>Looking for the buffers that a badge selects changes nothing.\<close>
+
+lemma has_buffer'_same:
+  assumes "safe_inv stp m t" "pd < 16"
+  shows "has_buffer' m pd srv b \<bullet> t \<lbrace> \<lambda>Res r t'. t' = t \<rbrace>"
+proof -
+  note md = safe_inv_mid[OF assms(1)]
+  show ?thesis
+    by (rule runs_to_weaken[OF has_buffer'_spec[OF midD(1)[OF md] assms(2) midD(4)[OF md]]])
+      (simp split: exception_or_result_splits)
+qed
+
 theorem agentic_declassify'_safe:
   assumes sf: "safe_inv stp m s"
   shows "agentic_declassify' m holder ob badge \<bullet> s \<lbrace> \<lambda>Res r t. safe_inv stp m t \<rbrace>"
@@ -552,6 +564,7 @@ next
   show ?thesis
     unfolding agentic_declassify'_def
     supply reply'_spec[runs_to_vcg] use_badge'_safe[OF sf o32, runs_to_vcg] issue[runs_to_vcg]
+      has_buffer'_same[OF _ p16, runs_to_vcg]
     apply runs_to_vcg
     using sf mon_validD(1)[OF mv] mon_validD(4)[OF mv o32] o32 True by auto
 qed
@@ -589,7 +602,7 @@ next
   show ?thesis
     unfolding agentic_mint'_def
     supply reply'_spec[runs_to_vcg] valid_rights'_spec[runs_to_vcg] use_badge'_safe[OF sf o32, runs_to_vcg]
-    supply adm[runs_to_vcg] issue[runs_to_vcg] raise_taint'_near[runs_to_vcg]
+    supply adm[runs_to_vcg] issue[runs_to_vcg] raise_taint'_near[runs_to_vcg] has_buffer'_same[OF _ p16, runs_to_vcg]
     apply runs_to_vcg
     using sf valid[OF mv] o32 p16 True valid near_safe by (auto simp: mask_consts_eq split: if_splits)
 qed

@@ -417,7 +417,7 @@ next
     show "sys_ok g (add_kcap p ?c ?u)"
       by (rule sys_ok_add[OF u(3)]) (use san that in \<open>simp_all add: open_sanitisers_def clears_def\<close>)
   qed (simp_all add: u(2))
-  then show ?thesis unfolding SDeclassify using ready_sole[OF ok sole] by simp
+  then show ?thesis unfolding SDeclassify using ready_sole[OF ok sole] ready_sole[OF u(3,1)] u(2) by simp
 next
   case (SNarrow k R)
   have "sole_caller (settle g s (without k e s))" if "weakened s k e" for e

@@ -94,6 +94,7 @@ record config =
   g_clear  :: clearances
   g_server :: "obj_id \<Rightarrow> pd_id option"
   g_san    :: "obj_id \<Rightarrow> (obj_id \<times> (string \<Rightarrow> bool)) option"
+  g_selected :: "obj_id \<Rightarrow> badge set"  \<comment> \<open>badges with which a server uses the buffer\<close>
   g_answer :: "obj_id \<Rightarrow> string \<Rightarrow> string list \<Rightarrow> string list"
 
 [Agentic_Flow_System]
@@ -175,6 +176,12 @@ definition unsafe :: "config \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow>
   "unsafe g s p x R \<equiv> outbound R \<and> \<not> clears (g_clear g x) (y_taint s p)"
 
 [Agentic_Flow_System]
+definition holds_selected :: "config \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow> obj_id \<Rightarrow> badge option \<Rightarrow> bool" where
+  "holds_selected g s p x bo \<equiv>
+    \<forall>b srv y. bo = Some b \<and> g_server g x = Some srv \<and> srv \<noteq> p \<and> g_kind g y = Some Buffer \<and>
+      g_server g y = Some srv \<and> b \<in> g_selected g y \<longrightarrow> client g s y p"
+
+[Agentic_Flow_System]
 definition take_back :: "config \<Rightarrow> obj_id \<Rightarrow> pd_id \<Rightarrow> sys \<Rightarrow> sys" where
   "take_back g x p s \<equiv> s\<lparr>
     y_caps := \<lambda>q k. map_option
@@ -209,11 +216,12 @@ fun sup_raw :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rightarrow>
           else issue_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr> t)"
 | "sup_raw g (SMint p x R b) s =
     (if p = monitor_pd \<or> R = {} \<or> b = 0 \<or> g_kind g x \<noteq> Some Tool \<or> b \<in> y_badges s x then s
-     else if unsafe g s p x R then use_kbadge x b s
+     else if \<not> holds_selected g s p x (Some b) \<or> unsafe g s p x R then use_kbadge x b s
      else mint_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>
        (use_kbadge x b s))"
 | "sup_raw g (SDeclassify p x b) s =
     (if p = monitor_pd \<or> b = 0 \<or> g_kind g x \<noteq> Some Sanitiser \<or> b \<in> y_badges s x then s
+     else if \<not> holds_selected g s p x (Some b) then use_kbadge x b s
      else add_kcap p \<lparr>k_obj = x, k_rights = {Call}, k_issued = {Call}, k_badge = Some b, k_line = []\<rparr>
        (use_kbadge x b s))"
 | "sup_raw g (SNarrow k R) s = (case kcap_at s k of
@@ -313,4 +321,4 @@ definition x_config :: config where
     g_clear = \<lambda>x. if x = ''vault'' then Some {''cred''} else if x = ''san'' then None else Some {},
     g_server = \<lambda>_. None,
     g_san = \<lambda>x. if x = ''san'' then Some (''net'', \<lambda>d. d = ''report'') else None,
-    g_answer = \<lambda>_ r _. [r]\<rparr>"
+    g_selected = \<lambda>_. {}, g_answer = \<lambda>_ r _. [r]\<rparr>"

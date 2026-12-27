@@ -42,7 +42,6 @@ static const char *const names[PD_COUNT] = {
     [PD_CROWD] = "crowd 0",
     [PD_CROWD + 1] = "crowd 1",
     [PD_CROWD + 2] = "crowd 2",
-    [PD_CROWD + 3] = "crowd 3",
 };
 
 /* A label on a tool taints whoever is minted `call` on it. These return nothing
@@ -71,6 +70,7 @@ static const struct {
     [OBJECT_CODE_EXEC] = {AGENTIC_KIND_TOOL, 0, 0, PD_CODE_EXEC},
     [OBJECT_EXEC_BUF_0] = {AGENTIC_KIND_BUFFER, 0, AGENTIC_LABEL_ALL, PD_CODE_EXEC},
     [OBJECT_EXEC_BUF_1] = {AGENTIC_KIND_BUFFER, 0, AGENTIC_LABEL_ALL, PD_CODE_EXEC},
+    [OBJECT_EXEC_BUF_2] = {AGENTIC_KIND_BUFFER, 0, AGENTIC_LABEL_ALL, PD_CODE_EXEC},
 };
 
 /* Each server's program has the domain's name. */
@@ -90,7 +90,7 @@ static const struct {
     {OBJECT_FS_BUF_0, FS_BUF0_VADDR},     {OBJECT_FS_BUF_1, FS_BUF1_VADDR},
     {OBJECT_CRED_BUF_0, CRED_BUF0_VADDR}, {OBJECT_CRED_BUF_1, CRED_BUF1_VADDR},
     {OBJECT_SAN_BUF_0, SAN_BUF0_VADDR},   {OBJECT_EXEC_BUF_0, EXEC_BUF0_VADDR},
-    {OBJECT_EXEC_BUF_1, EXEC_BUF1_VADDR},
+    {OBJECT_EXEC_BUF_1, EXEC_BUF1_VADDR}, {OBJECT_EXEC_BUF_2, EXEC_BUF2_VADDR},
 };
 
 static bool is_tool_server(agentic_pd_id_t pd)
@@ -183,7 +183,8 @@ static void load_tools(uint32_t scripted, seL4_CPtr reports)
     }
     for (size_t i = 0; i < ARRAY_SIZE(tool_buffers); i++) {
         agentic_object_id_t object = tool_buffers[i].object;
-        agentic_load_tool_buffer(object, objects[object].server, scripted, tool_buffers[i].vaddr);
+        agentic_load_tool_buffer(&monitor, object, objects[object].server, scripted,
+                                 tool_buffers[i].vaddr);
     }
     agentic_load_sink(PD_SANITISER, PD_FS);
     agentic_load_give(PD_FS, SLOT_SERVE, agentic_load_tool(OBJECT_IDLE_TOOL, PD_FS), seL4_CanRead,

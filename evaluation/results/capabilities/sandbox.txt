@@ -2,12 +2,12 @@ Capabilities in the sandbox image when the monitor takes its first request.
 Written by evaluation/capabilities.py, which explains what is left out.
 
 monitor
-  12 x CNode
-  16 x address space
+  11 x CNode
+  15 x address space
   6 x endpoint
   5 x notification
   110 x page
-  17 x thread
+  16 x thread
 
 supervisor
   slot 8: endpoint received by the monitor: send, reply, badge 1
@@ -22,12 +22,10 @@ supervisor
   slot 28: endpoint received by crowd 0: send
   slot 29: endpoint received by crowd 1: send
   slot 30: endpoint received by crowd 2: send
-  slot 31: endpoint received by crowd 3: send
   slot 33: CNode of agent
   slot 44: CNode of crowd 0
   slot 45: CNode of crowd 1
   slot 46: CNode of crowd 2
-  slot 47: CNode of crowd 3
 
 agent
   slot 2: endpoint received by supervisor: send, reply, badge 4
@@ -83,11 +81,6 @@ crowd 2
   slot 9: endpoint received by supervisor: send, badge 29
   slot 10: endpoint received by crowd 2: receive
 
-crowd 3
-  slot 2: endpoint received by supervisor: send, reply, badge 32
-  slot 9: endpoint received by supervisor: send, badge 31
-  slot 10: endpoint received by crowd 3: receive
-
 file-store
   slot 0: endpoint received by supervisor: send, reply, badge 18
   slot 1: endpoint received by file-store: receive
@@ -119,3 +112,4 @@ code-exec
   page 0x60200000: RW
   page 0x60300000: RW
   page 0x60301000: RW
+  page 0x60302000: RW

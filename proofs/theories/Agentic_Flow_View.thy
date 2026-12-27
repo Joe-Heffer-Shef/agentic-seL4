@@ -28,6 +28,7 @@ definition cfg :: "monitor_state \<Rightarrow> config" where
     g_clear = obj_field s (Some {}) eff_clearance,
     g_server = obj_field s None o_server,
     g_san = obj_field s None (sink_of s),
+    g_selected = obj_field s {} o_selected_by,
     g_answer = \<lambda>x r d. [obj_field s (\<lambda>r _. r) o_answer x r d]\<rparr>"
 
 definition slot_of :: "cap \<Rightarrow> slot" where
@@ -847,7 +848,7 @@ section \<open>Losing rights\<close>
 lemma cfg_same:
   assumes "\<And>x. rel_option (\<lambda>ob ob'. o_kind ob' = o_kind ob \<and> o_label ob' = o_label ob \<and>
     o_clearance ob' = o_clearance ob \<and> o_server ob' = o_server ob \<and> o_sink ob' = o_sink ob \<and>
-    o_filter ob' = o_filter ob \<and> o_answer ob' = o_answer ob) (m_objects s x) (m_objects t x)" (is "\<And>x. rel_option ?same _ _")
+    o_filter ob' = o_filter ob \<and> o_selected_by ob' = o_selected_by ob \<and> o_answer ob' = o_answer ob) (m_objects s x) (m_objects t x)" (is "\<And>x. rel_option ?same _ _")
   shows "cfg t = cfg s"
 proof -
   have none: "m_objects t x = None \<longleftrightarrow> m_objects s x = None" for x
@@ -859,6 +860,7 @@ proof -
       obj_field t (Some {}) eff_clearance x = obj_field s (Some {}) eff_clearance x \<and>
       obj_field t None o_server x = obj_field s None o_server x \<and>
       obj_field t None (sink_of t) x = obj_field s None (sink_of s) x \<and>
+      obj_field t {} o_selected_by x = obj_field s {} o_selected_by x \<and>
       obj_field t (\<lambda>r _. r) o_answer x = obj_field s (\<lambda>r _. r) o_answer x" for x
   proof (cases "m_objects s x")
     case None then show ?thesis using none[of x] by (simp add: obj_field_def)

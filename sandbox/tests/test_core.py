@@ -50,6 +50,8 @@ OBJECTS = (
     ("closed", "tool", ("credentials",), (), True),  # cut off as soon as it is minted
     ("clean", "sanitiser", (), None, True),
 )
+# The badges with which the server uses each buffer. Badges above these select none.
+SELECTED_BY = {"scratch": (1, 10), "private": (11, 20)}
 MAX_BADGE = 40
 _build = None
 lib = None
@@ -70,7 +72,7 @@ def setUpModule():
                     str(SANDBOX / "tests" / "fake_platform.c"), "-o", str(out)], check=True)
     lib = ctypes.CDLL(str(out))
     lib.fake_taint.restype = ctypes.c_uint64
-    for name in ("add_pd", "add_object", "running", "failed", "live", "mapped", "dirty"):
+    for name in ("add_pd", "add_object", "set_badges", "running", "failed", "live", "mapped", "dirty"):
         getattr(lib, f"fake_{name}").restype = ctypes.c_bool
 
 
@@ -82,8 +84,9 @@ def tearDownModule():
 class Pair:
     """The core and the model, set up alike and given the same requests."""
 
-    def __init__(self, max_badge=MAX_BADGE):
+    def __init__(self, max_badge=MAX_BADGE, selected_by=None):
         self.max_badge = max_badge
+        selected_by = selected_by or {}
         self.model = Monitor()
         lib.fake_reset()
         for pd in PDS:
@@ -93,12 +96,15 @@ class Pair:
             self.model.add_object(Obj(
                 name, kind, label=frozenset(label),
                 clearance=None if clearance is None else frozenset(clearance),
-                server="server" if served else None, sink="net" if kind == "sanitiser" else None))
+                server="server" if served else None, sink="net" if kind == "sanitiser" else None,
+                selected_by=selected_by.get(name)))
             assert lib.fake_add_object(
                 KINDS.index(kind), ctypes.c_uint64(bits(label, LABELS)),
                 ctypes.c_uint64(2**64 - 1 if clearance is None else bits(clearance, LABELS)),
                 PDS.index("server") if served else 2**32 - 1)
         self.names = [o[0] for o in OBJECTS]
+        for name, (first, last) in selected_by.items():
+            assert lib.fake_set_badges(self.names.index(name), first, last)
 
     def core(self, op, *args):
         value = ctypes.c_uint64()
@@ -228,7 +234,8 @@ class CoreMatchesModel(unittest.TestCase):
         allowed = dict.fromkeys(OPS, 0)
         for seed in range(120):
             rng = random.Random(seed)
-            pair = Pair()
+            # Half of the runs have badges that select a buffer.
+            pair = Pair(selected_by=SELECTED_BY if seed % 2 else None)
             history = []
             for _ in range(40):
                 pair.disturb(rng)
@@ -239,6 +246,7 @@ class CoreMatchesModel(unittest.TestCase):
                 self.assertEqual(pair.core_state(), pair.model_state(), (seed, history))
                 self.assertEqual(pair.mapped_access(), pair.granted_access(), (seed, history))
                 self.assertEqual(lib.fake_unsafe_waits(), 0, (seed, history))
+                self.assertEqual(pair.model.check_invariants(), [], (seed, history))
                 allowed[request[0]] += core[0]
         # Guards against a generator whose requests are all refused.
         for op, count in allowed.items():
@@ -412,6 +420,58 @@ class BufferTakenAway(unittest.TestCase):
         self.assertEqual(self.pair.core(OPS["narrow"], 0, 1, 0)[0], CLEANUP_FAILED)
         self.assertEqual(self.pair.core(OPS["grant"], 1, scratch, 1)[0], OK)
         self.assertEqual(lib.fake_rights(0, 2), bits({"grant"}, RIGHTS))
+
+
+class BadgesThatSelectABuffer(unittest.TestCase):
+    """A tool server finds a client's buffer from the badge, so only the domain that has
+    the buffer is given such a badge."""
+
+    READ, CALL = frozenset({"read"}), frozenset({"call"})
+
+    def setUp(self):
+        self.pair = Pair(selected_by=SELECTED_BY)
+
+    def ask(self, *request):
+        core, model = self.pair.request(*request)
+        self.assertEqual(core, model, request)
+        self.assertEqual(self.pair.core_state(), self.pair.model_state(), request)
+        self.assertEqual(self.pair.model.check_invariants(), [], request)
+        return core[0]
+
+    def test_the_buffer_has_to_come_first(self):
+        for op, target in (("mint", "internal"), ("declassify", "clean")):
+            with self.subTest(op):
+                self.setUp()
+                rights = (self.CALL,) if op == "mint" else ()
+                self.assertFalse(self.ask(op, "agent", target, *rights, 1))
+                self.assertTrue(self.ask("grant", "agent", "scratch", self.READ))
+                self.assertFalse(self.ask(op, "agent", target, *rights, 1))  # used up
+                self.assertTrue(self.ask(op, "agent", target, *rights, 2))
+                self.assertFalse(self.ask(op, "agent", target, *rights, 11))  # the other buffer
+                self.assertFalse(self.ask(op, "helper", target, *rights, 3))
+                self.assertTrue(self.ask(op, "helper", target, *rights, 21))  # selects none
+                self.assertTrue(self.ask(op, "server", target, *rights, 4))
+
+    def test_the_limits_of_a_range(self):
+        for badge, allowed in ((1, False), (10, False), (11, True), (20, True), (21, True)):
+            self.setUp()
+            self.assertTrue(self.ask("grant", "agent", "private", self.READ))
+            self.assertEqual(self.ask("mint", "agent", "inbox", self.CALL, badge), allowed, badge)
+
+    def test_the_next_client_takes_the_badges_over(self):
+        self.assertTrue(self.ask("grant", "agent", "scratch", self.READ))
+        self.assertTrue(self.ask("mint", "agent", "internal", self.CALL, 1))
+        self.assertTrue(self.ask("grant", "helper", "scratch", self.READ))
+        self.assertEqual(lib.fake_rights(0, 2), 0)
+        self.assertFalse(self.ask("mint", "agent", "internal", self.CALL, 2))
+        self.assertTrue(self.ask("mint", "helper", "internal", self.CALL, 3))
+
+    def test_set_up_refuses_a_range_that_makes_no_sense(self):
+        scratch, vault = map(self.pair.names.index, ("scratch", "vault"))
+        for args in ((scratch, 0, 5), (scratch, 6, 5), (scratch, 1, 256), (vault, 1, 5),
+                     (len(OBJECTS), 1, 5)):
+            self.assertFalse(lib.fake_set_badges(*args), args)
+        self.assertTrue(lib.fake_set_badges(scratch, 1, 255))
 
 
 class FailureHandling(unittest.TestCase):

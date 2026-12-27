@@ -1,6 +1,6 @@
 # Proposals for the open kernel questions (#62)
 
-**Status: questions 1 to 14 were decided by 2026-12-25. [Question 15](#15-badges-that-select-a-buffer) is open.** Questions 1 to 3, 5 and 6 were accepted, with options 2 and 1 for question 7. Questions 4, 8, 9 and 10 were settled as recommended, and question 13 with a limit on processor time until a timer is needed (#68). Questions 11, 12 and 14 were settled last, after more evidence was collected. Joe asked for these to be decided from existing practice, research literature and sensible assumptions. The board in question 2 changed on 2026-12-26 from ZynqMP to a Raspberry Pi 4, for the reasons in the [hardware proposal](performance-hardware.md). The design that resulted is in the [sandbox specification](../spec/sandbox.md), which also lists [what is still open](../spec/sandbox.md#open-questions). Question 10 is decided and not implemented. This document keeps the evidence for the answers to [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62).
+**Status: questions 1 to 14 were decided by 2026-12-25, and [question 15](#15-badges-that-select-a-buffer) on 2026-12-27.** Questions 1 to 3, 5 and 6 were accepted, with options 2 and 1 for question 7. Questions 4, 8, 9 and 10 were settled as recommended, and question 13 with a limit on processor time until a timer is needed (#68). Questions 11, 12 and 14 were settled last, after more evidence was collected. Joe asked for these to be decided from existing practice, research literature and sensible assumptions. The board in question 2 changed on 2026-12-26 from ZynqMP to a Raspberry Pi 4, for the reasons in the [hardware proposal](performance-hardware.md). The design that resulted is in the [sandbox specification](../spec/sandbox.md), which also lists [what is still open](../spec/sandbox.md#open-questions). Question 10 is decided and not implemented. This document keeps the evidence for the answers to [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62).
 
 The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buffer, revoke it, show that access is gone and the buffer is wiped, as in RC-001).
 
@@ -22,7 +22,7 @@ The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buff
 | 12 | [Remote inference](#12-remote-inference-for-tainted-agents) | Refuse by default. A deployment may give a provider a clearance for named labels | High for the default |
 | 13 | [Bounding drain and abort waits](#13-bounding-the-wait-for-drain-and-abort) | Do not block the monitor on `seL4_Call`; bind a timer notification before #66 | High on the kernel behaviour, medium on the mechanism |
 | 14 | [Reply objects on MCS](#14-reply-objects-on-an-mcs-kernel) | Not used now. In a port, tool servers have their own scheduling contexts | High on the behaviour, medium on the choice |
-| 15 | [Badges that select a buffer](#15-badges-that-select-a-buffer) | **Open.** Tell the monitor which badges select which buffer, and check them in `mint` and `declassify` | Medium |
+| 15 | [Badges that select a buffer](#15-badges-that-select-a-buffer) | **Decided.** Tell the monitor which badges select which buffer, and check them in `mint` and `declassify` | High |
 
 ## Evidence used
 
@@ -402,6 +402,8 @@ Treat `call` on an endpoint as including `write`, so that clean-up always drains
 **Effect on the model and theorems.** None. The model has no scheduling contexts.
 
 ## 15. Badges that select a buffer
+
+**Decision (2026-12-27).** Option A. The rule is in [the specification](../spec/sandbox.md#a-badge-needs-its-buffer), and `THM-15` proves that no reachable state of the model breaks it. The rest of this section is the proposal as it was written.
 
 **Question.** The monitor accepts a badge that selects someone else’s buffer. Should it refuse one, and how would it know?
 

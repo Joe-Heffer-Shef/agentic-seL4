@@ -22,7 +22,7 @@ flowchart TB
     Plan["project/plan.toml<br/>Objectives, criteria, metrics &amp; theorems"]
 
     subgraph S1["Strand 1: Secure sandbox (O1–O5)"]
-        Spec1["docs/spec/sandbox.md<br/>Design &amp; invariants I1–I8"]
+        Spec1["docs/spec/sandbox.md<br/>Design &amp; invariants I1–I9"]
         Model["sandbox/model/<br/>Python reference model"]
         MonitorH["sandbox/monitor/include/agentic/monitor.h<br/>C11 control interface"]
         Eval["evaluation/<br/>Agent-escape scenarios &amp; gates"]
@@ -94,7 +94,7 @@ The full interaction sequence is shown in [Revocation clean-up protocol (C2)](sp
 
 ## From invariants to machine-checked proofs
 
-The sandbox specification defines eight core invariants (`I1`–`I8`) that must hold even if the supervisor is fooled by the agent:
+The sandbox specification defines nine core invariants (`I1`–`I9`) that must hold even if the supervisor is fooled by the agent:
 
 | Invariant | Plain-English meaning | Where it appears in Strand 2 |
 | --- | --- | --- |
@@ -106,6 +106,7 @@ The sandbox specification defines eight core invariants (`I1`–`I8`) that must 
 | `I6` | Taint only grows, never shrinks | `THM-06` (taint monotonicity) |
 | `I7` | Revocation completes the clean-up properties | `THM-07`, `THM-10`, `THM-13` & `THM-14` (clean-up & non-interference) |
 | `I8` | Labelled data leaves only through a sanitiser | `THM-08`, `THM-09` & `THM-12` (declassification & dynamic flow) |
+| `I9` | A badge that selects a buffer works only for a domain that has the buffer | `THM-15` (badges and buffers) |
 
 * **Why standard seL4 proofs need extending (C5):** the classic [`l4v`](https://github.com/seL4/l4v) information-flow proofs assume a *static* communication graph fixed at boot. `agentic-seL4` extends this to *dynamic* permissions, already proved at the abstract level in `THM-12` (`Agentic_Dynamic_Flow.thy`).
 * **Declassification (O8):** strict non-interference forbids even harmless redacted summaries. Strand 2 models controlled release drawing on [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) from the [Archive of Formal Proofs](https://www.isa-afp.org/) (not yet connected to the AFP framework).

@@ -1047,7 +1047,9 @@ proof -
       using ao(2) mapped unfolding obj_rel_def by simp
     have fields: "kind_C (get_c_obj ?s1 m ob) = kind_C ?obc" "label_C (get_c_obj ?s1 m ob) = label_C ?obc"
       "clearance_C (get_c_obj ?s1 m ob) = clearance_C ?obc" "server_C (get_c_obj ?s1 m ob) = server_C ?obc"
-      "badge_used_C (get_c_obj ?s1 m ob) = badge_used_C ?obc" unfolding s1[OF b(2)] by simp_all
+      "badge_used_C (get_c_obj ?s1 m ob) = badge_used_C ?obc"
+      "badge_first_C (get_c_obj ?s1 m ob) = badge_first_C ?obc" "badge_last_C (get_c_obj ?s1 m ob) = badge_last_C ?obc"
+      unfolding s1[OF b(2)] by simp_all
     have "mp \<subseteq> c_pd_name cfg ` {pd. pd < pd_cnt s m}" using ao(2) unfolding obj_rel_def mp_def by auto
     then show ?thesis using ao(2) members unused unfolding obj_rel_def fields same1 by simp
   qed

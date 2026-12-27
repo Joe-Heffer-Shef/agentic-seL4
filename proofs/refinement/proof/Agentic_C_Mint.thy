@@ -28,6 +28,8 @@ lemma c_mark_badge_frames [simp]:
   "clearance_C (get_c_obj (c_mark_badge m ob b s) m x) = clearance_C (get_c_obj s m x)"
   "server_C (get_c_obj (c_mark_badge m ob b s) m x) = server_C (get_c_obj s m x)"
   "mapped_C (get_c_obj (c_mark_badge m ob b s) m x) = mapped_C (get_c_obj s m x)"
+  "badge_first_C (get_c_obj (c_mark_badge m ob b s) m x) = badge_first_C (get_c_obj s m x)"
+  "badge_last_C (get_c_obj (c_mark_badge m ob b s) m x) = badge_last_C (get_c_obj s m x)"
   by (simp_all add: c_mark_badge_def)
 
 lemma mark_badge_refines:
@@ -421,22 +423,29 @@ qed
 
 lemma exec_declassify:
   assumes "h \<noteq> monitor_pd" "m_originals st x = Some orig" "o_kind ob = Sanitiser" "b \<noteq> 0" "b \<notin> o_badges ob"
-    and "rs = {Call}"
+    and "has_selected st h ob (Some b)" "rs = {Call}"
   shows "exec_action (OpDeclassify monitor_pd h x b) st = Some (RetCap (m_next_id st), new)"
   using assms ob p
   by (intro exec_via[OF _ issued_keeps_servers])
     (simp add: exec_raw_def ensure_pd_def badge_free_iff issued_as_def Let_def case_prod_beta)
 
+lemma exec_declassify_denied:
+  assumes "h \<noteq> monitor_pd" "m_originals st x = Some orig" "o_kind ob = Sanitiser" "b \<noteq> 0" "b \<notin> o_badges ob"
+    and "\<not> has_selected st h ob (Some b)"
+  shows "exec_action (OpDeclassify monitor_pd h x b) st = Some (RetDenied, use_badge x b st)"
+  using assms ob p
+  by (intro exec_via[OF _ leave_same_caps]) (simp_all add: exec_raw_def ensure_pd_def badge_free_iff Let_def case_prod_beta)
+
 lemma exec_mint:
   assumes "h \<noteq> monitor_pd" "m_originals st x = Some orig" "o_kind ob = Tool" "b \<noteq> 0" "b \<notin> o_badges ob" "rs \<noteq> {}"
-    and "Write \<in> rs \<or> Call \<in> rs \<Longrightarrow> admits ob (p_taint p)"
+    and "has_selected st h ob (Some b)" and "Write \<in> rs \<or> Call \<in> rs \<Longrightarrow> admits ob (p_taint p)"
   shows "exec_action (OpMint monitor_pd h x rs b) st =
     Some (RetCap (m_next_id st), if Call \<in> rs then tainted h (o_label ob) new else new)"
 proof -
-  have adm: "Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint p)" using assms(7) by blast
+  have adm: "Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint p)" using assms(8) by blast
   have "exec_raw (OpMint monitor_pd h x rs b) st =
       Some (RetCap (m_next_id st), if Call \<in> rs then do_taint h (o_label ob) new else new)"
-    using assms(1-6) adm ob p
+    using assms(1-7) adm ob p
     by (auto simp: exec_raw_def ensure_pd_def badge_free_iff issued_as_def Let_def case_prod_beta)
   then show ?thesis
     using issued_keeps_servers issued_same_loss[of "do_taint h (o_label ob) new"]
@@ -445,7 +454,7 @@ qed
 
 lemma exec_mint_denied:
   assumes "h \<noteq> monitor_pd" "m_originals st x = Some orig" "o_kind ob = Tool" "b \<noteq> 0" "b \<notin> o_badges ob" "rs \<noteq> {}"
-    and "Write \<in> rs \<or> Call \<in> rs" "\<not> admits ob (p_taint p)"
+    and "\<not> has_selected st h ob (Some b) \<or> (Write \<in> rs \<or> Call \<in> rs) \<and> \<not> admits ob (p_taint p)"
   shows "exec_action (OpMint monitor_pd h x rs b) st = Some (RetDenied, use_badge x b st)"
   using assms ob p
   by (intro exec_via[OF _ leave_same_caps]) (simp_all add: exec_raw_def ensure_pd_def badge_free_iff Let_def)
@@ -557,6 +566,149 @@ lemma use_badge'_marks:
   by (rule runs_to_weaken[OF use_badge'_spec[OF assms(1,2)]])
     (use assms(3-5) in \<open>auto simp: c_mark_badge_def split: exception_or_result_splits\<close>)
 
+text \<open>
+  Does the holder have every buffer that a server uses for a badge? The C code goes through the
+  objects, and the model through the live capabilities.
+\<close>
+
+definition c_lacks_buffer ::
+  "lifted_globals \<Rightarrow> agentic_monitor_C ptr \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> bool" where
+  "c_lacks_buffer s m pd srv b i \<equiv> let obc = get_c_obj s m i in
+    server_C obc = srv \<and> badge_first_C obc \<noteq> 0 \<and> badge_first_C obc \<le> b \<and> b \<le> badge_last_C obc \<and>
+    mapped_C obc.[unat pd] = 0"
+
+definition c_has_buffer :: "lifted_globals \<Rightarrow> agentic_monitor_C ptr \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> bool" where
+  "c_has_buffer s m pd srv b \<equiv> srv = 0xFFFFFFFF \<or> srv = pd \<or> (\<forall>i < obj_cnt s m. \<not> c_lacks_buffer s m pd srv b i)"
+
+lemma mark_badge_same [simp]: "c_has_buffer (c_mark_badge m x n s) m = c_has_buffer s m"
+  by (simp add: c_has_buffer_def c_lacks_buffer_def fun_eq_iff Let_def)
+
+lemma has_buffer'_spec:
+  assumes mv: "mon_valid s m" and pd: "pd < 16" and cnt: "obj_cnt s m \<le> 32"
+  shows "has_buffer' m pd srv b \<bullet> s \<lbrace> \<lambda>Res r t. t = s \<and> r = (if c_has_buffer s m pd srv b then 1 else 0) \<rbrace>"
+proof (cases "srv = 0xFFFFFFFF \<or> srv = pd")
+  case True
+  then show ?thesis unfolding has_buffer'_def c_has_buffer_def by runs_to_vcg auto
+next
+  case False
+  let ?n = "obj_cnt s m" and ?bad = "c_lacks_buffer s m pd srv b"
+  let ?I = "\<lambda>rv t. t = s \<and> (case rv of Result i \<Rightarrow> i \<le> ?n \<and> (\<forall>k < i. \<not> ?bad k)
+    | Exn v \<Rightarrow> v = (0 :: 8 word) \<and> (\<exists>k < ?n. ?bad k))"
+  have step: "i < 32" "i + 1 \<le> ?n" "k < i + 1 \<longleftrightarrow> k < i \<or> k = i" "unat ?n - unat (i + 1) < unat ?n - unat i"
+    if "i < ?n" for i k
+  proof -
+    have u: "unat i < unat ?n" "unat ?n \<le> 32" using that cnt by (simp_all add: word_less_nat_alt word_le_nat_alt)
+    then have s: "unat (i + 1) = Suc (unat i)" by (intro unat_Suc_32) (simp add: word_le_nat_alt)
+    show "i < 32" "i + 1 \<le> ?n" "unat ?n - unat (i + 1) < unat ?n - unat i"
+      using u by (simp_all add: word_less_nat_alt word_le_nat_alt s)
+    show "k < i + 1 \<longleftrightarrow> k < i \<or> k = i" by (simp only: word_nat s less_Suc_eq)
+  qed
+  define v :: "8 word" where "v = (if c_has_buffer s m pd srv b then 1 else 0)"
+  have yes: "v = 1" if "\<forall>k < ?n. \<not> ?bad k" using that unfolding v_def c_has_buffer_def by simp
+  have no: "v = 0" if "\<exists>k < ?n. ?bad k" using that False unfolding v_def c_has_buffer_def by auto
+  show ?thesis
+    unfolding has_buffer'_def v_def[symmetric]
+    apply runs_to_vcg
+    subgoal using False by simp
+    subgoal using False by simp
+    subgoal using mon_validD(1)[OF mv] by simp
+    apply (rule runs_to_whileLoop_exn'[where R="measure (\<lambda>(i, _). unat ?n - unat i)" and I="?I"])
+    subgoal for i t
+      apply clarsimp
+      subgoal premises p
+      proof -
+        have i: "i < ?n" using p by blast
+        have more: "\<forall>k < i + 1. \<not> ?bad k" if "\<not> ?bad i" using p that unfolding step(3)[OF i] by blast
+        have hit: "\<exists>k < ?n. ?bad k" if "?bad i" using i that by blast
+        note this_one = c_lacks_buffer_def[of s m pd srv b i, unfolded Let_def]
+        show ?thesis
+          apply runs_to_vcg
+          using mon_validD(4)[OF mv step(1)[OF i]] step(1,2,4)[OF i] pd more hit
+          apply (auto simp: this_one array_ptr_index_obj_ptr)
+          done
+      qed
+      done
+    subgoal for i t using yes by (auto simp: not_less)
+    subgoal for i t using no by auto
+    subgoal by (rule wf_measure)
+    subgoal by simp
+    done
+qed
+
+lemma has_buffer'_marked:
+  assumes "mon_valid s m" "pd < 16" "obj_cnt s m \<le> 32"
+  shows "has_buffer' m pd srv b \<bullet> (c_mark_badge m x n s)
+    \<lbrace> \<lambda>Res r t. t = c_mark_badge m x n s \<and> r = (if c_has_buffer s m pd srv b then 1 else 0) \<rbrace>"
+  using has_buffer'_spec[of "c_mark_badge m x n s" m pd srv b] assms by simp
+
+lemma has_buffer_matches:
+  assumes rel: "state_rel cfg m s st" and pd: "pd < pd_cnt s m" and ob: "ob < obj_cnt s m"
+    and ao: "m_objects st (c_obj_name cfg ob) = Some ao"
+  shows "c_has_buffer s m pd (server_C (get_c_obj s m ob)) b \<longleftrightarrow> has_selected st (c_pd_name cfg pd) ao (Some (unat b))"
+proof -
+  note op = base_state_rel_op[OF state_rel_base[OF rel]]
+  let ?srv = "server_C (get_c_obj s m ob)" and ?h = "c_pd_name cfg pd"
+  have inj: "inj_on (c_pd_name cfg) {pd. pd < 16}" using op_state_relD(3)[OF op] unfolding c_cfg_ok_def by simp
+  have names: "c_pd_name cfg p = c_pd_name cfg q \<longleftrightarrow> p = q" if "p < pd_cnt s m" "q < pd_cnt s m" for p q
+    using inj_onD[OF inj, of p q] that op_state_relD(7)[OF op] by auto
+  have known: "\<exists>o1. m_objects st (c_obj_name cfg i) = Some o1 \<and> (server_C (get_c_obj s m i) = 0xFFFFFFFF \<or>
+      server_C (get_c_obj s m i) < pd_cnt s m) \<and> o_server o1 = to_server (c_pd_name cfg) (server_C (get_c_obj s m i)) \<and>
+      (badge_first_C (get_c_obj s m i) \<noteq> 0 \<longrightarrow> o_kind o1 = Buffer) \<and>
+      o_selected_by o1 = badge_range (badge_first_C (get_c_obj s m i)) (badge_last_C (get_c_obj s m i)) \<and>
+      (?h \<in> o_mapped o1 \<longleftrightarrow> mapped_C (get_c_obj s m i).[unat pd] \<noteq> 0)" if "i < obj_cnt s m" for i
+    by (rule op_state_rel_obj[OF op that]) (use pd in \<open>auto simp: obj_rel_def\<close>)
+  have srv: "?srv = 0xFFFFFFFF \<or> ?srv < pd_cnt s m" "o_server ao = to_server (c_pd_name cfg) ?srv"
+    using known[OF ob] ao by auto
+  show ?thesis
+  proof (cases "?srv = 0xFFFFFFFF")
+    case True
+    then show ?thesis using srv(2) by (simp add: c_has_buffer_def has_selected_def to_server_def)
+  next
+    case False
+    then have lt: "?srv < pd_cnt s m" and sv: "o_server ao = Some (c_pd_name cfg ?srv)"
+      using srv by (simp_all add: to_server_def)
+    let ?P = "\<lambda>y o1. o_kind o1 = Buffer \<and> o_server o1 = Some (c_pd_name cfg ?srv) \<and> unat b \<in> o_selected_by o1 \<longrightarrow> ?h \<in> o_mapped o1"
+    have one: "?P (c_obj_name cfg i) o1 \<longleftrightarrow> \<not> c_lacks_buffer s m pd ?srv b i"
+      if "i < obj_cnt s m" "m_objects st (c_obj_name cfg i) = Some o1" for i o1
+      using known[OF that(1)] that(2) names[OF _ lt] False
+      by (auto simp: c_lacks_buffer_def Let_def unat_in_badge_range to_server_def split: if_split_asm)
+    have "(\<forall>i < obj_cnt s m. \<not> c_lacks_buffer s m pd ?srv b i) \<longleftrightarrow> (\<forall>y o1. m_objects st y = Some o1 \<longrightarrow> ?P y o1)"
+      (is "?L \<longleftrightarrow> ?R")
+    proof
+      assume L: ?L
+      have "?P y o1" if y: "m_objects st y = Some o1" for y o1
+      proof -
+        have "y \<in> c_obj_name cfg ` {ob. ob < obj_cnt s m}" using y op_state_relD(10)[OF op] by blast
+        then obtain i where "i < obj_cnt s m" "y = c_obj_name cfg i" by blast
+        then show ?thesis using one[of i o1] L y by blast
+      qed
+      then show ?R by blast
+    next
+      assume R: ?R
+      have "\<not> c_lacks_buffer s m pd ?srv b i" if i: "i < obj_cnt s m" for i
+        using R known[OF i] one[OF i] by blast
+      then show ?L by blast
+    qed
+    then show ?thesis
+      unfolding c_has_buffer_def has_selected_def sv
+      using every_object[OF core_wf[OF state_rel_core_inv[OF rel]], of ?P] names[OF pd lt] False by auto
+  qed
+qed
+
+lemma has_buffer_badge:
+  fixes badge :: "64 word"
+  assumes "state_rel cfg m s st" "pd < pd_cnt s m" "ob < obj_cnt s m" "m_objects st (c_obj_name cfg ob) = Some ao"
+    and "badge \<le> 255"
+  shows "c_has_buffer s m pd (server_C (get_c_obj s m ob)) (UCAST(64 \<rightarrow> 32) badge) \<longleftrightarrow>
+    has_selected st (c_pd_name cfg pd) ao (Some (unat badge))"
+proof -
+  have "unat badge \<le> 255" using assms(5) by (simp add: word_le_nat_alt)
+  moreover have "n \<le> 255 \<Longrightarrow> unat (of_nat n :: 32 word) = n" for n by (simp add: unat_of_nat)
+  moreover have "UCAST(64 \<rightarrow> 32) badge = of_nat (unat badge)" by (simp add: ucast_nat_def)
+  ultimately have "unat (UCAST(64 \<rightarrow> 32) badge) = unat badge" by metis
+  then show ?thesis using has_buffer_matches[OF assms(1-4), of "UCAST(64 \<rightarrow> 32) badge"] by simp
+qed
+
 lemma slot_word: "slots < 64 \<Longrightarrow> unat (UCAST(32 \<rightarrow> 64) (slots + 1)) = Suc (unat slots)"
   using unat_Suc_32[of slots] by (simp add: unat_ucast_up_simp)
 
@@ -581,6 +733,7 @@ theorem agentic_declassify'_refines:
     and kind: "kind_C (get_c_obj s m ob) = AGENTIC_KIND_SANITISER"
     and badge: "badge \<noteq> 0" "badge \<le> 255" and unused: "badge_used_C (get_c_obj s m ob).[unat badge] = 0"
     and room: "slots_C (get_c_pd s m pd) < 64"
+    and buffer: "c_has_buffer s m pd (server_C (get_c_obj s m ob)) (UCAST(64 \<rightarrow> 32) badge)"
   shows "agentic_declassify' m pd ob badge \<bullet> s
     \<lbrace> \<lambda>Res r s'. status_C r = AGENTIC_OK \<and> plat_ok (phantom_machine_state_'' s') \<and>
         (\<exists>cid st' c. exec_action (OpDeclassify monitor_pd (c_pd_name cfg pd) (c_obj_name cfg ob) (unat badge)) st =
@@ -615,7 +768,7 @@ proof -
   have not_buffer: "o_kind ao \<noteq> Buffer" using k ao(3) by simp
   have exec: "exec_action (OpDeclassify monitor_pd ?h ?x ?b) st = Some (RetCap (m_next_id st), ?new)"
     by (rule exec_declassify[OF op_state_relD(4)[OF op] ao(1) not_buffer p(1) pd_name_monitor[OF op pd] ao(2) _ _ free])
-      (use k ao(3) w in auto)
+      (use k ao(3) w has_buffer_badge[OF rel pd ob ao(1) badge(2)] buffer in auto)
   have slot: "unat (UCAST(32 \<rightarrow> 64) (slots_C (get_c_pd s m pd) + 1)) = Suc (p_slots p)"
     using p(2) slot_word[OF room] unfolding pd_rel_def by simp
   have use: "use_badge' (obj_ptr m ob) badge \<bullet> s \<lbrace> \<lambda>Res r t. r = sint AGENTIC_OK \<and> t = ?t \<rbrace>"
@@ -626,8 +779,9 @@ proof -
   show ?thesis
     unfolding agentic_declassify'_def call
     supply use[runs_to_vcg] issue[runs_to_vcg]
+      has_buffer'_marked[OF mv b(1) op_state_relD(8)[OF op], runs_to_vcg]
     apply (runs_to_vcg (nosplit))
-    using mon_validD(1)[OF mv] pd ob kind b mon_validD(4)[OF mv b(2)] pok fin slot
+    using mon_validD(1)[OF mv] pd ob kind b mon_validD(4)[OF mv b(2)] pok fin slot buffer
     by (auto simp: exec issued_as_fields[OF ao(1) p(1)] dest: leD)
 qed
 
@@ -666,6 +820,7 @@ theorem agentic_mint'_refines:
     and rs: "rs \<noteq> 0" "valid_rights_word rs"
     and badge: "badge \<noteq> 0" "badge \<le> 255" and unused: "badge_used_C (get_c_obj s m ob).[unat badge] = 0"
     and room: "slots_C (get_c_pd s m pd) < 64"
+    and buffer: "c_has_buffer s m pd (server_C (get_c_obj s m ob)) (UCAST(64 \<rightarrow> 32) badge)"
     and ao: "m_objects st (c_obj_name cfg ob) = Some ao" and p: "m_pds st (c_pd_name cfg pd) = Some p"
     and adm: "Write \<in> bits_to_rights rs \<or> Call \<in> bits_to_rights rs \<Longrightarrow> admits ao (p_taint p)"
   shows "agentic_mint' m pd ob rs badge \<bullet> s
@@ -702,7 +857,8 @@ proof -
     unfolding w[THEN conjunct2, THEN conjunct2]
     by (rule issue_reaches[OF rel pd ob _ _ rs(2) _ room ao free known(1) p adm]) (use w k in simp_all)
   have exec: "exec_action (OpMint monitor_pd ?h ?x ?rs ?b) st = Some (RetCap (m_next_id st), ?fin)"
-    by (rule exec_mint[OF op_state_relD(4)[OF op] ao not_buffer p h known(1) _ _ free some adm]) (use k known(2) w in auto)
+    by (rule exec_mint[OF op_state_relD(4)[OF op] ao not_buffer p h known(1) _ _ free some _ adm])
+      (use k known(2) w has_buffer_badge[OF rel pd ob ao badge(2)] buffer in auto)
   have slot: "unat (UCAST(32 \<rightarrow> 64) (slots_C (get_c_pd s m pd) + 1)) = Suc (p_slots p)"
     using prel slot_word[OF room] unfolding pd_rel_def by simp
   note new = issued_as_fields[OF ao p, of ?rs ?b orig]
@@ -726,23 +882,67 @@ proof -
     unfolding agentic_mint'_def outbound_rights
     supply use_badge'_marks[OF mv b(2) badge unused, runs_to_vcg] issue[runs_to_vcg] raise[runs_to_vcg]
       admits'_marked[OF rel ob w[THEN conjunct1] w[THEN conjunct2, THEN conjunct1] ao, runs_to_vcg]
-      valid_rights'_is[runs_to_vcg]
+      valid_rights'_is[runs_to_vcg] has_buffer'_marked[OF mv b(1) op_state_relD(8)[OF op], runs_to_vcg]
     apply (runs_to_vcg (nosplit))
-    using mon_validD(1)[OF mv] pd ob kind b mon_validD(4)[OF mv b(2)] pok slot rs adm' cap fin
+    using mon_validD(1)[OF mv] pd ob kind b mon_validD(4)[OF mv b(2)] pok slot rs adm' cap fin buffer
     by (auto simp: exec dest: leD)
 qed
 
-section \<open>A tool that the taint of the domain rules out\<close>
+section \<open>A request that is denied after the badge is used\<close>
 
-text \<open>Both sides answer that the request is denied, and both have used up the badge.\<close>
+text \<open>
+  The badge selects a buffer that the domain does not have, or the taint of the domain rules out the
+  tool. Both sides answer that the request is denied, and both have used up the badge.
+\<close>
 
-theorem agentic_mint'_not_admitted:
+theorem agentic_declassify'_no_buffer:
   assumes rel: "state_rel cfg m s st"
     and pd: "pd < pd_cnt s m" and ob: "ob < obj_cnt s m"
-    and kind: "kind_C (get_c_obj s m ob) = AGENTIC_KIND_TOOL" and rs: "valid_rights_word rs"
+    and kind: "kind_C (get_c_obj s m ob) = AGENTIC_KIND_SANITISER"
+    and badge: "badge \<noteq> 0" "badge \<le> 255" and unused: "badge_used_C (get_c_obj s m ob).[unat badge] = 0"
+    and buffer: "\<not> c_has_buffer s m pd (server_C (get_c_obj s m ob)) (UCAST(64 \<rightarrow> 32) badge)"
+  shows "agentic_declassify' m pd ob badge \<bullet> s
+    \<lbrace> \<lambda>Res r s'. status_C r = AGENTIC_DENIED \<and> value_C r = 0 \<and> s' = c_mark_badge m ob (unat badge) s \<and>
+        (\<exists>st'. exec_action (OpDeclassify monitor_pd (c_pd_name cfg pd) (c_obj_name cfg ob) (unat badge)) st =
+              Some (RetDenied, st') \<and>
+            state_rel cfg m s' st' \<and> m_caps st' = m_caps st \<and> \<not> badge_free st' (c_obj_name cfg ob) (unat badge)) \<rbrace>"
+proof -
+  note op = base_state_rel_op[OF state_rel_base[OF rel]]
+  note mv = op_state_relD(1)[OF op]
+  let ?h = "c_pd_name cfg pd" and ?x = "c_obj_name cfg ob" and ?b = "unat badge"
+  have b: "pd < 16" "ob < 32" using pd ob op_state_relD(7,8)[OF op] by simp_all
+  note w = badge_word[OF badge]
+  obtain ao orig where ao: "m_objects st ?x = Some ao" "m_originals st ?x = Some orig"
+    "o_kind ao = to_kind (kind_C (get_c_obj s m ob))" "valid_kind_word (kind_C (get_c_obj s m ob))"
+    "\<And>b. 1 \<le> b \<Longrightarrow> b \<le> 255 \<Longrightarrow> b \<in> o_badges ao \<longleftrightarrow> badge_used_C (get_c_obj s m ob).[b] \<noteq> 0"
+    by (rule object_known[OF rel ob]) blast
+  have k: "o_kind ao = Sanitiser" using ao(3) kind_words(2)[OF ao(4)] kind by simp
+  have not_buffer: "o_kind ao \<noteq> Buffer" using k by simp
+  have free: "?b \<notin> o_badges ao" using ao(5) w unused by blast
+  obtain p where p: "m_pds st ?h = Some p" by (rule op_state_rel_pd[OF op pd])
+  have exec: "exec_action (OpDeclassify monitor_pd ?h ?x ?b) st = Some (RetDenied, use_badge ?x ?b st)"
+    by (rule exec_declassify_denied[OF op_state_relD(4)[OF op] ao(1) not_buffer p pd_name_monitor[OF op pd] ao(2) k _ free])
+      (use w has_buffer_badge[OF rel pd ob ao(1) badge(2)] buffer in auto)
+  have fin: "state_rel cfg m (c_mark_badge m ob ?b s) (use_badge ?x ?b st)"
+    by (rule use_badge_reaches[OF rel ob]) (use w in simp_all)
+  have used: "\<not> badge_free (use_badge ?x ?b st) ?x ?b" using ao(1) by (simp add: badge_free_def use_badge_def)
+  show ?thesis
+    unfolding agentic_declassify'_def
+    supply use_badge'_marks[OF mv b(2) badge unused, runs_to_vcg] reply'_spec[runs_to_vcg]
+      has_buffer'_marked[OF mv b(1) op_state_relD(8)[OF op], runs_to_vcg]
+    apply (runs_to_vcg (nosplit))
+    using mon_validD(1)[OF mv] pd ob kind b mon_validD(4)[OF mv b(2)] buffer fin used
+    by (auto simp: exec dest: leD)
+qed
+
+theorem agentic_mint'_denied:
+  assumes rel: "state_rel cfg m s st"
+    and pd: "pd < pd_cnt s m" and ob: "ob < obj_cnt s m"
+    and kind: "kind_C (get_c_obj s m ob) = AGENTIC_KIND_TOOL" and rs: "rs \<noteq> 0" "valid_rights_word rs"
     and badge: "badge \<noteq> 0" "badge \<le> 255" and unused: "badge_used_C (get_c_obj s m ob).[unat badge] = 0"
     and ao: "m_objects st (c_obj_name cfg ob) = Some ao" and p: "m_pds st (c_pd_name cfg pd) = Some p"
-    and out: "Write \<in> bits_to_rights rs \<or> Call \<in> bits_to_rights rs" and adm: "\<not> admits ao (p_taint p)"
+    and deny: "\<not> c_has_buffer s m pd (server_C (get_c_obj s m ob)) (UCAST(64 \<rightarrow> 32) badge) \<or>
+      (Write \<in> bits_to_rights rs \<or> Call \<in> bits_to_rights rs) \<and> \<not> admits ao (p_taint p)"
   shows "agentic_mint' m pd ob rs badge \<bullet> s
     \<lbrace> \<lambda>Res r s'. status_C r = AGENTIC_DENIED \<and> value_C r = 0 \<and> s' = c_mark_badge m ob (unat badge) s \<and>
         (\<exists>st'. exec_action (OpMint monitor_pd (c_pd_name cfg pd) (c_obj_name cfg ob) (bits_to_rights rs) (unat badge)) st =
@@ -764,23 +964,23 @@ proof -
   have free: "?b \<notin> o_badges ao" using known(3) w unused by blast
   have "pd_rel cfg (phantom_machine_state_'' s) (pd \<in> {}) pd (get_c_pd s m pd) p"
     using op_state_rel_pd[OF op pd] p by (metis option.inject)
-  then have adm': "\<not> admits ao (bits_to_label (c_lbl_name cfg) (taint_C (get_c_pd s m pd)))"
-    using adm unfolding pd_rel_def by simp
+  then have taint: "p_taint p = bits_to_label (c_lbl_name cfg) (taint_C (get_c_pd s m pd))"
+    unfolding pd_rel_def by simp
   have not_buffer: "o_kind ao \<noteq> Buffer" using k by simp
+  have some: "?rs \<noteq> {}" using rs bits_to_rights_empty_iff[of rs] unfolding valid_rights_word_def by simp
   have exec: "exec_action (OpMint monitor_pd ?h ?x ?rs ?b) st = Some (RetDenied, use_badge ?x ?b st)"
-    by (rule exec_mint_denied[OF op_state_relD(4)[OF op] ao not_buffer p pd_name_monitor[OF op pd] known(1) k _ free _ out adm])
-      (use w out in \<open>auto simp del: Write_in_bits_to_rights Call_in_bits_to_rights\<close>)
+    by (rule exec_mint_denied[OF op_state_relD(4)[OF op] ao not_buffer p pd_name_monitor[OF op pd] known(1) k _ free some])
+      (use w has_buffer_badge[OF rel pd ob ao badge(2)] deny in auto)
   have fin: "state_rel cfg m (c_mark_badge m ob ?b s) (use_badge ?x ?b st)"
     by (rule use_badge_reaches[OF rel ob]) (use w in simp_all)
   have used: "\<not> badge_free (use_badge ?x ?b st) ?x ?b" using ao by (simp add: badge_free_def use_badge_def)
-  have some: "rs \<noteq> 0" using out by auto
   show ?thesis
     unfolding agentic_mint'_def outbound_rights
     supply use_badge'_marks[OF mv b(2) badge unused, runs_to_vcg] reply'_spec[runs_to_vcg]
       admits'_marked[OF rel ob w[THEN conjunct1] w[THEN conjunct2, THEN conjunct1] ao, runs_to_vcg]
-      valid_rights'_is[runs_to_vcg]
+      valid_rights'_is[runs_to_vcg] has_buffer'_marked[OF mv b(1) op_state_relD(8)[OF op], runs_to_vcg]
     apply (runs_to_vcg (nosplit))
-    using mon_validD(1)[OF mv] pd ob kind b mon_validD(4)[OF mv b(2)] rs some adm' out fin used
+    using mon_validD(1)[OF mv] pd ob kind b mon_validD(4)[OF mv b(2)] rs deny[unfolded taint] fin used
     by (auto simp: exec dest: leD)
 qed
 
@@ -1000,19 +1200,26 @@ text \<open>
   \<^item> The badge is above 255. The model has no largest badge.
   \<^item> The rights word has a bit that stands for no right, as well as one that does. The model never sees
     the word, only the set of rights.
-  \<^item> The domain does not exist. The model creates it and issues the capability.
+  \<^item> The domain does not exist. The model creates it, and issues the capability if the badge selects no
+    buffer.
   \<^item> The holder has used all its 64 slots. The model has no limit on slots.
 \<close>
 
 lemma model_declassifies:
   assumes "m_objects st x = Some ob" "o_kind ob = Sanitiser" "m_originals st x = Some orig"
     and "badge_free st x b" "b \<noteq> 0" "h \<noteq> monitor_pd"
-  shows "\<exists>cid st'. exec_action (OpDeclassify monitor_pd h x b) st = Some (RetCap cid, st') \<and> m_pds st' h \<noteq> None"
+  shows "exec_action (OpDeclassify monitor_pd h x b) st \<noteq> None"
+    and "has_selected st h ob (Some b) \<Longrightarrow>
+      \<exists>cid st'. exec_action (OpDeclassify monitor_pd h x b) st = Some (RetCap cid, st') \<and> m_pds st' h \<noteq> None"
 proof -
+  show "exec_action (OpDeclassify monitor_pd h x b) st \<noteq> None"
+    using assms by (auto simp: exec_action_def exec_raw_def Let_def new_cap_def split: option.split)
+  assume sel: "has_selected st h ob (Some b)"
   have "\<exists>cid t. exec_raw (OpDeclassify monitor_pd h x b) st = Some (RetCap cid, t) \<and> m_pds t h \<noteq> None"
-    using assms by (auto simp: exec_raw_def Let_def new_cap_def use_slot_def next_slot_def use_badge_def ensure_pd_def
+    using assms sel by (auto simp: exec_raw_def Let_def new_cap_def use_slot_def next_slot_def use_badge_def ensure_pd_def
       split: option.split)
-  then show ?thesis unfolding exec_action_def by (fastforce simp: leave_fields)
+  then show "\<exists>cid st'. exec_action (OpDeclassify monitor_pd h x b) st = Some (RetCap cid, st') \<and> m_pds st' h \<noteq> None"
+    unfolding exec_action_def by (fastforce simp: leave_fields)
 qed
 
 lemma model_mints:
@@ -1048,7 +1255,7 @@ proof -
     by (rule object_known[OF rel ob]) blast
   show "exec_action (OpDeclassify monitor_pd (c_pd_name cfg pd) (c_obj_name cfg ob) (unat badge)) st \<noteq> None"
     if "kind_C (get_c_obj s m ob) = AGENTIC_KIND_SANITISER"
-    using model_declassifies[OF a(1) _ a(2) large_badge[OF rel ob badge] b h] that a(3) kind_words(2)[OF a(4)] by auto
+    using model_declassifies(1)[OF a(1) _ a(2) large_badge[OF rel ob badge] b h] that a(3) kind_words(2)[OF a(4)] by auto
   show "exec_action (OpMint monitor_pd (c_pd_name cfg pd) (c_obj_name cfg ob) (bits_to_rights rs) (unat badge)) st \<noteq> None"
     if "kind_C (get_c_obj s m ob) = AGENTIC_KIND_TOOL" "bits_to_rights rs \<noteq> {}"
     by (rule model_mints[OF a(1) _ a(2) large_badge[OF rel ob badge] b h that(2)]) (use that(1) a(3) kind_words(1) in simp)
@@ -1103,10 +1310,10 @@ qed
 theorem missing_domain:
   assumes "m_objects st x = Some ob" "m_originals st x = Some orig" "badge_free st x b" "b \<noteq> 0"
     and "h \<noteq> monitor_pd" "m_pds st h = None"
-  shows "o_kind ob = Sanitiser \<Longrightarrow> \<exists>cid st'. exec_action (OpDeclassify monitor_pd h x b) st = Some (RetCap cid, st') \<and>
+  shows "o_kind ob = Sanitiser \<Longrightarrow> has_selected st h ob (Some b) \<Longrightarrow> \<exists>cid st'. exec_action (OpDeclassify monitor_pd h x b) st = Some (RetCap cid, st') \<and>
       m_pds st' h \<noteq> None"
     and "o_kind ob = Tool \<Longrightarrow> rs \<noteq> {} \<Longrightarrow> exec_action (OpMint monitor_pd h x rs b) st \<noteq> None"
-  using model_declassifies[OF assms(1) _ assms(2-5)] model_mints[OF assms(1) _ assms(2-5)] by blast+
+  using model_declassifies(2)[OF assms(1) _ assms(2-5)] model_mints[OF assms(1) _ assms(2-5)] by blast+
 
 section \<open>A holder with no slot left\<close>
 
@@ -1121,6 +1328,7 @@ theorem agentic_declassify'_no_space:
     and kind: "kind_C (get_c_obj s m ob) = AGENTIC_KIND_SANITISER"
     and badge: "badge \<noteq> 0" "badge \<le> 255" and unused: "badge_used_C (get_c_obj s m ob).[unat badge] = 0"
     and full: "64 \<le> slots_C (get_c_pd s m pd)"
+    and buffer: "c_has_buffer s m pd (server_C (get_c_obj s m ob)) (UCAST(64 \<rightarrow> 32) badge)"
   shows "agentic_declassify' m pd ob badge \<bullet> s
     \<lbrace> \<lambda>Res r s'. status_C r = AGENTIC_NO_SPACE \<and> value_C r = 0 \<and> s' = c_mark_badge m ob (unat badge) s \<and>
         state_rel cfg m s' (use_badge (c_obj_name cfg ob) (unat badge) st) \<rbrace>"
@@ -1141,17 +1349,20 @@ proof -
         state_rel cfg m s' (use_badge (c_obj_name cfg ob) (unat badge) st) \<rbrace>"
     unfolding agentic_declassify'_def
     supply use_badge'_marks[OF mv b(2) badge unused, runs_to_vcg] issue[runs_to_vcg]
+      has_buffer'_marked[OF mv b(1) op_state_relD(8)[OF op], runs_to_vcg]
     apply (runs_to_vcg (nosplit))
-    using mon_validD(1)[OF mv] pd ob kind b mon_validD(4)[OF mv b(2)] fin by (auto dest: leD)
+    using mon_validD(1)[OF mv] pd ob kind b mon_validD(4)[OF mv b(2)] buffer fin by (auto dest: leD)
   obtain ao orig where a: "m_objects st (c_obj_name cfg ob) = Some ao" "m_originals st (c_obj_name cfg ob) = Some orig"
     "o_kind ao = to_kind (kind_C (get_c_obj s m ob))" "valid_kind_word (kind_C (get_c_obj s m ob))"
     "\<And>b. 1 \<le> b \<Longrightarrow> b \<le> 255 \<Longrightarrow> b \<in> o_badges ao \<longleftrightarrow> badge_used_C (get_c_obj s m ob).[b] \<noteq> 0"
     by (rule object_known[OF rel ob]) blast
   have free: "badge_free st (c_obj_name cfg ob) (unat badge)" using badge_free_iff[OF a(1)] a(5) w unused by blast
   have k: "o_kind ao = Sanitiser" using a(3) kind_words(2)[OF a(4)] kind by simp
+  have selected: "has_selected st (c_pd_name cfg pd) ao (Some (unat badge))"
+    using has_buffer_badge[OF rel pd ob a(1) badge(2)] buffer by simp
   show "\<exists>cid st'. exec_action (OpDeclassify monitor_pd (c_pd_name cfg pd) (c_obj_name cfg ob) (unat badge)) st =
       Some (RetCap cid, st')"
-    using model_declassifies[OF a(1) k a(2) free _ pd_name_monitor[OF op pd]] w by fastforce
+    using model_declassifies(2)[OF a(1) k a(2) free _ pd_name_monitor[OF op pd] selected] w by fastforce
 qed
 
 theorem agentic_mint'_no_space:
@@ -1160,6 +1371,7 @@ theorem agentic_mint'_no_space:
     and rs: "rs \<noteq> 0" "valid_rights_word rs"
     and badge: "badge \<noteq> 0" "badge \<le> 255" and unused: "badge_used_C (get_c_obj s m ob).[unat badge] = 0"
     and full: "64 \<le> slots_C (get_c_pd s m pd)"
+    and buffer: "c_has_buffer s m pd (server_C (get_c_obj s m ob)) (UCAST(64 \<rightarrow> 32) badge)"
     and ao: "m_objects st (c_obj_name cfg ob) = Some ao" and p: "m_pds st (c_pd_name cfg pd) = Some p"
     and adm: "Write \<in> bits_to_rights rs \<or> Call \<in> bits_to_rights rs \<Longrightarrow> admits ao (p_taint p)"
   shows "agentic_mint' m pd ob rs badge \<bullet> s
@@ -1187,9 +1399,9 @@ proof -
     unfolding agentic_mint'_def outbound_rights
     supply use_badge'_marks[OF mv b(2) badge unused, runs_to_vcg] issue[runs_to_vcg]
       admits'_marked[OF rel ob w[THEN conjunct1] w[THEN conjunct2, THEN conjunct1] ao, runs_to_vcg]
-      valid_rights'_is[runs_to_vcg]
+      valid_rights'_is[runs_to_vcg] has_buffer'_marked[OF mv b(1) op_state_relD(8)[OF op], runs_to_vcg]
     apply (runs_to_vcg (nosplit))
-    using mon_validD(1)[OF mv] pd ob kind b mon_validD(4)[OF mv b(2)] rs adm' fin
+    using mon_validD(1)[OF mv] pd ob kind b mon_validD(4)[OF mv b(2)] rs adm' buffer fin
     by (auto simp: AGENTIC_NO_SPACE_def AGENTIC_OK_def dest: leD)
   obtain ao' orig where a: "m_objects st (c_obj_name cfg ob) = Some ao'" "m_originals st (c_obj_name cfg ob) = Some orig"
     "o_kind ao' = to_kind (kind_C (get_c_obj s m ob))"
@@ -1200,9 +1412,11 @@ proof -
   have k: "o_kind ao = Tool" using a(3) kind_words(1) kind unfolding eq by simp
   have some: "bits_to_rights rs \<noteq> {}" using rs bits_to_rights_empty_iff[of rs] unfolding valid_rights_word_def by simp
   have "o_kind ao \<noteq> Buffer" "unat badge \<noteq> 0" using k w by simp_all
-  then show "\<exists>cid st'. exec_action (OpMint monitor_pd (c_pd_name cfg pd) (c_obj_name cfg ob) (bits_to_rights rs)
+  moreover have "has_selected st (c_pd_name cfg pd) ao (Some (unat badge))"
+    using has_buffer_badge[OF rel pd ob ao badge(2)] buffer by simp
+  ultimately show "\<exists>cid st'. exec_action (OpMint monitor_pd (c_pd_name cfg pd) (c_obj_name cfg ob) (bits_to_rights rs)
       (unat badge)) st = Some (RetCap cid, st')"
-    using exec_mint[OF op_state_relD(4)[OF op] ao _ p pd_name_monitor[OF op pd] a(2) k _ free some adm] by blast
+    using exec_mint[OF op_state_relD(4)[OF op] ao _ p pd_name_monitor[OF op pd] a(2) k _ free some _ adm] by blast
 qed
 
 section \<open>The theorems apply to a second witness\<close>
@@ -1266,10 +1480,10 @@ definition v_plat :: plat_state where
     plat_caps = \<lambda>pd sl. if pd = 0 \<and> sl = 1 then Some (0, 2, 0) else None\<rparr>"
 
 definition v_c_tool :: agentic_object_C where
-  "v_c_tool \<equiv> agentic_object_C AGENTIC_KIND_TOOL 2 2 1 (ARRAY _. 0) (ARRAY _. 0)"
+  "v_c_tool \<equiv> agentic_object_C AGENTIC_KIND_TOOL 2 2 1 (ARRAY _. 0) (ARRAY _. 0) 0 0"
 
 definition v_c_san :: agentic_object_C where
-  "v_c_san \<equiv> agentic_object_C AGENTIC_KIND_SANITISER 0 (-1) 1 (ARRAY _. 0) (ARRAY _. 0)"
+  "v_c_san \<equiv> agentic_object_C AGENTIC_KIND_SANITISER 0 (-1) 1 (ARRAY _. 0) (ARRAY _. 0) 0 0"
 
 definition v_c_state :: lifted_globals where
   "v_c_state \<equiv> undefined\<lparr>phantom_machine_state_'' := v_plat,
@@ -1408,6 +1622,21 @@ qed
 
 subsection \<open>What the two operations do to it\<close>
 
+text \<open>No badge selects a buffer in this state, so the domain needs none.\<close>
+
+lemma v_no_range: "m_objects v_state x = Some ob \<Longrightarrow> o_selected_by ob = {}"
+  by (auto simp: v_state_def v_defs a_store_def split: if_split_asm)
+
+lemma v_selected: "has_selected v_state h v_san b" "has_selected v_state h v_tool b"
+  using no_badge_selects v_no_range by blast+
+
+lemma v_has_buffer: "c_has_buffer v_c_state w_mon pd srv b"
+proof -
+  have "badge_first_C (get_c_obj v_c_state w_mon i) = 0" for i
+    by (simp add: v_c_state_def w_c_buffer_def v_c_tool_def v_c_san_def)
+  then show ?thesis by (simp add: c_has_buffer_def c_lacks_buffer_def Let_def)
+qed
+
 lemma v_exec_declassify: "\<exists>st'. exec_action (OpDeclassify monitor_pd ''d'' ''o11'' 9) v_state = Some (RetCap 5, st') \<and>
     map_option c_rights (m_caps st' 5) = Some {Call}"
 proof -
@@ -1415,7 +1644,7 @@ proof -
   have x: "o_kind v_san \<noteq> Buffer" "o_kind v_san = Sanitiser" "9 \<notin> o_badges v_san"
     by (simp_all add: v_san_def w_object_def a_store_def)
   show ?thesis
-    using exec_declassify[OF op_state_relD(4)[OF op] v_look(3) x(1) v_look(4) _ v_look(10) x(2) _ x(3) refl]
+    using exec_declassify[OF op_state_relD(4)[OF op] v_look(3) x(1) v_look(4) _ v_look(10) x(2) _ x(3) v_selected(1) refl]
     by (simp add: v_look(7) issued_as_fields[OF v_look(3,4)] monitor_pd_def)
 qed
 
@@ -1430,7 +1659,7 @@ proof -
   let ?p = "w_pd ''d'' {} 1"
   note new = issued_as_fields[OF v_look(2,4), of "{Write, Call}" 9 2, unfolded v_look(7)]
   have exec: "exec_action (OpMint monitor_pd ''d'' ''o1'' {Write, Call} 9) v_state = Some (RetCap 5, tainted ''d'' {''l1''} ?new)"
-    using exec_mint[OF op_state_relD(4)[OF op] v_look(2) x(1) v_look(4) _ v_look(9) x(2) _ x(3), of "{Write, Call}"]
+    using exec_mint[OF op_state_relD(4)[OF op] v_look(2) x(1) v_look(4) _ v_look(9) x(2) _ x(3) _ v_selected(2), of "{Write, Call}"]
     by (simp add: v_look(7) x monitor_pd_def w_pd_def)
   let ?c = "\<lparr>c_id = 5, c_slot = Suc (p_slots ?p), c_holder = ''d'', c_obj = ''o1'', c_rights = {Write, Call},
     c_issued = {Write, Call}, c_badge = Some 9, c_parent = Some 2\<rparr>"
@@ -1522,7 +1751,7 @@ proof -
   have mint: "agentic_mint' w_mon 0 1 6 9 \<bullet> v_c_state
       \<lbrace> \<lambda>Res r s'. status_C r = AGENTIC_OK \<and> state_rel w_cfg w_mon s' st1 \<rbrace>"
     by (rule runs_to_weaken[OF agentic_mint'_refines[OF v_state_rel, where ao = v_tool and p = "w_pd ''d'' {} 1"]])
-      (auto simp: v_reads' v_plat_def v_c_tool_def w_rights w_names w_names[simplified] v_look x w_pd_def st1(1)
+      (auto simp: v_has_buffer v_reads' v_plat_def v_c_tool_def w_rights w_names w_names[simplified] v_look x w_pd_def st1(1)
         split: exception_or_result_splits)
   have denied: "agentic_mint' w_mon 1 1 6 9 \<bullet> v_c_state
       \<lbrace> \<lambda>Res r s'. status_C r = AGENTIC_DENIED \<and> state_rel w_cfg w_mon s' ?st2 \<rbrace>"
@@ -1530,14 +1759,14 @@ proof -
     have "state_rel w_cfg w_mon (c_mark_badge w_mon 1 9 v_c_state) (use_badge (c_obj_name w_cfg 1) 9 v_state)"
       by (rule use_badge_reaches[OF v_state_rel]) (simp_all add: v_reads')
     then show ?thesis
-      by (intro runs_to_weaken[OF agentic_mint'_not_admitted[OF v_state_rel, where ao = v_tool and p = "w_pd ''d1'' {''l''} 0"]])
+      by (intro runs_to_weaken[OF agentic_mint'_denied[OF v_state_rel, where ao = v_tool and p = "w_pd ''d1'' {''l''} 0"]])
         (auto simp: v_reads' v_c_tool_def w_rights w_names w_names[simplified] v_look x w_pd_def
           split: exception_or_result_splits)
   qed
   have declassify: "agentic_declassify' w_mon 0 2 9 \<bullet> v_c_state
       \<lbrace> \<lambda>Res r s'. status_C r = AGENTIC_OK \<and> state_rel w_cfg w_mon s' st3 \<rbrace>"
     by (rule runs_to_weaken[OF agentic_declassify'_refines[OF v_state_rel]])
-      (auto simp: v_reads' v_plat_def v_c_san_def w_names w_names[simplified] st3(1) split: exception_or_result_splits)
+      (auto simp: v_has_buffer v_reads' v_plat_def v_c_san_def w_names w_names[simplified] st3(1) split: exception_or_result_splits)
   have badges: "badge_free v_state ''o1'' 9" "\<not> badge_free ?st2 ''o1'' 9"
     by (simp_all add: badge_free_def use_badge_def v_look x)
   have before: "map (\<lambda>cid. map_option c_rights (m_caps v_state cid)) [4, 5] = [Some {Write}, None]"

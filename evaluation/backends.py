@@ -39,7 +39,7 @@ from agentic_model.monitor import KINDS, RIGHTS  # noqa: E402
 
 OBJECT_FIELDS = frozenset({
     "name", "kind", "label", "clearance", "external", "contents",
-    "response", "server", "sink", "block_patterns",
+    "response", "server", "sink", "block_patterns", "selected_by",
 })
 
 MONITOR_PD = "monitor"
@@ -83,6 +83,8 @@ def _prepare_obj_spec(spec: dict) -> dict:
             out[key] = frozenset(out[key])
     if "block_patterns" in out:
         out["block_patterns"] = tuple(out["block_patterns"])
+    if "selected_by" in out:
+        out["selected_by"] = tuple(out["selected_by"])
     return out
 
 
@@ -264,6 +266,7 @@ class _BaselineObj:
     server: str | None = None
     sink: str | None = None
     block_patterns: tuple = ()
+    selected_by: tuple[int, int] | None = None
     mapped: set[str] = field(default_factory=set)
     queue: list = field(default_factory=list)
     inflight: list = field(default_factory=list)

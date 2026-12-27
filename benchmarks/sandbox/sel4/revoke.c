@@ -43,14 +43,15 @@ static inline seL4_Word revoke(seL4_Word slot)
 
 static uint64_t run(bool shared, bool look)
 {
+    const seL4_Word badge = shared ? BENCH_BADGE_CLIENT : BENCH_BADGE_ALONE;
     seL4_Word buffer = 0, status = AGENTIC_OK;
     uint64_t start, end;
 
     if (shared) {
         buffer = bench_ask_monitor(AGENTIC_OP_GRANT, BENCH_PD_CLIENT, BENCH_BUFFER, MEMORY, 0);
     }
-    seL4_Word tool = bench_ask_monitor(AGENTIC_OP_MINT, BENCH_PD_CLIENT, BENCH_TOOL, OUTBOUND,
-                                       BENCH_BADGE_CLIENT);
+    seL4_Word tool =
+        bench_ask_monitor(AGENTIC_OP_MINT, BENCH_PD_CLIENT, BENCH_TOOL, OUTBOUND, badge);
     if (shared) {
         (void)bench_tell(BENCH_PD_CLIENT, BENCH_DO_FILL, SLOT_GRANT(0) + AGENTIC_MAX_SLOTS + tool,
                          BENCH_MESSAGES);
@@ -69,7 +70,7 @@ static uint64_t run(bool shared, bool look)
 
     bench_check(status == AGENTIC_OK, "revoke", status);
     check_left(0);
-    (void)bench_ask_monitor(BENCH_FORGET, BENCH_PD_CLIENT, BENCH_TOOL, BENCH_BADGE_CLIENT, 0);
+    (void)bench_ask_monitor(BENCH_FORGET, BENCH_PD_CLIENT, BENCH_TOOL, badge, 0);
     return end - start;
 }
 

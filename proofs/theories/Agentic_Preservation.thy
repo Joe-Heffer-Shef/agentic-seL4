@@ -101,7 +101,7 @@ proof (rule transfer_form)
   assume f: "h \<noteq> monitor_pd" "q \<noteq> monitor_pd" "m_caps s cid' = Some d" "c_holder d = h"
     "m_objects s (c_obj d) = Some ob" and s1: "s1 = ensure_pd q s" and pd: "m_pds s1 q = Some pd"
     and s': "s' = s1 \<or> (Write \<in> c_rights d \<or> Call \<in> c_rights d \<longrightarrow> admits ob (p_taint pd)) \<and>
-      buffer_open_to ob q (c_rights d) \<and>
+      buffer_open_to ob q (c_rights d) \<and> has_selected s q ob (c_badge d) \<and>
       (s' = issue q (c_obj d) (c_rights d) (c_badge d) cid' s1 \<or>
        s' = do_taint q (o_label ob) (issue q (c_obj d) (c_rights d) (c_badge d) cid' s1))"
   have core1: "core_inv s1" unfolding s1 using ensure_pd_core[OF core] .
@@ -133,7 +133,7 @@ proof -
       fix ob orig pd s1
       assume f: "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig" "o_kind ob = Tool"
         "badge_free s x b" "s1 = use_badge x b (ensure_pd h s)" "m_pds s1 h = Some pd"
-        "s' = s1 \<or> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and>
+        "s' = s1 \<or> has_selected s h ob (Some b) \<and> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and>
           (s' = snd (new_cap h x rs (Some b) orig s1) \<or>
            s' = do_taint h (o_label ob) (snd (new_cap h x rs (Some b) orig s1)))"
       let ?n = "snd (new_cap h x rs (Some b) orig s1)"
@@ -159,7 +159,8 @@ proof -
       using st[unfolded OpDeclassify]
     proof (rule declassify_form)
       fix ob orig
-      assume s': "s' = snd (new_cap h x {Call} (Some b) orig (use_badge x b (ensure_pd h s)))"
+      assume s': "s' = use_badge x b (ensure_pd h s) \<or> has_selected s h ob (Some b) \<and>
+        s' = snd (new_cap h x {Call} (Some b) orig (use_badge x b (ensure_pd h s)))"
       have "cid < m_next_id s" using cap_bound[OF core_wf[OF core] c] .
       then show ?thesis using c s'
         by (intro kept) (auto simp: new_cap_def use_badge_def use_slot_def Let_def split: option.split)
@@ -1019,7 +1020,7 @@ text \<open>
 definition a_store :: obj_state where
   "a_store \<equiv> \<lparr>o_name = ''store'', o_kind = Store, o_label = {}, o_clearance = None,
     o_external = False, o_contents = '''', o_response = '''', o_answer = \<lambda>r _. r, o_server = None, o_sink = None,
-    o_filter = \<lambda>_. True, o_mapped = {}, o_badges = {}, o_queue = [], o_inflight = [], o_received = []\<rparr>"
+    o_filter = \<lambda>_. True, o_selected_by = {}, o_mapped = {}, o_badges = {}, o_queue = [], o_inflight = [], o_received = []\<rparr>"
 
 lemma steps_exec: "exec_action a s = Some (v, s') \<Longrightarrow> steps s' t \<Longrightarrow> steps s t"
   by (rule converse_rtranclp_into_rtranclp) (auto simp: step_def)
@@ -1067,7 +1068,7 @@ lemma exec_via: "exec_raw a s = Some (v, t) \<Longrightarrow> leave_servers s t 
 
 lemma n1: "exec_action (OpMint monitor_pd ''p'' ''tool'' {Write} 7) n0 = Some (RetCap 2, n_state [] {})"
   by (rule exec_via[OF _ n_plain(1)], simp add: n0_def add_object_def init_state_def exec_raw_def ensure_pd_def new_cap_def slot_defs
-      badge_free_def use_badge_def admits_def eff_clearance_def Let_def n_defs map_filter_simps
+      badge_free_def use_badge_def has_selected_def admits_def eff_clearance_def Let_def n_defs map_filter_simps
       upt_rec numeral_2_eq_2 numeral_3_eq_3)
 
 lemma n2: "exec_action (ActSend ''p'' 2 ''hello'') (n_state [] {}) = Some (RetUnit, n_state [(7, ''p'', ''hello'')] {})"

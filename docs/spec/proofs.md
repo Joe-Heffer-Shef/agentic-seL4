@@ -8,10 +8,11 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 
 * `Agentic_Model.thy` defines the abstract datatypes (`right`, `obj_kind`), state records (`cap`, `obj_state`, `pd_state`, `monitor_state`), and `admits`.
 * `Agentic_Semantics.thy` defines the six operations, the actions of domains and tool servers, and set-up, as executable functions that mirror `monitor.py`.
-* `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
+* `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 and I9 from [sandbox.md](sandbox.md#invariants).
 * `Agentic_Unwinding.thy` shows once, for any system, that if each step preserves an invariant and what an observer sees, so does a whole run. The step may release something to the observer, and then the two runs must release the same. `THM-12` uses it. `THM-09` follows the same argument in a proof of its own.
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * `Agentic_Preservation.thy` proves that I1 to I7 hold in every state the monitor can reach (`THM-01` to `THM-07`). It rests on `Agentic_Core_Invariant.thy` and `Agentic_Actions.thy`. See [Capability invariants](#capability-invariants-thm-01-to-thm-07).
+* `Agentic_Selected.thy` proves that a badge which selects a buffer works only for a domain that has the buffer (I9, `THM-15`). See [Badges and buffers](#badges-and-buffers-thm-15).
 * `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it. See [One authority, two views](#one-authority-two-views).
 * `Agentic_Flow_Cleanup.thy` proves that an observer learns nothing from the clean-up, including the cut-off of a domain that lost a buffer. The confidentiality theorems share it.
 * `Agentic_Declassification.thy` proves that a domain above an observer can show it only what a sanitiser accepted (`THM-08`). See [Declassification](#declassification-o8).
@@ -26,6 +27,8 @@ flowchart LR
     Sem --> Exp["Agentic_Export.thy<br/>(scenario cross-check)"]
     Sem --> Pres["Agentic_Preservation.thy<br/>(THM-01 to THM-07)"]
     Inv --> Pres
+    Pres --> Sel["Agentic_Selected.thy<br/>(THM-15 &amp; witness)"]
+    Sel --> Audit
     Pres --> Bridge["Agentic_Flow_View.thy,<br/>Agentic_Flow_Bridge.thy<br/>(every run of the semantics<br/>is a run of the flow system)"]
     Dyn --> Flow["Agentic_Flow_System.thy"]
     Flow --> Bridge
@@ -36,7 +39,7 @@ flowchart LR
     Conf --> Skel
     Bridge --> Skel["skeleton/<br/>(THM-11)"]
     Pres --> Audit
-    Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6)"]
+    Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6, I9)"]
     HOL --> Unw["Agentic_Unwinding.thy"]
     Unw --> Dyn
     Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
@@ -143,6 +146,15 @@ The second mapping rule is needed for `THM-07`. Suppose an untainted domain held
 
 * The clean-up is complete for each capability that existed before the step (`cleaned`). A buffer is unmapped and wiped, and messages and calls that relied on the lost right are gone. If the client’s taint is above the buffer’s label, the wipe waits for the next grant.
 * After a `revoke`, the capability named and everything derived from it no longer exist (`revoked`).
+
+### Badges and buffers (`THM-15`)
+
+`selected_buffers_held` proves I9 for every reachable state: a domain with `write` or `call` on an endpoint has every buffer mapped that the endpoint’s server uses for its badge. It follows from two facts.
+
+* **A new use of a badge was checked.** Only `mint`, `declassify` and `transfer` can give a domain a badge that it could not use before, and each checks `has_selected` in the state before the step (`raw_uses`).
+* **A lost buffer ends the old uses.** A domain that loses a buffer is cut off from its server in the same step (`leave_servers`).
+
+The proof assumes that the ranges in the model (`o_selected_by`) are the ones that the tools use. The loader sets them from the constants that the tools read (`tool.h`). No proof covers that step.
 
 ### Limits of these theorems
 
@@ -273,7 +285,7 @@ Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, t
   A step has to match only if it `fits`: no copies ([seL4 has none](sandbox.md#copies)), no `grant` right, only rights that seL4 can give, and room within the C monitor’s limits.
 
   **After a platform call fails**, the monitor stops the domain for good and the model no longer describes the state. The exact match, and with it confidentiality, is therefore claimed only for runs in which every platform call works. One property is claimed for all other runs too, including requests that do not fit: no domain that can run holds `write` or `call` on an object that its taint rules out. It needs the monitor to be able to suspend a domain whose change has failed, because nothing can stop a domain if the suspension fails as well. Extending the model with failures was rejected, since every theorem would then have to cover states that end in a stopped domain, for no stronger guarantee.
-  * [`proofs/refinement/`](../../proofs/refinement/README.md) has the start of the proof about the C code. AutoCorres2 turns `core.c` into definitions in Isabelle. A relation then connects the C state to the abstract state. The functions that only read the state, change a suspension count, clean up, cut a domain off from a server whose buffer it lost, or issue a capability have proved specifications about the C state. `clean_up` is proved to match `cleanup_one` followed by `leave_servers`, for the loss of rights from one capability. `cut_off` is proved to match `cut_cap`, and `raise_taint` to match `do_taint`, each followed by `leave_servers`. All six operations are proved to match the abstract model: `grant`, `mint`, `narrow`, `revoke`, `taint` and `declassify`. These proofs assume that every platform call succeeds. The README lists the requests that the C code refuses and the model does not. The set-up functions are proved to lead to a state that satisfies the relation. The C code cuts a domain off from a buffer’s server during the clean-up, and the model does so after it, so the two [are compared in parts](../../proofs/refinement/README.md#the-order-of-clean-up).
+  * [`proofs/refinement/`](../../proofs/refinement/README.md) has the start of the proof about the C code. AutoCorres2 turns `core.c` into definitions in Isabelle. A relation then connects the C state to the abstract state. The functions that only read the state, change a suspension count, clean up, cut a domain off from a server whose buffer it lost, or issue a capability have proved specifications about the C state. `clean_up` is proved to match `cleanup_one` followed by `leave_servers`, for the loss of rights from one capability. `cut_off` is proved to match `cut_cap`, and `raise_taint` to match `do_taint`, each followed by `leave_servers`. All six operations are proved to match the abstract model: `grant`, `mint`, `narrow`, `revoke`, `taint` and `declassify`. These proofs assume that every platform call succeeds. The README lists the requests that the C code refuses and the model does not. The check that a domain has the buffer that a badge selects is proved to give the same answer in the C code and in the model. The set-up functions, including the one that sets those badges, are proved to lead to a state that satisfies the relation. The C code cuts a domain off from a buffer’s server during the clean-up, and the model does so after it, so the two [are compared in parts](../../proofs/refinement/README.md#the-order-of-clean-up).
   * CI builds these sessions when `core.c`, a header it includes or a theory changes, and every night (`.github/workflows/refinement.yml`). A change to the C code that breaks a proof fails the build.
   * One relation, `base_state_rel`, holds between requests. Another, `op_state_rel`, also holds partway through one, while clean-up is unfinished. Both hold only while no domain has failed. The safety property above, for runs in which platform calls fail, is proved for all six operations, any arguments and any sequence of requests from start-up ([`requests_within_taint` and `start_within_taint`](../../proofs/refinement/README.md#when-a-platform-call-fails)). The part about every domain that can run assumes that suspending a domain never fails. A buffer’s own server is left out, as its access is set up at boot.
 * **Microkit abstraction proofs (C6)**: if the sandbox moves from a dedicated capability monitor to an extended Microkit ([sandbox.md](sandbox.md#platform-c1)), Microkit’s SMT and Isabelle abstraction proofs must be updated to match the new dynamic capability operations.

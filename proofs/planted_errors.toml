@@ -486,8 +486,8 @@ caught_by = "see_mint"
 id = "flow_refused_mint_frees_badge"
 description = "A mint that the flow system refuses because of a taint leaves its badge free"
 file = "Agentic_Flow_System.thy"
-find = 'if unsafe g s p x R then use_kbadge x b s'
-replace = 'if unsafe g s p x R then s'
+find = 'if \<not> holds_selected g s p x (Some b) \<or> unsafe g s p x R then use_kbadge x b s'
+replace = 'if \<not> holds_selected g s p x (Some b) \<or> unsafe g s p x R then s'
 caught_by = "mint_consistent"
 
 [[theory]]
@@ -632,6 +632,22 @@ theorem high_taint_rise_invisible:
 # ---------------------------------------------------------------------------
 # The cut-off after a lost buffer
 # ---------------------------------------------------------------------------
+
+[[theory]]
+id = "mint_ignores_buffer"
+description = "A badge is minted for a domain that does not have the buffer it selects"
+file = "Agentic_Semantics.thy"
+find = 'if \<not> has_selected s holder obj (Some b) \<or>'
+replace = 'if'
+caught_by = "mint_form"
+
+[[theory]]
+id = "transfer_ignores_buffer"
+description = "A badge is passed to a domain that does not have the buffer it selects"
+file = "Agentic_Semantics.thy"
+find = '\<not> has_selected s to_pd target_obj (c_badge cap)'
+replace = 'False'
+caught_by = "transfer_form"
 
 [[theory]]
 id = "lost_buffer_ignored"
@@ -825,6 +841,13 @@ find = '''if (holder != o.server and not o.mapped - {o.server} and o.contents
                     and self.pds[holder].taint <= o.label):'''
 replace = 'if False:'
 caught_by = "RC-001"
+
+[[model]]
+id = "model_badge_ignores_buffer"
+description = "A badge is accepted although it selects a buffer that the holder does not have"
+find = 'if not self._has_buffer(holder, endpoint, badge):'
+replace = 'if False:'
+caught_by = "test_a_badge_that_selects_a_buffer_needs_the_buffer"
 
 [[model]]
 id = "model_queue_not_drained"

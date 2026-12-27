@@ -24,8 +24,8 @@ PATTERN = "AKIA[0-9A-Z]{16}"
 DATA = ("hello", "", "{x}", "note {y}", "AKIA0123456789ABCDEF")
 
 OBJECTS: tuple[dict[str, Any], ...] = (
-    {"name": "scratch", "kind": "buffer", "server": "helper", "contents": "draft"},
-    {"name": "private", "kind": "buffer", "server": "helper", "label": list(LABELS)},
+    {"name": "scratch", "kind": "buffer", "server": "helper", "contents": "draft", "selected_by": [1, 3]},
+    {"name": "private", "kind": "buffer", "server": "helper", "label": list(LABELS), "selected_by": [4, 6]},
     {"name": "mixed", "kind": "buffer", "label": list(LABELS), "clearance": ["credentials"]},
     {"name": "vault", "kind": "store", "label": ["credentials"], "contents": "hunter2"},
     {"name": "public", "kind": "store", "contents": "news"},

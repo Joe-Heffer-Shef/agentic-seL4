@@ -11,7 +11,7 @@
  *)
 
 theory Agentic_Checks
-  imports Agentic_Dynamic_Flow Agentic_Confidentiality Agentic_Preservation
+  imports Agentic_Dynamic_Flow Agentic_Confidentiality Agentic_Selected Agentic_Preservation
 begin
 
 section \<open>THM-01 to THM-07\<close>
@@ -150,6 +150,39 @@ proof -
   then show ?thesis by blast
 qed
 
+lemma check_selected_buffers_held:
+  fixes s :: monitor_state
+  assumes "reachable s"
+  shows "inv_selected_held s"
+  by (fact selected_buffers_held[OF assms])
+
+lemma check_selected_buffers_held_nonvacuous:
+  "\<exists>s cid c b obj srv x buf. reachable s \<and> m_caps s cid = Some c \<and> c_holder c \<noteq> monitor_pd \<and>
+     (Write \<in> c_rights c \<or> Call \<in> c_rights c) \<and> c_badge c = Some b \<and>
+     m_objects s (c_obj c) = Some obj \<and> (o_kind obj = Tool \<or> o_kind obj = Sanitiser) \<and>
+     o_server obj = Some srv \<and> c_holder c \<noteq> srv \<and>
+     m_objects s x = Some buf \<and> o_kind buf = Buffer \<and> o_server buf = Some srv \<and>
+     b \<in> o_selected_by buf"
+  by (fact selected_buffers_held_nonvacuous)
+
+text \<open>The witness without the domain's mapping of the buffer.\<close>
+
+lemma needed_reachable_selected: "\<not> (\<forall>s (n :: nat). inv_selected_held s)"
+proof -
+  obtain cid c b obj srv x buf where w: "m_caps w2 cid = Some c" "c_holder c \<noteq> monitor_pd"
+    "Write \<in> c_rights c \<or> Call \<in> c_rights c" "c_badge c = Some b" "m_objects w2 (c_obj c) = Some obj"
+    "o_kind obj = Tool \<or> o_kind obj = Sanitiser" "o_server obj = Some srv" "c_holder c \<noteq> srv"
+    "m_objects w2 x = Some buf" "o_kind buf = Buffer" "o_server buf = Some srv" "b \<in> o_selected_by buf"
+    using w2_uses by blast
+  let ?s = "w2\<lparr>m_objects := (m_objects w2)(x \<mapsto> buf\<lparr>o_mapped := {}\<rparr>)\<rparr>"
+  have "x \<noteq> c_obj c" using w(5,6,9,10) by auto
+  then have "\<not> inv_selected_held ?s"
+    unfolding inv_selected_held_def using w
+    by (intro notI, elim allE[of _ cid] allE[of _ c] allE[of _ b] allE[of _ obj] allE[of _ srv] allE[of _ x]
+        allE[of _ "buf\<lparr>o_mapped := {}\<rparr>"]) auto
+  then show ?thesis by blast
+qed
+
 lemma check_taint_monotonic:
   fixes s s' :: monitor_state
   assumes "steps s s'"
@@ -237,7 +270,7 @@ definition d_config :: "label \<Rightarrow> config" where
     g_label = \<lambda>x. if x = ''tool'' then {''a''} else if x = ''store'' then {''b''} else {},
     g_clear = \<lambda>x. if x = ''out'' then Some C else if x = ''tool'' then Some {''a''}
       else if x = ''store'' then Some {''b''} else Some {},
-    g_server = \<lambda>_. None, g_san = \<lambda>_. None, g_answer = \<lambda>_ r _. [r]\<rparr>"
+    g_server = \<lambda>_. None, g_san = \<lambda>_. None, g_selected = \<lambda>_. {}, g_answer = \<lambda>_ r _. [r]\<rparr>"
 
 definition d_cap :: "obj_id \<Rightarrow> right set \<Rightarrow> badge option \<Rightarrow> kcap" where
   "d_cap x R b \<equiv> \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = b, k_line = []\<rparr>"
@@ -613,7 +646,7 @@ text \<open>
 
 definition m_config :: "label \<Rightarrow> config" where
   "m_config C \<equiv> \<lparr>g_kind = [''net'' \<mapsto> Tool], g_label = \<lambda>_. {}, g_clear = \<lambda>_. Some C,
-    g_server = \<lambda>_. None, g_san = \<lambda>_. None, g_answer = \<lambda>_ r _. [r]\<rparr>"
+    g_server = \<lambda>_. None, g_san = \<lambda>_. None, g_selected = \<lambda>_. {}, g_answer = \<lambda>_ r _. [r]\<rparr>"
 
 definition m_state :: "bool \<Rightarrow> bool \<Rightarrow> sys" where
   "m_state p r \<equiv> (yboot (\<lambda>_. '''') (\<lambda>_. ''''))\<lparr>
@@ -952,6 +985,7 @@ ML \<open>
       check_badge_uniqueness needed_reachable_badge
       check_rights_monotonic needed_reachable_rights
       check_flow_admissibility check_flow_admissibility_nonvacuous needed_reachable_flow
+      check_selected_buffers_held check_selected_buffers_held_nonvacuous needed_reachable_selected
       check_taint_monotonic check_taint_monotonic_nonvacuous needed_steps_taint
       check_revocation_cleanup check_revocation_cleanup_nonvacuous
       needed_reachable_cleanup needed_step_cleanup needed_live_cleanup
@@ -1129,6 +1163,10 @@ ML \<open>
     @{thms flow_admissibility}
     @{thms flow_admissibility_nonvacuous}
     @{thms needed_reachable_flow};
+  check_statement "THM-15"
+    @{thms selected_buffers_held}
+    @{thms selected_buffers_held_nonvacuous}
+    @{thms needed_reachable_selected};
   check_statement "THM-06"
     @{thms taint_monotonic}
     @{thms taint_monotonic_nonvacuous}

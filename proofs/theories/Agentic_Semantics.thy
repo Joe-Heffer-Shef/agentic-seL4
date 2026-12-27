@@ -269,6 +269,23 @@ definition buffer_open_to :: "obj_state \<Rightarrow> pd_id \<Rightarrow> right 
   "buffer_open_to obj holder rs \<equiv>
     o_kind obj = Buffer \<and> (Read \<in> rs \<or> Write \<in> rs) \<longrightarrow> holder \<in> server_set obj \<union> o_mapped obj"
 
+text \<open>
+  A tool server finds a client's buffer from the badge of the request. Does the holder have
+  every buffer that the endpoint's server would use for this badge? The server itself
+  needs none.
+\<close>
+
+definition has_selected :: "monitor_state \<Rightarrow> pd_id \<Rightarrow> obj_state \<Rightarrow> badge option \<Rightarrow> bool" where
+  "has_selected s holder endpoint b \<equiv>
+    case (o_server endpoint, b) of
+      (Some srv, Some n) \<Rightarrow> holder = srv \<or>
+        (\<forall>c \<in> set (live_caps s).
+          case m_objects s (c_obj c) of
+            None \<Rightarrow> True
+          | Some obj \<Rightarrow> o_kind obj = Buffer \<and> o_server obj = Some srv \<and> n \<in> o_selected_by obj \<longrightarrow>
+              holder \<in> o_mapped obj)
+    | _ \<Rightarrow> True"
+
 section \<open>Actions and executable transition function\<close>
 
 text \<open>RetCap and the actions name a capability by c_id. A domain sees c_slot in its place.\<close>
@@ -335,7 +352,8 @@ definition exec_raw :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_va
               let s1 = use_badge oid b (ensure_pd holder s) in
               (case m_pds s1 holder of
                 Some pd \<Rightarrow>
-                  if (Write \<in> rs \<or> Call \<in> rs) \<and> \<not> admits obj (p_taint pd) then Some (RetDenied, s1)
+                  if \<not> has_selected s holder obj (Some b) \<or>
+                     (Write \<in> rs \<or> Call \<in> rs) \<and> \<not> admits obj (p_taint pd) then Some (RetDenied, s1)
                   else
                     let (cid, s2) = new_cap holder oid rs (Some b) orig s1;
                         s3 = (if Call \<in> rs then do_taint holder (o_label obj) s2 else s2)
@@ -375,7 +393,7 @@ definition exec_raw :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_va
             else
               let s1 = use_badge oid b (ensure_pd holder s);
                   (cid, s2) = new_cap holder oid {Call} (Some b) orig s1
-              in Some (RetCap cid, s2)
+              in if has_selected s holder obj (Some b) then Some (RetCap cid, s2) else Some (RetDenied, s1)
         | _ \<Rightarrow> None)
 
     | ActRead holder cid \<Rightarrow>
@@ -481,7 +499,8 @@ definition exec_raw :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_va
                       if \<not> p_taint hpd \<subseteq> p_taint rpd \<or>
                          ((Write \<in> c_rights cap \<or> Call \<in> c_rights cap) \<and>
                           \<not> admits target_obj (p_taint rpd)) \<or>
-                         \<not> buffer_open_to target_obj to_pd (c_rights cap) then Some (RetUnit, s1)
+                         \<not> buffer_open_to target_obj to_pd (c_rights cap) \<or>
+                         \<not> has_selected s to_pd target_obj (c_badge cap) then Some (RetUnit, s1)
                       else
                         let (new_cid, s2) = new_cap to_pd (c_obj cap) (c_rights cap) (c_badge cap) cid s1;
                             s3 = map_buffer_if_rw to_pd (c_obj cap) (c_rights cap) s2;
@@ -515,8 +534,7 @@ text \<open>
   A tool server finds a client's buffer from the badge of the request. A badge that
   outlives its buffer would therefore reach whoever has the buffer next. A domain that
   loses a buffer also loses Write and Call on every endpoint of the buffer's server,
-  because the monitor does not know which badge goes with which buffer. Copies that
-  others hold stay.
+  whatever its badge. Copies that others hold stay.
 \<close>
 
 definition lost_buffer :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> pd_id \<Rightarrow> pd_id \<Rightarrow> bool" where

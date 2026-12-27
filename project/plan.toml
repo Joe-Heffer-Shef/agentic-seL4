@@ -673,6 +673,21 @@ provenance = "proofs/provenance/thm-14.toml"
 "sole_caller s" = "needed_sole_taint"
 '\<not> y_taint s p \<subseteq> L' = "needed_high_taint"
 
+[[theorem]]
+id = "THM-15"
+name = "selected_buffers_held"
+theory = "Agentic_Selected"
+invariant = "I9"
+summary = "A domain can use a badge that selects a tool buffer only while it has that buffer."
+dynamic_policy = true
+witness = "selected_buffers_held_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-15.toml"
+
+[theorem.hypotheses]
+"reachable s" = "needed_reachable_selected"
+
 # ---------------------------------------------------------------------------
 # Manual measurements (P1, P2, R1, R2, V5, V6, AI2, AI3, AI4, AI6, and A2/A3
 # for backends progress.py cannot run). Add one table per result, for example:

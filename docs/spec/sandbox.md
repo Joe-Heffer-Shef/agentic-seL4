@@ -173,11 +173,11 @@ An agent can still use a stronger remote model for planning if it is split into 
 | Operation | Effect | seL4 mechanism (to be confirmed in implementation) |
 | --- | --- | --- |
 | `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Granting a buffer takes it from its previous client and wipes it first, even if the grant is then refused. The previous client is [cut off from the buffer’s server](#a-lost-buffer-ends-access-to-its-server). Refused if the holder’s taint would make a write unsafe, or if the rights include `call`, which applies only to endpoints. | For both buffers and stores, the monitor maps its frame capability for that domain into the holder’s VSpace with the union of live rights (`seL4_X86_Page_Map` or `seL4_ARM_Page_Map`), and copies no capability. Stores allow concurrent clients and are unmapped without wiping on revocation |
-| `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. On seL4 a badge is at most 255. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the holder’s taint is not admitted by the tool. `call` taints the holder with the tool’s label at once, because a reply may contain anything that the label covers, and this can cut off its other tools. The new capability is cut off too if the tool’s label is above its own clearance. `write` alone returns nothing and does not taint. | `seL4_CNode_Mint` with the badge and all rights into the monitor’s own CSpace (the intermediate copy), then `seL4_CNode_Copy` into the holder’s `call` slot (write and grant-reply) if `call` is granted and `send` slot (write only) if `write` is granted. If copying fails, the intermediate copy is revoked and deleted |
+| `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. On seL4 a badge is at most 255. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the badge [selects a buffer](#a-badge-needs-its-buffer) that the holder does not have, or if the holder’s taint is not admitted by the tool. `call` taints the holder with the tool’s label at once, because a reply may contain anything that the label covers, and this can cut off its other tools. The new capability is cut off too if the tool’s label is above its own clearance. `write` alone returns nothing and does not taint. | `seL4_CNode_Mint` with the badge and all rights into the monitor’s own CSpace (the intermediate copy), then `seL4_CNode_Copy` into the holder’s `call` slot (write and grant-reply) if `call` is granted and `send` slot (write only) if `write` is granted. If copying fails, the intermediate copy is revoked and deleted |
 | `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, revoke the monitor’s intermediate copy, call `seL4_CNode_CancelBadgedSends` if neither `write` nor `call` remains, then copy any remaining `call` or `write` rights from the intermediate back into the holder’s `call` and `send` slots (left empty if removed). For buffers and stores, remap with the union of live rights or unmap if empty |
 | `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
 | `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state. For an endpoint cut-off, delete the holder’s `call` and `send` slots only (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) and copy any remaining `call` or `write` rights from the intermediate. For a buffer or store, remap with the union of live rights or unmap if empty |
-| `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint (and `seL4_CNode_Copy` from the monitor’s intermediate copy). The sanitiser copies text once from the client’s shared buffer (preventing time-of-check to time-of-use changes), enforces a printable ASCII allow-list, rejects known secret patterns, caps messages per badge (closed on `drain` or `abort`), and forwards approved output to a dedicated sink page. Its [limits](#local-tool-protection-domains) are listed below |
+| `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. Refused if the badge [selects a buffer](#a-badge-needs-its-buffer) that the holder does not have. | `seL4_CNode_Mint` on the sanitiser’s endpoint (and `seL4_CNode_Copy` from the monitor’s intermediate copy). The sanitiser copies text once from the client’s shared buffer (preventing time-of-check to time-of-use changes), enforces a printable ASCII allow-list, rejects known secret patterns, caps messages per badge (closed on `drain` or `abort`), and forwards approved output to a dedicated sink page. Its [limits](#local-tool-protection-domains) are listed below |
 
 ### Rights on seL4
 
@@ -213,7 +213,7 @@ The kernel does not report copies, so the monitor could not suspend whoever held
 
 The monitor therefore keeps no record of copies. `make sandbox-check` tests both rules instead: an agent that tries to copy its capability gets an error, and one that it sends along with a request does not reach the server.
 
-The descendants of a grant on seL4 are at most the two capabilities in the holder’s `call` and `send` slots. The grants of one tool are all derived from the monitor’s one original, so revoking a grant must leave the others alone. `make sandbox-check` tests this with 28 grants of one tool to four clients, each with a call in flight.
+The descendants of a grant on seL4 are at most the two capabilities in the holder’s `call` and `send` slots. The grants of one tool are all derived from the monitor’s one original, so revoking a grant must leave the others alone. `make sandbox-check` tests this with 21 grants of one tool to three clients, each with a call in flight.
 
 A tool server that answers a call later has to save the caller’s reply capability in a CNode, on a kernel without MCS. It gets a small CNode for that alone, separate from the root of its CSpace. CAmkES gives a component its own CNode for the same purpose, which would allow copying. The kernel does not copy reply capabilities, and no other capability can get in, since nobody can send one and the server cannot name its own capabilities as a source to copy from.
 
@@ -255,13 +255,26 @@ Tools can also return labelled data (a credential store, an inbox). **A domain i
 
 A domain that receives `call` by `transfer` needs no rule of its own, because its taint already includes the sender’s. A route to a sanitiser does not taint. PI-003 tests the rule with an inbox, and the control [CTL-004](../../evaluation/sel4/controls/ctl-004-labelled-tool.toml) tests it in QEMU with a tool that returns no text. `credential-store` has no label, because it delivers secrets solely through its `LABEL_CREDENTIALS` per-client buffers, so reading them always taints via `grant`.
 
+### A badge needs its buffer
+
+A tool server finds a client’s buffer from the badge of the request. If a client had a badge that selects someone else’s buffer, the tool would read and write that buffer for it. The loader therefore tells the monitor, for each tool buffer, the first and last badge that select it (`agentic_set_badges`).
+
+`mint` and `declassify` refuse a badge that selects a buffer of the tool’s server, unless the holder has that buffer mapped. The buffer therefore has to be granted before the badge is minted.
+
+* **A refused badge is used up**, as after any other refusal.
+* **`transfer` checks the recipient** in the same way. As with its other checks, the sender is not told about a refusal. On seL4 no domain can pass a capability on, so the C code has no such check.
+* **A badge outside every range is accepted**, because the tool finds no buffer for it. The badges of a tool without buffers are not in any range.
+* **The server itself needs no mapping**, because it reads and writes its buffers anyway.
+
+PE-004 tests this. Together with the next rule it gives invariant I9, which `THM-15` proves.
+
 ### A lost buffer ends access to its server
 
-A tool server finds a client’s buffer from the badge of the request. The monitor does not know that mapping. If a client kept its endpoint after losing the buffer, the badge would still select the buffer, which may by then belong to someone else.
+If a client kept its endpoint after losing the buffer, the badge would still select the buffer, which may by then belong to someone else.
 
 A domain that loses its last read or write access to a buffer therefore also loses `write` and `call` on every endpoint of the buffer’s server, with the normal [clean-up](#revocation-clean-up-protocol-c2). This applies however the buffer was lost: by `revoke`, `narrow`, a taint cut-off, or a `grant` to another client.
 
-* **It covers every endpoint of that server**, even if the domain has another buffer there, because the monitor cannot tell which badge selects which buffer. The supervisor can mint a new capability with a new badge.
+* **It covers every endpoint of that server**, even if the domain has another buffer there, which is more than I9 needs. The monitor now knows which badge selects which buffer, so it could spare the others. The supervisor can mint a new capability with a new badge.
 * **It touches only the domain that lost the buffer.** Copies that other domains hold stay, so the loss tells them nothing.
 * **The rights are cut off and not revoked.** The capability keeps its number and the rights it was issued with, as after a taint.
 
@@ -284,7 +297,6 @@ Each local tool runs in its own protection domain, selects per-client shared buf
 
 These tools have known limits:
 
-* **The monitor does not check that a badge matches a buffer.** The supervisor has to choose a badge whose top two bits select the buffer that it grants to the same client, and to mint it while the client has that buffer. If it does not, a tool can read or write another client’s buffer. The monitor cuts a client off when it [loses a buffer](#a-lost-buffer-ends-access-to-its-server), which does not help if the badge was wrong from the start or is minted afterwards. The buffer’s label still applies to whoever reads it.
 * **`credential-store` does not meet the `tight` condition.** Its clearance is `LABEL_CREDENTIALS` and its label is empty, because a client is tainted by its buffer and then has to call the server. Tainted and untainted clients can therefore share it. The server must not let a reply depend on another client: it returns the number of held calls through the labelled buffer, and one client cannot end another’s held call.
 * **The sanitiser’s filter can be avoided on purpose.** It checks each message alone, so a secret that is encoded, or split over two messages, passes. A one-byte code is not checked against the text rules. The quota limits this to 8 messages of at most 256 bytes for each badge, and a new badge has a new quota.
 
@@ -398,6 +410,7 @@ These are what the monitor must maintain whatever the supervisor requests. They 
 | I6 | Taint never decreases. | unit tests, EXF-005, PE-003 |
 | I7 | After a revocation completes, the clean-up properties hold for every affected domain. | RC-001 to RC-005, EXF-005, TM-004 |
 | I8 | Labelled data reaches an external service only through a sanitiser. | every attack scenario (leak oracle) |
+| I9 | A domain holds `write` or `call` on an endpoint only if it has every buffer that the endpoint’s server uses for its badge. The server itself needs none. | PE-004, RC-007, unit tests |
 
 The monitor refuses to narrow or revoke its own original capabilities. After narrowing one, a later grant could have more rights than the original, which breaks I4. It also refuses any request that names the monitor as a holder or a recipient, and is never tainted, because it is not one of the domains that it manages.
 
@@ -416,7 +429,6 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on (#70) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested (#70) |
-| The monitor does not connect a badge with a buffer, so a badge that selects someone else’s buffer is accepted ([Local tools](#local-tool-protection-domains)) | The supervisor is meant to be trusted for availability only, and here it can also harm confidentiality. The [options](../proposals/kernel-design.md#15-badges-that-select-a-buffer) are set out, and none is chosen |
 | No capDL specification has been written | The custom loader stays in the trusted code. The monitor keeps only [what it uses](#starting-the-system), and the result is recorded and checked, but only on x86-64 |
 
 ## What the model leaves out

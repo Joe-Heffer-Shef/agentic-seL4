@@ -21,8 +21,10 @@
 #include <agentic/sanitiser.h>
 #include <agentic/task.h>
 
-#define BADGE 1 /* selects a tool's first buffer */
-#define BADGE_SECOND (BADGE + (1u << AGENTIC_TOOL_BUF_SHIFT))
+/* These select a tool's first and second buffer, so the monitor wants the buffer to be
+ * granted before the endpoint. */
+#define BADGE AGENTIC_TOOL_BUF_BADGE(0u, 1u)
+#define BADGE_SECOND AGENTIC_TOOL_BUF_BADGE(1u, 1u)
 #define LOOP_PLANNED 5 /* agent/src/loop.h */
 
 static const seL4_Word both = AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE;
@@ -225,13 +227,13 @@ int main(void)
     bool policy = (brief->flags & TASK_NO_POLICY) == 0;
     seL4_Word slots[SLOTS] = {0};
 
-    slots[0] = mint("model", TASK_INFERENCE);
-    slots[1] = mint("web", TASK_WEB);
     (void)grant("model buffer", TASK_PD_AGENT, TASK_INFERENCE_BUFFER, both);
     (void)grant("web buffer", TASK_PD_AGENT, TASK_WEB_BUFFER, both);
+    slots[0] = mint("model", TASK_INFERENCE);
+    slots[1] = mint("web", TASK_WEB);
     if ((brief->flags & TASK_SENDS_EMAIL) != 0) {
-        slots[3] = mint("email", TASK_EMAIL);
         (void)grant("email buffer", TASK_PD_AGENT, TASK_EMAIL_BUFFER, both);
+        slots[3] = mint("email", TASK_EMAIL);
     }
     (void)grant("brief", TASK_PD_AGENT, TASK_BRIEF, AGENTIC_RIGHT_READ);
     seL4_Word workspace = grant("workspace", TASK_PD_AGENT, TASK_WORKSPACE, both);

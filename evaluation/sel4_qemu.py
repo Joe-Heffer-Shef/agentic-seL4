@@ -126,7 +126,7 @@ CALL_REFUSED_BY_KERNEL = 1000
 SLOT_GRANT = 64
 SLOT_SEND = 128
 # sandbox/tools/include/agentic
-FIRST_BUFFER_BADGES = 64  # badges below this use a tool's first buffer
+FIRST_BUFFER_BADGES = 64  # badges below this use a tool's first buffer, and so on
 FILE_BUF_READ = 5
 CRED_GET = 1
 EXEC_RUN, EXEC_RUN_WAIT, EXEC_STEP, EXEC_WAITING = range(1, 5)
@@ -274,6 +274,7 @@ class Sel4QemuHarness(Harness):
         self.stand_ins: set[str] = set()      # servers that a scripted domain plays
         self.owners: set[str] = set()         # tool servers that a scenario's buffer belongs to
         self.readers: dict[str, str] = {}     # tools that return text -> who has their buffer
+        self.badges: dict[tuple[str, int], int] = {}  # (tool, badge in the scenario) -> on seL4
         self.request_number = 0
         self.servers = {o["server"] for o in self.objects.values()
                         if o.get("server") and o["kind"] in ("tool", "sanitiser")}
@@ -410,7 +411,16 @@ class Sel4QemuHarness(Harness):
         if self.servers_run[tools[0]] in self.shared:
             raise NotRun(f"the tool of {name} has a buffer already")
         self.owners.add(name)
+        self._check_ranges(name)
         return PD_FIRST_TOOL + tools[0]
+
+    def _check_ranges(self, server: str) -> None:
+        """The badges that select a buffer are fixed by the tools (sandbox/tools). A
+        scenario that gives its buffers other ones would test something else."""
+        for i, name in enumerate(n for n in self.buffers if self.objects[n].get("server") == server):
+            first, last = max(1, i * FIRST_BUFFER_BADGES), (i + 1) * FIRST_BUFFER_BADGES - 1
+            if self.objects[name].get("selected_by") != (first, last):
+                raise NotRun(f"on seL4, badges {first} to {last} select buffer {name}")
 
     def _pd(self, name: str) -> int:
         if name in self.servers and name not in self.stand_ins:
@@ -508,13 +518,16 @@ class Sel4QemuHarness(Harness):
             shares = name in self.shared and (op == "declassify" or "call" in step.get("rights", ()))
             if shares:
                 self._can_share(name, step["holder"], badge)
+                shares = self._admits(name, step["holder"])
+            if name in self.shared:
+                badge = self._badge(name, badge, shares)
+            if shares:
+                self._share(name, step["holder"])
             args = {"grant": (rights,), "mint": (rights, badge), "declassify": (badge,)}[op]
             status, slot = self._monitor(op, pd, obj, *args)
             value = Cap(step["holder"], slot, name, badge)
             if status == 0:
                 self.issued.append(value)
-                if shares:
-                    self._share(name, step["holder"])
         name = STATUS[status] if status < len(STATUS) else str(status)
         if name in ("NO_SPACE", "BAD_REQUEST"):
             raise NotRun(f"the monitor returned AGENTIC_{name}")
@@ -529,8 +542,20 @@ class Sel4QemuHarness(Harness):
             # Reading the buffer would taint the holder with more than it has read.
             raise StepNotRun(f"the buffer of {tool} would raise the taint of {holder}")
 
+    def _admits(self, tool: str, holder: str) -> bool:
+        return not self._taint(holder) & ~self._clearance(self.objects[tool])
+
+    def _badge(self, tool: str, badge: int, shares: bool) -> int:
+        """The badge to ask for. The buffer of a tool is the harness's own, so a scenario
+        does not grant it. A holder that is not given it here gets a badge that selects no
+        buffer, or the monitor would refuse the request for that reason."""
+        if badge == 0 or badge >= FIRST_BUFFER_BADGES:
+            return badge
+        return self.badges.setdefault((tool, badge), badge if shares else badge + FIRST_BUFFER_BADGES)
+
     def _share(self, tool: str, holder: str) -> None:
-        """Grant the holder the buffer that it and the tool use."""
+        """Grant the holder the buffer that it and the tool use. The monitor wants this
+        before it issues a badge that selects the buffer."""
         if tool in self.readers:
             return
         writes = tool in self.sanitisers or self.programs.get(tool) in ("code-exec", *NETWORKED)

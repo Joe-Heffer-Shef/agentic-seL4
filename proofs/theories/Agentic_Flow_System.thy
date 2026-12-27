@@ -56,6 +56,7 @@ record config =
   g_clear  :: clearances
   g_server :: "obj_id \<Rightarrow> pd_id option"
   g_san    :: "obj_id \<Rightarrow> (obj_id \<times> (string \<Rightarrow> bool)) option"
+  g_selected :: "obj_id \<Rightarrow> badge set"  \<comment> \<open>badges with which a server uses the buffer\<close>
   g_answer :: "obj_id \<Rightarrow> string \<Rightarrow> string list \<Rightarrow> string list"
 
 text \<open>A sanitiser accepts any taint, because its filter decides what goes through.\<close>
@@ -163,6 +164,16 @@ text \<open>A right that would be an unsafe route out is not issued.\<close>
 definition unsafe :: "config \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow> obj_id \<Rightarrow> right set \<Rightarrow> bool" where
   "unsafe g s p x R \<equiv> outbound R \<and> \<not> clears (g_clear g x) (y_taint s p)"
 
+text \<open>
+  A tool server finds a client's buffer from the badge of the request. A badge is issued
+  only to a domain that has every buffer that the server would use for it.
+\<close>
+
+definition holds_selected :: "config \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow> obj_id \<Rightarrow> badge option \<Rightarrow> bool" where
+  "holds_selected g s p x bo \<equiv>
+    \<forall>b srv y. bo = Some b \<and> g_server g x = Some srv \<and> srv \<noteq> p \<and> g_kind g y = Some Buffer \<and>
+      g_server g y = Some srv \<and> b \<in> g_selected g y \<longrightarrow> client g s y p"
+
 text \<open>A grant takes a buffer from its client before and wipes it, even if it is then refused.\<close>
 
 definition take_back :: "config \<Rightarrow> obj_id \<Rightarrow> pd_id \<Rightarrow> sys \<Rightarrow> sys" where
@@ -198,11 +209,12 @@ fun sup_raw :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rightarrow>
           else issue_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr> t)"
 | "sup_raw g (SMint p x R b) s =
     (if p = monitor_pd \<or> R = {} \<or> b = 0 \<or> g_kind g x \<noteq> Some Tool \<or> b \<in> y_badges s x then s
-     else if unsafe g s p x R then use_kbadge x b s
+     else if \<not> holds_selected g s p x (Some b) \<or> unsafe g s p x R then use_kbadge x b s
      else mint_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>
        (use_kbadge x b s))"
 | "sup_raw g (SDeclassify p x b) s =
     (if p = monitor_pd \<or> b = 0 \<or> g_kind g x \<noteq> Some Sanitiser \<or> b \<in> y_badges s x then s
+     else if \<not> holds_selected g s p x (Some b) then use_kbadge x b s
      else add_kcap p \<lparr>k_obj = x, k_rights = {Call}, k_issued = {Call}, k_badge = Some b, k_line = []\<rparr>
        (use_kbadge x b s))"
 | "sup_raw g (SNarrow k R) s = (case kcap_at s k of
@@ -234,6 +246,7 @@ text \<open>
 definition refused_quietly :: "config \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow> pd_id \<Rightarrow> kcap \<Rightarrow> bool" where
   "refused_quietly g s p q c \<equiv>
     \<not> y_taint s p \<subseteq> y_taint s q \<or> unsafe g s q (k_obj c) (k_rights c) \<or>
+    \<not> holds_selected g s q (k_obj c) (k_badge c) \<or>
     g_kind g (k_obj c) = Some Buffer \<and> k_rights c \<inter> {Read, Write} \<noteq> {} \<and>
       g_server g (k_obj c) \<noteq> Some q \<and> \<not> client g s (k_obj c) q"
 
@@ -1206,7 +1219,9 @@ next
     by (simp add: mint_kcap_def private_raise)
 next
   case (SDeclassify p x b)
-  then show ?thesis using s private_mint[OF s, of b x "{Call}" p] by simp
+  have "private_badges g (use_kbadge x b s)"
+    by (rule private_less[OF s]) (auto simp: use_kbadge_def intro: shrinks_refl)
+  then show ?thesis unfolding SDeclassify using s private_mint[OF s, of b x "{Call}" p] by simp
 next
   case (SNarrow k R)
   then show ?thesis using s by (auto split: option.split intro!: private_without[unfolded without_def] simp: kfewer_def)

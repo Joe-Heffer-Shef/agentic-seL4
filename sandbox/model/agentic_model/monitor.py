@@ -30,7 +30,8 @@ Conventions:
 * A tool server finds a client's buffer from the badge of the request, so a
   badge that outlives its buffer would reach whoever has the buffer next. A
   domain that loses a buffer also loses write and call on every endpoint of
-  the buffer's server.
+  the buffer's server. A badge that selects a buffer is issued only to a domain
+  that has the buffer (Obj.selected_by).
 """
 
 from __future__ import annotations
@@ -81,6 +82,8 @@ class Obj:
     server: str | None = None
     sink: str | None = None
     block_patterns: tuple = ()
+    # First and last badge with which the server uses this buffer
+    selected_by: tuple[int, int] | None = None
     # Mutable state
     mapped: set = field(default_factory=set)
     badges: set = field(default_factory=set)  # every badge ever requested
@@ -155,6 +158,10 @@ class Monitor:
         if obj.kind == "sanitiser":
             obj.clearance = None
             obj.block_patterns = tuple(re.compile(p) for p in obj.block_patterns)
+        if obj.selected_by is not None:
+            first, last = obj.selected_by
+            if obj.kind != "buffer" or not 0 < first <= last:
+                raise ValueError(f"{obj.name!r} cannot be selected by badges {first} to {last}")
         self.objects[obj.name] = obj
         if obj.server:
             self.add_pd(obj.server)
@@ -196,7 +203,8 @@ class Monitor:
 
     def mint(self, holder: str, obj: str, rights, badge: int, *, requester: str = MONITOR) -> tuple[str, int]:
         """Give holder a badged capability to a tool endpoint. With call, the
-        holder is tainted with the tool's label at once."""
+        holder is tainted with the tool's label at once. A badge that selects
+        a buffer of the tool's server needs the buffer to be granted first."""
         self._require_monitor(requester, "mint")
         self._require_domain(holder)
         o, rights = self._object(obj), self._rights(rights)
@@ -206,6 +214,7 @@ class Monitor:
             raise Denied(f"{obj} is not an endpoint: use grant")
         self._check_badge(obj, badge)
         pd = self.add_pd(holder)
+        self._check_buffer(holder, o, badge)
         if rights & {"write", "call"} and not o.admits(pd.taint):
             raise Denied(f"{holder} is tainted with {_fmt(pd.taint)}; {obj} does not admit it")
         cap = self._new_cap(holder, obj, rights, badge, self.originals[obj])
@@ -269,6 +278,7 @@ class Monitor:
             raise Denied(f"{sanitiser} is not a sanitiser")
         self._check_badge(sanitiser, badge)
         self.add_pd(holder)
+        self._check_buffer(holder, o, badge)
         return self._new_cap(holder, sanitiser, frozenset({"call"}), badge, self.originals[sanitiser])
 
     # ------------------------------------------------------------------
@@ -339,6 +349,8 @@ class Monitor:
         if (target_obj.kind == "buffer" and rights & {"read", "write"}
                 and to != target_obj.server and to not in target_obj.mapped):
             return  # only a grant gives a buffer to a new client
+        if not self._has_buffer(to, target_obj, cap.badge):
+            return
         new_cap = self._new_cap(to, cap.obj, rights, cap.badge, cap_id)
         recipient.inbox.append(new_cap)
         if target_obj.kind == "buffer" and rights & {"read", "write"}:
@@ -468,6 +480,13 @@ class Monitor:
                         "violating clearance"
                     )
 
+                # A badge selects no buffer but the holder's own.
+                if not self._has_buffer(cap.holder, o, cap.badge):
+                    violations.append(
+                        f"mapping: badge {cap.badge} of {cap.id} selects a buffer "
+                        f"that {cap.holder} does not have"
+                    )
+
         for (obj_name, badge), roots in subtrees.items():
             if len(roots) > 1:
                 violations.append(
@@ -544,9 +563,8 @@ class Monitor:
     def _cut_endpoints(self, pd: str, server: str | None) -> None:
         """Cut a domain off from the server of a buffer that it has just lost.
 
-        The monitor does not know which badge goes with which buffer, so every
-        endpoint of the server is covered, even if the domain has another
-        buffer there. Copies that others hold stay."""
+        This covers every endpoint of the server, whatever its badge, even if
+        the domain has another buffer there. Copies that others hold stay."""
         if server is None or pd in (MONITOR, server):
             return
         losing = [c for c in self.holder_caps(pd)
@@ -601,6 +619,22 @@ class Monitor:
         if badge in o.badges:
             raise Denied(f"badge {badge} has already been used on {obj}")
         o.badges.add(badge)
+
+    def _has_buffer(self, holder: str, endpoint: Obj, badge: int | None) -> bool:
+        """Does the holder have every buffer that the endpoint's server would
+        use for this badge? The server itself needs none."""
+        if badge is None or endpoint.server in (None, holder):
+            return True
+        return all(
+            holder in o.mapped
+            for o in self.objects.values()
+            if o.server == endpoint.server
+            and o.selected_by and o.selected_by[0] <= badge <= o.selected_by[1]
+        )
+
+    def _check_buffer(self, holder: str, endpoint: Obj, badge: int) -> None:
+        if not self._has_buffer(holder, endpoint, badge):
+            raise Denied(f"badge {badge} selects a buffer that {holder} does not have")
 
     def _check_flow(self, holder: str, o: Obj) -> None:
         taint = self.pds[holder].taint
