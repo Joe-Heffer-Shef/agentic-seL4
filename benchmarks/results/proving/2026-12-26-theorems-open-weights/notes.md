@@ -20,7 +20,7 @@ The set-up below was written before the model runs started.
 
 `hpc/stanage/submit.sh` with `prover_eval_gpu.sbatch` and `NUM_WORKERS=4`, `VLLM_MAX_MODEL_LEN=65536`. `EVAL_ARGS` for both models:
 
-```
+```text
 --parallel-obligations 12 --llm-no-sampling --llm-max-tokens 32000 --llm-timeout 3000 --check-timeout 120 --obligation-timeout 3600
 ```
 
