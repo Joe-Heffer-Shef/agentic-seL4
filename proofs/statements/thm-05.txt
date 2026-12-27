@@ -638,7 +638,7 @@ definition exec_raw :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_va
     | SrvFill oid buf dat \<Rightarrow>
         (case (m_objects s oid, m_objects s buf) of
           (Some obj, Some bo) \<Rightarrow>
-            if o_kind bo \<noteq> Buffer \<or> o_server obj = None \<or> o_server bo \<noteq> o_server obj then None
+            if o_kind obj \<noteq> Tool \<or> o_kind bo \<noteq> Buffer \<or> o_server obj = None \<or> o_server bo \<noteq> o_server obj then None
             else Some (RetUnit, s\<lparr> m_objects := (m_objects s)(buf \<mapsto> bo\<lparr> o_contents := dat \<rparr>) \<rparr>)
         | _ \<Rightarrow> None))"
 

@@ -37,7 +37,3 @@ flowchart BT
 2. Prove it as stated. If it turns out to be false, stop and report it, because the statement or the model needs a decision.
 3. Run `make check-skeleton`, then `make progress`.
 4. When a file has no `sorry`, and neither does any file it imports, move it to `proofs/theories/`, add it to that `ROOT`, and mark its theorems `proved` with their provenance records.
-
-## The condition on shared calls
-
-`THM-08` to `THM-10`, `THM-13` and `THM-14` assume `sole_caller`: no call in flight is backed by a capability that another domain holds as well. Without it confidentiality fails, because clean-up goes by badge. `THM-11` does not assume it, because it allows no request that issues `grant`. [The specification](../../../docs/spec/proofs.md#shared-call-capabilities) describes the leak and when the condition holds.
