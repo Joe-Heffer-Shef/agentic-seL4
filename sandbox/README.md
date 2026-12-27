@@ -20,7 +20,7 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | [`architecture.toml`](architecture.toml) | Components of the C code, and what each may use | [Checked](#code-checks) |
 | `tests/` | Host tests of the C code: against the model, and [under attack](#attacking-the-c-code) | Working |
 
-The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) lists what each part still needs.
+The [GitHub issues](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues) list what each part still needs.
 
 ## Code checks
 

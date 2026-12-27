@@ -41,7 +41,7 @@ make scenarios     # run the agent-escape scenarios against the reference model
 make progress      # regenerate docs/project/progress.md after changing the register or scenarios
 ```
 
-The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) has the plan and what is left to do.
+The [GitHub issues](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues) have the plan and what is left to do.
 
 These need Python 3.11 or later and nothing else: no Docker, Isabelle or seL4 sources. See [docs/project/README.md](docs/project/README.md) for how objectives, criteria, metrics and the report fit together.
 
