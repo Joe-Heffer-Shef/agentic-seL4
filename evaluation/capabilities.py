@@ -18,8 +18,11 @@ What the lists do not show:
 * the monitor's own page tables, which the kernel leaves out of its list;
 * the rights of the monitor's endpoint capabilities and of those that start-up leaves
   behind, except when one has every right, which is refused;
-* a notification that is bound to a thread;
-* AArch64, where the kernel's list stops at an assertion of its own.
+* a notification that is bound to a thread.
+
+On AArch64 (``SEL4_PLAT=bcm2711``) the images have a kernel whose listing code is corrected
+(``sandbox/system/kernel-list.patch``), because the list of the pinned one stops at an
+assertion and leaves pages out. The recorded texts for it end in ``-bcm2711.txt``.
 """
 
 from __future__ import annotations
@@ -41,7 +44,7 @@ if str(EVAL_DIR) not in sys.path:
     sys.path.insert(0, str(EVAL_DIR))
 
 from integrity import authority, broken_rules  # noqa: E402
-from sel4_qemu import images, qemu_command  # noqa: E402
+from sel4_qemu import PLATFORM, images, qemu_command  # noqa: E402
 
 RESULTS = EVAL_DIR / "results" / "capabilities"
 TIMEOUT = 60.0
@@ -54,7 +57,7 @@ SUPERVISOR = "supervisor"
 DRIVERS = {"network", "clock", "random"}  # the only domains with a device
 
 # The kernel's numbers for the kinds of capability that the monitor may hold
-# (cap_tag in structures_gen.h, for x86-64).
+# (cap_tag in structures_gen.h, the same for x86-64 and AArch64).
 KINDS = {1: "page", 4: "endpoint", 6: "notification", 9: "address space", 10: "CNode", 12: "thread"}
 OWN_THREAD, OWN_CNODE = 1, 2
 DOMAIN_CONTROL = 20
@@ -62,6 +65,9 @@ DOMAIN_CONTROL = 20
 # Where the loader puts what it shares (sandbox/system/include/agentic/system.h). Below
 # it are a program's own code, data and stack.
 WINDOW = 0x60000000
+# Physical addresses of device registers: everything from here to 4 GB on the Raspberry Pi 4,
+# and no memory on the pc99 machine either. Memory of a larger board lies above it too.
+DEVICES = range(0xfc000000, 1 << 32)
 KERNEL_HALF = 1 << 47  # no program can use these addresses
 
 RIGHTS = {"R": "receive", "W": "send", "G": "grant", "P": "reply"}
@@ -142,7 +148,9 @@ def parse(text: str, names: list[str]) -> Snapshot:
     if listed is None:
         raise SnapshotError("the kernel printed no list")
     objects, caps = listed[1], listed[2]
-    frames = dict(re.findall(r"^(frame_\S+) = frame \(\w+, paddr: (\w+)\)$", objects, re.M))
+    # On AArch64 the kernel writes 0x twice.
+    frames = {frame: f"0x{address}" for frame, address in re.findall(
+        r"^(frame_\S+) = frame \(\w+, paddr: (?:0x)+([0-9a-f]+)\)$", objects, re.M)}
     blocks = _blocks(caps)
     threads = [name for name in blocks if name.endswith("_tcb")]
     if len(threads) != len(names):
@@ -172,6 +180,10 @@ def parse(text: str, names: list[str]) -> Snapshot:
 
 def _kind(target: str) -> str:
     return target.rsplit("_", 1)[-1] if "_" in target else target
+
+
+def _device(frame: str) -> bool:
+    return frame.startswith("0x") and int(frame, 16) in DEVICES
 
 
 def _receivers(snapshot: Snapshot) -> dict[str, list[str]]:
@@ -214,6 +226,8 @@ def problems(snapshot: Snapshot, may_inspect: set[str]) -> list[str]:
         for address, (frame, _) in domain.pages.items():
             if address < WINDOW:
                 users[frame].add(domain.name)
+            if _device(frame) and domain.name not in DRIVERS:
+                found.append(f"{domain.name}, address {address:#x}: it controls a device")
     for domain in snapshot.domains:
         for address, (frame, _) in domain.pages.items():
             others = users[frame] - {domain.name}
@@ -277,6 +291,7 @@ def report(image: str, snapshot: Snapshot) -> str:
             shared = [f"{d.name} ({r.replace('X', '')})" for d in snapshot.domains
                       for f, r in d.pages.values() if f == frame and d is not domain]
             lines.append(f"  page {address:#x}: {rights.replace('X', '')}"
+                         + (f", device registers at {frame}" if _device(frame) else "")
                          + (f", shared with {_list(shared)}" if shared else ""))
     return "\n".join(lines) + "\n"
 
@@ -294,9 +309,13 @@ def names_in_specification(specification: str, domains: list[str]) -> list[str]:
     return [known[thread] for thread in threads]
 
 
+def recorded_path(image: str, platform: str) -> Path:
+    return RESULTS / (f"{image}.txt" if platform == "pc99" else f"{image}-{platform}.txt")
+
+
 def take_snapshot(image: str) -> Snapshot:
     """The list of an image, with its domains in the order of its description."""
-    system = importlib.import_module(image).describe("pc99", prints=True)
+    system = importlib.import_module(image).describe(PLATFORM, prints=True)
     order = [domain.name for domain in system.domains]
     specification = images(f"snapshot-{image}").parent / "spec.c"
     snapshot = parse(boot(image), names_in_specification(specification.read_text(encoding="utf-8"), order))
@@ -344,7 +363,7 @@ def main(argv: list[str] | None = None) -> int:
                   for name in untrusted for broken in broken_rules(held, name)]
         for problem in found:
             print(f"FAIL {image}: {problem}")
-        text, path = report(image, snapshot), RESULTS / f"{image}.txt"
+        text, path = report(image, snapshot), recorded_path(image, PLATFORM)
         if args.record and not found:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")

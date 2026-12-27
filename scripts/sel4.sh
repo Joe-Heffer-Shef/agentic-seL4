@@ -509,11 +509,11 @@ cmd_sandbox_bench() {
     python3 "$REPO_ROOT/benchmarks/sandbox/run_sel4.py" "$@"
 }
 
-# The kernel's own list for AArch64 stops at one of its assertions, so this is for pc99.
-# The descriptions of the images (sandbox/system/capdl/) are the same on both.
+# The list comes from the kernel's debug calls, which the verified configuration lacks.
 cmd_sandbox_capabilities() {
-    if [ "$SEL4_PLAT:$SEL4_KERNEL" != pc99:debug ]; then
-        die "sandbox-capabilities needs SEL4_PLAT=pc99 and SEL4_KERNEL=debug"
+    case "$SEL4_PLAT" in pc99 | bcm2711) ;; *) die "sandbox-capabilities needs SEL4_PLAT=pc99 or bcm2711" ;; esac
+    if [ "$SEL4_KERNEL" != debug ]; then
+        die "sandbox-capabilities needs SEL4_KERNEL=debug"
     fi
     build_image snapshot-sandbox -DAGENTIC_SNAPSHOT=ON
     build_image snapshot-agent -DAGENTIC_SNAPSHOT=ON "${AGENT_OPTIONS[@]}"

@@ -34,9 +34,11 @@ def listed(system: System) -> capabilities.Snapshot:
 
     def name(target: Object) -> str:
         if isinstance(target, Interrupt):
-            return f"{FIRST_VECTOR + target.vector:x}_irq"
+            return f"{target.line if system.arm else FIRST_VECTOR + target.vector:x}_irq"
         if isinstance(target, Ports):
             return f"{target.first:#x}{target.last:#x}_io_port"
+        if target.kind == "frame" and target.paddr:
+            return f"{target.paddr:#x}"
         return names.setdefault(target, f"{len(names)}_{SUFFIXES.get(target.kind, target.kind)}")
 
     domains = []
@@ -50,15 +52,21 @@ def listed(system: System) -> capabilities.Snapshot:
                                            system.monitor.cspace.slots.items()})
 
 
+def check_records(test: unittest.TestCase, image: str, describe) -> None:
+    for platform in ("pc99", "bcm2711"):
+        with test.subTest(platform):
+            snapshot = listed(describe(platform, prints=True))
+            recorded = capabilities.recorded_path(image, platform).read_text(encoding="utf-8")
+            test.assertEqual(capabilities.report(image, snapshot), recorded)
+            test.assertEqual(capabilities.problems(snapshot, capabilities.IMAGES[image]), [])
+
+
 class SandboxDescription(unittest.TestCase):
     def setUp(self) -> None:
         self.system = sandbox.describe("pc99", prints=True)
 
     def test_everyone_starts_with_what_is_recorded(self):
-        recorded = (ROOT / "evaluation/results/capabilities/sandbox.txt").read_text(encoding="utf-8")
-        snapshot = listed(self.system)
-        self.assertEqual(capabilities.report("sandbox", snapshot), recorded)
-        self.assertEqual(capabilities.problems(snapshot, {"supervisor"}), [])
+        check_records(self, "sandbox", sandbox.describe)
 
     def test_only_who_prints_gets_the_serial_port(self):
         address = self.system.c.CONSOLE_VADDR
@@ -88,10 +96,7 @@ class SandboxDescription(unittest.TestCase):
 
 class AgentDescription(unittest.TestCase):
     def test_everyone_starts_with_what_is_recorded(self):
-        recorded = (ROOT / "evaluation/results/capabilities/agent.txt").read_text(encoding="utf-8")
-        snapshot = listed(agent.describe("pc99", prints=True))
-        self.assertEqual(capabilities.report("agent", snapshot), recorded)
-        self.assertEqual(capabilities.problems(snapshot, set()), [])
+        check_records(self, "agent", agent.describe)
 
     def test_on_arm_the_devices_are_pages(self):
         system = agent.describe("bcm2711", prints=False)
