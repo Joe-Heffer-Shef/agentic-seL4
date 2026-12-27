@@ -150,7 +150,7 @@ python3 sandbox/tests/test_attacks.py --runs 1000 --seed 1    # about 30 seconds
 `tests/test_platform.py` runs the monitor’s real `core.c`, `platform_sel4.c` and `start.c` on the host, for x86-64 and AArch64, as part of `make test`. [`tests/fake_kernel.c`](tests/fake_kernel.c) stands in for seL4: it keeps CSpaces, the derivation tree, mapped pages and threads, and follows the rules of the pinned kernel sources.
 
 * **What each domain can reach** is compared with the core’s records after every random request.
-* **Failures.** Each kernel call fails in turn, and tool servers refuse or answer late. The monitor must report it, and no running domain may keep more than the core records.
+* **Failures.** Each kernel call fails in turn, alone and with those after it, and tool servers refuse or answer late. The monitor must report it, and no running domain may keep more than the core records.
 * **Limits.** A domain with all of its slots used, a full monitor, and a domain that has no place for an object.
 * **Start-up.** `start.c` must stop if a domain has already run, if a capability is missing or left over, if the core refuses the description, or if a kernel call fails.
 
@@ -158,6 +158,14 @@ The stand-in could be wrong about seL4 in the same way as the code that it tests
 
 ```sh
 python3 sandbox/tests/test_platform.py --runs 1000 --seed 1
+```
+
+## Testing the tests
+
+[`tests/planted_errors.toml`](tests/planted_errors.toml) lists deliberate errors in `core.c`, `platform_sel4.c` and `start.c`, such as a wipe that misses a word, each with the test that must fail. `make test` plants each one in a copy and runs that test, which takes about five seconds in all. Add one for each new rule in this code. The list is chosen by hand, so it says nothing about other errors.
+
+```sh
+python3 sandbox/tests/planted.py
 ```
 
 ## The reference model

@@ -61,7 +61,7 @@ CI runs this on every pull request that changes `core.c`, a header it includes, 
 The proof assumes that each function in `platform.h` does what `Agentic_C_Plat.thy` says. Those functions make the kernel calls and talk to tool servers, so they need a separate argument based on the seL4 proofs. The main assumptions are:
 
 * **Capabilities.** The theory records the object, rights and badge that the kernel holds for each slot, and the state relation requires them to match the monitor’s own table.
-* **Failure.** A failed call may leave less access than before, as `platform.h` allows, but never more. A failed `suspend` changes nothing. [One result](#when-a-platform-call-fails) also needs `suspend` never to fail (`plat_can_stop`).
+* **Failure.** A failed call may leave less access than before, as `platform.h` allows, but never more. A failed `suspend` changes nothing. In one case the platform code meets this only by stopping the domain: if giving a tool capability fails and cannot be undone, the capability stays, and `platform_sel4.c` suspends its holder and refuses to resume it. The theory does not show that, and still counts the domain as running without the capability. [One result](#when-a-platform-call-fails) also needs `suspend` never to fail (`plat_can_stop`).
 * **Waiting for a server.** While the monitor waits in `agentic_plat_ask_server`, the server only drops messages with the given badge. On seL4 it can also serve other clients in that time, which the theory leaves out.
 
 It also assumes the sizes of C types on AArch64 as `c-include/stdint.h` gives them, with `L4V_ARCH=ARM64`. AutoCorres2 assumes 32-bit ARM if that is not set, and a build for the wrong size stops at `target_is_64_bit`.
@@ -289,6 +289,7 @@ The second needs its assumption. If changing a domain’s access and then suspen
 
 What the property leaves out:
 
+* A tool capability that stays behind because giving it failed and could not be undone. The proofs assume that this cannot happen, and do not rule it out. In `platform_sel4.c` its holder never runs again, as long as `suspend` works, and `sandbox/tests/test_platform.py` tests that. So the second conclusion still describes the kernel. The first describes only what the monitor knows, because the monitor marks the holder as failed only when it next tries to resume it, and a taint before then can rule out a capability of which it has no record.
 * The access of a buffer’s own server, which is set up at boot. `kernel_rel` leaves it out too.
 * Confidentiality. It is claimed only for runs in which every platform call succeeds.
 * Capabilities outside the monitor’s slots, such as those that a domain starts with.
