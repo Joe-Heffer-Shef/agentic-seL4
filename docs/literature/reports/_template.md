@@ -1,6 +1,6 @@
 # <Prompt ID>: <topic> (<tool>, YYYY-MM-DD)
 
-* **Prompt or search string:** <P1 to P7, or S1 to S3>
+* **Prompt or search string:** <P1 to P8, or S1 to S3>
 * **Tool and mode:** <for example, Elicit research report>
 * **Run by:** <name>
 * **Filters:** <years, fields, sources, or none>
