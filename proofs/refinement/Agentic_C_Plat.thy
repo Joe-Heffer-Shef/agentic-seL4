@@ -25,10 +25,14 @@ type_synonym plat_cap = "32 word \<times> 32 word \<times> 32 word"
 text \<open>
   \<open>plat_access\<close> is what \<open>map\<close> and \<open>unmap\<close> give a domain, which is for buffers only. A store's
   mapping follows from \<open>plat_caps\<close>.
+
+  \<open>plat_ok\<close> says that no call fails, and \<open>plat_can_stop\<close> that \<open>suspend\<close> never fails, whatever the
+  other calls do. No call changes either of them.
 \<close>
 
 record plat_state =
   plat_ok       :: bool
+  plat_can_stop :: bool
   plat_running  :: "32 word \<Rightarrow> bool"
   plat_contents :: "32 word \<Rightarrow> string"
   plat_queue    :: "32 word \<Rightarrow> (nat \<times> pd_id \<times> string) list"
