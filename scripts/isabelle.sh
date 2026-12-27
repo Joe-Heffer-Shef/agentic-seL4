@@ -23,6 +23,7 @@ Usage: scripts/isabelle.sh <command>
 Commands:
   build       Build and check the ${ISABELLE_SESSION} Isabelle/HOL session (quick_and_dirty=false)
   skeleton    Check the proof skeleton (${ISABELLE_SESSION}_Skeleton), where sorry is allowed
+  afp         Check the run bound of THM-08 against the AFP's definition (proofs/afp)
   refinement  Check the C refinement proofs in proofs/refinement. The first run also
               builds AutoCorres2; set ISABELLE_CACHE_DIR to keep it
   crosscheck  Compare the semantics with the reference model, on scenarios and planted errors
@@ -119,6 +120,26 @@ cmd_skeleton() {
         -D "@ROOT@/proofs/theories/skeleton"
     printf 'skeleton: %s sorry placeholder(s) remain, so nothing in it counts as proved\n' \
         "$(python3 "$ROOT/proofs/audit.py" --json | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["sorries"]))')"
+}
+
+# Isabelle sees one file of the entry, whose digest is on record, and no other. The
+# session here replaces the entry's own, which would need all of its files.
+cmd_afp() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for afp: $*"
+    fi
+    "$ROOT/scripts/fetch-proof-sources.sh" bd-security
+    local version entry copy="workspace/afp-import"
+    version="$(sed -n 's/^ARG AFP_VERSION=//p' "$ROOT/proofs/docker/Dockerfile")"
+    entry="${PROOF_SOURCES_DIR:-$ROOT/workspace/proof-sources}/afp-$version/thys/Bounded_Deducibility_Security"
+    (cd "$entry" && sha256sum --check --strict --quiet "$ROOT/proofs/afp/reviewed.sha256") ||
+        die "the library file differs from the one that was reviewed (proofs/afp/reviewed.sha256)"
+    rm -rf "${ROOT:?}/$copy"
+    mkdir -p "$ROOT/$copy"
+    cp "$entry/Abstract_BD_Security.thy" "$ROOT/$copy/"
+    printf 'session Bounded_Deducibility_Security = HOL +\n  theories Abstract_BD_Security\n' >"$ROOT/$copy/ROOT"
+    run_build "${ISABELLE_SESSION}_AFP" -d "@ROOT@/proofs/theories" -d "@ROOT@/$copy" \
+        -D "@ROOT@/proofs/afp" -o quick_and_dirty=false
 }
 
 # AutoCorres2 writes generated files beside its sources, so the build uses a copy.
@@ -278,6 +299,9 @@ main() {
             ;;
         skeleton)
             cmd_skeleton "$@"
+            ;;
+        afp)
+            cmd_afp "$@"
             ;;
         refinement)
             cmd_refinement "$@"

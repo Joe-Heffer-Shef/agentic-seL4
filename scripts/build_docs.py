@@ -71,6 +71,7 @@ DOC_SOURCES: dict[str, str] = {
     "proofs/provenance/README.md": "proofs/provenance/index.md",
     "proofs/docker/README.md": "proofs/docker/index.md",
     "proofs/theories/skeleton/README.md": "proofs/theories/skeleton/index.md",
+    "proofs/afp/README.md": "proofs/afp/index.md",
     "proofs/refinement/README.md": "proofs/refinement/index.md",
     "hpc/README.md": "hpc/index.md",
     "hpc/stanage/README.md": "hpc/stanage/index.md",

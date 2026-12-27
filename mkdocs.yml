@@ -127,6 +127,7 @@ nav:
       - Provenance records: proofs/provenance/index.md
       - Docker worker pool: proofs/docker/index.md
       - Proof skeleton: proofs/theories/skeleton/index.md
+      - Bounded-deducibility security: proofs/afp/index.md
       - Refinement to C: proofs/refinement/index.md
       - HPC workflows: hpc/index.md
       - Stanage HPC: hpc/stanage/index.md
