@@ -1,9 +1,9 @@
 /*
  * network: owns the device through which every external service is reached. For now
- * that is a serial port, whose other end is a gateway outside the system. The driver
- * (agentic/uart.h) uses no direct memory access, so this domain can reach no memory but
- * its own. An Ethernet driver could, on a kernel without an IOMMU
- * (docs/proposals/agent-hosting.md).
+ * that is a serial port, which carries IP packets (SLIP, RFC 1055) to a gateway outside the
+ * system. The driver (agentic/uart.h) uses no direct memory access, so this domain can reach
+ * no memory but its own. An Ethernet driver could, on a kernel without an IOMMU
+ * (docs/proposals/networking.md).
  *
  * Its clients are the networked tools, never the agent. Each has a link of its own
  * (agentic/link.h), which decides the service that a request goes to. This domain sees
@@ -11,39 +11,57 @@
  * service admits use those tools, so that is all it can disclose.
  */
 
+#include <stdbool.h>
 #include <stdio.h>
 
+#include <lwip/sio.h>
 #include <sel4/sel4.h>
 
 #include <agentic/link.h>
 #include <agentic/system.h>
 #include <agentic/uart.h>
 
-#include "frames.h"
+#include "stack.h"
 
 #define NETWORK_UART UART_HANDLE(NETWORK_SLOT_UART)
 
-static struct frame_receiver receiver;
-static uint32_t taken[AGENTIC_LINK_SERVICES];       /* last request seen */
-static uint32_t outstanding[AGENTIC_LINK_SERVICES]; /* sent and not answered, or 0 */
+static uint32_t taken[AGENTIC_LINK_SERVICES]; /* last request seen */
+
+/* The port stopped taking bytes. For good, because part of a packet may be on the line. */
+static bool stuck;
+static bool closed; /* and the requests that were waiting have failed */
 
 /* A byte takes 87 microseconds at 115200 baud, and looking this often takes far longer. This
  * domain has a higher priority than the agent, so it must not look for ever. */
 #define LOOKS 1000000u
 
-/* False if the port stopped taking bytes, after which nothing more can be sent. */
-static bool send_bytes(const uint8_t *bytes, uint32_t length)
+/* The four functions with which lwIP reaches a serial line. There is one line. */
+sio_fd_t sio_open(u8_t number)
 {
-    for (uint32_t i = 0; i < length; i++) {
-        uint32_t looks = 0;
-        while (!uart_can_send(NETWORK_UART)) {
-            if (++looks == LOOKS) {
-                return false;
-            }
-        }
-        uart_send(NETWORK_UART, bytes[i]);
+    (void)number;
+    return &stuck; /* anything but NULL */
+}
+
+void sio_send(u8_t byte, sio_fd_t port)
+{
+    (void)port;
+    for (uint32_t looks = 0; !stuck && !uart_can_send(NETWORK_UART); looks++) {
+        stuck = looks == LOOKS;
     }
-    return true;
+    if (!stuck) {
+        uart_send(NETWORK_UART, byte);
+    }
+}
+
+u32_t sio_tryread(sio_fd_t port, u8_t *data, u32_t length)
+{
+    u32_t count = 0;
+
+    (void)port;
+    while (count < length && uart_received(NETWORK_UART)) {
+        data[count++] = uart_take(NETWORK_UART);
+    }
+    return count;
 }
 
 static struct agentic_link_page *page(seL4_Word service, int answer)
@@ -51,7 +69,8 @@ static struct agentic_link_page *page(seL4_Word service, int answer)
     return (struct agentic_link_page *)NETWORK_LINK_VADDR(service) + answer;
 }
 
-static void answer(seL4_Word service, uint32_t status, const uint8_t *data, uint32_t length)
+static void answer(uint32_t service, uint32_t number, uint32_t status, const uint8_t *data,
+                   uint32_t length)
 {
     struct agentic_link_page *to = page(service, 1);
 
@@ -61,29 +80,24 @@ static void answer(seL4_Word service, uint32_t status, const uint8_t *data, uint
     }
     to->status = status;
     to->length = length;
-    to->number = outstanding[service];
-    outstanding[service] = 0;
+    to->number = number;
     seL4_Signal(NETWORK_SLOT_WAKE(service));
 }
 
-/* For good: where the next message starts is no longer known. */
-static void close_line(const char *why)
+static void close_if_stuck(void)
 {
-    printf("network: %s, closing the line\n", why);
-    receiver.broken = true;
-    uart_stop_interrupts(NETWORK_UART);
-    for (seL4_Word s = 0; s < AGENTIC_LINK_SERVICES; s++) {
-        if (outstanding[s] != 0) {
-            answer(s, AGENTIC_TOOL_FAILED, NULL, 0);
-        }
+    if (stuck && !closed) {
+        printf("network: the port takes no more bytes, closing the line\n");
+        uart_stop_interrupts(NETWORK_UART);
+        closed = true;
+        stack_stop();
     }
 }
 
 /* Copy the request first, then check that it was not withdrawn or replaced meanwhile. */
-static void take_request(seL4_Word service)
+static void take_request(uint32_t service)
 {
     static uint8_t copy[AGENTIC_LINK_DATA];
-    uint8_t header[FRAME_HEADER];
     const struct agentic_link_page *from = page(service, 0);
     uint32_t number = from->number;
     uint32_t length = from->length;
@@ -98,52 +112,38 @@ static void take_request(seL4_Word service)
         return; /* the server has signalled again, or withdrew it */
     }
     taken[service] = number;
-    outstanding[service] = number;
-    if (receiver.broken) {
-        answer(service, AGENTIC_TOOL_FAILED, NULL, 0);
+    if (closed) {
+        answer(service, number, AGENTIC_TOOL_FAILED, NULL, 0);
         return;
     }
-    frame_header(header, (uint8_t)service, number, length);
-    if (!send_bytes(header, sizeof header) || !send_bytes(copy, length)) {
-        close_line("the port takes no more bytes");
-    }
-}
-
-static void receive(void)
-{
-    while (!receiver.broken && uart_received(NETWORK_UART)) {
-        if (frame_take(&receiver, uart_take(NETWORK_UART))) {
-            seL4_Word service = frame_service(&receiver);
-            if (outstanding[service] != 0 && frame_number(&receiver) == outstanding[service]) {
-                answer(service, frame_status(&receiver), receiver.data, frame_length(&receiver));
-            }
-        }
-    }
-    if (receiver.broken) {
-        close_line("message that is not valid");
-    }
+    stack_send(service, number, copy, length);
 }
 
 int main(void)
 {
     uart_init(NETWORK_UART, true);
+    stack_start(answer);
     /* An acknowledgement that fails stops further interrupts. The callers then wait
      * until their time is up. */
     (void)seL4_IRQHandler_Ack(NETWORK_SLOT_IRQ);
     for (;;) {
         seL4_Word events;
         seL4_Wait(NETWORK_SLOT_EVENTS, &events);
-        if ((events & NETWORK_EVENT_IRQ) != 0 && !receiver.broken) {
+        if ((events & NETWORK_EVENT_IRQ) != 0 && !closed) {
             /* The interrupt is edge triggered on pc99. Allow the next one before emptying
              * the port, so that a byte which arrives in between is not missed. On bcm2711
              * it is level triggered, and this order only wakes the domain once more. */
             (void)seL4_IRQHandler_Ack(NETWORK_SLOT_IRQ); /* as above */
-            receive();
+            stack_receive();
         }
-        for (seL4_Word s = 0; s < AGENTIC_LINK_SERVICES; s++) {
+        if ((events & NETWORK_EVENT_CLOCK) != 0 && !closed) {
+            stack_tick();
+        }
+        for (uint32_t s = 0; s < AGENTIC_LINK_SERVICES; s++) {
             if ((events & NETWORK_EVENT_LINK(s)) != 0) {
                 take_request(s);
             }
         }
+        close_if_stuck();
     }
 }

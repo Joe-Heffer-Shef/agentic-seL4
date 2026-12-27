@@ -47,6 +47,7 @@ For the research literature behind the design, see [Related work](related-work.m
 | Run the `capabilities` or `ipc` seL4 tutorial | [Getting started — Tier 2](getting-started.md#tier-2-sel4-tutorials-with-docker-and-qemu) and [Running seL4](running-sel4.md) |
 | Red-team the sandbox, or see what no test covers yet | [Red-teaming proposal](proposals/red-teaming.md) |
 | Run an agent that a language model drives, or see why it is built this way | [The agent image](../sandbox/README.md#the-agent-image) and [Hosting an LLM agent](proposals/agent-hosting.md) |
+| See what a compromised network driver or tool could do, or where TLS and the API key belong | [Networking, TLS and the API key](proposals/networking.md) |
 | Measure the prover on lemmas its model has not seen | [Held-out benchmark protocol](proposals/holdout-protocol.md) |
 | Choose or set up hardware for performance figures | [Performance hardware proposal](proposals/performance-hardware.md) |
 | Write a new agent-escape scenario | [Agent-escape evaluation](../evaluation/README.md#scenario-format) |

@@ -147,11 +147,25 @@ files = ["sandbox/network/src/frames.c", "sandbox/network/src/frames.h"]
 uses = ["tool-protocol"]
 system = ["stdbool.h", "stdint.h"]
 
-# Drives the serial port for the networked tools.
+# Drives the serial port for the networked tools, and runs TCP/IP over it with lwIP.
 [component.network]
-files = ["sandbox/network/src/network.c"]
+files = [
+    "sandbox/network/lwip/arch/cc.h",
+    "sandbox/network/lwip/lwipopts.h",
+    "sandbox/network/src/network.c",
+    "sandbox/network/src/stack.c",
+    "sandbox/network/src/stack.h",
+]
 uses = ["network-frames", "tool-protocol", "system-description", "serial-port"]
-system = ["stdio.h", "sel4/sel4.h"]
+system = [
+    "stdbool.h",
+    "stddef.h",
+    "stdint.h",
+    "stdio.h",
+    "lwip/*",
+    "netif/slipif.h",
+    "sel4/sel4.h",
+]
 kernel = ["seL4_IRQHandler_Ack", "seL4_Signal", "seL4_Wait"]
 
 # Wakes the networked tools once a second, so that they can stop waiting.
