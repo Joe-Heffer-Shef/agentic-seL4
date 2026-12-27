@@ -386,7 +386,7 @@ description = "In the flow system, a tainted domain can pass a capability to a l
 file = "Agentic_Flow_System.thy"
 find = '\<not> y_taint s p \<subseteq> y_taint s q \<or> unsafe g s q'
 replace = 'unsafe g s q'
-caught_by = "raw_silent"
+caught_by = "callers_dom_raw"
 
 [[theory]]
 id = "flow_copy_adds_rights"
@@ -496,7 +496,7 @@ description = "Being given call on a labelled tool does not taint the holder in 
 file = "Agentic_Flow_System.thy"
 find = 'if Call \<in> k_rights c then raise g p (g_label g (k_obj c)) (add_kcap p c s) else add_kcap p c s'
 replace = 'add_kcap p c s'
-caught_by = "see_mint"
+caught_by = "callers_mint"
 
 [[theory]]
 id = "flow_refused_mint_frees_badge"
