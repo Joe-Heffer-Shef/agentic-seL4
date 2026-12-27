@@ -129,6 +129,7 @@ nav:
       - Docker worker pool: proofs/docker/index.md
       - Proof skeleton: proofs/theories/skeleton/index.md
       - Bounded-deducibility security: proofs/afp/index.md
+      - seL4’s integrity theorem: proofs/integrity/index.md
       - Refinement to C: proofs/refinement/index.md
       - HPC workflows: hpc/index.md
       - Stanage HPC: hpc/stanage/index.md

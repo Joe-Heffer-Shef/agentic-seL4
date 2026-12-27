@@ -9,7 +9,7 @@ make check-afp    # download the entry, compare its digest and check the proof
 | File | Purpose |
 | --- | --- |
 | `Agentic_BD_Security.thy` | The instance, its proof and a non-vacuity witness |
-| `ROOT` | The session. `proofs/afp_import.py` fixes its text |
+| `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 | `reviewed.sha256` | The digest of the one library file that the build may read |
 
 [The specification](../../docs/spec/proofs.md#importing-from-the-archive-of-formal-proofs) has the conditions for the import, the review, and what the instance does and does not show.

@@ -30,6 +30,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`) | Working |
 | [`theories/skeleton/`](theories/skeleton/README.md) | What is left: the refinement theorem (`THM-11`) | Checked by `Isabelle2025-2`; not proved |
 | [`afp/`](afp/README.md) | The run bound of `THM-08` as an instance of the AFP’s bounded-deducibility security | Working; the only session that imports it |
+| [`integrity/`](integrity/README.md) | seL4’s own integrity theorem, applied to the policy in `Agentic_Integrity_Policy.thy` | Working; the only session that imports l4v; not run by CI |
 | [`refinement/`](refinement/README.md) | Proofs about the monitor’s C code, abstracted by AutoCorres2 (`THM-11`) | In progress; built by CI, not audited |
 | `unifier/` | Isabelle with a type check on what its kernel takes from the unifier, which has a soundness bug ([why](../docs/spec/proofs.md#the-unifier-bug-in-isabelle2025-2)) | Working; CI checks the proofs with it each night |
 | `crosscheck_scenarios.py`, `crosscheck_generate.py` | Comparison of the exported semantics with [`sandbox/model`](../sandbox/model), and its random scenarios | Working |
@@ -57,6 +58,7 @@ make statements                     # rewrite statements/ after an intended chan
 make check-skeleton                 # check the proof skeleton, where sorry is allowed
 make check-afp                      # check the run bound of THM-08 against the AFP’s definition (afp/README.md)
 make check-refinement               # check the C refinement proofs, which need AutoCorres2 (refinement/README.md)
+make check-integrity                # check what seL4’s integrity theorem says of the sandbox, which needs l4v (integrity/README.md)
 make check-unifier                  # check all of these again in an Isabelle whose kernel checks its unifier’s results (needs Docker, slow)
 python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals
 python3 -m proofs.prover watch <theory> # check a theory each time it changes, with its imports in saved heaps

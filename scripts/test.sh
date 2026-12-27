@@ -145,7 +145,7 @@ expect "unreadable SEL4_CA_BUNDLE is rejected" 1 docker_args SEL4_CA_BUNDLE="$FA
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|lint-c|scenarios|container-probes|evaluate|progress|audit-proofs|check-proofs|crosscheck-proofs|check-skeleton|check-afp|check-refinement|check-unifier|check-planted|statements|agents|docs|docs-serve|check-citations|references' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|lint-c|scenarios|container-probes|evaluate|progress|audit-proofs|check-proofs|crosscheck-proofs|check-skeleton|check-afp|check-refinement|check-integrity|check-unifier|check-planted|statements|agents|docs|docs-serve|check-citations|references' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -157,6 +157,7 @@ fi
 expect "isabelle.sh help exits 0" 0 "$ROOT/scripts/isabelle.sh" help
 expect "isabelle.sh unknown command is rejected" 1 "$ROOT/scripts/isabelle.sh" frobnicate
 expect "isabelle.sh afp rejects extra args" 1 "$ROOT/scripts/isabelle.sh" afp extra
+expect "isabelle.sh integrity rejects extra args" 1 "$ROOT/scripts/isabelle.sh" integrity extra
 expect "isabelle.sh crosscheck rejects extra args" 1 "$ROOT/scripts/isabelle.sh" crosscheck extra
 
 # With a stub isabelle: a build fails if Isabelle reports a dependency that the

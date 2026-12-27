@@ -76,9 +76,10 @@ The rules do not depend on which tools, buffers and stores the monitor has grant
 
 **What the policy lets an untrusted domain change**, besides itself: the pages that it can write, the endpoints and notifications that it can use, and the threads that wait there. It also counts the notifications of the network and the clock, because an interrupt can arrive while any domain runs. The theorem would rule out every other change to memory or to the kernel’s objects.
 
-**What is not shown.** The theorem itself has not been applied to this system in Isabelle:
+**The theorem is applied in Isabelle** to any kernel state that keeps the rules, in [`proofs/integrity/`](../../proofs/integrity/README.md), which imports l4v. While an untrusted domain runs, one entry into the kernel leaves every other party’s memory and capabilities as they were, with the exceptions listed there.
 
-* Its definitions are copied from l4v and not imported, so nothing checks that they stay the same.
+**What is not shown.** That the running system keeps the rules is tested and not proved:
+
 * The step from the kernel’s state to the authority in the list is a script and not a proof, and the list is from a debug kernel, which no proof covers. On AArch64 its listing code is [corrected](../../sandbox/system/kernel-list.patch) too. The description of the system is the same as for the verified configuration, apart from the console.
 * The list is taken at the end of start-up. That each monitor operation keeps the rules is an argument from `platform_sel4.c`.
 * The list does not show which capability was derived from which. A domain counts as controlling the holder of whatever is derived from its capabilities. Domains cannot copy theirs, so nothing should be.

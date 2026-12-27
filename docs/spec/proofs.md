@@ -19,7 +19,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Flow_Cleanup.thy` proves that an observer learns nothing from the clean-up, including the cut-off of a domain that lost a buffer. The confidentiality theorems share it.
 * `Agentic_Declassification.thy` proves that a domain above an observer can show it only what a sanitiser accepted (`THM-08`). See [Declassification](#declassification-o8).
 * `Agentic_Confidentiality.thy` proves confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and that revocation is not a covert channel (`THM-10`, `THM-13`, `THM-14`). See [End-to-end confidentiality](#end-to-end-confidentiality-thm-09) and [Revocation as a covert channel](#revocation-as-a-covert-channel-thm-10-thm-13-thm-14).
-* `Agentic_Integrity_Policy.thy` is about seL4’s own integrity theorem, and stands apart from the others. It proves that a policy the theorem accepts exists if what the parties hold keeps three rules. See [sandbox.md](sandbox.md#conditions-of-sel4s-integrity-theorem).
+* `Agentic_Integrity_Policy.thy` is about seL4’s own integrity theorem, and stands apart from the others. It proves that a policy the theorem accepts exists if what the parties hold keeps three rules. See [sandbox.md](sandbox.md#conditions-of-sel4s-integrity-theorem). [`proofs/integrity/`](../../proofs/integrity/README.md) applies the theorem itself.
 * [`skeleton/`](../../proofs/theories/skeleton/) states what is left, which is the refinement theorem (`THM-11`). See [Proof skeleton](#proof-skeleton).
 * `Agentic_Export.thy` exports `Agentic_Semantics.thy` as Standard ML, so that it can be run. See [Scenario cross-check](#scenario-cross-check).
 
@@ -56,7 +56,9 @@ flowchart LR
     Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]
     AFP["AFP:<br/>Bounded_Deducibility_Security"] --> BD["proofs/afp/<br/>(run bound of THM-08)"]
     Decl --> BD
-    L4V["seL4 l4v<br/>(post-split)"] -. "planned: THM-11 / C7" .-> Skel
+    L4V["seL4 l4v<br/>(post-split)"] --> Int["proofs/integrity/<br/>(seL4's integrity theorem)"]
+    Pol --> Int
+    L4V -. "planned: THM-11 / C7" .-> Skel
 ```
 
 The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
@@ -261,8 +263,19 @@ Premise search downloads and reads AFP sources without running them, and this po
 
 * **Pinned.** The release is pinned by SHA-256, and so is the theory itself ([`reviewed.sha256`](../../proofs/afp/reviewed.sha256)). The build gives Isabelle no other file of the entry.
 * **Reviewed.** The theory has 49 lines and imports only `Main`. It has one locale, one definition and one lemma. It has no axiom, oracle or ML, and defines no command or proof method. `BD_Security_TS` and the rest of the entry are neither used nor reviewed.
-* **Audited.** [`afp_import.py`](../../proofs/afp_import.py) fixes the session, its imports and its files. The checks on `sorry`, axioms and ML cover the project’s own theory in it.
+* **Audited.** [`library_imports.py`](../../proofs/library_imports.py) fixes the session, its imports and its files. The checks on `sorry`, axioms and ML cover the project’s own theory in it.
 * **Not covered.** The statement snapshot does not include this session, so a person has to review the instance. [What it says](#the-run-bound-as-bounded-deducibility-security) is described with `THM-08`.
+
+### seL4’s integrity proofs
+
+[`proofs/integrity/`](../../proofs/integrity/README.md) imports l4v’s `Access` session, which holds seL4’s integrity theorem. l4v is not in the AFP, and is much larger than an AFP entry: `Access` rests on seL4’s abstract specification and on the proofs of the kernel’s invariants. **The import is waiting for a person’s approval.** It is meant for this session only. How it meets the conditions above:
+
+* **Pinned.** The build clones l4v and seL4 at the pinned commits, so Git checks every file against them. Two steps then change files in a copy: l4v’s own scripts generate part of the specification from the kernel’s source, and the PDF documents are turned off.
+* **Axioms.** Besides definitions, what the session loads assumes one axiom: interrupt numbers from the hardware are at most the highest that the kernel configuration allows (`irq_oracle_max_irq`). l4v also leaves many hardware operations undefined, and assumes nothing about them.
+* **Oracles.** Isabelle’s `Thm_Deps.all_oracles` reports one for the six theorems: `holds_by_evaluation`. l4v proves some facts by running generated code, so the code generator is trusted here. It does not report `skip_proof`. This and the axioms were checked by hand on 27 December 2026.
+* **Audited.** [`library_imports.py`](../../proofs/library_imports.py) fixes the session, its imports and its files. The checks on `sorry`, axioms and ML cover the project’s own theory in it.
+* **Not reviewed.** Nobody here has read l4v’s proofs, its ML, or the commands and proof methods that it defines. The trust in them rests on seL4’s own review and on Isabelle checking the proofs.
+* **Not covered.** The statement snapshot does not include this session, so a person has to review what the theorems say. CI does not build it, and `make check-unifier` leaves it out.
 
 ### The C refinement proofs
 
