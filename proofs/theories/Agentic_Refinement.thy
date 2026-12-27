@@ -72,8 +72,7 @@ locale monitor_implementation =
     and runs :: "'c \<Rightarrow> pd_id \<Rightarrow> bool"
     and seen :: "'c \<Rightarrow> pd_id \<Rightarrow> obs list"          \<comment> \<open>all that a domain has been told or has read\<close>
     and received :: "'c \<Rightarrow> obj_id \<Rightarrow> string list"  \<comment> \<open>what a tool has acted on\<close>
-  assumes tight: "tight_config g"
-    and boot_booted: "booted (fst (boot d))"
+  assumes boot_booted: "booted (fst (boot d))"
     and boot_badges: "unused_badges (fst (boot d))"
     and boot_seen: "snd (boot d) = (\<lambda>_. [])"
     and boot_cfg: "cfg (fst (boot d)) = g"
@@ -173,8 +172,35 @@ next
   then show ?case by (rule Cons.IH[OF rest])
 qed
 
+lemma run_rel:
+  assumes "run_fits g lim prog es (see_run (boot d))" "ends works prog es d c"
+  shows "rel c (rrun prog es (boot d))"
+  using assms(2) crun_simulates[OF init_rel boot_linked boot_cfg assms(1)] by blast
+
+lemma run_see: "see_run (rrun prog es (boot d)) = yrun g prog es (see_run (boot d))"
+  using rrun_see(1)[OF boot_linked] boot_cfg by simp
+
+lemma run_safe:
+  assumes "ends stops prog es d c"
+  shows "safe c"
+  using assms crun_safe rel_safe[OF init_rel] by blast
+
+text \<open>What two runs of the model show at \<open>L\<close>, if they start with the same data there and release the same.\<close>
+
+lemma run_low:
+  assumes tight: "tight_config g" and low: "ylow g L (see_run (boot d)) (see_run (boot d'))"
+    and same: "releases g L prog es (see_run (boot d)) = releases g L prog es (see_run (boot d'))"
+  shows "ylow g L (see_run (rrun prog es (boot d))) (see_run (rrun prog es (boot d')))"
+proof -
+  have ok: "sys_ok g (see_run (boot v))" for v
+    using linkedD(3)[OF boot_linked[of v]] by (simp add: boot_cfg)
+  have "callers_ok g L (see_run (boot d))" unfolding boot_see by (rule callers_boot)
+  then show ?thesis unfolding run_see by (rule dynamic_confidentiality[OF tight ok ok low _ same])
+qed
+
 text \<open>
-  THM-11 for runs from boot, about any implementation that meets the assumptions.
+  What follows for runs from boot, about any implementation that meets the assumptions. THM-11, THM-16
+  and THM-17 say it about the C monitor.
 
   \<^item> While every step fits and works, what the kernel and the monitor hold is what some model
     state says, and the capability invariants I2 to I6 hold there.
@@ -201,17 +227,13 @@ theorem monitor_refinement:
     and "\<lbrakk> never_copies prog; run_fits g lim prog es (see_run (boot d));
           ends works prog es d c; ends works prog es d' c' \<rbrakk>
       \<Longrightarrow> taint c = taint c' \<and> held c = held c'"
-    and "\<lbrakk> never_copies prog; run_fits g lim prog es (see_run (boot d));
+    and "\<lbrakk> tight_config g; never_copies prog; run_fits g lim prog es (see_run (boot d));
           ends works prog es d c; ends works prog es d' c';
           ylow g L (see_run (boot d)) (see_run (boot d'));
           releases g L prog es (see_run (boot d)) = releases g L prog es (see_run (boot d')) \<rbrakk>
       \<Longrightarrow> (\<forall>x. g_label g x \<subseteq> L \<longrightarrow> received c x = received c' x) \<and> (\<forall>p. taint c p \<subseteq> L \<longrightarrow> seen c p = seen c' p)"
 proof -
-  have sim: "rel e (rrun prog es (boot v))"
-    if "run_fits g lim prog es (see_run (boot v))" "ends works prog es v e" for v e
-    using that(2) crun_simulates[OF init_rel boot_linked boot_cfg that(1)] by blast
-  have see: "see_run (rrun prog es (boot v)) = yrun g prog es (see_run (boot v))" for v
-    using rrun_see(1)[OF boot_linked] boot_cfg by simp
+  note sim = run_rel and see = run_see
   have steps: "steps (fst (boot d)) (fst (rrun prog es (boot d)))" by (rule rrun_steps)
   then have r: "reachable (fst (rrun prog es (boot d)))" using boot_booted unfolding reachable_def by blast
   show "\<exists>m. (\<forall>p. taint c p = y_taint (see_run m) p) \<and>
@@ -223,7 +245,7 @@ proof -
       rights_monotonic[OF r] flow_admissibility[OF r] taint_monotonic[OF steps] by blast
   show "clears (g_clear g x) (taint c p)"
     if "ends stops prog es d c" "runs c p" "held c p k = Some (x, R)" "outbound R"
-    using that(1) safe_held[OF _ that(2-4)] crun_safe rel_safe[OF init_rel] by blast
+    by (rule safe_held[OF run_safe[OF that(1)] that(2-4)])
   have auth: "same_auth (see_run (boot d)) (see_run (boot d'))" unfolding boot_see by (rule same_auth_boot)
   have plain: "plain g (see_run (boot v))" for v unfolding boot_see by (rule plain_boot)
   have fit': "run_fits g lim prog es (see_run (boot d'))"
@@ -240,17 +262,13 @@ proof -
       by (simp add: same_auth_def fun_eq_iff)
   qed
   show "(\<forall>x. g_label g x \<subseteq> L \<longrightarrow> received c x = received c' x) \<and> (\<forall>p. taint c p \<subseteq> L \<longrightarrow> seen c p = seen c' p)"
-    if prog: "never_copies prog" and fit: "run_fits g lim prog es (see_run (boot d))"
+    if tight: "tight_config g" and prog: "never_copies prog" and fit: "run_fits g lim prog es (see_run (boot d))"
       and c: "ends works prog es d c" and c': "ends works prog es d' c'"
       and low: "ylow g L (see_run (boot d)) (see_run (boot d'))"
       and same: "releases g L prog es (see_run (boot d)) = releases g L prog es (see_run (boot d'))"
   proof -
     note rel = sim[OF fit c] sim[OF fit'[OF prog fit] c']
-    have ok: "sys_ok g (see_run (boot v))" for v
-      using linkedD(3)[OF boot_linked[of v]] by (simp add: boot_cfg)
-    have callers: "callers_ok g L (see_run (boot d))" unfolding boot_see by (rule callers_boot)
-    have end_low: "ylow g L (see_run (rrun prog es (boot d))) (see_run (rrun prog es (boot d')))"
-      unfolding see by (rule dynamic_confidentiality[OF tight ok ok low callers same])
+    note end_low = run_low[OF tight low same]
     have "received c x = received c' x" if "g_label g x \<subseteq> L" for x
       using ylow_objD[OF end_low, of x] that by (simp add: yobj_view_def rel_received[OF rel(1)] rel_received[OF rel(2)])
     moreover have "seen c p = seen c' p" if "taint c p \<subseteq> L" for p
@@ -366,7 +384,7 @@ lemma monitor_refinement_nonvacuous:
       (\<lambda>c p k. map_option (\<lambda>a. (k_obj a, k_rights a)) (y_caps (see_run c) p k)) (\<lambda>_ _. True)
       (\<lambda>c. y_seen (see_run c)) (\<lambda>c. y_recv (see_run c))"
     and "crun (=) (cstep (x_step prog) (x_step prog)) (\<lambda>_ _ _. True) es (x_boot v) (rrun prog es (x_boot v))"
-    and "never_copies x_agent"
+    and "tight_config x_config" and "never_copies x_agent"
     and "run_fits x_config x_limits x_agent (x_before @ [Go ''agent'']) (see_run (x_boot v))"
     and "ylow x_config {} (see_run (x_boot ''0'')) (see_run (x_boot ''1''))"
     and "x_boot ''0'' \<noteq> x_boot ''1''" "g_label x_config ''net'' \<subseteq> {}"
@@ -380,14 +398,15 @@ proof -
       (\<lambda>c p k. map_option (\<lambda>a. (k_obj a, k_rights a)) (y_caps (see_run c) p k)) (\<lambda>_ _. True)
       (\<lambda>c. y_seen (see_run c)) (\<lambda>c. y_recv (see_run c))"
   proof (unfold_locales, goal_cases)
-    case (9 c m e prog' c')
+    case (8 c m e prog' c')
     then show ?case using any x_good_step unfolding x_step_def by metis
   next
-    case (17 c p k x R)
+    case (16 c p k x R)
     then show ?case by (blast intro: x_good_held)
-  qed (simp_all only: x_tight x_booted x_boot_badges x_boot_cfg x_good_boot x_good_step x_step_def simp_thms, simp_all add: x_boot_def)
+  qed (simp_all only: x_booted x_boot_badges x_boot_cfg x_good_boot x_good_step x_step_def simp_thms, simp_all add: x_boot_def)
   show "crun (=) (cstep (x_step prog) (x_step prog)) (\<lambda>_ _ _. True) es (x_boot v) (rrun prog es (x_boot v))"
     by (rule x_run_exists)
+  show "tight_config x_config" by (rule x_tight)
   show "never_copies x_agent" by (simp add: never_copies_def x_agent_def)
   show "run_fits x_config x_limits x_agent (x_before @ [Go ''agent'']) (see_run (x_boot v))" by (rule x_fits)
   note w = dynamic_confidentiality_nonvacuous

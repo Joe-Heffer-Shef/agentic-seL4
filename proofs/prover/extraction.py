@@ -39,11 +39,14 @@ _OTHER_COMMANDS = (
     "text_raw", "thm", "translations", "type_notation", "typed_print_translation", "typedecl", "unbundle", "value",
 )  # fmt: skip
 
+# Commands of AutoCorres2 that read C code. The constants and facts they make are not listed.
+C_COMMANDS = ("autocorres", "declare_prototype", "include_C_file", "init-autocorres", "install_C_file", "new_C_include_dir")
+
 _COMMANDS = frozenset(
-    (*_LEMMA_KINDS, *_CONST_KINDS, *_LOCALE_KINDS, *_OTHER_BLOCKS, *_OTHER_COMMANDS, "lemmas", "crunch", "begin", "end")
+    (*_LEMMA_KINDS, *_CONST_KINDS, *_LOCALE_KINDS, *_OTHER_BLOCKS, *_OTHER_COMMANDS, *C_COMMANDS, "lemmas", "crunch", "begin", "end")
 )
 # Matching any word and looking it up is much faster than an alternation of every command.
-_WORD_RE = re.compile(r"(?<![\w'.\-])[A-Za-z_]++(?![\w'.\-])")
+_WORD_RE = re.compile(r"(?<![\w'.\-])(?:init-autocorres|[A-Za-z_]++)(?![\w'.\-])")
 # What may precede a command on its line.
 _LINE_PREFIX_RE = re.compile(r"(?:^|(?<![\w'.])(?:begin|end))[ \t]*(?P<mod>(?:(?:private|qualified)\s+)*)$")
 _PROOF_RE = re.compile(

@@ -48,7 +48,7 @@ CHECK_STATEMENT = "check_statement"
 # A broken proof can loop, so give up on a session well before the build job does.
 SESSION_TIMEOUT_S = 600
 # How Agentic_Checks.thy tells the theories of this project from the library.
-_IN_PROJECT = "val in_project = String.isPrefix project;"
+_IN_PROJECT = 'val in_project = String.isPrefix "Agentic_seL4";'
 _IMPORTS_RE = re.compile(r"\bimports\b(.*?)\bbegin\b", re.DOTALL)
 
 

@@ -21,27 +21,27 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/Agentic_Flow_View.thy`, `theories/Agentic_Flow_Bridge.thy` | Every run of the semantics is a run of the flow system | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Authority.thy` | What each domain holds does not depend on any data | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Limits.thy` | Which requests fit what seL4 and the C monitor can carry out | Checked by `Isabelle2025-2` |
-| `theories/Agentic_Refinement.thy` | What an implementation has to show, and what it gets in return (`THM-11`) | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Refinement.thy` | What an implementation has to show, and what it gets in return | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Flow_Cleanup.thy` | Clean-up, and the cut-off after a lost buffer, show an observer nothing new | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Declassification.thy` | A domain above an observer can show it only what a sanitiser accepted (`THM-08`), with its witness | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Confidentiality.thy` | Confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and revocation not being a covert channel (`THM-10`, `THM-13`, `THM-14`), with witnesses | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Integrity_Policy.thy` | Three rules about who holds what are enough for a policy that seL4’s integrity theorem accepts. Not a registered theorem | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Checks.thy` | Restates each proved theorem, shows that each hypothesis is needed, and checks that none depends on an oracle | Checked by `Isabelle2025-2` |
-| `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py` and `make check-proofs` |
+| `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py`, `make check-proofs` and `make check-refinement` |
 | `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`) | Working |
 | [`theories/skeleton/`](theories/skeleton/README.md) | Theorems that are stated before they are proved | Empty at present |
 | [`afp/`](afp/README.md) | The run bound of `THM-08` as an instance of the AFP’s bounded-deducibility security | Working; the only session that imports it |
 | [`integrity/`](integrity/README.md) | seL4’s own integrity theorem, applied to the policy in `Agentic_Integrity_Policy.thy` | Working; the only session that imports l4v; not run by CI |
-| [`refinement/`](refinement/README.md) | Proofs about the monitor’s C code, abstracted by AutoCorres2 (`THM-11`) | Proved from [stated assumptions](refinement/README.md#the-main-theorem); built by CI, not audited yet |
+| [`refinement/`](refinement/README.md) | Proofs about the monitor’s C code, abstracted by AutoCorres2 (`THM-11`, `THM-16`, `THM-17`), with checks like those of `Agentic_Checks.thy` | Proved from [stated assumptions](refinement/README.md#the-main-theorems) |
 | `unifier/` | Isabelle with a type check on what its kernel takes from the unifier, which has a soundness bug ([why](../docs/spec/proofs.md#the-unifier-bug-in-isabelle2025-2)) | Working; CI checks the proofs with it each night |
 | `crosscheck_scenarios.py`, `crosscheck_generate.py` | Comparison of the exported semantics with [`sandbox/model`](../sandbox/model), and its random scenarios | Working |
 | `crosscheck_cases/`, `crosscheck_planted.toml` | Extra edge-case scenarios, and deliberate errors that the comparison must catch | Working |
 | `docker/` | Containerised headless `isabelle server` worker pool with pre-built heaps | Working |
 | `../hpc/stanage/` | Reproducible Slurm + Apptainer workflows for University of Sheffield Stanage HPC (heap builds, CPU/GPU prover pools) | Working |
-| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | `THM-01` to `THM-10`, and `THM-12` to `THM-15` |
+| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | `THM-01` to `THM-17` |
 | `prover/` | Snippet checker, premise search, proof orchestrator, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses, session membership, statements, hypotheses and provenance | Working |
-| `ml_guard.py` | The part of the audit that rejects ML in theories, apart from the reviewed blocks of `Agentic_Checks.thy` | Working |
+| `ml_guard.py` | The part of the audit that rejects ML in theories, apart from reviewed blocks | Working |
 | `lint.py` | Style check: the source-level rules of the AFP, and warnings about unused lemmas | Working |
 | `tests/` | Unit tests for `audit.py`, `ml_guard.py`, `lint.py`, `crosscheck_scenarios.py`, `planted.py` and `prover/` | Working |
 
@@ -65,7 +65,7 @@ python3 -m proofs.prover check <file>   # check one snippet and show the remaini
 python3 -m proofs.prover watch <theory> # check a theory each time it changes, with its imports in saved heaps
 ```
 
-Theories may not contain ML, and may import only project files, `Main` and `Complex_Main`. The [specification](../docs/spec/proofs.md#keeping-ml-out-of-theories) says why, and what is allowed. To allow another command, or to change the ML in `Agentic_Checks.thy`, edit `ml_guard.py` and have a person review it.
+Theories may not contain ML, and may import only project files, `Main` and `Complex_Main`. Those in `refinement/` may also import AutoCorres2. The [specification](../docs/spec/proofs.md#keeping-ml-out-of-theories) says why, and what is allowed. To allow another command, or to change the reviewed ML, edit `ml_guard.py` and have a person review it.
 
 `make test` runs `proofs/tests/` and `proofs/audit.py` with Python 3.11+ (standard library only) and does not require Isabelle to be installed. Machine-checked builds run via `scripts/isabelle.sh build` (`makarius/isabelle:Isabelle2025-2`) and in GitHub Actions (`.github/workflows/isabelle.yml`, metric V5) with `quick_and_dirty=false`.
 
@@ -187,6 +187,6 @@ Search matches words, symbols and operators, so it does well when the query name
 
 ## Starting points from strand 1
 
-* The invariants I1 to I9 in [the sandbox specification](../docs/spec/sandbox.md#invariants) map to theorems `THM-01` to `THM-15` in [`project/plan.toml`](../project/plan.toml).
+* The invariants I1 to I9 in [the sandbox specification](../docs/spec/sandbox.md#invariants) map to theorems `THM-01` to `THM-17` in [`project/plan.toml`](../project/plan.toml).
 * The reference model in [`sandbox/model`](../sandbox/model) is the executable statement of the monitor’s operations; `Agentic_Model.thy` follows its structure, and the scenario suite cross-checks the two.
 * The `proof` column of the operations table and the planned theorems table in [progress.md](../docs/project/progress.md) track verification progress.

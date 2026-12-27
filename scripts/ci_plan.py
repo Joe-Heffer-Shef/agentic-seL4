@@ -65,6 +65,12 @@ PATTERNS: dict[str, list[str]] = {
     # The C code that Agentic_C_Monitor.thy reads, and what those proofs build on.
     "refinement": [
         "proofs/refinement/**",
+        "proofs/statements.py",
+        "proofs/statements/**",
+        "proofs/ml_guard.py",
+        "proofs/prover/extraction.py",
+        "proofs/prover/library.py",
+        "project/plan.toml",
         "proofs/theories/*.thy",
         "proofs/theories/ROOT",
         "sandbox/monitor/src/core.c",
@@ -130,7 +136,14 @@ EVERYTHING = {".github/workflows/ci.yml", "scripts/ci_plan.py"}
 # The sources of the heaps that main saves for pull requests to restore.
 HEAPS = {
     "isabelle": ["proofs/theories/**/*.thy", "proofs/theories/**/ROOT"],
-    "refinement": PATTERNS["refinement"],
+    "refinement": [
+        "proofs/refinement/**",
+        "proofs/theories/*.thy",
+        "proofs/theories/ROOT",
+        "sandbox/monitor/src/core.c",
+        "sandbox/monitor/include/agentic/*.h",
+        "!**/*.md",
+    ],
 }
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -11,7 +12,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import ml_guard  # noqa: E402
 
-CHECKS = Path(ml_guard.__file__).parent / "theories" / "Agentic_Checks.thy"
+PROOFS = Path(ml_guard.__file__).parent
+CHECKS = PROOFS / "theories" / "Agentic_Checks.thy"
 O, C = "\\<open>", "\\<close>"
 
 
@@ -105,6 +107,42 @@ class MlGuardTests(unittest.TestCase):
         more = more.replace("\nend\n", '\nML \\<open>\n  check_statement "THM-13" @{thms b} [] [];\n\\<close>\n\nend\n')
         self.assertNotEqual(more, raw)
         self.assertEqual(ml_guard.ml_errors("Agentic_Checks", more), [])
+
+    def test_c_proofs_may_use_only_what_autocorres2_needs(self):
+        def rejected(body: str, theory: str = "T") -> bool:
+            raw = f"theory {theory} imports Main begin\n{body}\nend\n"
+            return bool(ml_guard.ml_errors(theory, raw, c_proofs=True))
+
+        monitor = "Agentic_C_Monitor"
+        setup = f"setup {O}Cached_Theory_Simproc.init_thy{C}"
+        self.assertFalse(rejected(setup))
+        self.assertTrue(errors(setup), "accepted outside the C proofs")
+        self.assertTrue(rejected(f"setup {O}Cached_Theory_Simproc.init_thy #> evil{C}"))
+        self.assertTrue(rejected(f"ML {O}Cached_Theory_Simproc.init_thy{C}"))
+        self.assertFalse(rejected("method m = (simp | blast)"))
+        self.assertTrue(rejected(f"method m = (tactic {O}x{C})"))
+        for command in ml_guard.C_COMMANDS:
+            with self.subTest(command):
+                self.assertTrue(rejected(f'{command} "core.c"'))
+                self.assertFalse(rejected(f'{command} "core.c"', monitor))
+        for command in ml_guard.OTHER_C_COMMANDS:
+            with self.subTest(command):
+                self.assertTrue(rejected(f"{command} x", monitor))
+
+        raw = (PROOFS / "refinement" / f"{monitor}.thy").read_text(encoding="utf-8")
+        self.assertEqual(ml_guard.ml_errors(monitor, raw, c_proofs=True), [])
+        self.assertTrue(ml_guard.ml_errors("Other", raw, c_proofs=True))
+        self.assertTrue(ml_guard.ml_errors(monitor, raw.replace("val deps", "val _ = evil () val deps"), c_proofs=True))
+
+    def test_both_check_theories_run_the_same_ml(self):
+        def blocks(path: Path) -> list[str]:
+            raw = path.read_text(encoding="utf-8")
+            found = re.findall(r"^ML \\<open>(.*?)\\<close>\n\n", raw, re.MULTILINE | re.DOTALL)
+            return [ml_guard.ml_digest(body) for body in found[:2]]
+
+        c_checks = PROOFS / "refinement" / "proof" / "Agentic_C_Checks.thy"
+        self.assertEqual(blocks(CHECKS), list(ml_guard.REVIEWED_ML))
+        self.assertEqual(blocks(c_checks), list(ml_guard.REVIEWED_ML))
 
     def test_command_lists_are_for_the_isabelle_version_in_use(self):
         self.assertFalse(ml_guard.ALLOWED & ml_guard.OTHER_COMMANDS)

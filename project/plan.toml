@@ -605,14 +605,21 @@ provenance = "proofs/provenance/thm-10.toml"
 
 [[theorem]]
 id = "THM-11"
-name = "monitor_refinement"
-theory = "Agentic_Refinement"
-invariant = "I1-I8"
-summary = "Refinement link connecting the abstract monitor policy theorems to the executable implementation."
+name = "c_monitor_refinement"
+theory = "Agentic_C_Refinement"
+invariant = "I2-I6"
+summary = "After any run, the monitor’s C code has given every domain the taint, capabilities and data that the abstract model gives it, and tools have received the same."
 dynamic_policy = true
-witness = "monitor_refinement_nonvacuous"
-status = "planned"
-proved_by = "none"
+witness = "c_monitor_refinement_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-11.toml"
+
+# Each hypothesis, as written, and the lemma in Agentic_C_Checks.thy that says the
+# theorem is false without it.
+[theorem.hypotheses]
+"run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v))" = "needed_fits"
+"c_run i c_works prog es v c" = "needed_run"
 
 [[theorem]]
 id = "THM-12"
@@ -685,6 +692,44 @@ provenance = "proofs/provenance/thm-15.toml"
 
 [theorem.hypotheses]
 "reachable s" = "needed_reachable_selected"
+
+[[theorem]]
+id = "THM-16"
+name = "c_monitor_confined"
+theory = "Agentic_C_Refinement"
+invariant = "I5"
+summary = "With the monitor’s C code, no running domain can write to or call an object that does not admit its taint, even if platform calls fail (other than suspend)."
+dynamic_policy = true
+witness = "c_monitor_confined_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-16.toml"
+
+[theorem.hypotheses]
+"c_run i c_any prog es v c" = "needed_confined_run"
+"c_usable i c p k = Some (x, R)" = "needed_usable"
+"outbound R" = "needed_outbound"
+
+[[theorem]]
+id = "THM-17"
+name = "c_monitor_confidentiality"
+theory = "Agentic_C_Refinement"
+invariant = "I5-I8"
+summary = "End-to-end confidentiality for the monitor’s C code: secrets above an observer’s level change nothing that it sees, apart from what sanitisers release."
+dynamic_policy = true
+witness = "c_monitor_confidentiality_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-17.toml"
+
+[theorem.hypotheses]
+"tight_config (config_of i)" = "needed_tight"
+"run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v))" = "needed_fits_s"
+"run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v'))" = "needed_fits_t"
+"c_run i c_works prog es v c" = "needed_run_s"
+"c_run i c_works prog es v' c'" = "needed_run_t"
+"ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v'))" = "needed_low"
+"releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))" = "needed_releases"
 
 # ---------------------------------------------------------------------------
 # Manual measurements (P1, P2, R1, R2, V5, V6, AI2, AI3, AI4, AI6, and A2/A3

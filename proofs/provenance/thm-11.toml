@@ -1,0 +1,6 @@
+theorem = "c_monitor_refinement"
+# The session's rules bar exact model identifiers from pushed files.
+model = "Claude (exact identifier not recorded here)"
+prompt = "Please continue with the seL4 and theorem proving work. (The agent proved this over several rounds, for an issue that asks for THM-11 to cover the monitor's C code.)"
+tool_version = "Claude Code cloud session; checked with Isabelle2025-2 and AutoCorres2 (AFP 2026-02-06)"
+date = 2026-12-27

@@ -406,8 +406,9 @@ qed
 section \<open>The assumptions can be met\<close>
 
 text \<open>
-  A table with a buffer, which the badges 1 to 8 select, and a sanitiser. The second of two domains
-  serves both. The C code accepts the table.
+  A table with a buffer, which the badges 1 to 8 select and nothing with a label may write to, and a sanitiser. The second of two domains
+  serves both. The C code accepts the table. It also accepts it with a third row, a tool that takes
+  data with any label and carries none. The confidentiality theorems do not allow that (\<open>tight_config\<close>).
 \<close>
 
 abbreviation t_rows :: "agentic_object_setup_C ptr" where
@@ -415,9 +416,10 @@ abbreviation t_rows :: "agentic_object_setup_C ptr" where
 
 definition t_state :: lifted_globals where
   "t_state \<equiv> z_c_state\<lparr>
-    heap_typing := ptr_force_type w_mon (ptr_force_type (t_rows +\<^sub>p 1) (ptr_force_type t_rows undefined)),
-    heap_agentic_object_setup_C := \<lambda>p. if p = t_rows then agentic_object_setup_C AGENTIC_KIND_BUFFER 1 (-1) 1 1 8
-      else agentic_object_setup_C AGENTIC_KIND_SANITISER 0 0 1 0 0\<rparr>"
+    heap_typing := ptr_force_type w_mon (ptr_force_type (t_rows +\<^sub>p 2) (ptr_force_type (t_rows +\<^sub>p 1) (ptr_force_type t_rows undefined))),
+    heap_agentic_object_setup_C := \<lambda>p. if p = t_rows then agentic_object_setup_C AGENTIC_KIND_BUFFER 1 0 1 1 8
+      else if p = t_rows +\<^sub>p 1 then agentic_object_setup_C AGENTIC_KIND_SANITISER 0 0 1 0 0
+      else agentic_object_setup_C AGENTIC_KIND_TOOL 0 (-1) 0xFFFFFFFF 0 0\<rparr>"
 
 lemma below:
   fixes a :: addr
@@ -430,31 +432,28 @@ proof -
 qed
 
 lemma t_row_valid:
-  assumes "p = t_rows \<or> p = t_rows +\<^sub>p 1"
+  assumes "p \<in> {t_rows, t_rows +\<^sub>p 1, t_rows +\<^sub>p 2}"
   shows "IS_VALID(agentic_object_setup_C) t_state p"
 proof -
   let ?u = "typ_uinfo_t TYPE(agentic_object_setup_C)"
   have size: "size_td ?u = 40" by (simp flip: size_of_def)
   have wf: "wf_size_desc ?u" by simp
-  have at: "unat (ptr_val t_rows) = 0x1000" "unat (ptr_val (t_rows +\<^sub>p 1)) = 0x1028" "unat (ptr_val w_mon) = 0x10000"
+  have at: "unat (ptr_val t_rows) = 0x1000" "unat (ptr_val (t_rows +\<^sub>p 1)) = 0x1028" "unat (ptr_val (t_rows +\<^sub>p 2)) = 0x1050"
+    "unat (ptr_val w_mon) = 0x10000"
     by (simp_all add: ptr_add_def)
-  have p: "unat (ptr_val p) \<ge> 0x1000" "unat (ptr_val p) \<le> 0x1028" using assms at by auto
-  have mon: "disjnt {ptr_val p ..+ size_td ?u} (ptr_span w_mon)"
+  have apart: "disjnt {a ..+ size_td ?u} {b ..+ k}"
+    if "unat a + 40 \<le> unat b" "unat b + k \<le> 2 ^ 64" for a b :: addr and k
     unfolding disjnt_iff size
   proof (intro allI notI)
-    fix x assume x: "x \<in> {ptr_val p ..+ 40} \<and> x \<in> ptr_span w_mon"
-    have "unat x < unat (ptr_val p) + 40" using below[of x "ptr_val p" 40, OF conjunct1[OF x]] p by simp
-    moreover have "0x10000 \<le> unat x" using below[OF conjunct2[OF x]] at(3) by simp
-    ultimately show False using p by simp
+    fix x assume x: "x \<in> {a ..+ 40} \<and> x \<in> {b ..+ k}"
+    show False using below[OF conjunct1[OF x]] below[OF conjunct2[OF x] that(2)] that by simp
   qed
+  have p: "unat (ptr_val p) \<ge> 0x1000" "unat (ptr_val p) \<le> 0x1050" using assms at by auto
+  have mon: "disjnt {ptr_val p ..+ size_td ?u} (ptr_span w_mon)" by (rule apart) (use p at in simp_all)
   have two: "disjnt {ptr_val t_rows ..+ size_td ?u} (ptr_span (t_rows +\<^sub>p 1))"
-    unfolding disjnt_iff size
-  proof (intro allI notI)
-    fix x assume x: "x \<in> {ptr_val t_rows ..+ 40} \<and> x \<in> ptr_span (t_rows +\<^sub>p 1)"
-    have "unat x < 0x1028" using below[OF conjunct1[OF x]] at(1) by simp
-    moreover have "0x1028 \<le> unat x" using below[OF conjunct2[OF x]] at(2) by simp
-    ultimately show False by simp
-  qed
+    "disjnt {ptr_val t_rows ..+ size_td ?u} (ptr_span (t_rows +\<^sub>p 2))"
+    "disjnt {ptr_val (t_rows +\<^sub>p 1) ..+ size_td ?u} (ptr_span (t_rows +\<^sub>p 2))"
+    by (rule apart; use at in simp)+
   have foot: "valid_root_footprint (heap_typing t_state) (ptr_val p) ?u"
     using assms mon two by (auto simp: t_state_def valid_root_footprint_ptr_force_type_iff[OF wf])
   have guard: "c_guard p"
@@ -469,43 +468,51 @@ proof -
 qed
 
 lemma t_table:
-  shows "zeroed w_cfg w_mon t_state" and "rows_ok t_state t_rows 2"
-    and "row t_state t_rows 0 = agentic_object_setup_C AGENTIC_KIND_BUFFER 1 (-1) 1 1 8"
+  shows "zeroed w_cfg w_mon t_state" and "rows_ok t_state t_rows 2" and "rows_ok t_state t_rows 3"
+    and "row t_state t_rows 0 = agentic_object_setup_C AGENTIC_KIND_BUFFER 1 0 1 1 8"
     and "row t_state t_rows 1 = agentic_object_setup_C AGENTIC_KIND_SANITISER 0 0 1 0 0"
+    and "row t_state t_rows 2 = agentic_object_setup_C AGENTIC_KIND_TOOL 0 (-1) 0xFFFFFFFF 0 0"
     and "ready_table 2 (row t_state t_rows) 2 z_ready"
     and "all_accepted w_mon (table_calls 1 2 (row t_state t_rows) 2) (c_init w_mon t_state)"
+    and "all_accepted w_mon (table_calls 1 2 (row t_state t_rows) 3) (c_init w_mon t_state)"
 proof -
   have two: "(\<forall>i < unat (2 :: 32 word). P i) \<longleftrightarrow> P 0 \<and> P 1" for P by (auto simp: less_2_cases_iff)
-  have r0: "row t_state t_rows 0 = agentic_object_setup_C AGENTIC_KIND_BUFFER 1 (-1) 1 1 8"
+  have three: "(\<forall>i < unat (3 :: 32 word). P i) \<longleftrightarrow> P 0 \<and> P 1 \<and> P 2" for P
+  proof -
+    have "unat (3 :: 32 word) = 3" by simp
+    moreover have "(\<forall>i < 3. P i) \<longleftrightarrow> P 0 \<and> P 1 \<and> P 2" by (auto simp: numeral_3_eq_3 less_Suc_eq numeral_2_eq_2)
+    ultimately show ?thesis by (simp only:)
+  qed
+  show r0: "row t_state t_rows 0 = agentic_object_setup_C AGENTIC_KIND_BUFFER 1 0 1 1 8"
     and r1: "row t_state t_rows 1 = agentic_object_setup_C AGENTIC_KIND_SANITISER 0 0 1 0 0"
+    and r2: "row t_state t_rows 2 = agentic_object_setup_C AGENTIC_KIND_TOOL 0 (-1) 0xFFFFFFFF 0 0"
     by (simp_all add: t_state_def ptr_add_def)
   have mv: "mon_valid t_state w_mon" by (rule w_mon_valid) (simp add: t_state_def)
-  have z: "zeroed w_cfg w_mon t_state"
+  show "zeroed w_cfg w_mon t_state"
     using z_zeroed mv unfolding zeroed_def by (simp add: t_state_def heap_agentic_pd_C_def)
-  have rows: "rows_ok t_state t_rows 2"
+  show "rows_ok t_state t_rows 2"
     unfolding rows_ok_def two r0 r1 using t_row_valid by (simp add: named_kind_def)
-  have ready: "ready_table 2 (row t_state t_rows) 2 z_ready"
+  show "rows_ok t_state t_rows 3"
+    unfolding rows_ok_def three r0 r1 r2 using t_row_valid by (simp add: named_kind_def)
+  show "ready_table 2 (row t_state t_rows) 2 z_ready"
     unfolding ready_table_def two r0 r1 by (simp add: z_ready_def z_plat_def)
   let ?c = "c_add_pd w_mon (c_add_pd w_mon (c_init w_mon t_state))"
-  have calls: "table_calls 1 2 (row t_state t_rows) 2 = [Add_PD, Add_PD, Add_Object (sint AGENTIC_KIND_BUFFER) 1 (-1) 1,
+  have nat: "unat (2 :: 32 word) = Suc (Suc 0)" "unat (3 :: 32 word) = Suc (Suc (Suc 0))" "[0..<Suc (Suc 0)] = [0, 1]"
+    "[0..<Suc (Suc (Suc 0))] = [0, 1, 2]"
+    by simp_all
+  have calls: "table_calls 1 2 (row t_state t_rows) 2 = [Add_PD, Add_PD, Add_Object (sint AGENTIC_KIND_BUFFER) 1 0 1,
       Set_Badges 0 1 8, Add_Object (sint AGENTIC_KIND_SANITISER) 0 0 1]"
-  proof -
-    have two: "unat (2 :: 32 word) = Suc (Suc 0)" "[0..<Suc (Suc 0)] = [0, 1]" by simp_all
-    show ?thesis unfolding table_calls_def rows_calls_def two list.map r0 r1 by (simp add: row_calls_def row_label_def)
-  qed
-  have "get_c_obj (c_add_object w_mon AGENTIC_KIND_BUFFER 1 (-1) 1 ?c) w_mon 0 =
-      c_new_object AGENTIC_KIND_BUFFER 1 (-1) 1 (get_c_obj ?c w_mon 0)"
+    "table_calls 1 2 (row t_state t_rows) 3 = [Add_PD, Add_PD, Add_Object (sint AGENTIC_KIND_BUFFER) 1 0 1,
+      Set_Badges 0 1 8, Add_Object (sint AGENTIC_KIND_SANITISER) 0 0 1, Add_Object (sint AGENTIC_KIND_TOOL) 0 (-1) 0xFFFFFFFF]"
+    unfolding table_calls_def rows_calls_def nat list.map r0 r1 r2 by (simp_all add: row_calls_def row_label_def)
+  have "get_c_obj (c_add_object w_mon AGENTIC_KIND_BUFFER 1 0 1 ?c) w_mon 0 =
+      c_new_object AGENTIC_KIND_BUFFER 1 0 1 (get_c_obj ?c w_mon 0)"
     by (subst c_add_object_objs) simp_all
-  then have "badges_ok w_mon (c_add_object w_mon AGENTIC_KIND_BUFFER 1 (-1) 1 ?c) 0 1 8"
+  then have "badges_ok w_mon (c_add_object w_mon AGENTIC_KIND_BUFFER 1 0 1 ?c) 0 1 8"
     unfolding badges_ok_def by (simp only:) (simp add: c_new_object_def)
-  then have acc: "all_accepted w_mon (table_calls 1 2 (row t_state t_rows) 2) (c_init w_mon t_state)"
-    unfolding calls by (simp add: known_server_def)
-  show "zeroed w_cfg w_mon t_state" "rows_ok t_state t_rows 2"
-    "row t_state t_rows 0 = agentic_object_setup_C AGENTIC_KIND_BUFFER 1 (-1) 1 1 8"
-    "row t_state t_rows 1 = agentic_object_setup_C AGENTIC_KIND_SANITISER 0 0 1 0 0"
-    "ready_table 2 (row t_state t_rows) 2 z_ready"
-    "all_accepted w_mon (table_calls 1 2 (row t_state t_rows) 2) (c_init w_mon t_state)"
-    using z rows r0 r1 ready acc by blast+
+  then show "all_accepted w_mon (table_calls 1 2 (row t_state t_rows) 2) (c_init w_mon t_state)"
+    "all_accepted w_mon (table_calls 1 2 (row t_state t_rows) 3) (c_init w_mon t_state)"
+    unfolding calls by (simp_all add: known_server_def)
 qed
 
 theorem set_up_witness:
@@ -514,7 +521,7 @@ theorem set_up_witness:
       (\<exists>st. set_up st \<and> state_rel cfg m (put_plat ps t) st) \<rbrace>)"
 proof -
   have mv: "mon_valid t_state w_mon" using t_table(1) unfolding zeroed_def by blast
-  note z = t_table(1) and rows = t_table(2) and ready = t_table(5) and acc = t_table(6)
+  note z = t_table(1) and rows = t_table(2) and ready = t_table(7) and acc = t_table(8)
   have holds: "pd_cnt t w_mon = 2 \<and> obj_cnt t w_mon = 2" if "holds_rows w_mon 1 2 f (unat (2 :: 32 word)) t" for f t
     using that unfolding holds_rows_def by simp
   have "agentic_set_up' w_mon 2 t_rows 2 1 \<bullet> t_state \<lbrace> \<lambda>Res r t. r \<noteq> 0 \<and> pd_cnt t w_mon = 2 \<and> obj_cnt t w_mon = 2 \<and>
