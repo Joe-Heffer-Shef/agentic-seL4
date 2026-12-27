@@ -878,3 +878,190 @@ description = "A copied capability can have more rights than its source"
 find = 'raise Denied("a copy cannot have more rights than its source")'
 replace = 'pass'
 caught_by = "test_copy_cannot_add_rights"
+
+# ---------------------------------------------------------------------------
+# The monitor's C code and the proofs about it (proofs/refinement/)
+#
+# `file` is core.c or a theory of proofs/refinement/. An error in core.c, or in
+# Agentic_C_Plat.thy, takes longest to check, because AutoCorres2 has to read the
+# C code again. sandbox/tests/planted_errors.toml has errors that host tests must catch.
+# ---------------------------------------------------------------------------
+
+[[c]]
+id = "c_taint_keeps_outbound"
+description = "Raising a taint leaves write and call in place"
+file = "core.c"
+find = "            && !admits(&m->objects[c->object], p->taint)) {"
+replace = "            && !admits(&m->objects[c->object], 0)) {"
+caught_by = "raise_taint'_refines"
+
+[[c]]
+id = "c_queue_not_drained"
+description = "Losing the last outbound right leaves queued messages behind"
+file = "core.c"
+find = "(removed & AGENTIC_RIGHT_WRITE) != 0 || (abort && (kept_rights & AGENTIC_RIGHT_WRITE) == 0);"
+replace = "(removed & AGENTIC_RIGHT_WRITE) != 0;"
+caught_by = "clean_up_endpoint'_ok"
+
+[[c]]
+id = "c_failed_domain_resumes"
+description = "A domain runs again after a change to its access has failed"
+file = "core.c"
+find = '''    if (!ok) {
+        p->failed = true;
+    }
+    p->suspensions--;'''
+replace = "    p->suspensions--;"
+caught_by = "resume'_fail_closed"
+
+[[c]]
+id = "c_lost_buffer_keeps_server"
+description = "A domain that has lost a buffer can still reach the buffer's server"
+file = "core.c"
+find = "    return leave_server(m, pd, m->objects[object].server);"
+replace = "    return true;"
+caught_by = "unmap'_ok"
+
+[[c]]
+id = "c_narrow_unchecked"
+description = "A request to narrow may ask for rights that were never issued"
+file = "core.c"
+find = "    if ((rights & ~c->issued) != 0) {"
+replace = "    if (!valid_rights(rights)) {"
+caught_by = "agentic_narrow'_refines"
+
+[[c]]
+id = "c_badge_without_buffer"
+description = "A badge that selects a buffer works for a domain without the buffer"
+file = "core.c"
+find = "&& badge <= o->badge_last && !o->mapped[holder]) {"
+replace = "&& badge < o->badge_last && !o->mapped[holder]) {"
+caught_by = "has_buffer'_spec"
+
+[[c]]
+id = "c_buffer_not_wiped"
+description = "A new client can read what the last one left in the buffer"
+file = "core.c"
+find = '''    if (!agentic_plat_wipe(object)) {
+        ok = false;
+    }
+    return ok;
+}
+
+/* ----'''
+replace = '''    return ok;
+}
+
+/* ----'''
+caught_by = "change_client'_refines"
+
+[[c]]
+id = "c_failure_adds_rights"
+description = "A platform call that fails can leave a domain with more rights than before"
+file = "Agentic_C_Plat.thy"
+find = '''\<longrightarrow> r AND NOT old = 0})"'''
+replace = '''\<longrightarrow> True})"'''
+caught_by = "plat_less_cap_view"
+
+[[c]]
+id = "c_read_without_right"
+description = "A domain can read memory through a capability without read"
+file = "Agentic_C_Outside.thy"
+find = 'then tells {p} (Data [plat_contents (c_plat c) ob]) c else tells {p} Refused c'
+replace = 'then tells {p} (Data [plat_contents (c_plat c) ob]) c else tells {p} (Data [plat_contents (c_plat c) ob]) c'
+caught_by = "dom_step_matches"
+
+[[c]]
+id = "c_sanitiser_passes_all"
+description = "A sanitiser passes on what its filter rejects"
+file = "Agentic_C_Outside.thy"
+find = "if ok d then tells"
+replace = "if True then tells"
+caught_by = "dom_step_matches"
+
+[[c]]
+id = "c_silent_changes_platform"
+description = "A step that is said to change nothing can change the platform's state"
+file = "Agentic_C_Outside.thy"
+find = "phantom_machine_state_'' s = c_plat c \\<and> heap_agentic_monitor_C s"
+replace = "heap_agentic_monitor_C s"
+caught_by = "c_silent_step"
+
+[[c]]
+id = "c_message_misread"
+description = "The meaning of a revoke message has its two numbers swapped"
+file = "Agentic_C_Dispatch.thy"
+find = "Some (Revoke_Req (n32 d) (n32 sl))"
+replace = "Some (Revoke_Req (n32 sl) (n32 d))"
+caught_by = "agentic_dispatch'_runs"
+
+[[c]]
+id = "c_slot_limit"
+description = "The limits allow a domain one capability more than the C code has room for"
+file = "Agentic_C_Step.thy"
+find = "l_slots = 64"
+replace = "l_slots = 65"
+caught_by = "asks_names"
+
+[[c]]
+id = "c_failed_domain_runs"
+description = "Every domain counts as running, even one that the monitor has stopped"
+file = "Agentic_C_Observe.thy"
+find = "Some pd \\<Rightarrow> plat_running (c_plat c) pd)"
+replace = "Some pd \\<Rightarrow> True)"
+caught_by = "c_safe_held"
+
+[[c]]
+id = "c_failures_count_as_success"
+description = "Runs in which platform calls fail are said to match the model"
+file = "Agentic_C_Runs.thy"
+find = '''"c_works e c c' \<longleftrightarrow> plat_ok (c_plat c)"'''
+replace = '''"c_works e c c' \<longleftrightarrow> True"'''
+caught_by = "c_implements"
+
+[[c]]
+id = "c_observer_sees_no_domain"
+description = "THM-17 leaves out what domains hold and have been told"
+file = "Agentic_C_Refinement.thy"
+find = '''    \<lambda>p. if c_taint (i_names i) (i_mon i) c p \<subseteq> L
+'''
+replace = '''    \<lambda>p. if False
+'''
+caught_by = "c_monitor_confidentiality"
+
+[[c]]
+id = "c_observer_sees_no_object"
+description = "THM-17 leaves out what tools have received"
+file = "Agentic_C_Refinement.thy"
+find = '''"c_low i L c = (c_view (config_of i) (i_names i) (i_mon i) c L,'''
+replace = '''"c_low i L c = (\<lambda>_. None,'''
+caught_by = "c_low_recv"
+
+[[c]]
+id = "c_extra_hypothesis"
+description = "THM-16 has a hypothesis that its restatement does not have"
+file = "Agentic_C_Refinement.thy"
+find = '''    and "outbound R"
+  shows'''
+replace = '''    and "outbound R" and "x \<noteq> p"
+  shows'''
+caught_by = "check_c_monitor_confined"
+
+[[c]]
+id = "c_extra_hypothesis_restated"
+description = "THM-16 and its restatement have a hypothesis that is not shown to be needed"
+file = "Agentic_C_Refinement.thy"
+caught_by = "check_statement"
+
+[[c.edit]]
+find = '''    and "outbound R"
+  shows'''
+replace = '''    and "outbound R" and "x \<noteq> p"
+  shows'''
+
+[[c.edit]]
+file = "Agentic_C_Checks.thy"
+find = '''    and "outbound R"
+  shows'''
+replace = '''    and "outbound R" and "x \<noteq> p"
+  shows'''
