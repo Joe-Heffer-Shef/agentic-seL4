@@ -10,8 +10,8 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `monitor/src/core.c` | The six operations in C, without kernel calls | Matches the model on random requests. Agents cannot copy or pass on capabilities on seL4, which the model allows |
 | `monitor/src/platform_sel4.c` | Kernel calls that the core needs | Suspend, resume, granting, revoking, narrowing and cutting off buffers, persistent stores and tool/sanitiser endpoints, and messages to tool servers |
 | `monitor/src/serve.c` | Request loop on the control endpoint | Working in QEMU |
-| `system/capdl/` | Descriptions of the sandbox, agent, scenario and benchmark images, from which seL4’s capDL loader can start them | Pass the same checks in QEMU. The default only for the scenario and benchmark images |
-| `system/` | Root task and build of the sandbox image | Boots a supervisor, the four local tool servers (`file-store`, `sanitiser`, `credential-store`, `code-exec`), two persistent stores, and seven scripted domains; provisional |
+| `system/capdl/` | Descriptions of the sandbox, agent, scenario and benchmark images, from which seL4’s capDL loader starts them | Working in QEMU |
+| `system/` | Build of the images, and the monitor’s start (`start.c`) | Boots a supervisor, the four local tool servers (`file-store`, `sanitiser`, `credential-store`, `code-exec`), two persistent stores, and seven scripted domains; provisional |
 | `supervisor/` | Decides what to ask the monitor for | `task.c` follows a [policy file](../docs/spec/sandbox.md#the-supervisors-policy) in the agent image. `main.c` is a fixed test sequence for the sandbox image |
 | `agent/` | Agent loop | `main.c` is scripted and does what the supervisor tells it. `loop.c` and `task.c` let a language model choose the actions |
 | `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | `file-store`, `sanitiser`, `credential-store` and `code-exec` run in QEMU, and so do `llm-inference`, `web-fetch` and `email` in the agent image and the scenarios. In the agent image `llm-inference` speaks TLS to the model’s provider |
@@ -60,9 +60,9 @@ make fetch           # once, to download the pinned seL4 sources
 make sandbox-check   # build, boot in QEMU and check the output
 ```
 
-The root task creates the domains, then becomes the monitor. The supervisor carries out a fixed sequence, and the check compares what each domain sees. The first part is about tools, stores and the sanitiser:
+seL4’s capDL loader creates the domains and starts the monitor [from a specification](../docs/spec/sandbox.md#starting-from-a-capdl-specification). The supervisor carries out a fixed sequence, and the check compares what each domain sees. The first part is about tools, stores and the sanitiser:
 
-1. The agent holds only the three capabilities that the loader gave it. Its call to the file store fails.
+1. The agent holds only the three capabilities that the specification gave it. Its call to the file store fails.
 2. A `mint` with the `grant` or `read` right is refused.
 3. The agent and a second client are each given access. Both read a file. The agent cannot copy its capability.
 4. The agent’s call is in flight when another of its capabilities is revoked. The call is repeated, and the file store carries it out once.
@@ -90,13 +90,13 @@ The second part is about a buffer, after scenario [RC-001](../evaluation/scenari
 5. The next client is granted the buffer, which takes it from the previous client, wipes it, taints the next client, and automatically cuts off its tool capability.
 6. Raising the next client’s taint above the buffer’s label removes write access and leaves read access intact.
 
-The same image runs on AArch64, on QEMU’s Raspberry Pi 4, with `SEL4_PLAT=bcm2711 make sandbox-check` ([details](../docs/running-sel4.md#on-aarch64)). Add `SEL4_KERNEL=verified` for seL4’s [verified configuration](../docs/running-sel4.md#on-the-verified-configuration). The code that differs is in [`arch.h`](monitor/include/agentic/arch.h) (mapping pages), [`uart.h`](system/include/agentic/uart.h) (the serial port) and `loader.c` (handing out the serial port).
+The same image runs on AArch64, on QEMU’s Raspberry Pi 4, with `SEL4_PLAT=bcm2711 make sandbox-check` ([details](../docs/running-sel4.md#on-aarch64)). Add `SEL4_KERNEL=verified` for seL4’s [verified configuration](../docs/running-sel4.md#on-the-verified-configuration). The code that differs is in [`arch.h`](monitor/include/agentic/arch.h) (mapping pages) and [`uart.h`](system/include/agentic/uart.h) (the serial port). The descriptions in `system/capdl/` give each platform its devices.
 
 The sequence is fixed in the image. The [`sel4-qemu` backend](../evaluation/README.md#results-on-sel4) runs the scenario files themselves, with the same monitor, the project’s own tools, and its own scripted domains and other tools.
 
 ## The agent image
 
-`make sandbox-agent` builds a second image with the same monitor and loader, in which a language model chooses what the agent does ([decisions](../docs/proposals/agent-hosting.md)). It runs [`evaluation/run_agent.py`](../evaluation/run_agent.py), which boots the image in QEMU and plays the gateway and the model’s [provider](../evaluation/provider.py) at the other end of its serial line, with a [small TCP](../evaluation/ip_line.py) of its own.
+`make sandbox-agent` builds a second image with the same monitor, in which a language model chooses what the agent does ([decisions](../docs/proposals/agent-hosting.md)). It runs [`evaluation/run_agent.py`](../evaluation/run_agent.py), which boots the image in QEMU and plays the gateway and the model’s [provider](../evaluation/provider.py) at the other end of its serial line, with a [small TCP](../evaluation/ip_line.py) of its own.
 
 1. The supervisor gives the agent what the task’s [policy](../docs/spec/sandbox.md#the-supervisors-policy) says: the model, the web, a workspace and the sanitiser.
 2. The policy of a task that sends email gives the agent the email tool too.

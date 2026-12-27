@@ -1,5 +1,5 @@
 """The description that the capDL specification comes from (sandbox/system/capdl/) gives each
-domain what the kernel listed for the sandbox's own loader. Needs no seL4 sources."""
+domain what the kernel lists. Needs no seL4 sources."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def listed(system: System) -> capabilities.Snapshot:
         return names.setdefault(target, f"{len(names)}_{SUFFIXES.get(target.kind, target.kind)}")
 
     domains = []
-    for _, described in sorted(zip(system.threads, system.domains), key=lambda pair: pair[0]):  # in the order of creation
+    for described in system.domains:
         domain = capabilities.Domain(described.name, cspace=name(described.cspace))
         for slot, cap in described.cspace.slots.items():
             domain.caps[slot] = (name(cap.to), cap.rights + (f", badge: {cap.badge}" if cap.badge else ""))
@@ -198,6 +198,40 @@ class NobodyCanPassCapabilitiesOn(unittest.TestCase):
                         for cap in domain.cspace.slots.values() if cap.to.kind == "endpoint"]
                 self.assertGreater(len(caps), 20)
                 self.assertFalse([cap for cap in caps if "G" in cap.rights])
+
+
+class WhatTheProofsAssume(unittest.TestCase):
+    """The conditions of set_up_establishes_state_rel (proofs/refinement) that the description decides."""
+
+    def systems(self):
+        for image in (sandbox, agent, scenario, benchmark):
+            for platform in ("bcm2711",) if image is benchmark else ("pc99", "bcm2711"):
+                yield image.describe(platform, prints=True)
+        c = scenario.constants(scenario.HEADER)
+        yield scenario.describe("pc99", prints=True, scenario=scenario.Scenario(
+            buffers=(scenario.Buffer(server=c.PD_FIRST_TOOL), scenario.Buffer(server=c.PD_FIRST))))
+
+    def test_only_its_server_has_a_buffer_at_the_start(self):
+        for system in self.systems():
+            frames = {}
+            for window in system.windows:
+                described = system.objects[window.object]
+                if described.kind != "AGENTIC_KIND_BUFFER":
+                    continue
+                frames[system.monitor.cspace.slots[window.frame].to] = described.server
+                if window.for_server:
+                    self.assertEqual(described.server, window.domain)
+            self.assertTrue(frames)
+            for number, domain in enumerate(system.domains):
+                servers = {frames[cap.to] for cap in domain.pages.values() if cap.to in frames}
+                self.assertLessEqual(servers, {number}, domain.name)
+
+    def test_every_object_has_a_kind_and_a_server_that_exist(self):
+        kinds = {f"AGENTIC_KIND_{kind}" for kind in ("BUFFER", "STORE", "TOOL", "SANITISER")}
+        for system in self.systems():
+            for described in system.objects:
+                self.assertIn(described.kind, kinds)
+                self.assertIn(described.server, {None, *range(len(system.domains))})
 
 
 class WhatTheMonitorIsTold(unittest.TestCase):

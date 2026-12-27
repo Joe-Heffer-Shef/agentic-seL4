@@ -35,6 +35,7 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Failure_Helpers.thy`, `Agentic_C_Failure_Slot.thy` | The helpers of `core.c` up to `clean_up`, and `cut_off`, keep it true |
 | `Agentic_C_Failure_Taint.thy`, `Agentic_C_Failure_Issue.thy` | `raise_taint`, then `agentic_taint`, `agentic_narrow`, `agentic_revoke`, `agentic_mint` and `agentic_declassify` keep it true |
 | `Agentic_C_Failure_Evict.thy`, `Agentic_C_Failure.thy` | `evict`, `agentic_grant`, and then any sequence of requests from start-up |
+| `Agentic_C_Start.thy` | `agentic_set_up`, which does the whole set-up [from a table](#setting-up-from-a-table) |
 
 `c-include/` has small versions of `stdint.h` and `stdbool.h`, because the C parser does not accept the GNU extensions in the system headers.
 
@@ -167,21 +168,34 @@ It assumes:
 * the kind of each object is one of those in `core.h` (`kind_ok`). `agentic_add_object` does not check this.
 * when the set-up is over and the monitor starts to wait, every domain can run, no endpoint has a message or a call in progress, and no domain apart from a buffer’s own server has the buffer mapped (`ready_plat`).
 
-The last assumption is about the boot task ([`loader.c`](../../sandbox/system/src/loader.c)), which sets up the monitor’s tables before it creates any domain. The set-up makes no platform call, so the theorem assumes nothing about the platform until the boot task has finished. The loader is not proved to meet `ready_plat`. These are the reasons to believe that it does:
+The set-up makes no platform call, so the theorem assumes nothing about the platform until the start-up has finished. [The next section](#setting-up-from-a-table) says why the system meets the last assumption.
 
-| Part of `ready_plat` | Evidence |
-| --- | --- |
-| Every domain can run, and no message is waiting | `check_nothing_ran` stops the system at boot unless every domain is still at its entry point. Such a domain was started and has sent nothing. The boot task has the highest priority and does not wait for anything before the first request, so nothing runs after the check either. The loader refuses a domain with that priority |
-| No buffer is mapped for a client | The loader removes the mapping that it made to create the page tables, and stops if that fails. For the sandbox and agent images, `make sandbox-capabilities` compares the kernel’s list of what each domain has mapped with a recorded one. The list is made just before the servers’ buffers are mapped |
-
-What the buffers contain does not matter. The set-up does not wipe them, and the model’s objects start with the contents that the boot task leaves.
+What the buffers contain does not matter. The set-up does not wipe them, and the model’s objects start with the contents that the start-up leaves.
 
 * `agentic_init'_starts`, `agentic_add_pd'_refines` and `agentic_add_object'_refines` prove that each function matches the model: `init_state`, `ensure_pd` and `add_object`.
 * `agentic_set_badges'_refines` proves that the state after `agentic_set_badges` is the one that the model reaches when the buffer is added with these badges (`select_by_add_object`). The model has no separate step for them.
 * `agentic_add_pd'_full`, `agentic_add_object'_refused` and `agentic_set_badges'_refused` prove that a refused call returns false and changes nothing.
-* `setup_witness` runs the whole set-up from zeroed memory, while no domain can run. The boot task then fills the buffer, starts the domains and maps the buffer for its server. There is a client, a server, a buffer and a sanitiser. The badges 1 to 8 select the buffer. `agentic_declassify` issues the sanitiser to the client with badge 9, and denies badge 5 because the client does not have the buffer.
+* `setup_witness` runs the whole set-up from zeroed memory, while no domain can run. The start-up then fills the buffer, starts the domains and maps the buffer for its server. There is a client, a server, a buffer and a sanitiser. The badges 1 to 8 select the buffer. `agentic_declassify` issues the sanitiser to the client with badge 9, and denies badge 5 because the client does not have the buffer.
 
 In the model, only a server’s domain exists before the first request, and `add_object` creates it. The C monitor also counts domains that serve nothing. `set_up_reachable` proves that the model can still reach the state, because a taint with no labels creates a domain and changes nothing else.
+
+### Setting up from a table
+
+The monitor’s start, [`start.c`](../../sandbox/system/src/start.c), calls one function, `agentic_set_up`, with a table of the objects in the [description of the system](../../docs/spec/sandbox.md#starting-from-a-capdl-specification). It stops the system if it returns false.
+
+* `agentic_set_up'_does` proves that the function makes exactly the calls that the table describes, and returns true only if none is refused.
+* `set_up_establishes_state_rel` proves what follows if it returns true. The monitor has the domains and objects of the table, with their kinds, labels and servers, and no others. It satisfies `state_rel` as soon as the platform is ready. This is stated about the table (`ready_table`), so it can be compared with the description that the table comes from.
+* `set_up_within_taint` adds the [property that holds whatever the platform calls return](#when-a-platform-call-fails), for any sequence of requests from then on.
+* `set_up_witness` gives a table with a buffer and a sanitiser that meets the assumptions and is accepted.
+
+The rest of `start.c` is not proved. It makes kernel calls, which these proofs do not model. These are the reasons to believe that it meets the assumptions:
+
+| Assumption | Evidence |
+| --- | --- |
+| The monitor’s memory is zero, and the table is valid memory (`zeroed`, `rows_ok`) | The monitor is a static variable. The table is a constant of the program or a page that only the harness writes, before the system starts |
+| Every kind is one of those in `core.h` (`rows_ok`) | A host test checks the description of each image. The scenario harness writes the kinds from the same description |
+| Every domain can run, and no message is waiting | `check_nothing_ran` stops the system unless every domain is still at its entry point. Such a domain has sent nothing. The monitor has the highest priority and is started last, so nothing runs after the check either, until it waits for the first request |
+| No buffer is mapped for a client | A host test checks for each image that the specification maps a buffer only for its server, and that `map_for_servers` does the same. For the sandbox and agent images, `make sandbox-capabilities` asks the kernel |
 
 ## When a platform call fails
 
@@ -206,7 +220,7 @@ What the property leaves out:
 * A tool capability that stays behind because giving it failed and could not be undone. The proofs assume that this cannot happen, and do not rule it out. In `platform_sel4.c` its holder never runs again, as long as `suspend` works, and `sandbox/tests/test_platform.py` tests that. So the second conclusion still describes the kernel. The first describes only what the monitor knows, because the monitor marks the holder as failed only when it next tries to resume it, and a taint before then can rule out a capability of which it has no record.
 * The access of a buffer’s own server, which is set up at boot. `kernel_rel` leaves it out too.
 * Confidentiality. It is claimed only for runs in which every platform call succeeds.
-* Capabilities outside the monitor’s slots, such as those that `boot.c` gives a domain.
+* Capabilities outside the monitor’s slots, such as those that a domain starts with.
 * A domain’s access while a request is still being handled. The property holds between requests.
 
 The proofs summarise the C state as plain functions (`view`) and keep one invariant (`safe_inv`). A domain that has not failed is within its taint, and each of its writable mappings has a grant behind it. A domain that has failed is stopped.

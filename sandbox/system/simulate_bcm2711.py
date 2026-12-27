@@ -12,4 +12,4 @@ os.execvp("qemu-system-aarch64", [
     "qemu-system-aarch64", "-machine", "raspi4b", "-m", "2G", "-display", "none", "-no-reboot",
     "-global", "arm_gic.has-security-extensions=on",
     "-serial", "null", "-serial", "mon:stdio",
-    "-kernel", "images/monitor-image-arm-bcm2711"])
+    "-kernel", "images/capdl-loader-image-arm-bcm2711"])

@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-capdl sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-unifier check-planted statements agents docs docs-serve clean check-citations references
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-unifier check-planted statements agents docs docs-serve clean check-citations references
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-capdl sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-unifier check-planted statements agents docs docs-serve clean references check-citations"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-unifier check-planted statements agents docs docs-serve clean references check-citations"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -51,9 +51,6 @@ sandbox-simulate:
 
 sandbox-check:
 	@$(SEL4) sandbox-check
-
-sandbox-capdl:
-	@$(SEL4) sandbox-capdl
 
 # Agent-escape scenarios on the seL4 monitor in QEMU, compared with the recorded
 # results. To record them again: make sandbox-scenarios ARGS="--record evaluation/results/sel4-qemu.json"

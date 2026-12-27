@@ -15,6 +15,8 @@ import integrity  # noqa: E402
 
 ROOT = EVAL_DIR.parent
 
+NAMES = ["supervisor", "agent"]
+
 # Two domains that share one page. Every domain has page tables of its own, and the
 # kernel's half of the address space is in each of them.
 DOMAIN = """0xa{n}_cnode {{
@@ -64,13 +66,13 @@ def listing(supervisor: str = "", agent: str = "", private: str = "0x2000", moni
     caps = (DOMAIN.format(n=2, caps=OWN["agent"] + agent, rights="R")
             + DOMAIN.format(n=1, caps=OWN["supervisor"] + supervisor, rights="RWX"))
     own = "".join(f"snapshot: monitor slot {slot:#x} kind {kind}\n" for slot, kind in monitor.items())
-    return ("snapshot: domain supervisor\nsnapshot: domain agent\narch x86_64\nobjects {\n"
+    return ("arch x86_64\nobjects {\n"
             f"{frames}}}\ncaps {{\n{caps}}}\nirq maps {{\n}}\n{own}{left}{''.join(c.ENDS)}")
 
 
 class ReadingTests(unittest.TestCase):
     def test_finds_capabilities_and_pages(self):
-        snapshot = c.parse(listing())
+        snapshot = c.parse(listing(), NAMES)
         self.assertEqual([d.name for d in snapshot.domains], ["supervisor", "agent"])
         agent = snapshot.domains[1]
         self.assertEqual(agent.caps, {9: ("0x91_ep", "W, badge: 3")})
@@ -78,13 +80,14 @@ class ReadingTests(unittest.TestCase):
 
     def test_refuses_what_is_not_complete(self):
         for text in (listing().replace(c.ENDS[0], ""), listing().replace(c.ENDS[1], ""),
-                     listing().replace("snapshot: domain agent\n", ""),
                      listing().replace("irq maps", ""), listing().replace("pt_0xd2_0002 {", "x {")):
             with self.assertRaises(c.SnapshotError):
-                c.parse(text)
+                c.parse(text, NAMES)
+        with self.assertRaises(c.SnapshotError):
+            c.parse(listing(), NAMES[:1])
 
     def test_report_names_who_is_at_the_other_end(self):
-        text = c.report("test", c.parse(listing()))
+        text = c.report("test", c.parse(listing(), NAMES))
         self.assertIn("slot 8: endpoint received by the monitor: send, reply, badge 1", text)
         self.assertIn("slot 9: endpoint received by supervisor: send, badge 3", text)
         self.assertIn("page 0x60005000: R, shared with supervisor (RW)", text)
@@ -93,10 +96,10 @@ class ReadingTests(unittest.TestCase):
 
 class IntegrityTests(unittest.TestCase):
     def broken(self, **changes) -> list[str]:
-        return integrity.broken_rules(integrity.authority(c.parse(listing(**changes))), "agent")
+        return integrity.broken_rules(integrity.authority(c.parse(listing(**changes), NAMES)), "agent")
 
     def test_authority_is_what_the_capabilities_give(self):
-        held = integrity.authority(c.parse(listing()))
+        held = integrity.authority(c.parse(listing(), NAMES))
         self.assertIn(("supervisor", "Call", "0x90_ep"), held)
         self.assertIn(("supervisor", "Receive", "0x91_ep"), held)
         self.assertIn(("agent", "SyncSend", "0x91_ep"), held)
@@ -131,7 +134,7 @@ class IntegrityTests(unittest.TestCase):
 
     def test_a_shared_page_table_gives_control(self):
         text = listing().replace("pt_0xd2_0002", "pt_0xd1_0002")
-        held = integrity.authority(c.parse(text))
+        held = integrity.authority(c.parse(text, NAMES))
         self.assertTrue(integrity.broken_rules(held, "agent"))
 
     def test_the_rules_are_those_of_the_theory(self):
@@ -143,7 +146,7 @@ class IntegrityTests(unittest.TestCase):
 
 class RuleTests(unittest.TestCase):
     def found(self, may_inspect=frozenset(), **changes) -> list[str]:
-        return c.problems(c.parse(listing(**changes)), set(may_inspect))
+        return c.problems(c.parse(listing(**changes), NAMES), set(may_inspect))
 
     def test_accepts_a_system_that_keeps_the_rules(self):
         self.assertEqual(self.found(), [])
@@ -192,18 +195,17 @@ class RuleTests(unittest.TestCase):
 
 
 class SpecificationTests(unittest.TestCase):
-    RECORD = "Title\n\nmonitor\n\nmonitor\n  1 x page\n\nfs\n  slot 1: x\n\nnext client\n"
+    DOMAINS = ["next client", "fs"]
 
-    def test_names_come_from_the_specification_and_the_record(self):
+    def test_domains_are_in_the_order_of_the_specification(self):
         spec = '.name = "domain_fs_tcb",\n.name = "monitor_tcb",\n.name = "domain_next_client_tcb",\n.name = "fs_ep",\n'
-        self.assertEqual(c.names_in_specification(spec, self.RECORD),
-                         (["fs", "next client"], ["fs", "next client"]))
+        self.assertEqual(c.names_in_specification(spec, self.DOMAINS), ["fs", "next client"])
 
     def test_a_missing_or_extra_thread_is_an_error(self):
         for spec in ('.name = "domain_fs_tcb",\n', '.name = "domain_fs_tcb",\n.name = "monitor_tcb",\n'
                      '.name = "domain_next_client_tcb",\n.name = "domain_other_tcb",\n'):
             with self.assertRaises(c.SnapshotError):
-                c.names_in_specification(spec, self.RECORD)
+                c.names_in_specification(spec, self.DOMAINS)
 
 
 class RecordedTests(unittest.TestCase):

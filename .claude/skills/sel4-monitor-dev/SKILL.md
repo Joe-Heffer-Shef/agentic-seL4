@@ -22,7 +22,7 @@ Read [`sandbox/README.md`](../../../sandbox/README.md) for the layout and [`docs
 | A policy decision | `sandbox/monitor/src/core.c`, after the reference model |
 | A kernel call | `sandbox/monitor/src/platform_sel4.c` |
 | A tool | `sandbox/tools/<name>/tool.c` |
-| What starts, and with which capabilities | `sandbox/system/src/boot.c`, and the same in `sandbox/system/capdl/sandbox.py`. For the agent image, `boot_agent.c` and `agent.py`. For the scenario and benchmark images, only `scenario.py` and `benchmark.py` |
+| What starts, and with which capabilities | `sandbox/system/capdl/`: `sandbox.py`, `agent.py`, `scenario.py` and `benchmark.py`, one for each image |
 
 ## Rules
 
@@ -39,7 +39,7 @@ Read [`sandbox/README.md`](../../../sandbox/README.md) for the layout and [`docs
 make lint-c                                     # architecture, format and static analysis
 python3 -m unittest discover -s sandbox/tests   # the core, its kernel calls and tool dispatch, on the host
 make sandbox-check                              # build and boot; Docker set-up is in docs/running-sel4.md
-make sandbox-capdl                              # the same check and the agent's tasks, started by seL4's capDL loader
+make sandbox-agent                              # the agent's tasks, with recorded answers as the model
 make sandbox-scenarios                          # escape scenarios, compared with the recorded run
 make sandbox-capabilities                       # who holds what, compared with the record (x86-64)
 ```
