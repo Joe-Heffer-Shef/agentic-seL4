@@ -68,6 +68,7 @@ static seL4_CPtr next_kept = seL4_CapInitThreadCNode + 1;
 
 /* The monitor's capabilities to each domain's thread, CSpace and address space. */
 static seL4_CPtr kept_vspaces[AGENTIC_MAX_PDS];
+static seL4_CPtr kept_tcbs[AGENTIC_MAX_PDS];
 
 /* Buffers that agentic_load_finish maps for their servers, as only the monitor can. */
 static bool server_mappings[AGENTIC_MAX_OBJECTS][AGENTIC_MAX_PDS];
@@ -224,6 +225,7 @@ void agentic_load_give(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr cap, seL4_C
 void agentic_load_domain(agentic_pd_id_t pd, const char *name, const char *image, uint8_t priority,
                          seL4_CPtr fault, int extra_bits)
 {
+    ZF_LOGF_IF(priority >= AGENTIC_PRIORITY_MONITOR, "%s could run before the monitor", name);
     int error = vka_alloc_cnode_object(&vka, CSPACE_BITS, &cnodes[pd]);
     ZF_LOGF_IFERR(error, "cannot create a CSpace for %s", name);
 
@@ -236,7 +238,8 @@ void agentic_load_domain(agentic_pd_id_t pd, const char *name, const char *image
     error = sel4utils_configure_process_custom(&processes[pd], &vka, &vspace, config);
     ZF_LOGF_IFERR(error, "cannot create %s", name);
     NAME_THREAD(processes[pd].thread.tcb.cptr, name);
-    agentic_plat_set_tcb(pd, keep(processes[pd].thread.tcb.cptr));
+    kept_tcbs[pd] = keep(processes[pd].thread.tcb.cptr);
+    agentic_plat_set_tcb(pd, kept_tcbs[pd]);
     kept_vspaces[pd] = keep(processes[pd].pd.cptr);
     agentic_snapshot_domain(name, processes[pd].thread.tcb.cptr, cnodes[pd].cptr,
                             processes[pd].pd.cptr);
@@ -658,6 +661,26 @@ static void map_for_servers(void)
     }
 }
 
+/* The proofs about core.c start from a platform on which every domain can run and no
+ * message has been sent (ready_plat in Agentic_C_Setup.thy). A domain that is still at its
+ * entry point was started and has not run, so it has sent nothing. The caller has the
+ * top priority, which keeps this true until it waits for the first request. */
+static void check_nothing_ran(void)
+{
+    for (agentic_pd_id_t pd = 0; pd < AGENTIC_MAX_PDS; pd++) {
+        seL4_UserContext regs = {0};
+
+        if (kept_tcbs[pd] == seL4_CapNull) {
+            continue;
+        }
+        /* The program counter comes first, on x86-64 and on AArch64. */
+        int error = seL4_TCB_ReadRegisters(kept_tcbs[pd], false, 0, 1, &regs);
+        ZF_LOGF_IFERR(error, "cannot read the registers of domain %u", pd);
+        ZF_LOGF_IF(sel4utils_get_instruction_pointer(regs) != (seL4_Word)processes[pd].entry_point,
+                   "domain %u is not ready to start", pd);
+    }
+}
+
 /* Nothing is deleted, because deleting a capability to a page or a page table unmaps it.
  * The root task's CNode stays, with the only capabilities to itself among its contents,
  * so once the thread has left it no thread can reach it again. */
@@ -697,6 +720,7 @@ seL4_CPtr agentic_load_finish(seL4_CPtr control)
                (unsigned long)expected);
     agentic_snapshot_self(BIT(MONITOR_CSPACE_BITS));
     map_for_servers();
+    check_nothing_ran();
     printf("monitor: capabilities held: 0x%lx\n", (unsigned long)held);
     return receive;
 }

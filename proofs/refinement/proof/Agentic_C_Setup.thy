@@ -423,16 +423,23 @@ lemma less_one_more:
   shows "x < n + 1 \<longleftrightarrow> x < n \<or> x = n" "n + 1 \<le> k"
   using assms by unat_arith+
 
-theorem agentic_init'_starts:
+lemma c_init_rel:
   assumes "before_setup cfg m s"
-  shows "agentic_init' m \<bullet> s \<lbrace> \<lambda>Res r s'. s' = c_init m s \<and> setup_rel cfg m s' init_state \<rbrace>"
+  shows "setup_rel cfg m (c_init m s) init_state"
 proof -
   have b: "mon_valid s m" "c_cfg_ok cfg" "idle_plat (phantom_machine_state_'' s)"
     "\<And>pd. pd < 16 \<Longrightarrow> unused_pd (get_c_pd s m pd)" "\<And>ob. ob < 32 \<Longrightarrow> unused_obj (get_c_obj s m ob)"
     using assms unfolding before_setup_def by blast+
-  have "setup_rel cfg m (c_init m s) init_state"
-    by (rule setup_relI[OF _ b(2) set_up_init]) (use b in \<open>simp_all add: init_state_def\<close>)
-  then show ?thesis using agentic_init'_does[OF b(1)] by (auto elim!: runs_to_weaken split: exception_or_result_splits)
+  show ?thesis by (rule setup_relI[OF _ b(2) set_up_init]) (use b in \<open>simp_all add: init_state_def\<close>)
+qed
+
+theorem agentic_init'_starts:
+  assumes "before_setup cfg m s"
+  shows "agentic_init' m \<bullet> s \<lbrace> \<lambda>Res r s'. s' = c_init m s \<and> setup_rel cfg m s' init_state \<rbrace>"
+proof -
+  have "mon_valid s m" using assms unfolding before_setup_def by blast
+  then show ?thesis
+    by (rule runs_to_weaken[OF agentic_init'_does]) (auto simp: c_init_rel[OF assms] split: exception_or_result_splits)
 qed
 
 lemma setup_rel_parts:
@@ -467,11 +474,10 @@ lemma cfg_names:
 
 text \<open>A new domain is one that the model creates with no taint and no capabilities.\<close>
 
-theorem agentic_add_pd'_refines:
+lemma c_add_pd_rel:
   assumes rel: "setup_rel cfg m s st" and room: "pd_cnt s m < 16"
-  shows "agentic_add_pd' m \<bullet> s \<lbrace> \<lambda>Res r s'. r = 1 \<and> s' = c_add_pd m s \<and>
-    m_pds st (c_pd_name cfg (pd_cnt s m)) = None \<and>
-    setup_rel cfg m s' (ensure_pd (c_pd_name cfg (pd_cnt s m)) st) \<rbrace>"
+  shows "m_pds st (c_pd_name cfg (pd_cnt s m)) = None \<and>
+    setup_rel cfg m (c_add_pd m s) (ensure_pd (c_pd_name cfg (pd_cnt s m)) st)"
 proof -
   let ?n = "pd_cnt s m" and ?t = "c_add_pd m s"
   let ?p = "c_pd_name cfg ?n"
@@ -515,9 +521,16 @@ proof -
       then show ?thesis using ao(1) by simp
     qed
   qed (use parts less(2) setup_relD(4-7)[OF rel] in simp_all)
-  then show ?thesis
-    using new room by (auto intro!: runs_to_weaken[OF agentic_add_pd'_does[OF parts(1)]] split: exception_or_result_splits)
+  then show ?thesis using new by blast
 qed
+
+theorem agentic_add_pd'_refines:
+  assumes rel: "setup_rel cfg m s st" and room: "pd_cnt s m < 16"
+  shows "agentic_add_pd' m \<bullet> s \<lbrace> \<lambda>Res r s'. r = 1 \<and> s' = c_add_pd m s \<and>
+    m_pds st (c_pd_name cfg (pd_cnt s m)) = None \<and>
+    setup_rel cfg m s' (ensure_pd (c_pd_name cfg (pd_cnt s m)) st) \<rbrace>"
+  using c_add_pd_rel[OF assms] room
+  by (auto intro!: runs_to_weaken[OF agentic_add_pd'_does[OF setup_rel_parts(1)[OF rel]]] split: exception_or_result_splits)
 
 theorem agentic_add_pd'_full:
   assumes "mon_valid s m" "\<not> pd_cnt s m < 16"
@@ -536,13 +549,11 @@ definition new_object :: "c_cfg \<Rightarrow> plat_state \<Rightarrow> 32 word \
     o_clearance := to_clearance (c_lbl_name cfg) (to_kind kind) clearance,
     o_server := to_server (c_pd_name cfg) server, o_contents := plat_contents ps ob\<rparr>"
 
-theorem agentic_add_object'_refines:
+lemma c_add_object_rel:
   assumes rel: "setup_rel cfg m s st" and room: "obj_cnt s m < 32"
     and kind: "named_kind kind" and server: "known_server m s server"
-  shows "agentic_add_object' m kind label clearance server \<bullet> s \<lbrace> \<lambda>Res r s'. r = 1 \<and>
-    s' = c_add_object m (word_of_int kind) label clearance server s \<and>
-    (\<exists>st'. add_object (new_object cfg (phantom_machine_state_'' s) (obj_cnt s m) (word_of_int kind) label clearance server) st =
-        Some st' \<and> setup_rel cfg m s' st') \<rbrace>"
+  shows "\<exists>st'. add_object (new_object cfg (phantom_machine_state_'' s) (obj_cnt s m) (word_of_int kind) label clearance server) st =
+      Some st' \<and> setup_rel cfg m (c_add_object m (word_of_int kind) label clearance server s) st'"
 proof -
   let ?n = "obj_cnt s m" and ?k = "word_of_int kind :: 32 signed word" and ?ps = "phantom_machine_state_'' s"
   let ?t = "c_add_object m ?k label clearance server s" and ?x = "c_obj_name cfg ?n"
@@ -658,10 +669,19 @@ proof -
     show "c_holder c = monitor_pd \<and> c_badge c = None" if "m_caps st' cid = Some c" for cid c
       using st'(5)[OF that] setup_relD(7)[OF rel] by blast
   qed (use parts less(2) st'(3) setup_relD(4,5)[OF rel] in simp_all)
-  then show ?thesis
-    using st'(1) room server
-    by (auto intro!: runs_to_weaken[OF agentic_add_object'_does[OF parts(1,3) kind]] split: exception_or_result_splits)
+  then show ?thesis using st'(1) by blast
 qed
+
+theorem agentic_add_object'_refines:
+  assumes rel: "setup_rel cfg m s st" and room: "obj_cnt s m < 32"
+    and kind: "named_kind kind" and server: "known_server m s server"
+  shows "agentic_add_object' m kind label clearance server \<bullet> s \<lbrace> \<lambda>Res r s'. r = 1 \<and>
+    s' = c_add_object m (word_of_int kind) label clearance server s \<and>
+    (\<exists>st'. add_object (new_object cfg (phantom_machine_state_'' s) (obj_cnt s m) (word_of_int kind) label clearance server) st =
+        Some st' \<and> setup_rel cfg m s' st') \<rbrace>"
+  using c_add_object_rel[OF assms] room server
+  by (auto intro!: runs_to_weaken[OF agentic_add_object'_does[OF setup_rel_parts(1,3)[OF rel] kind]]
+      split: exception_or_result_splits)
 
 theorem agentic_add_object'_refused:
   assumes "mon_valid s m" "pd_cnt s m \<le> 16" "named_kind kind" and "\<not> obj_cnt s m < 32 \<or> \<not> known_server m s server"
@@ -669,10 +689,9 @@ theorem agentic_add_object'_refused:
   using assms(4)
   by (auto intro!: runs_to_weaken[OF agentic_add_object'_does[OF assms(1-3)]] split: exception_or_result_splits)
 
-theorem agentic_set_badges'_refines:
+lemma c_set_badges_rel:
   assumes rel: "setup_rel cfg m s st" and ok: "badges_ok m s ob lo hi"
-  shows "agentic_set_badges' m ob lo hi \<bullet> s \<lbrace> \<lambda>Res r s'. r = 1 \<and> s' = c_set_badges m ob lo hi s \<and>
-    setup_rel cfg m s' (select_by (c_obj_name cfg ob) (badge_range lo hi) st) \<rbrace>"
+  shows "setup_rel cfg m (c_set_badges m ob lo hi s) (select_by (c_obj_name cfg ob) (badge_range lo hi) st)"
 proof -
   let ?t = "c_set_badges m ob lo hi s" and ?x = "c_obj_name cfg ob"
   let ?st = "select_by ?x (badge_range lo hi) st"
@@ -681,7 +700,7 @@ proof -
     using ok unfolding badges_ok_def by simp_all
   have lt32: "x < 32" if "x < obj_cnt s m" for x using that parts(4) by simp
   note at = c_set_badges_objs[OF lt32[OF ob]]
-  have "setup_rel cfg m ?t ?st"
+  show ?thesis
   proof (rule setup_relI[OF _ parts(2) set_up_select_by[OF setup_relD(2)[OF rel]]])
     show "dom (m_objects ?st) = c_obj_name cfg ` {ob. ob < obj_cnt ?t m}"
     proof -
@@ -714,9 +733,14 @@ proof -
     show "c_holder c = monitor_pd \<and> c_badge c = None" if "m_caps ?st cid = Some c" for cid c
       using that setup_relD(7)[OF rel] by simp
   qed (use parts setup_relD(4,5)[OF rel] in simp_all)
-  then show ?thesis
-    using ok by (auto intro!: runs_to_weaken[OF agentic_set_badges'_does[OF parts(1,4)]] split: exception_or_result_splits)
 qed
+
+theorem agentic_set_badges'_refines:
+  assumes rel: "setup_rel cfg m s st" and ok: "badges_ok m s ob lo hi"
+  shows "agentic_set_badges' m ob lo hi \<bullet> s \<lbrace> \<lambda>Res r s'. r = 1 \<and> s' = c_set_badges m ob lo hi s \<and>
+    setup_rel cfg m s' (select_by (c_obj_name cfg ob) (badge_range lo hi) st) \<rbrace>"
+  using c_set_badges_rel[OF assms] ok
+  by (auto intro!: runs_to_weaken[OF agentic_set_badges'_does[OF setup_rel_parts(1,4)[OF rel]]] split: exception_or_result_splits)
 
 theorem agentic_set_badges'_refused:
   assumes "mon_valid s m" "obj_cnt s m \<le> 32" "\<not> badges_ok m s ob lo hi"
@@ -753,93 +777,181 @@ primrec c_setup_call :: "agentic_monitor_C ptr \<Rightarrow> setup_request \<Rig
     then c_add_object m (word_of_int kind) label clearance server s else s)"
 | "c_setup_call m (Set_Badges ob lo hi) s = (if badges_ok m s ob lo hi then c_set_badges m ob lo hi s else s)"
 
-lemma setup_call_keeps:
-  assumes rel: "setup_rel cfg m s st" and kind: "kind_ok r"
-  shows "setup_call m r \<bullet> s \<lbrace> \<lambda>Res _ s'. s' = c_setup_call m r s \<and> (\<exists>st'. setup_rel cfg m s' st') \<rbrace>"
-proof (cases r)
-  case Add_PD
-  show ?thesis
-  proof (cases "pd_cnt s m < 16")
-    case True
-    then show ?thesis unfolding Add_PD setup_call.simps c_setup_call.simps
-      by (auto intro!: runs_to_weaken[OF agentic_add_pd'_refines[OF rel True]] split: exception_or_result_splits)
-  next
-    case False
-    then show ?thesis using rel unfolding Add_PD setup_call.simps c_setup_call.simps
-      by (auto intro!: runs_to_weaken[OF agentic_add_pd'_full[OF setup_rel_parts(1)[OF rel] False]] split: exception_or_result_splits)
-  qed
-next
-  case (Add_Object kd l c sv)
-  then have k: "named_kind kd" using kind by simp
-  show ?thesis
-  proof (cases "obj_cnt s m < 32 \<and> known_server m s sv")
-    case True
-    then show ?thesis unfolding Add_Object setup_call.simps c_setup_call.simps
-      by (auto intro!: runs_to_weaken[OF agentic_add_object'_refines[OF rel _ k]] split: exception_or_result_splits)
-  next
-    case False
-    then show ?thesis using rel unfolding Add_Object setup_call.simps c_setup_call.simps
-      by (auto intro!: runs_to_weaken[OF agentic_add_object'_refused[OF setup_rel_parts(1,3)[OF rel] k]]
-          split: exception_or_result_splits)
-  qed
-next
-  case (Set_Badges ob lo hi)
-  show ?thesis
-  proof (cases "badges_ok m s ob lo hi")
-    case True
-    then show ?thesis unfolding Set_Badges setup_call.simps c_setup_call.simps
-      by (auto intro!: runs_to_weaken[OF agentic_set_badges'_refines[OF rel True]] split: exception_or_result_splits)
-  next
-    case False
-    then show ?thesis using rel unfolding Set_Badges setup_call.simps c_setup_call.simps
-      by (auto intro!: runs_to_weaken[OF agentic_set_badges'_refused[OF setup_rel_parts(1,4)[OF rel] False]]
-          split: exception_or_result_splits)
-  qed
-qed
-
-lemma setup_calls_keep:
+lemma setup_calls_rel:
   assumes "setup_rel cfg m s st" "\<forall>r \<in> set rs. kind_ok r"
-  shows "setup_calls m rs \<bullet> s \<lbrace> \<lambda>Res _ s'. s' = fold (c_setup_call m) rs s \<and> (\<exists>st'. setup_rel cfg m s' st') \<rbrace>"
+  shows "\<exists>st'. setup_rel cfg m (fold (c_setup_call m) rs s) st'"
   using assms
 proof (induction rs arbitrary: s st)
+  case (Cons r rs)
+  have "\<exists>st'. setup_rel cfg m (c_setup_call m r s) st'"
+    using Cons.prems c_add_pd_rel[OF Cons.prems(1)] c_add_object_rel[OF Cons.prems(1)] c_set_badges_rel[OF Cons.prems(1)]
+    by (cases r) (auto split: if_split, blast+)
+  then show ?case using Cons.IH Cons.prems(2) by auto
+qed auto
+
+section \<open>The platform when the monitor starts to wait for requests\<close>
+
+text \<open>
+  The boot task sets up the monitor's tables before it creates any domain. Then it loads the domains,
+  writes the initial contents of the stores and maps each buffer for its own server. So the state of the
+  platform when the monitor starts to wait for its first request is not the one that the set-up
+  started from. The set-up assumes nothing about the platform, and makes no platform call.
+\<close>
+
+definition put_plat :: "plat_state \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals" where
+  "put_plat ps s = s\<lparr>phantom_machine_state_'' := ps\<rparr>"
+
+definition zeroed :: "c_cfg \<Rightarrow> agentic_monitor_C ptr \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "zeroed cfg m s \<equiv> mon_valid s m \<and> c_cfg_ok cfg \<and>
+    (\<forall>pd < 16. unused_pd (get_c_pd s m pd)) \<and> (\<forall>ob < 32. unused_obj (get_c_obj s m ob))"
+
+text \<open>
+  What the boot task has to ensure before the monitor waits: no domain is suspended, no message is
+  waiting, and no domain apart from a buffer's own server has the buffer mapped. It covers only the
+  domains and objects that were added.
+\<close>
+
+definition ready_plat :: "agentic_monitor_C ptr \<Rightarrow> lifted_globals \<Rightarrow> plat_state \<Rightarrow> bool" where
+  "ready_plat m s ps \<equiv> (\<forall>pd < pd_cnt s m. plat_running ps pd) \<and>
+    (\<forall>ob < obj_cnt s m. plat_queue ps ob = [] \<and> plat_inflight ps ob = [] \<and>
+      (\<forall>pd < pd_cnt s m. to_kind (kind_C (get_c_obj s m ob)) = Buffer \<and> pd \<noteq> server_C (get_c_obj s m ob) \<longrightarrow>
+        plat_access ps ob pd = 0))"
+
+lemma put_plat_frames [simp]:
+  "mon_valid (put_plat ps s) m = mon_valid s m"
+  "heap_agentic_monitor_C (put_plat ps s) = heap_agentic_monitor_C s"
+  "heap_agentic_pd_C (put_plat ps s) = heap_agentic_pd_C s"
+  "heap_agentic_object_C (put_plat ps s) = heap_agentic_object_C s"
+  "heap_agentic_cap_C (put_plat ps s) = heap_agentic_cap_C s"
+  "phantom_machine_state_'' (put_plat ps s) = ps"
+  by (simp_all add: put_plat_def mon_valid_def heap_agentic_monitor_C_def heap_agentic_pd_C_def)
+
+lemma put_plat_same: "put_plat (phantom_machine_state_'' s) s = s"
+  by (simp add: put_plat_def)
+
+lemma put_plat_objects:
+  "heap_agentic_object_C_update f (s\<lparr>phantom_machine_state_'' := ps\<rparr>) =
+    (heap_agentic_object_C_update f s)\<lparr>phantom_machine_state_'' := ps\<rparr>"
+  by simp
+
+lemma c_setup_call_put_plat: "c_setup_call m r (put_plat ps s) = put_plat ps (c_setup_call m r s)"
+proof -
+  have "c_add_pd m (put_plat ps s) = put_plat ps (c_add_pd m s)"
+    "c_add_object m k l c sv (put_plat ps s) = put_plat ps (c_add_object m k l c sv s)"
+    "c_set_badges m ob lo hi (put_plat ps s) = put_plat ps (c_set_badges m ob lo hi s)" for k l c sv ob lo hi
+    unfolding put_plat_def c_add_pd_def c_add_object_def c_set_badges_def put_plat_objects by simp_all
+  then show ?thesis by (cases r) (auto simp: known_server_def badges_ok_def)
+qed
+
+lemma c_setup_calls_put_plat: "fold (c_setup_call m) rs (put_plat ps s) = put_plat ps (fold (c_setup_call m) rs s)"
+  by (induction rs arbitrary: s) (simp_all add: c_setup_call_put_plat)
+
+lemma c_init_put_plat: "c_init m (put_plat ps s) = put_plat ps (c_init m s)"
+  by (simp add: c_init_def put_plat_def)
+
+lemma setup_calls_does:
+  assumes "mon_valid s m" "pd_cnt s m \<le> 16" "obj_cnt s m \<le> 32" "\<forall>r \<in> set rs. kind_ok r"
+  shows "setup_calls m rs \<bullet> s \<lbrace> \<lambda>Res _ s'. s' = fold (c_setup_call m) rs s \<rbrace>"
+  using assms
+proof (induction rs arbitrary: s)
   case Nil
-  then show ?case unfolding setup_calls.simps by runs_to_vcg auto
+  then show ?case unfolding setup_calls.simps by runs_to_vcg
 next
   case (Cons r rs)
-  have r: "kind_ok r" and rs: "\<forall>r \<in> set rs. kind_ok r" using Cons.prems(2) by simp_all
+  let ?t = "c_setup_call m r s"
+  have call: "setup_call m r \<bullet> s \<lbrace> \<lambda>Res _ s'. s' = ?t \<rbrace>"
+    using Cons.prems
+    by (cases r) (auto intro!: runs_to_weaken[OF agentic_add_pd'_does] runs_to_weaken[OF agentic_add_object'_does]
+        runs_to_weaken[OF agentic_set_badges'_does] split: exception_or_result_splits if_split_asm)
+  have t: "mon_valid ?t m" "pd_cnt ?t m \<le> 16" "obj_cnt ?t m \<le> 32"
+    using Cons.prems(1-3) less_one_more(2)[of "pd_cnt s m" 16] less_one_more(2)[of "obj_cnt s m" 32] by (cases r; simp)+
   show ?case
     unfolding setup_calls.simps
     apply (rule runs_to_bind)
-    apply (rule runs_to_weaken[OF setup_call_keeps[OF Cons.prems(1) r]])
-    apply (auto split: exception_or_result_splits intro!: runs_to_weaken[OF Cons.IH[OF _ rs]])
+    apply (rule runs_to_weaken[OF call])
+    using Cons.IH[OF t] Cons.prems(4) apply (auto split: exception_or_result_splits)
     done
 qed
 
+text \<open>The relation reads only part of the platform's state while no domain has used a slot.\<close>
+
+lemma state_rel_put_plat:
+  assumes rel: "state_rel cfg m (put_plat old s) st"
+    and slots: "\<And>pd. pd < pd_cnt s m \<Longrightarrow> slots_C (get_c_pd s m pd) = 0"
+    and run: "\<And>pd. pd < pd_cnt s m \<Longrightarrow> plat_running ps pd = plat_running old pd"
+    and ob: "\<And>ob. ob < obj_cnt s m \<Longrightarrow> plat_contents ps ob = plat_contents old ob \<and>
+      plat_queue ps ob = plat_queue old ob \<and> plat_inflight ps ob = plat_inflight old ob"
+    and access: "\<And>ob pd. ob < obj_cnt s m \<Longrightarrow> pd < pd_cnt s m \<Longrightarrow>
+      to_kind (kind_C (get_c_obj s m ob)) = Buffer \<Longrightarrow> pd \<noteq> server_C (get_c_obj s m ob) \<Longrightarrow> plat_access ps ob pd = 0"
+  shows "state_rel cfg m (put_plat ps s) st"
+proof -
+  have none: "\<not> (1 \<le> sl \<and> sl \<le> slots_C (get_c_pd s m p))" if "p < pd_cnt s m" for p sl
+    unfolding slots[OF that] by (metis linorder_not_less word_gt_0 word_le_0_iff zero_neq_one)
+  have kernel: "kernel_rel {} m (put_plat ps s)"
+    unfolding kernel_rel_def Let_def using none access slots by (auto simp: c_memory_rights_def)
+  have pd: "pd_rel cfg ps b p c ap = pd_rel cfg old b p c ap" if "p < pd_cnt s m" for b p c ap
+    unfolding pd_rel_def using run[OF that] by simp
+  have obj: "obj_rel cfg ps n x c ao = obj_rel cfg old n x c ao" if "x < obj_cnt s m" for n x c ao
+    unfolding obj_rel_def using ob[OF that] by simp
+  have op: "op_state_rel cfg m {} {} (put_plat old s) st" by (rule base_state_rel_op[OF state_rel_base[OF rel]])
+  have "op_state_rel cfg m {} {} (put_plat ps s) st"
+    using op none kernel unfolding op_state_rel_def put_plat_frames
+    by (elim conjE, intro conjI) (assumption | simp add: pd obj)+
+  then show ?thesis using rel unfolding state_rel_def base_state_rel_def by blast
+qed
+
 text \<open>
-  The monitor starts from zeroed memory and an idle platform. Whatever domains and objects the
-  caller then adds, in whatever order, and whichever of those calls are refused, the result
-  satisfies @{const state_rel} with an abstract state that the model can reach. No platform call is
-  made.
+  The monitor starts from zeroed memory. The caller adds domains, objects and badges in any order, and
+  some of those calls may be refused. The platform can be in any state meanwhile, and afterwards in any
+  state that is ready. The monitor then satisfies @{const state_rel} with an abstract state that the
+  model can reach.
 \<close>
 
-theorem setup_establishes_state_rel:
-  assumes start: "before_setup cfg m s" and kinds: "\<forall>r \<in> set rs. kind_ok r"
+theorem start_establishes_state_rel:
+  assumes start: "zeroed cfg m s" and kinds: "\<forall>r \<in> set rs. kind_ok r"
   shows "(do { _ \<leftarrow> agentic_init' m; setup_calls m rs }) \<bullet> s
-    \<lbrace> \<lambda>Res _ s'. s' = fold (c_setup_call m) rs (c_init m s) \<and>
-      phantom_machine_state_'' s' = phantom_machine_state_'' s \<and> (\<exists>st. reachable st \<and> state_rel cfg m s' st) \<rbrace>"
+    \<lbrace> \<lambda>Res _ s'. s' = fold (c_setup_call m) rs (c_init m s) \<and> phantom_machine_state_'' s' = phantom_machine_state_'' s \<and>
+      (\<forall>ps. ready_plat m s' ps \<longrightarrow> (\<exists>st. reachable st \<and> state_rel cfg m (put_plat ps s') st)) \<rbrace>"
 proof -
+  let ?t = "fold (c_setup_call m) rs (c_init m s)"
+  have mv: "mon_valid s m" using start unfolding zeroed_def by blast
   have plat: "phantom_machine_state_'' (fold (c_setup_call m) rs t) = phantom_machine_state_'' t" for t
   proof (induction rs arbitrary: t)
     case (Cons r rs)
     then show ?case by (cases r) simp_all
   qed simp
-  show ?thesis
+  have pds: "unused_pd (heap_agentic_pd_C (fold (c_setup_call m) rs t) p) = unused_pd (heap_agentic_pd_C t p)" for t p
+  proof (induction rs arbitrary: t)
+    case (Cons r rs)
+    then show ?case by (cases r) simp_all
+  qed simp
+  have run: "(do { _ \<leftarrow> agentic_init' m; setup_calls m rs }) \<bullet> s \<lbrace> \<lambda>Res _ s'. s' = ?t \<rbrace>"
     apply (rule runs_to_bind)
-    apply (rule runs_to_weaken[OF agentic_init'_starts[OF start]])
-    apply (auto split: exception_or_result_splits intro!: runs_to_weaken[OF setup_calls_keep[OF _ kinds]]
-      simp: plat)
-    using setup_relD(1,3) apply blast
+    apply (rule runs_to_weaken[OF agentic_init'_does[OF mv]])
+    using setup_calls_does[OF _ _ _ kinds, of "c_init m s"] mv apply (auto split: exception_or_result_splits)
     done
+  have ready: "\<exists>st. reachable st \<and> state_rel cfg m (put_plat ps ?t) st" if r: "ready_plat m ?t ps" for ps
+  proof -
+    define old where "old = ps\<lparr>plat_running := \<lambda>_. True, plat_queue := \<lambda>_. [], plat_inflight := \<lambda>_. [], plat_access := \<lambda>_ _. 0\<rparr>"
+    have b: "before_setup cfg m (put_plat old s)"
+      using start unfolding before_setup_def zeroed_def by (simp add: idle_plat_def old_def)
+    obtain st where "setup_rel cfg m (put_plat old ?t) st"
+      using setup_calls_rel[OF c_init_rel[OF b] kinds] by (auto simp: c_init_put_plat c_setup_calls_put_plat)
+    then have st: "reachable st" "state_rel cfg m (put_plat old ?t) st" using setup_relD(1,3) by blast+
+    have cnt: "pd_cnt ?t m \<le> 16"
+      using op_state_relD(7)[OF base_state_rel_op[OF state_rel_base[OF st(2)]]] by simp
+    have slots: "slots_C (get_c_pd ?t m pd) = 0" if "pd < pd_cnt ?t m" for pd
+    proof -
+      have "pd < 16" using that cnt by simp
+      then have "unused_pd (get_c_pd ?t m pd)" using start unfolding zeroed_def by (simp add: pds)
+      then show ?thesis by (simp add: unused_pd_def)
+    qed
+    have "state_rel cfg m (put_plat ps ?t) st"
+      by (rule state_rel_put_plat[OF st(2) slots]) (use r in \<open>auto simp: ready_plat_def old_def\<close>)
+    then show ?thesis using st(1) by blast
+  qed
+  show ?thesis
+    by (rule runs_to_weaken[OF run]) (use ready in \<open>auto simp: plat split: exception_or_result_splits\<close>)
 qed
 
 section \<open>A set-up from start to finish\<close>
@@ -852,8 +964,14 @@ text \<open>
 \<close>
 
 definition z_plat :: plat_state where
-  "z_plat \<equiv> \<lparr>plat_ok = True, plat_can_stop = True, plat_running = \<lambda>_. True, plat_contents = \<lambda>_. ''old'', plat_queue = \<lambda>_. [],
+  "z_plat \<equiv> \<lparr>plat_ok = True, plat_can_stop = True, plat_running = \<lambda>_. False, plat_contents = \<lambda>_. ''old'', plat_queue = \<lambda>_. [],
     plat_inflight = \<lambda>_. [], plat_access = \<lambda>_ _. 0, plat_caps = \<lambda>_ _. None\<rparr>"
+
+text \<open>The boot task has filled the buffer, started the domains and mapped the buffer for its server.\<close>
+
+definition z_ready :: plat_state where
+  "z_ready \<equiv> z_plat\<lparr>plat_running := \<lambda>_. True, plat_contents := \<lambda>_. ''new'',
+    plat_access := \<lambda>ob pd. if ob = 0 \<and> pd = 1 then 3 else 0\<rparr>"
 
 definition z_c_state :: lifted_globals where
   "z_c_state \<equiv> undefined\<lparr>phantom_machine_state_'' := z_plat,
@@ -867,12 +985,12 @@ definition z_calls :: "setup_request list" where
   "z_calls \<equiv> [Add_PD, Add_PD, Add_Object (sint AGENTIC_KIND_BUFFER) 1 (-1) 1, Add_Object (sint AGENTIC_KIND_SANITISER) 0 0 1,
     Set_Badges 0 1 8]"
 
-lemma z_before: "before_setup w_cfg w_mon z_c_state"
+lemma z_zeroed: "zeroed w_cfg w_mon z_c_state"
 proof -
   have "mon_valid z_c_state w_mon" by (rule w_mon_valid[of _ undefined]) (simp add: z_c_state_def)
   then show ?thesis
-    unfolding before_setup_def using w_cfg_ok
-    by (simp add: z_c_state_def z_plat_def idle_plat_def unused_pd_def unused_obj_def heap_agentic_pd_C_def)
+    unfolding zeroed_def using w_cfg_ok
+    by (simp add: z_c_state_def z_plat_def unused_pd_def unused_obj_def heap_agentic_pd_C_def)
 qed
 
 lemma z_kinds: "\<forall>r \<in> set z_calls. kind_ok r"
@@ -886,10 +1004,11 @@ lemma z_after:
     and "slots_C (get_c_pd t w_mon 0) = 0"
     and "c_has_buffer t w_mon 0 (server_C (get_c_obj t w_mon 1)) 9"
     and "\<not> c_has_buffer t w_mon 0 (server_C (get_c_obj t w_mon 1)) 5"
+    and "ready_plat w_mon t z_ready"
 proof -
   have z: "phantom_machine_state_'' z_c_state = z_plat" by (simp add: z_c_state_def)
   have "pd < 16 \<Longrightarrow> unused_pd (get_c_pd z_c_state w_mon pd)" "ob < 32 \<Longrightarrow> unused_obj (get_c_obj z_c_state w_mon ob)"
-    for pd ob using z_before unfolding before_setup_def by blast+
+    for pd ob using z_zeroed unfolding zeroed_def by blast+
   from this(1)[of 0] this(2)[of 0] this(2)[of 1]
   have u: "unused_pd (get_c_pd z_c_state w_mon 0)" "unused_obj (get_c_obj z_c_state w_mon 0)"
     "unused_obj (get_c_obj z_c_state w_mon 1)" by simp_all
@@ -936,32 +1055,42 @@ proof -
   show "c_has_buffer t w_mon 0 (server_C (get_c_obj t w_mon 1)) 9"
     "\<not> c_has_buffer t w_mon 0 (server_C (get_c_obj t w_mon 1)) 5"
     unfolding srv c_has_buffer_def two using one zero by simp_all
+  have "server_C (get_c_obj t w_mon 0) = 1" unfolding t0 by (simp add: c_new_object_def)
+  then show "ready_plat w_mon t z_ready" unfolding ready_plat_def by (auto simp: z_ready_def z_plat_def)
 qed
 
+lemma put_plat_has_buffer [simp]: "c_has_buffer (put_plat ps s) m pd sv b = c_has_buffer s m pd sv b"
+  by (simp add: c_has_buffer_def c_lacks_buffer_def)
+
 theorem setup_witness:
-  "\<exists>cfg m s. before_setup cfg m s \<and> (\<forall>r \<in> set z_calls. kind_ok r) \<and>
-    ((do { _ \<leftarrow> agentic_init' m; _ \<leftarrow> setup_calls m z_calls; agentic_declassify' m 0 1 9 }) \<bullet> s
-      \<lbrace> \<lambda>Res r s'. status_C r = AGENTIC_OK \<and> (\<exists>st. reachable st \<and> state_rel cfg m s' st) \<rbrace>) \<and>
-    ((do { _ \<leftarrow> agentic_init' m; _ \<leftarrow> setup_calls m z_calls; agentic_declassify' m 0 1 5 }) \<bullet> s
-      \<lbrace> \<lambda>Res r s'. status_C r = AGENTIC_DENIED \<and> (\<exists>st. reachable st \<and> state_rel cfg m s' st) \<rbrace>)"
+  "\<exists>cfg m s ps. zeroed cfg m s \<and> (\<forall>r \<in> set z_calls. kind_ok r) \<and> 
+    (\<forall>pd. \<not> plat_running (phantom_machine_state_'' s) pd) \<and> plat_access ps 0 1 \<noteq> 0 \<and>
+    ((do { _ \<leftarrow> agentic_init' m; setup_calls m z_calls }) \<bullet> s \<lbrace> \<lambda>Res _ t. ready_plat m t ps \<and>
+      (agentic_declassify' m 0 1 9 \<bullet> (put_plat ps t)
+        \<lbrace> \<lambda>Res r s'. status_C r = AGENTIC_OK \<and> (\<exists>st. reachable st \<and> state_rel cfg m s' st) \<rbrace>) \<and>
+      (agentic_declassify' m 0 1 5 \<bullet> (put_plat ps t)
+        \<lbrace> \<lambda>Res r s'. status_C r = AGENTIC_DENIED \<and> (\<exists>st. reachable st \<and> state_rel cfg m s' st) \<rbrace>) \<rbrace>)"
 proof -
-  let ?t = "fold (c_setup_call w_mon) z_calls (c_init w_mon z_c_state)"
-  let ?end = "\<lambda>status b. agentic_declassify' w_mon 0 1 b \<bullet> ?t \<lbrace> \<lambda>Res r s'. status_C r = status \<and>
+  let ?t = "fold (c_setup_call w_mon) z_calls (c_init w_mon z_c_state)" and ?s = "z_c_state"
+  let ?end = "\<lambda>status b. agentic_declassify' w_mon 0 1 b \<bullet> (put_plat z_ready ?t) \<lbrace> \<lambda>Res r s'. status_C r = status \<and>
       (\<exists>st. reachable st \<and> state_rel w_cfg w_mon s' st) \<rbrace>"
-  have issue: "?end AGENTIC_OK 9" if st: "reachable st" "state_rel w_cfg w_mon ?t st" for st
+  have issue: "?end AGENTIC_OK 9" if st: "reachable st" "state_rel w_cfg w_mon (put_plat z_ready ?t) st" for st
     by (rule runs_to_weaken[OF agentic_declassify'_refines[OF st(2)]])
-      (use reachable_exec[OF st(1)] in \<open>auto simp: z_after z_after[simplified] z_plat_def split: exception_or_result_splits\<close>)
-  have deny: "?end AGENTIC_DENIED 5" if st: "reachable st" "state_rel w_cfg w_mon ?t st" for st
+      (use reachable_exec[OF st(1)] in \<open>auto simp: z_after z_after[simplified] z_ready_def z_plat_def split: exception_or_result_splits\<close>)
+  have deny: "?end AGENTIC_DENIED 5" if st: "reachable st" "state_rel w_cfg w_mon (put_plat z_ready ?t) st" for st
     by (rule runs_to_weaken[OF agentic_declassify'_no_buffer[OF st(2)]])
-      (use reachable_exec[OF st(1)] in \<open>auto simp: z_after z_after[simplified] z_plat_def split: exception_or_result_splits\<close>)
-  have run: "(do { _ \<leftarrow> (do { _ \<leftarrow> agentic_init' w_mon; setup_calls w_mon z_calls }); agentic_declassify' w_mon 0 1 b }) \<bullet> z_c_state
-      \<lbrace> \<lambda>Res r s'. status_C r = status \<and> (\<exists>st. reachable st \<and> state_rel w_cfg w_mon s' st) \<rbrace>"
-    if "\<And>st. reachable st \<Longrightarrow> state_rel w_cfg w_mon ?t st \<Longrightarrow> ?end status b" for status b
-    apply (rule runs_to_bind)
-    apply (rule runs_to_weaken[OF setup_establishes_state_rel[OF z_before z_kinds]])
-    apply (auto split: exception_or_result_splits intro!: that)
+      (use reachable_exec[OF st(1)] in \<open>auto simp: z_after z_after[simplified] z_ready_def z_plat_def split: exception_or_result_splits\<close>)
+  have run: "(do { _ \<leftarrow> agentic_init' w_mon; setup_calls w_mon z_calls }) \<bullet> z_c_state
+      \<lbrace> \<lambda>Res _ t. ready_plat w_mon t z_ready \<and> t = ?t \<and> ?end AGENTIC_OK 9 \<and> ?end AGENTIC_DENIED 5 \<rbrace>"
+    by (rule runs_to_weaken[OF start_establishes_state_rel[OF z_zeroed z_kinds]])
+      (use z_after(10) issue deny in \<open>auto split: exception_or_result_splits\<close>)
+  show ?thesis
+    apply (rule exI[of _ w_cfg], rule exI[of _ w_mon], rule exI[of _ z_c_state], rule exI[of _ z_ready])
+    apply (intro conjI z_zeroed z_kinds)
+    subgoal by (simp add: z_c_state_def z_plat_def)
+    subgoal by (simp add: z_ready_def)
+    subgoal by (rule runs_to_weaken[OF run]) (auto split: exception_or_result_splits)
     done
-  show ?thesis using run[OF issue] run[OF deny] z_before z_kinds by (intro exI conjI) (auto simp: bind_assoc)
 qed
 
 end

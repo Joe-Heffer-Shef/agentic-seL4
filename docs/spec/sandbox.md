@@ -53,7 +53,7 @@ The root task becomes the monitor, and starts with every capability in the syste
 * each tool’s endpoint, and the notification that wakes its server;
 * one capability for each page and each domain that can be granted it.
 
-Everything else stays in the old CNode: free memory, the control of interrupts and address spaces, devices, and the domains’ own pages. Those capabilities cannot be deleted, because that would unmap the pages. No thread can reach the CNode any more, since the only capabilities to it are inside it. The monitor counts its capabilities and stops if there is one too many.
+Everything else stays in the old CNode: free memory, the control of interrupts and address spaces, devices, and the domains’ own pages. Those capabilities cannot be deleted, because that would unmap the pages. No thread can reach the CNode any more, since the only capabilities to it are inside it. The monitor counts its capabilities and stops if there is one too many. It also stops if any domain has run before it is ready, because [the proofs](../../proofs/refinement/README.md#setting-up-the-monitor) start from a system in which no message has been sent.
 
 This limits what a flaw in the monitor could do. It could still misuse every domain that it controls, and it still has its own view of each buffer, store and mailbox. It could not create objects, take over a device or interrupt, or reach a domain’s private memory through a capability to it. Control of a domain’s thread and address space is still enough to run code in that domain, so the monitor stays fully trusted.
 
