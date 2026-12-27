@@ -69,6 +69,7 @@ This section describes the project I am preparing to join, based on the public a
     </p>
     <ul>
       <li><a href="https://www.surrey.ac.uk/news/surrey-leads-ps32m-project-collaboration-sheffield-and-melbourne-develop-provably-secure-sandbox-ai">University of Surrey press release</a> (15 October 2026)</li>
+      <li><a href="https://aria.org.uk/insights/2026/can-ai-help-us-prove-software-is-secure">ARIA article: Can AI help us prove software is secure?</a> (29 October 2026)</li>
       <li><a href="https://www.youtube.com/watch?v=D-W5iO245EQ">ARIA introduction video on YouTube</a> (December 2026)</li>
       <li><a href="https://www.aria.org.uk/programme-safeguarded-ai/">ARIA Safeguarded AI programme</a></li>
     </ul>
