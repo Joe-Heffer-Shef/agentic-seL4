@@ -6,7 +6,7 @@
  * cuts it off from the model and the web. For other tasks the supervisor checks that rule
  * afterwards, while the agent waits for the model.
  *
- * SKELETON. The grants are fixed here. A policy format is still to be chosen (#68).
+ * SKELETON. The grants are fixed here. A policy format is still to be chosen (#54).
  */
 
 #include <stdbool.h>

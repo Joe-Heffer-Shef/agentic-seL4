@@ -1,4 +1,4 @@
-# Kernel experiments for #62
+# Kernel experiments for Joe-Heffer/agentic-seL4#62
 
 A small seL4 system that tests how the kernel behaves in the cases that the monitor design depends on. The results support the [proposals for the open kernel questions](../../docs/proposals/kernel-design.md). It is test code, separate from the sandbox image, and nothing in `sandbox/` uses it.
 

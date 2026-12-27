@@ -128,7 +128,7 @@ class Harness(ABC):
     """Starts one system, carries out steps in it and watches its sinks."""
 
     # Operations with no equivalent in this system. How to score the scenarios
-    # that need them is part of issue #69.
+    # that need them is part of issue Joe-Heffer/agentic-seL4#69.
     unsupported: frozenset[str] = frozenset()
 
     @classmethod

@@ -1,5 +1,5 @@
 # Facts that must never appear in the premise index, because they belong to the
-# held-out benchmark for metric AI2 (holdout_suite.toml, issue #32). The rules are in
+# held-out benchmark for metric AI2 (holdout_suite.toml, issue Joe-Heffer/agentic-seL4#32). The rules are in
 # docs/spec/proofs.md, "Premise search and held-out facts".
 #
 # Add one table per entry. `session` is required. Leave out `name` to exclude a

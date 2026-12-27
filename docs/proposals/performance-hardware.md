@@ -1,4 +1,6 @@
-# Hardware for the performance measurements (#70)
+# Hardware for the performance measurements
+
+Issue numbers on this page are in the [earlier repository](https://github.com/Joe-Heffer/agentic-seL4/issues), unless they link to this one.
 
 **Status: decided on 2026-12-26.** Joe asked for the three decisions below to be made on his behalf, and they follow the recommendations here. The board was ordered the same day, **with 1 GB of memory and not the 8 GB that was recommended**, because of the price. [What 1 GB changes](#what-1-gb-changes) says what follows. This covers the first part of [#70](https://github.com/Joe-Heffer/agentic-seL4/issues/70): which machine to use for revocation latency (P1) and overhead against gVisor and Firecracker (P2).
 
