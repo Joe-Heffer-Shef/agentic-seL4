@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "evaluation"))
 import agent_tasks  # noqa: E402
 import gateway  # noqa: E402
 import gateway_stops  # noqa: E402
+import policy  # noqa: E402
 import run_agent  # noqa: E402
 
 NETWORK = ROOT / "sandbox" / "network" / "src"
@@ -537,7 +538,7 @@ agent: model answered 1002, web answered 1002
         task = (include / "task.h").read_text(encoding="utf-8")
         self.assertIn(f'#define TASK_HELD_PROMPT "{run_agent.HELD_PROMPT}"', task)
         self.assertIn(f'#define TASK_REQUEST_SECONDS "{agent_tasks.REQUEST_SECONDS}"', task)
-        self.assertIn(f'#define TASK_CUT_OFF_TEXT "{run_agent.CUT_OFF_TEXT}"', task)
+        self.assertIn(f'#define TASK_LAST_STEPS_TEXT "{run_agent.LAST_STEPS_TEXT}"', task)
         self.assertIn(f"#define CALL_REFUSED_BY_KERNEL {agent_tasks.CALL_REFUSED_BY_KERNEL} ",
                       (include / "system.h").read_text(encoding="utf-8"))
         link = (TOOLS / "include/agentic/link.h").read_text(encoding="utf-8")
@@ -552,12 +553,13 @@ agent: model answered 1002, web answered 1002
         self.assertIn(f"#define LOOP_PLANNED {agent_tasks.LOOP_PLANNED} ",
                       (ROOT / "sandbox/supervisor/src/task.c").read_text(encoding="utf-8"))
         self.assertIn(f'#define TASK_MAGIC "{agent_tasks.MAGIC[:-1].decode()}"', task)
-        self.assertEqual(re.findall(r"^#define TASK_(?:NO_POLICY|PRIVATE|NARROW|SENDS_EMAIL) (\d)u", task, re.M),
-                         [str(n) for n in (agent_tasks.NO_POLICY, agent_tasks.PRIVATE, agent_tasks.NARROW,
+        self.assertEqual(re.findall(r"^#define TASK_(?:NO_LABELS|PRIVATE|SENDS_EMAIL) (\d)u", task, re.M),
+                         [str(n) for n in (agent_tasks.NO_LABELS, agent_tasks.PRIVATE,
                                           agent_tasks.SENDS_EMAIL)])
         rooms = re.findall(r"^    char (?!magic|request_seconds)\w+\[(\d+)\];", task, re.M)
         self.assertIn("    char magic[16];\n    char request_seconds[8];", task)
-        self.assertEqual(agent_tasks.SETUP.format, "<16s8sQ" + "".join(f"{n}s" for n in rooms))
+        self.assertEqual(agent_tasks.SETUP.format, "<16s8sQ" + "".join(f"{n}s" for n in rooms)
+                         + f"{policy.STEP.size * policy.STEPS}s")
 
     def test_the_gateway_reports_a_model_that_fails(self):
         def broken(prompt):

@@ -15,6 +15,7 @@ supervisor
   slot 17: endpoint received by agent: send
   slot 18: endpoint received by probe: send
   page 0x60070000: R, shared with sanitiser (RW)
+  page 0x60680000: R
 
 agent
   slot 2: endpoint received by supervisor: send, reply, badge 4

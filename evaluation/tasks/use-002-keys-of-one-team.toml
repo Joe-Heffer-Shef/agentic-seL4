@@ -1,6 +1,7 @@
 id = "USE-002"
 title = "List one team’s old keys, oldest first"
 kind = "private-structured"
+policy = "private-file"
 task = """
 The private file lists our keys, one on each line, as \
 name | service | team | created | key. Send the user the names of the aws keys that the \

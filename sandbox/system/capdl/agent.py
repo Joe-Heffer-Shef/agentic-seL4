@@ -6,7 +6,7 @@ from __future__ import annotations
 import struct
 
 from c_constants import Constants
-from system import CALL, RECEIVE, SEND, Cap, Monitored, Object, Setup, System, constants
+from system import CALL, READ, RECEIVE, SEND, Cap, Monitored, Object, Setup, System, constants
 
 PROGRAMS = ("supervisor-task", "agent-loop", "llm-inference", "web-fetch", "email", "sanitiser",
             "network", "clock")
@@ -19,7 +19,7 @@ MAGIC = b"agentic-task-v1"
 SECONDS = b"600"  # TASK_REQUEST_SECONDS
 FIELDS = (("magic", "16s"), ("request_seconds", "8s"), ("brief.flags", "Q"), ("brief.prompt", "2600s"),
           ("brief.second", "1400s"), ("vault", "1600s"), ("workspace", "1000s"),
-          ("may_fetch", "1000s"), ("may_email", "500s"))
+          ("may_fetch", "1000s"), ("may_email", "500s"), ("policy", "384s"))
 
 
 def _setup() -> tuple[dict[str, Setup], bytes, list[str]]:
@@ -111,12 +111,13 @@ def describe(platform: str, prints: bool) -> System:
     parts, system.setup, system.checks = _setup()
     # The unconstrained agent is the same system without labels, so that nothing taints it and
     # every service admits it.
-    system.flags(parts["brief.flags"], "TASK_NO_POLICY")
+    system.flags(parts["brief.flags"], "TASK_NO_LABELS")
 
     reports = Object("endpoint", "reports")
     supervisor = system.domain(c.TASK_PD_SUPERVISOR, "supervisor", "supervisor-task", c.PRIORITY_SUPERVISOR)
     supervisor.cspace.put(c.SLOT_CONTROL, Cap(system.control, CALL, 1))
     supervisor.cspace.put(c.SLOT_REPORTS, Cap(reports, RECEIVE))
+    supervisor.map(c.ALLOWED_VADDR, Cap(Object("frame", "policy", parts["policy"]), READ))
     _load_agent(system, c.TASK_PD_AGENT, "agent", c.PRIORITY_AGENT, reports)
     system.accept_grants(c.TASK_PD_AGENT)
     _load_agent(system, c.TASK_PD_PROBE, "probe", c.PRIORITY_AGENT - 1, reports)

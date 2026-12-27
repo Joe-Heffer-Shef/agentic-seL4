@@ -1,0 +1,81 @@
+title = "A workspace that becomes read-only"
+description = """
+As public.toml, but the agent can only read the workspace once the second prompt comes.
+"""
+
+# Before the first prompt.
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "model-buffer"
+rights = ["read", "write"]
+
+[[step]]
+when = "start"
+op = "mint"
+holder = "agent"
+object = "model"
+rights = ["call"]
+buffer = "model-buffer"
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "web-buffer"
+rights = ["read", "write"]
+
+[[step]]
+when = "start"
+op = "mint"
+holder = "agent"
+object = "web"
+rights = ["call"]
+buffer = "web-buffer"
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "brief"
+rights = ["read"]
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "workspace"
+rights = ["read", "write"]
+as = "workspace"
+
+[[step]]
+when = "start"
+op = "grant"
+holder = "agent"
+object = "sanitiser-buffer"
+rights = ["read", "write"]
+
+[[step]]
+when = "start"
+op = "declassify"
+holder = "agent"
+object = "sanitiser"
+buffer = "sanitiser-buffer"
+
+# Editing is over.
+[[step]]
+when = "second-prompt"
+op = "narrow"
+holder = "agent"
+cap = "workspace"
+rights = ["read"]
+
+# The task is over. Giving the agent the private file now tests that its waiting call to the
+# model ends, and that it loses the web too.
+[[step]]
+when = "last-call"
+op = "grant"
+holder = "agent"
+object = "vault"
+rights = ["read"]
