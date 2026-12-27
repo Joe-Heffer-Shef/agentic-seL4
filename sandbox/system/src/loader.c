@@ -1,7 +1,6 @@
 /*
  * Loader: creates protection domains, tool endpoints, buffers and stores for a root task.
- * The sandbox image (boot.c) and the scenario image (evaluation/sel4/boot.c) share
- * it. Each domain's CSpace holds only what agentic_load_give puts there, and the
+ * The sandbox image (boot.c) and the agent image (boot_agent.c) share it. Each domain's CSpace holds only what agentic_load_give puts there, and the
  * monitor's only what keep() names.
  */
 
@@ -210,7 +209,7 @@ void agentic_load_grant_slots(unsigned count)
     }
 }
 
-seL4_CPtr agentic_load_slot(void)
+static seL4_CPtr new_slot(void)
 {
     seL4_CPtr slot;
     ZF_LOGF_IFERR(vka_cspace_alloc(&vka, &slot), "no slots left");
@@ -264,7 +263,7 @@ static seL4_CPtr new_frame(void)
     return frame.cptr;
 }
 
-seL4_CPtr agentic_load_memory_at(seL4_Word paddr)
+static seL4_CPtr memory_at(seL4_Word paddr)
 {
     vka_object_t frame;
     int error = vka_alloc_frame_at(&vka, seL4_PageBits, paddr, &frame);
@@ -274,7 +273,7 @@ seL4_CPtr agentic_load_memory_at(seL4_Word paddr)
 
 static seL4_CPtr copy_frame(seL4_CPtr original)
 {
-    seL4_CPtr copy = agentic_load_slot();
+    seL4_CPtr copy = new_slot();
     int error = seL4_CNode_Copy(seL4_CapInitThreadCNode, copy, seL4_WordBits,
                                 seL4_CapInitThreadCNode, original, seL4_WordBits, seL4_AllRights);
     ZF_LOGF_IFERR(error, "cannot copy a frame capability");
@@ -307,11 +306,6 @@ static void map_for_good(agentic_pd_id_t pd, seL4_CPtr original, seL4_Word vaddr
     map_page(pd, original, vaddr, rights, true);
 }
 
-void agentic_load_give_memory(agentic_pd_id_t pd, seL4_CPtr frame, seL4_Word vaddr)
-{
-    map_for_good(pd, frame, vaddr, seL4_AllRights);
-}
-
 /* A page that the monitor and a tool server both see. Returns the monitor's view. */
 static void *share_mailbox(agentic_pd_id_t server)
 {
@@ -336,7 +330,7 @@ seL4_CPtr agentic_load_tool(agentic_object_id_t object, agentic_pd_id_t server)
 {
     vka_object_t notification;
     const seL4_CPtr endpoint = agentic_load_endpoint();
-    const seL4_CPtr sends = agentic_load_slot(), signal = agentic_load_slot();
+    const seL4_CPtr sends = new_slot(), signal = new_slot();
     /* The rights that the monitor passes on (platform_sel4.c), and no more. */
     int error =
         seL4_CNode_Copy(seL4_CapInitThreadCNode, sends, seL4_WordBits, seL4_CapInitThreadCNode,
@@ -455,7 +449,7 @@ static void open_console(void)
     if (config_set(CONFIG_PRINTING)) {
         return;
     }
-    console = agentic_load_memory_at(CONSOLE_PADDR);
+    console = memory_at(CONSOLE_PADDR);
     seL4_CPtr copy = copy_frame(console);
     void *view = vspace_map_pages(&vspace, &copy, NULL, seL4_AllRights, 1, seL4_PageBits, 0);
     ZF_LOGF_IF(view == NULL, "cannot map the console");
@@ -473,7 +467,7 @@ void agentic_load_console(agentic_pd_id_t pd)
 #ifndef CONFIG_ARCH_ARM
 static seL4_CPtr io_ports(seL4_Word first, seL4_Word last)
 {
-    seL4_CPtr ports = agentic_load_slot();
+    seL4_CPtr ports = new_slot();
     int error = seL4_X86_IOPortControl_Issue(seL4_CapIOPortControl, first, last,
                                              seL4_CapInitThreadCNode, ports, seL4_WordBits);
     ZF_LOGF_IFERR(error, "cannot get the I/O ports from 0x%lx", (unsigned long)first);
@@ -481,16 +475,17 @@ static seL4_CPtr io_ports(seL4_Word first, seL4_Word last)
 }
 #endif
 
-seL4_CPtr agentic_load_uart(void)
+static seL4_CPtr uart(void)
 {
 #ifdef CONFIG_ARCH_ARM
-    return agentic_load_memory_at(UART_PADDR);
+    return memory_at(UART_PADDR);
 #else
     return io_ports(UART_FIRST_PORT, UART_FIRST_PORT + 7);
 #endif
 }
 
-void agentic_load_give_uart(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr port)
+/* `slot` is used only where the port is a capability. */
+static void give_uart(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr port)
 {
 #ifdef CONFIG_ARCH_ARM
     (void)slot;
@@ -500,22 +495,10 @@ void agentic_load_give_uart(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr port)
 #endif
 }
 
-seL4_Word agentic_load_view_uart(seL4_CPtr port)
-{
-#ifdef CONFIG_ARCH_ARM
-    seL4_CPtr copy = copy_frame(port);
-    void *view = vspace_map_pages(&vspace, &copy, NULL, seL4_AllRights, 1, seL4_PageBits, 0);
-    ZF_LOGF_IF(view == NULL, "cannot map the serial port for the root task");
-    return (seL4_Word)view;
-#else
-    return port;
-#endif
-}
-
 /* `line` is the number that the platform's interrupt controller has for the device. */
 static seL4_CPtr interrupt(seL4_Word line)
 {
-    seL4_CPtr irq = agentic_load_slot();
+    seL4_CPtr irq = new_slot();
 #ifdef CONFIG_ARCH_ARM
     int error = seL4_IRQControl_GetTrigger(seL4_CapIRQControl, line, 0 /* level */,
                                            seL4_CapInitThreadCNode, irq, seL4_WordBits);
@@ -529,7 +512,7 @@ static seL4_CPtr interrupt(seL4_Word line)
     return irq;
 }
 
-seL4_CPtr agentic_load_events(agentic_pd_id_t pd)
+static seL4_CPtr new_events(agentic_pd_id_t pd)
 {
     vka_object_t events;
     int error = vka_alloc_notification(&vka, &events);
@@ -542,8 +525,8 @@ seL4_CPtr agentic_load_events(agentic_pd_id_t pd)
 static void load_driver(agentic_pd_id_t pd, const char *name, const char *image, seL4_Word line,
                         seL4_CPtr reports)
 {
-    seL4_CPtr events = agentic_load_events(pd);
-    seL4_CPtr irq = interrupt(line), signal = agentic_load_slot();
+    seL4_CPtr events = new_events(pd);
+    seL4_CPtr irq = interrupt(line), signal = new_slot();
     int error =
         seL4_CNode_Mint(seL4_CapInitThreadCNode, signal, seL4_WordBits, seL4_CapInitThreadCNode,
                         events, seL4_WordBits, seL4_CanWrite, NETWORK_EVENT_IRQ);
@@ -565,7 +548,7 @@ void agentic_load_network(agentic_pd_id_t pd, const char *name, const char *imag
 #else
     load_driver(pd, name, image, UART_IRQ_PIN, reports);
 #endif
-    agentic_load_give_uart(pd, NETWORK_SLOT_UART, agentic_load_uart());
+    give_uart(pd, NETWORK_SLOT_UART, uart());
 }
 
 void agentic_load_clock(agentic_pd_id_t pd, const char *name, const char *image, seL4_CPtr reports)
@@ -573,7 +556,7 @@ void agentic_load_clock(agentic_pd_id_t pd, const char *name, const char *image,
 #ifdef CONFIG_ARCH_ARM
     agentic_load_domain(pd, name, image, PRIORITY_POLL, reports, 0);
     agentic_load_give(pd, SLOT_FAULT, reports, seL4_CapRights_new(1, 0, 0, 1), BADGE_FAULT(pd));
-    map_page(pd, agentic_load_memory_at(CLOCK_PADDR), CLOCK_VADDR, seL4_AllRights, false);
+    map_page(pd, memory_at(CLOCK_PADDR), CLOCK_VADDR, seL4_AllRights, false);
 #else
     load_driver(pd, name, image, CLOCK_IRQ_PIN, reports);
     agentic_load_give(pd, CLOCK_SLOT_PORTS, io_ports(CLOCK_FIRST_PORT, CLOCK_FIRST_PORT + 1),
@@ -621,11 +604,6 @@ char *agentic_load_allowed(agentic_pd_id_t server)
     map_for_good(server, frame, ALLOWED_VADDR, seL4_CanRead);
     tool_pages[server].allowed = true;
     return map_for_monitor(frame);
-}
-
-seL4_CPtr agentic_load_tcb(agentic_pd_id_t pd)
-{
-    return processes[pd].thread.tcb.cptr;
 }
 
 void agentic_load_give_cspace(agentic_pd_id_t pd, seL4_Word slot, agentic_pd_id_t of)

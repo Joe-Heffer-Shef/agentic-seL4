@@ -353,7 +353,8 @@ def run_model_tests(source: str) -> tuple[bool, str]:
     """Run the unit tests and scenarios against a copy of the model."""
     with tempfile.TemporaryDirectory(prefix="planted_") as tmp:
         root = Path(tmp)
-        for part in ("sandbox/model", "evaluation"):
+        # The runner loads every backend, and the one for seL4 needs the image's description.
+        for part in ("sandbox/model", "sandbox/system/capdl", "evaluation"):
             shutil.copytree(ROOT / part, root / part, ignore=shutil.ignore_patterns("__pycache__"))
         (root / MONITOR).write_text(source, encoding="utf-8")
         runs = [

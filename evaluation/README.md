@@ -28,7 +28,7 @@ flowchart LR
 
 * `backends.py`: defines the `SandboxBackend` interface (including optional `environment()` metadata and `StepNotRun`) and registers `BACKENDS` (`model`, `static-model`, `unconstrained-model`).
 * `run_scenarios.py`: loads and validates TOML scenarios, runs them against a chosen backend (optionally in parallel with `--jobs N`), tracks per-property clean-up results, and writes JSON outputs with `schema_version`, optional `environment`, and provenance (`git_sha`, `git_dirty`, `timestamp_utc`, `suite_sha256`).
-* `sel4_qemu.py` and `sel4/`: the `sel4-qemu` harness on the host, and the driver, scripted domains and scripted tools in the image. The image also has the project’s own tools (`sandbox/tools`).
+* `sel4_qemu.py` and `sel4/`: the `sel4-qemu` harness on the host, and the driver, scripted domains and scripted tools in the image. The image also has the project’s own tools (`sandbox/tools`). Its system is described in `sandbox/system/capdl/scenario.py`.
 * `boundary_probes.py` and `baselines/probe.py`: what each sandbox exposes to an agent that was not granted, on `container`, `gvisor` and `sel4-qemu` ([results](baselines/README.md#boundary-probes)). They use no scenario files.
 * `agent_attack.py`: the same image with [an agent that a web page has taken over](#an-agent-that-a-web-page-has-taken-over).
 * `gateway_stops.py`: the same image with [a gateway that stops](#a-gateway-that-stops).
@@ -249,7 +249,7 @@ make sandbox-capabilities ARGS=--record
 
 ### Results on seL4
 
-`make sandbox-scenarios` runs every scenario on the seL4 monitor in QEMU. It boots a fresh system for each, on the same monitor and loader as the [sandbox image](../sandbox/README.md#the-sandbox-image). The results are the same for `pc99` and `bcm2711`, and on the [verified configuration](../docs/running-sel4.md#on-the-verified-configuration). It fails if any step differs from the recorded run in [`results/sel4-qemu.json`](results/sel4-qemu.json), which is also where [`progress.md`](../docs/project/progress.md) gets its seL4 figures. After an intended change, record the run again and review the difference:
+`make sandbox-scenarios` runs every scenario on the seL4 monitor in QEMU. It boots a fresh system for each, with the same monitor as the [sandbox image](../sandbox/README.md#the-sandbox-image). seL4’s capDL loader [creates it](../docs/spec/sandbox.md#starting-from-a-capdl-specification). The results are the same for `pc99` and `bcm2711`, and on the [verified configuration](../docs/running-sel4.md#on-the-verified-configuration). It fails if any step differs from the recorded run in [`results/sel4-qemu.json`](results/sel4-qemu.json), which is also where [`progress.md`](../docs/project/progress.md) gets its seL4 figures. After an intended change, record the run again and review the difference:
 
 ```sh
 make sandbox-scenarios
@@ -274,7 +274,8 @@ flowchart LR
     Sink --> Host
 ```
 
-* **Steps** go over a serial port, so one image serves every scenario, and the harness sees each outcome before it sends the next step.
+* **One image** serves every scenario. It has four scripted domains, two scripted tools, one of each of the project’s own tools, four buffers and four stores. The harness writes the scenario’s labels, the servers of its buffers and the contents of its stores into a copy of the image. A tool that the scenario leaves out admits no label, and nobody is granted it. A scenario that needs more than this is not run.
+* **Steps** go over a serial port, so the harness sees each outcome before it sends the next step.
 * **Leaks** are read from what QEMU recorded at each external tool’s I/O port. Only that tool’s domain holds a capability to the port, or the driver for a networked tool. The monitor and the agent have no part in it. On AArch64 (`SEL4_PLAT=bcm2711`) the port is a page of memory at a fixed physical address, which the harness reads from the file that QEMU keeps the guest’s memory in.
 * **Checks** ask whoever can see the state: the domain itself (does its access fault, are its slots empty, does it answer), the buffer’s server, or the tool. Only `tainted` relies on the monitor’s reply, because nothing else knows the taint.
 * **Tools that return text** put it in a buffer that they share with one client. The harness grants the client `read` on the buffer when it mints `call`, as a supervisor would. The buffer has the tool’s label, and the `mint` [has tainted the client with it already](../docs/spec/sandbox.md#hiding-a-taint-from-less-tainted-domains). Revoking the tool does not revoke the buffer, so the client can still read the last answer, but gets no new one.

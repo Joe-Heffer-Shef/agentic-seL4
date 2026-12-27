@@ -19,7 +19,7 @@ util_libs_import_libraries()
 sel4_libs_import_libraries()
 
 # Let seL4's capDL loader create the system from a specification (capdl/), in place of
-# loader.c. Only the sandbox image and the agent image have a description for this.
+# loader.c. The scenario image and the benchmark images have no other way to start.
 option(AGENTIC_CAPDL "Start the image from a capDL specification" OFF)
 if(AGENTIC_CAPDL)
   find_package(capdl REQUIRED)
@@ -93,12 +93,12 @@ function(add_process name)
   use_warnings(${name} ${PROCESS_LIBS})
 endfunction()
 
-# The scenario image (evaluation/sel4) and the agent image have the same monitor and
-# loader. Only the root task's system description and the other domains differ.
+# The scenario image (evaluation/sel4) and the agent image have the same monitor. Only the
+# description of the system and the other domains differ.
 option(AGENTIC_SCENARIOS "Build the image that runs evaluation scenarios" OFF)
 option(AGENTIC_AGENT "Build the image in which a language model drives the agent" OFF)
-if(AGENTIC_CAPDL AND (AGENTIC_SCENARIOS OR AGENTIC_BENCHMARK))
-  message(FATAL_ERROR "AGENTIC_CAPDL is only for the sandbox image and the agent image")
+if((AGENTIC_SCENARIOS OR AGENTIC_BENCHMARK) AND NOT AGENTIC_CAPDL)
+  message(FATAL_ERROR "the scenario and benchmark images need AGENTIC_CAPDL. If this build directory is from before they did, run `make clean`")
 endif()
 set(TOOL_RUNTIME ${SANDBOX}/tools/common/main.c ${SANDBOX}/tools/common/dispatch.c)
 
@@ -113,23 +113,20 @@ endfunction()
 
 if(AGENTIC_BENCHMARK)
   set(BENCHMARK ${SANDBOX}/../benchmarks/sandbox/sel4)
-  set(BOOT ${BENCHMARK}/boot.c)
   if(AGENTIC_BENCHMARK STREQUAL "revoke")
     set(DRIVER ${BENCHMARK}/revoke.c)
-    set_source_files_properties(${BOOT} PROPERTIES COMPILE_DEFINITIONS BENCH_HIGH_LIMITS)
   elseif(AGENTIC_BENCHMARK STREQUAL "tool-call")
     set(DRIVER ${BENCHMARK}/call.c)
   else()
     message(FATAL_ERROR "AGENTIC_BENCHMARK must be revoke or tool-call")
   endif()
-  # boot.c answers one more request, and passes the others on.
+  # forget.c answers one more request, and passes the others on.
   set_source_files_properties(${SANDBOX}/monitor/src/serve.c
                               PROPERTIES COMPILE_DEFINITIONS agentic_dispatch=bench_dispatch)
   list(APPEND PROCESS_LIBS sel4bench)
   add_process(driver ${BENCHMARK}/driver.c ${DRIVER})
   add_process(client ${BENCHMARK}/client.c)
   add_process(tool ${BENCHMARK}/tool.c ${TOOL_RUNTIME})
-  set(images "$<TARGET_FILE:driver>;$<TARGET_FILE:client>;$<TARGET_FILE:tool>")
 elseif(AGENTIC_AGENT)
   set(BOOT src/boot_agent.c)
   add_process(supervisor-task ${SANDBOX}/supervisor/src/task.c)
@@ -158,20 +155,14 @@ elseif(AGENTIC_AGENT)
   endforeach()
 elseif(AGENTIC_SCENARIOS)
   set(SCENARIO ${SANDBOX}/../evaluation/sel4)
-  set(BOOT ${SCENARIO}/boot.c)
   add_process(driver ${SCENARIO}/driver.c)
   add_process(domain ${SCENARIO}/domain.c)
   add_process(tool ${SCENARIO}/tool.c ${TOOL_RUNTIME})
-  set(images "$<TARGET_FILE:driver>;$<TARGET_FILE:domain>;$<TARGET_FILE:tool>")
   # The project's own servers, for the scenarios that name them.
   foreach(tool sanitiser file-store credential-store code-exec)
     add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${TOOL_RUNTIME})
-    list(APPEND images "$<TARGET_FILE:${tool}>")
   endforeach()
   add_networked_processes()
-  foreach(tool ${NETWORKED_TOOLS})
-    list(APPEND images "$<TARGET_FILE:${tool}>")
-  endforeach()
 else()
   set(BOOT src/boot.c)
   add_process(supervisor ${SANDBOX}/supervisor/src/main.c)
@@ -204,9 +195,6 @@ else()
   target_include_directories(monitor PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
                                              ${CMAKE_CURRENT_SOURCE_DIR}/include)
   set(MONITOR_LIBS sel4 muslc utils sel4muslcsys sel4platsupport sel4utils sel4debug sel4allocman)
-  if(AGENTIC_BENCHMARK)
-    list(APPEND MONITOR_LIBS sel4bench) # bench.h includes it
-  endif()
   target_link_libraries(monitor ${MONITOR_LIBS})
   use_warnings(monitor ${MONITOR_LIBS})
 endif()

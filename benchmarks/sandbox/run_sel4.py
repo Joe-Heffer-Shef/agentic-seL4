@@ -35,7 +35,7 @@ from typing import NamedTuple
 import results
 
 REPO = Path(__file__).resolve().parent.parent.parent
-IMAGE = "images/monitor-image-arm-bcm2711"
+IMAGE = "images/capdl-loader-image-arm-bcm2711"
 BENCHMARKS = ("revoke", "tool-call")
 CLOCK_TOLERANCE = 0.02
 SPEED = termios.B115200

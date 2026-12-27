@@ -28,11 +28,17 @@ HEADERS = [SANDBOX / path for path in (
     "system/include/agentic/clock.h",
     "tools/include/agentic/link.h",
 )]
-KERNEL = {"seL4_MaxPrio": 255, "seL4_CapInitThreadTCB": 1, "seL4_CapInitThreadCNode": 2}
+KERNEL = {"seL4_MaxPrio": 255, "seL4_CapInitThreadTCB": 1, "seL4_CapInitThreadCNode": 2,
+          "seL4_PageBits": 12}
 
 
-def constants() -> Constants:
-    return Constants(HEADERS, KERNEL)
+def constants(*more: Path, copies: Path | None = None) -> Constants:
+    """From the headers that every image has, and any of its own. A header that is also in
+    `copies` is read from there."""
+    headers = [*HEADERS, *more]
+    if copies is not None:
+        headers = [copies / path.name if (copies / path.name).is_file() else path for path in headers]
+    return Constants(headers, KERNEL)
 
 
 PAGE = 4096
@@ -165,7 +171,7 @@ class Window:
 
 class System:
     def __init__(self, constants: Constants, platform: str, domains: int,
-                 objects: list[Monitored]) -> None:
+                 objects: list[Monitored], monitor_bits: int = 10) -> None:
         self.c = constants
         self.arm = platform == "bcm2711"
         self.domains: list[Domain | None] = [None] * domains
@@ -180,13 +186,16 @@ class System:
         # A block that a harness replaces in the finished image, and C that checks its layout.
         self.setup = b""
         self.checks: list[str] = []
+        self.headers: list[str] = []  # that the checks need, beside those that every image has
+        # Where the monitor sees the rows for its objects and windows, if they are in the block.
+        self.rows: tuple[int, int] | None = None
         # A flag in the block, and its C expression, with which no object has a label.
         self.no_labels = "0"
         self._vectors = 0
         self.events: dict[int, Object] = {}  # what wakes the domains that drive a device
 
         c = self.c
-        own = CNode("cnode", "monitor", bits=10)
+        own = CNode("cnode", "monitor", bits=monitor_bits)
         self.monitor = Domain("monitor", "monitor", c.AGENTIC_PRIORITY_MONITOR,
                               c.AGENTIC_PRIORITY_MONITOR, own)
         own.put(c.seL4_CapInitThreadTCB, Cap(self.monitor.thread))
@@ -231,6 +240,16 @@ class System:
         self.domains[pd] = domain
         self.threads[pd] = self._keep(Cap(domain.thread))
         self.vspaces[pd] = self._keep(Cap(domain.vspace))
+        return domain
+
+    def follower(self, pd: int, name: str, program: str, priority: int, reports: Object,
+                 leader: Domain) -> Domain:
+        """A domain that takes commands from another and reports to it."""
+        c, commands = self.c, Object("endpoint", f"{name} commands")
+        domain = self.domain(pd, name, program, priority, fault=reports)
+        domain.cspace.put(c.SLOT_REPORTS, Cap(reports, SEND, c.BADGE_REPORT(pd)))
+        domain.cspace.put(c.SLOT_COMMANDS, Cap(commands, RECEIVE))
+        leader.cspace.put(c.SLOT_COMMANDS_TO(pd), Cap(commands, SEND))
         return domain
 
     def accept_grants(self, pd: int) -> None:
@@ -289,9 +308,20 @@ class System:
             if vaddr in domain.pages or vaddr in domain.windows:
                 raise ValueError(f"address {vaddr:#x} of {domain.name} is in use")
             domain.windows.append(vaddr)
-            self.windows.append(Window(number, pd, self._keep(Cap(frame, READ_WRITE)),
-                                       self.vspaces[pd], vaddr, pd == self.objects[number].server))
+            self.window(number, frame, pd, vaddr)
         return frame
+
+    def window(self, number: int, frame: Object, pd: int, vaddr: int) -> None:
+        """Let the monitor map a page for a domain, which has page tables for the address."""
+        self.windows.append(Window(number, pd, self._keep(Cap(frame, READ_WRITE)),
+                                   self.vspaces[pd], vaddr, pd == self.objects[number].server))
+
+    def badges(self, index: int) -> tuple[int, int]:
+        """The first and the last badge that select a server's buffer. Badge 0 is not valid, so
+        the first buffer has one badge fewer."""
+        c = self.c
+        return (c.AGENTIC_TOOL_BUF_BADGE(index, 1 if index == 0 else 0),
+                c.AGENTIC_TOOL_BUF_BADGE(index, c.AGENTIC_TOOL_BUF_BADGES))
 
     def buffer(self, number: int, domains: list[int], vaddr: int) -> Object:
         """A buffer is wiped when it is revoked, for which the monitor has a view of it."""
@@ -312,9 +342,7 @@ class System:
         frame = self.buffer(number, domains, vaddr)
         self.domains[pd].map(c.TOOL_BUFFERS_VADDR + index * PAGE, Cap(frame, READ_WRITE))
         self.domains[pd].arguments[BUFFER_COUNT] = index + 1
-        # Badge 0 is not valid, so the first buffer has one badge fewer.
-        self.objects[number].badges = (c.AGENTIC_TOOL_BUF_BADGE(index, 1 if index == 0 else 0),
-                                       c.AGENTIC_TOOL_BUF_BADGE(index, c.AGENTIC_TOOL_BUF_BADGES))
+        self.objects[number].badges = self.badges(index)
 
     def store(self, number: int, domains: list[int], vaddr: int, data: bytes | Setup = b"") -> None:
         """The monitor never looks into a store."""
@@ -352,12 +380,17 @@ class System:
         """The domain with the serial port that leads out of the system."""
         c = self.c
         domain = self._driver(pd, name, c.UART_IRQ if self.arm else c.UART_IRQ_PIN, reports)
+        self.serial_port(domain, c.NETWORK_SLOT_UART)
+
+    def serial_port(self, domain: Domain, slot: int) -> None:
+        """The port that leads out of the system, to be polled if the domain has no interrupt."""
+        c = self.c
         if self.arm:
             page = Object("frame", "uart", paddr=c.UART_PADDR)
             domain.map(c.UART_VADDR, Cap(page, READ_WRITE))
         else:
             ports = Ports("ports", "uart", first=c.UART_FIRST_PORT, last=c.UART_FIRST_PORT + 7)
-            domain.cspace.put(c.NETWORK_SLOT_UART, Cap(ports))
+            domain.cspace.put(slot, Cap(ports))
 
     def clock(self, pd: int, name: str, reports: Object) -> None:
         """The domain that wakes others once a second. On bcm2711 it polls its device."""

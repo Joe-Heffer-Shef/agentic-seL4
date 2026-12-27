@@ -69,7 +69,7 @@ The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, wh
 
 `make sandbox-check` builds the project’s own system from [`sandbox/`](../sandbox/README.md#the-sandbox-image) with the same container and pinned sources, boots it in QEMU and checks its output against `sandbox/system/check_texts.py`. `make sandbox-simulate` boots it interactively. Build output is in `workspace/sandbox_build/`.
 
-`make sandbox-scenarios` builds a second image in `workspace/sandbox-scenarios_build/`, with the same monitor, and runs the [escape scenarios](../evaluation/README.md#results-on-sel4) on it. Once built, all of them take about 4 s with 4 CPUs.
+`make sandbox-scenarios` builds a second image in `workspace/sandbox-scenarios_build/`, with the same monitor, which seL4’s [capDL loader starts](spec/sandbox.md#starting-from-a-capdl-specification), and runs the [escape scenarios](../evaluation/README.md#results-on-sel4) on it. Once built, all of them take about 10 s with 4 CPUs.
 
 `make sandbox-probes` uses the same image to report [what an agent can reach](../evaluation/baselines/README.md#boundary-probes) beyond its grants.
 
@@ -80,6 +80,8 @@ The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, wh
 `make sandbox-capabilities` builds the sandbox and agent images once more, so that they print [who holds what](../evaluation/README.md#who-holds-what) instead of starting, and compares the result with the record.
 
 `make sandbox-capdl` runs the checks of `make sandbox-check` and `make sandbox-agent` on images that seL4’s [capDL loader starts](spec/sandbox.md#starting-from-a-capdl-specification). The first run also builds the capDL tool, which takes about half a minute. The specifications are in `workspace/sandbox-capdl_build/sandbox.cdl` and `workspace/sandbox-agent-capdl_build/agent.cdl`. It works on every platform and kernel below.
+
+If a build fails with “the scenario and benchmark images need AGENTIC_CAPDL”, the build directory is from before 27 December 2026. Run `make clean` once.
 
 ### On AArch64
 

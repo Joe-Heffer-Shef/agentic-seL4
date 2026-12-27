@@ -14,8 +14,10 @@ sys.path[:0] = [str(ROOT / "evaluation"), str(ROOT / "sandbox" / "system" / "cap
 
 import agent  # noqa: E402
 import agent_tasks  # noqa: E402
+import benchmark  # noqa: E402
 import capabilities  # noqa: E402
 import sandbox  # noqa: E402
+import scenario  # noqa: E402
 import write_spec  # noqa: E402
 from c_constants import Constants  # noqa: E402
 from system import PAGE, READ, Cap, Interrupt, Object, Ports, Setup, System  # noqa: E402
@@ -107,10 +109,87 @@ class AgentDescription(unittest.TestCase):
         self.assertFalse(any(any(part) if isinstance(part, bytes) else part for part in rest))
 
 
+class ScenarioDescription(unittest.TestCase):
+    def setUp(self) -> None:
+        self.empty = scenario.describe("pc99", prints=True)
+        c = self.c = scenario.constants(scenario.HEADER)
+        self.tool = c.PD_FIRST_TOOL + 1  # has the first and the last buffer
+        self.scenario = scenario.Scenario(
+            tools={0: scenario.Labels(1, 3), c.SERVER_EMAIL: scenario.Labels()},
+            shared={0: 1, c.SERVER_EMAIL: 0},
+            buffers=(scenario.Buffer(1, 1, self.tool), scenario.Buffer(0, 3, c.PD_FIRST),
+                     scenario.Buffer(2, 3, self.tool)),
+            stores=(scenario.Store(2, 3, b"secret"),))
+        self.system = scenario.describe("pc99", prints=True, scenario=self.scenario)
+
+    def test_only_the_setup_depends_on_the_scenario(self):
+        entries = dict.fromkeys(scenario.PROGRAMS, 0)
+        tables = [write_spec.tables(system, entries).splitlines() for system in (self.system, self.empty)]
+        self.assertEqual(*map(sorted, tables))  # the order of the checks can differ
+        a, b = listed(self.system), listed(self.empty)
+        self.assertEqual((a.domains, a.monitor), (b.domains, b.monitor))
+        self.assertEqual([d.arguments for d in self.system.domains], [d.arguments for d in self.empty.domains])
+        self.assertEqual([d.windows for d in self.system.domains], [d.windows for d in self.empty.domains])
+        self.assertEqual(len(self.system.setup), len(self.empty.setup))
+        self.assertNotEqual(self.system.setup, self.empty.setup)
+
+    def test_a_server_has_its_buffers_and_nobody_has_an_unused_one(self):
+        c, first = self.c, self.c.SCENARIO_TOOLS
+        mapped = {(w.object, w.domain): w.vaddr for w in self.system.windows if w.for_server}
+        shared = first + c.SCENARIO_BUFFERS + c.SCENARIO_STORES
+        self.assertEqual(mapped, {
+            (first, self.tool): c.TOOL_BUFFERS_VADDR, (first + 1, c.PD_FIRST): c.SCENARIO_MEMORY_VADDR(1),
+            (first + 2, self.tool): c.TOOL_BUFFERS_VADDR + PAGE, (shared, c.PD_FIRST_TOOL): c.TOOL_BUFFERS_VADDR})
+        self.assertEqual([self.system.objects[first + n].badges for n in range(4)],
+                         [(1, 63), (0, 0), (64, 127), (0, 0)])
+        self.assertFalse([w for w in self.empty.windows if w.for_server])
+
+    def test_what_a_scenario_leaves_out_admits_no_label(self):
+        used = {0, self.c.SERVER_EMAIL}
+        for number, described in enumerate(self.system.objects[:self.c.SCENARIO_TOOLS]):
+            if number not in used:
+                self.assertEqual((described.label, described.clearance), ("0", "0"))
+
+    def test_a_tool_has_one_kind_of_buffer(self):
+        with self.assertRaises(ValueError):
+            scenario.describe("pc99", prints=True, scenario=scenario.Scenario(
+                shared={1: 0}, buffers=(scenario.Buffer(server=self.tool),)))
+
+    def test_what_does_not_fit_is_refused(self):
+        for wrong in ({"stores": (scenario.Store(),) * 5}, {"stores": (scenario.Store(contents=b"x" * 512),)}):
+            with self.assertRaises(ValueError):
+                scenario.describe("pc99", prints=True, scenario=scenario.Scenario(**wrong))
+
+    def test_the_setup_goes_into_the_image_that_expects_it(self):
+        image = b"before" + self.empty.setup + b"after"
+        self.assertEqual(scenario.set_up(image, "pc99", True, self.scenario),
+                         b"before" + self.system.setup + b"after")
+        for other in (b"before", image + image):
+            with self.assertRaises(ValueError):
+                scenario.set_up(other, "pc99", True, self.scenario)
+
+
+class BenchmarkDescription(unittest.TestCase):
+    def test_the_limits_come_from_the_headers_that_the_build_changed(self):
+        usual = benchmark.describe("bcm2711", prints=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            same = benchmark.describe("bcm2711", prints=False, limits=Path(tmp))
+            text = (ROOT / "sandbox/system/include/agentic/system.h").read_text(encoding="utf-8")
+            self.assertEqual(text.count("#define CSPACE_BITS 8"), 1)
+            (Path(tmp) / "system.h").write_text(text.replace("CSPACE_BITS 8", "CSPACE_BITS 10"), encoding="utf-8")
+            high = benchmark.describe("bcm2711", prints=False, limits=Path(tmp))
+        self.assertEqual([s.domains[1].cspace.bits for s in (usual, same, high)], [8, 8, 10])
+        self.assertEqual([s.grant_slots[1] for s in (usual, same, high)], [1, 1, 1001])
+
+    def test_there_is_none_for_a_pc(self):
+        with self.assertRaises(ValueError):
+            benchmark.describe("pc99", prints=True)
+
+
 class NobodyCanPassCapabilitiesOn(unittest.TestCase):
     def test_no_capability_has_the_grant_right(self):
-        for image in (sandbox, agent):
-            for platform in ("pc99", "bcm2711"):
+        for image in (sandbox, agent, scenario, benchmark):
+            for platform in ("bcm2711",) if image is benchmark else ("pc99", "bcm2711"):
                 system = image.describe(platform, prints=True)
                 caps = [cap for domain in (*system.domains, system.monitor)
                         for cap in domain.cspace.slots.values() if cap.to.kind == "endpoint"]

@@ -476,7 +476,7 @@ cmd_sandbox_capdl() {
 }
 
 cmd_sandbox_scenarios() {
-    build_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
+    build_capdl_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
     cd "$REPO_ROOT"
     if [ $# -gt 0 ]; then
         python3 evaluation/run_scenarios.py --backend sel4-qemu "$@"
@@ -492,7 +492,7 @@ cmd_sandbox_scenarios() {
 }
 
 cmd_sandbox_probes() {
-    build_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
+    build_capdl_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
     cd "$REPO_ROOT"
     python3 evaluation/boundary_probes.py sel4-qemu "$@"
 }
@@ -514,7 +514,7 @@ cmd_sandbox_bench() {
     # that is checked out when it runs.
     commit="$(git -c safe.directory='*' -C "$REPO_ROOT" describe --always --dirty --abbrev=40 --exclude='*')"
     for name in revoke tool-call; do
-        build_image "sandbox-bench-$name" -DAGENTIC_BENCHMARK="$name"
+        build_capdl_image "sandbox-bench-$name" -DAGENTIC_BENCHMARK="$name"
         echo "$commit" > "$(build_dir "$(image_name "sandbox-bench-$name")")/commit"
     done
     python3 "$REPO_ROOT/benchmarks/sandbox/run_sel4.py" "$@"

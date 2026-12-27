@@ -5,7 +5,8 @@ Usage: write_spec.py IMAGE PLATFORM tables PROGRAMS OUTPUT.c [--console]
        write_spec.py IMAGE PLATFORM spec ARCH OBJECT_SIZES PROGRAMS OUTPUT.cdl PAGES
                      [--console] [--plain-cspaces]
 
-IMAGE is sandbox (sandbox.py) or agent (agent.py).
+IMAGE is sandbox (sandbox.py), agent (agent.py), scenario (scenario.py) or benchmark
+(benchmark.py). For the last, --limits is a directory with headers that replace the usual ones.
 
 `tables` is what the monitor is told about its own capabilities (agentic/start.h). It comes
 first, because the monitor's program contains it, and after the other programs. `spec` is the specification, and the
@@ -21,11 +22,13 @@ import struct
 from pathlib import Path
 
 import agent
+import benchmark
 import sandbox
+import scenario
 from system import (FLAGS_VADDR, HEADERS, PAGE, WORD_BITS, Cap, CNode, Domain, Interrupt, Object,
                     Ports, Setup, System)
 
-IMAGES = {"sandbox": sandbox, "agent": agent}
+IMAGES = {"sandbox": sandbox, "agent": agent, "scenario": scenario, "benchmark": benchmark}
 
 # Every domain has these at the same addresses, clear of its program and of what
 # agentic/system.h places.
@@ -71,11 +74,15 @@ def tables(system: System, entries: dict[str, int]) -> str:
                           f"{o.box:#x}", f"{o.view:#x}")) for o in system.objects]
     windows = [f"{w.object}, {w.domain}, {w.frame}, {w.vspace}, {w.vaddr:#x}, {str(w.for_server).lower()}"
                for w in system.windows]
+    arrays, where = [_rows("object", "objects", objects), _rows("window", "windows", windows)], ["objects", "windows"]
+    if system.rows is not None:
+        arrays, where = [], [f"(const struct agentic_start_{kind} *){at:#x}ul"
+                             for kind, at in zip(("object", "window"), system.rows)]
     first, count = system.grant_slots
     summary = {
         "domain_count": len(domains), "object_count": len(objects), "window_count": len(windows),
         "control": system.control_slot, "first_grant_slot": first, "grant_slot_count": count,
-        "flags": f"{FLAGS_VADDR if system.setup else 0:#x}", "no_labels": system.no_labels,
+        "flags": f"{FLAGS_VADDR if system.setup and not system.rows else 0:#x}", "no_labels": system.no_labels,
         "slots": 1 << system.monitor.cspace.bits, "held": system.held(),
     }
     checks = [f'_Static_assert({check}, "setup");' for check in system.checks]
@@ -85,12 +92,12 @@ def tables(system: System, entries: dict[str, int]) -> str:
         "/* Written by sandbox/system/capdl/write_spec.py. */", "",
         "#include <stddef.h>", "",
         *sorted([*headers, "#include <agentic/start.h>"]), "",
+        *(f'#include "{name}"\n' for name in system.headers),
         "/* The headers mean the same to the compiler as to the script that read them. */",
         *checks, "",
-        _rows("domain", "domains", domains), _rows("object", "objects", objects),
-        _rows("window", "windows", windows),
+        _rows("domain", "domains", domains), *arrays,
         "const struct agentic_start agentic_start = {",
-        "    .domains = domains,", "    .objects = objects,", "    .windows = windows,",
+        "    .domains = domains,", f"    .objects = {where[0]},", f"    .windows = {where[1]},",
         *(f"    .{name} = {value}," for name, value in summary.items()), "};", ""))
 
 
@@ -307,11 +314,13 @@ def main() -> None:
         for_spec.add_argument(name, type=Path)
     for command in (for_tables, for_spec):
         command.add_argument("--console", action="store_true", help="for a kernel that does not print")
+        command.add_argument("--limits", type=Path, help="headers for the benchmark image")
     for_spec.add_argument("--plain-cspaces", action="store_true",
                           help="for an image that only lists its capabilities (agentic/snapshot.h)")
     args = parser.parse_args()
     image = IMAGES[args.image]
-    system = image.describe(args.platform, prints=not args.console)
+    options = {"limits": args.limits} if args.limits else {}
+    system = image.describe(args.platform, prints=not args.console, **options)
     if args.command == "tables":
         entries = {name: entry_point(args.programs / name) for name in image.PROGRAMS}
         args.output.write_text(tables(system, entries), encoding="utf-8")

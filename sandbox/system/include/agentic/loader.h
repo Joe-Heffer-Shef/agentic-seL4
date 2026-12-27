@@ -30,8 +30,7 @@ seL4_CPtr agentic_load_finish(seL4_CPtr control);
  * monitor's own. */
 void agentic_load_grant_slots(unsigned count);
 
-/* An empty slot in the root task's CSpace, and a new endpoint in one. */
-seL4_CPtr agentic_load_slot(void);
+/* A new endpoint, in a slot of the root task's CSpace. */
 seL4_CPtr agentic_load_endpoint(void);
 
 /* `extra_bits` is the size of a second CNode that the domain's addresses reach. */
@@ -66,24 +65,9 @@ void *agentic_load_store(agentic_object_id_t object, uint32_t domains, seL4_Word
 /* A page that a tool server writes and another domain reads, both from the start. */
 void agentic_load_sink(agentic_pd_id_t server, agentic_pd_id_t reader);
 
-/* The serial port that leads out of the system (agentic/uart.h), for one domain. `slot`
- * is used only where the port is a capability. The root task's own view is a `uart` as
- * the driver takes it. */
-seL4_CPtr agentic_load_uart(void);
-void agentic_load_give_uart(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr port);
-seL4_Word agentic_load_view_uart(seL4_CPtr port);
-
 /* Let a domain print on the console, if the kernel does not print for it
  * (agentic/console.h). The root task can from agentic_load_init on. */
 void agentic_load_console(agentic_pd_id_t pd);
-
-/* Memory at a physical address that something outside the system knows, for one domain.
- * Take it before creating anything else, which could be put at that address. */
-seL4_CPtr agentic_load_memory_at(seL4_Word paddr);
-void agentic_load_give_memory(agentic_pd_id_t pd, seL4_CPtr frame, seL4_Word vaddr);
-
-/* What wakes a domain that is at the far end of links. Returns the notification. */
-seL4_CPtr agentic_load_events(agentic_pd_id_t pd);
 
 /* The domain that owns the second serial port and its interrupt. Give it links to the
  * tool servers that use it, in the order of enum agentic_link_service. */
@@ -105,8 +89,6 @@ void agentic_load_ticks(agentic_pd_id_t network, agentic_pd_id_t clock);
  * task's view of the list, which starts empty, so that nothing is allowed. The server can only
  * read it. */
 char *agentic_load_allowed(agentic_pd_id_t server);
-
-seL4_CPtr agentic_load_tcb(agentic_pd_id_t pd);
 
 /* Test equipment only: lets a domain look at, and change, the CSpace of another. */
 void agentic_load_give_cspace(agentic_pd_id_t pd, seL4_Word slot, agentic_pd_id_t of);
