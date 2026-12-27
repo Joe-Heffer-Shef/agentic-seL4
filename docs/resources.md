@@ -33,6 +33,7 @@ A curated list of upstream documentation, repositories, tools and benchmarks rel
 ## AI agent security and benchmarks
 
 * [ARIA Safeguarded AI programme](https://www.aria.org.uk/programme-safeguarded-ai/) — the UK funding programme supporting `agentic-seL4` within the TA2 Cybersecurity track.
+* [Can AI help us prove software is secure?](https://aria.org.uk/insights/2026/can-ai-help-us-prove-software-is-secure) — ARIA article (29 October 2026) introducing the eight funded projects, including `agentic-seL4`, and how a Red Team tests their claims after each eight-week sprint.
 * [AgentDojo](https://github.com/ethz-spylab/agentdojo) — dynamic benchmark for evaluating prompt injection attacks and utility trade-offs in LLM agents; inspires scenarios in [`evaluation/scenarios/`](../evaluation/README.md).
 * [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent) — benchmark of indirect prompt injection attacks against tool-integrated LLM agents.
 
