@@ -4,7 +4,7 @@
 * **Year and venue:** 2021, IEEE Computer Security Foundations Symposium
 * **Link:** [doi:10.1109/CSF51468.2021.00010](https://doi.org/10.1109/CSF51468.2021.00010)
 * **Found by:** [P7 automated review](../reports/2026-12-27-p7-automated-review.md)
-* **Read:** abstract
+* **Read:** abstract. The definitions and main results were read in the [2022 case study](guanciale2022-refinement-case-study.md), which repeats them
 * **Relevant to:** proofs
 
 ## Summary
@@ -13,16 +13,16 @@ Asks when a more detailed system reveals no more than its abstract model allows.
 
 ## Assumptions and threat model
 
-Not known from the abstract.
+The observer remembers everything it has seen. What it can see is part of the model.
 
 ## Evidence
 
-The abstract describes a condition to check for each step, and an example based on oblivious RAM. It does not name a proof assistant.
+Proofs on paper, according to the search report. A refinement reveals no more than the model exactly when any two runs that look the same in the model, one of which is implemented, have implementations that look the same.
 
 ## Limitations
 
-The abstract says that refinement steps do not compose in general, and that extra conditions relating pairs of states restore this.
+The conditions do not carry over from one step to the next in general. A stronger form, which relates pairs of states before and after a step, does.
 
 ## Relevance to agentic-seL4
 
-Our refinement is a simulation of a model that has no open choices, so equal behaviour in the model carries over directly. This paper matters if the C state holds secrets that the model does not have. It belongs with search P5 (#33).
+Our model has no open choices, so equal behaviour in the model carries over directly for anything that the relation ties to the model. This paper matters for what the relation leaves out, such as how long a request takes or whether it fails.
