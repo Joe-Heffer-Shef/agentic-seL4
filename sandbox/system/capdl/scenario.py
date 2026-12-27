@@ -29,10 +29,9 @@ PAYLOAD_BYTES = 512
 EVERYTHING = 2**64 - 1
 NO_SERVER = 2**32 - 1
 
-# The members of struct agentic_start_object and struct agentic_start_window.
+# The members of struct agentic_object_setup and struct agentic_start_window.
 OBJECT = (("kind", "I4x"), ("label", "Q"), ("clearance", "Q"), ("server", "I"),
-          ("badge_first", "I"), ("badge_last", "I4x"), ("endpoint", "Q"), ("signal", "Q"),
-          ("box", "Q"), ("view", "Q"))
+          ("badge_first", "I"), ("badge_last", "I4x"))
 WINDOW = (("object", "I"), ("domain", "I"), ("frame", "Q"), ("vspace", "Q"), ("vaddr", "Q"),
           ("for_server", "?7x"))
 
@@ -232,7 +231,7 @@ def _setup(system: System, parts: _Parts, scenario: Scenario) -> bytes:
         kind = {name: getattr(c, name) for name in (
             "AGENTIC_KIND_TOOL", "AGENTIC_KIND_SANITISER", "AGENTIC_KIND_BUFFER", "AGENTIC_KIND_STORE")}[o.kind]
         server = NO_SERVER if o.server is None else o.server
-        return (kind, int(o.label), int(o.clearance), server, *o.badges, o.endpoint, o.signal, o.box, o.view)
+        return kind, int(o.label), int(o.clearance), server, *o.badges
 
     def window_row(w: Window) -> tuple:
         return w.object, w.domain, w.frame, w.vspace, w.vaddr, w.for_server
@@ -272,7 +271,7 @@ def describe(platform: str, prints: bool, scenario: Scenario = Scenario()) -> Sy
     if not prints:
         system.console(system.monitor, driver)
     system.setup = _setup(system, parts, scenario)
-    system.checks = [*_checks("agentic_start_object", OBJECT), *_checks("agentic_start_window", WINDOW),
+    system.checks = [*_checks("agentic_object_setup", OBJECT), *_checks("agentic_start_window", WINDOW),
                      f"PAYLOAD_BYTES == {PAYLOAD_BYTES}", f"AGENTIC_LABEL_ALL == {EVERYTHING}ul",
                      f"AGENTIC_NO_SERVER == {NO_SERVER}u"]
     system.headers.append(HEADER.name)

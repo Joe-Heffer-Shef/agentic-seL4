@@ -30,27 +30,6 @@ static bool has_labels(void)
            || (*(const volatile uint64_t *)agentic_start.flags & agentic_start.no_labels) == 0;
 }
 
-/* What the core has to know. */
-static void describe_system(void)
-{
-    const bool labels = has_labels();
-    bool ok = true;
-
-    agentic_init(&monitor);
-    for (uint32_t pd = 0; pd < agentic_start.domain_count; pd++) {
-        ok = agentic_add_pd(&monitor) && ok;
-    }
-    for (agentic_object_id_t id = 0; id < agentic_start.object_count; id++) {
-        const struct agentic_start_object *o = &agentic_start.objects[id];
-        ok = agentic_add_object(&monitor, o->kind, labels ? o->label : 0, o->clearance, o->server)
-             && ok;
-        if (o->badge_first != 0) {
-            ok = agentic_set_badges(&monitor, id, o->badge_first, o->badge_last) && ok;
-        }
-    }
-    ZF_LOGF_IF(!ok, "the system description does not fit the monitor");
-}
-
 /* Which capabilities the kernel calls are to use. */
 static void name_capabilities(void)
 {
@@ -70,7 +49,7 @@ static void name_capabilities(void)
         if (o->view != 0) {
             agentic_plat_set_buffer(id, (void *)o->view);
         }
-        if (o->kind == AGENTIC_KIND_STORE) {
+        if (agentic_start.setups[id].kind == AGENTIC_KIND_STORE) {
             agentic_plat_set_store(id);
         }
     }
@@ -133,7 +112,10 @@ static void check_nothing_ran(void)
 int main(void)
 {
     agentic_console_open(CONSOLE_VADDR);
-    describe_system();
+    /* The proofs start here (set_up_establishes_state_rel in Agentic_C_Start.thy). */
+    bool ok = agentic_set_up(&monitor, agentic_start.domain_count, agentic_start.setups,
+                             agentic_start.object_count, has_labels());
+    ZF_LOGF_IF(!ok, "the system description does not fit the monitor");
     name_capabilities();
     seL4_Word held = count_slots();
     ZF_LOGF_IF(held != agentic_start.held, "the monitor holds %lu capabilities, not %lu",

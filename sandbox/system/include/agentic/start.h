@@ -22,13 +22,8 @@ struct agentic_start_domain {
     seL4_Word entry; /* where its program starts */
 };
 
+/* The capabilities for the object with the same number. The core is told the rest. */
 struct agentic_start_object {
-    agentic_kind_t kind;
-    agentic_label_t label;
-    agentic_label_t clearance;
-    agentic_pd_id_t server;
-    uint32_t badge_first; /* for agentic_set_badges, or 0 */
-    uint32_t badge_last;
     seL4_CPtr endpoint; /* 0 if it has none */
     seL4_CPtr signal;
     seL4_Word box;  /* where the monitor sees the server's mailbox */
@@ -47,6 +42,7 @@ struct agentic_start_window {
 
 struct agentic_start {
     const struct agentic_start_domain *domains;
+    const struct agentic_object_setup *setups; /* as many as there are objects */
     const struct agentic_start_object *objects;
     const struct agentic_start_window *windows;
     uint32_t domain_count;
