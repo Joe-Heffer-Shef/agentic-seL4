@@ -22,11 +22,27 @@ if(NOT SEL4_WORKSPACE)
   message(FATAL_ERROR "Set SEL4_WORKSPACE to the directory that scripts/sel4.sh fetch filled")
 endif()
 
+# The image that prints who holds what (evaluation/capabilities.py). On AArch64 the debug
+# kernel's list stops at an assertion or leaves pages out, so that image has a kernel with
+# corrections to that list alone. The others have the pinned sources as they are.
+option(AGENTIC_SNAPSHOT "Print who holds what instead of starting" OFF)
+set(KERNEL_SOURCE ${SEL4_WORKSPACE}/kernel)
+if(AGENTIC_SNAPSHOT AND AGENTIC_PLATFORM STREQUAL "bcm2711")
+  set(KERNEL_SOURCE ${CMAKE_BINARY_DIR}/kernel-source)
+  file(REMOVE_RECURSE ${KERNEL_SOURCE})
+  file(COPY ${SEL4_WORKSPACE}/kernel/ DESTINATION ${KERNEL_SOURCE} PATTERN .git EXCLUDE)
+  execute_process(COMMAND patch --strip=1 --fuzz=0 --input=${CMAKE_CURRENT_LIST_DIR}/kernel-list.patch
+                  WORKING_DIRECTORY ${KERNEL_SOURCE} RESULT_VARIABLE failed)
+  if(failed)
+    message(FATAL_ERROR "kernel-list.patch does not fit the kernel")
+  endif()
+endif()
+
 file(GLOB project_modules ${SEL4_WORKSPACE}/projects/*)
 list(
   APPEND
     CMAKE_MODULE_PATH
-    ${SEL4_WORKSPACE}/kernel
+    ${KERNEL_SOURCE}
     ${SEL4_WORKSPACE}/tools/seL4/cmake-tool/helpers/
     ${SEL4_WORKSPACE}/tools/seL4/elfloader-tool/
     ${project_modules})
@@ -61,7 +77,7 @@ elseif(AGENTIC_PLATFORM STREQUAL "bcm2711")
 else()
   message(FATAL_ERROR "AGENTIC_PLATFORM must be pc99 or bcm2711")
 endif()
-include(${SEL4_WORKSPACE}/kernel/configs/seL4Config.cmake)
+include(${KERNEL_SOURCE}/configs/seL4Config.cmake)
 
 set(LibSel4MuslcSysDebugHalt FALSE CACHE BOOL "" FORCE)
 # The library's heap is 1 MB by default, or 256 pages in every domain. No program of the

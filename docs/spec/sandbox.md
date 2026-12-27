@@ -57,7 +57,7 @@ Everything else stays with the loader: free memory, the control of interrupts an
 
 This limits what a flaw in the monitor could do. It could still misuse every domain that it controls, and it still has its own view of each buffer, store and mailbox. It could not create objects, take over a device or interrupt, or reach a domain’s private memory through a capability to it. Control of a domain’s thread and address space is still enough to run code in that domain, so the monitor stays fully trusted.
 
-**The capability distribution is recorded** for the [sandbox image](../../evaluation/results/capabilities/sandbox.txt) and the [agent image](../../evaluation/results/capabilities/agent.txt), from the kernel’s own list. `make sandbox-capabilities` builds both, compares them with the record, and checks [rules](../../evaluation/README.md#who-holds-what) that every image has to keep. So the kernel confirms what the specification says, and the loader and the tools that write the specification need less trust.
+**The capability distribution is recorded** for the [sandbox image](../../evaluation/results/capabilities/sandbox.txt) and the [agent image](../../evaluation/results/capabilities/agent.txt), on x86-64 and on [AArch64](../../evaluation/results/capabilities), from the kernel’s own list. `make sandbox-capabilities` builds both, compares them with the record, and checks [rules](../../evaluation/README.md#who-holds-what) that every image has to keep. So the kernel confirms what the specification says, and the loader and the tools that write the specification need less trust.
 
 #### Conditions of seL4’s integrity theorem
 
@@ -66,7 +66,7 @@ seL4’s [integrity theorem](../literature/papers/sewell2011-sel4-integrity.md) 
 * **No capability to an endpoint has the grant right** (`policy_wellformed` in l4v’s `Access.thy`). With it, everyone who receives on the endpoint would count as able to control the monitor.
 * **No capability controls the scheduler’s domains** (`domain_sep_inv`). The kernel gives one to the first thread, and start-up deletes it.
 
-`make sandbox-capabilities` checks what is left behind on x86-64. It finds an endpoint capability that has every right, and not one that has the grant right alone. **The policy.** The theorem is used for one untrusted domain at a time, while that domain runs. Its policy has to contain all the authority that anyone holds, and be well-formed for that domain. [`Agentic_Integrity_Policy.thy`](../../proofs/theories/Agentic_Integrity_Policy.thy) defines the smallest such policy and proves that it is well-formed if three rules hold:
+`make sandbox-capabilities` checks what is left behind on both platforms. It finds an endpoint capability that has every right, and not one that has the grant right alone. **The policy.** The theorem is used for one untrusted domain at a time, while that domain runs. Its policy has to contain all the authority that anyone holds, and be well-formed for that domain. [`Agentic_Integrity_Policy.thy`](../../proofs/theories/Agentic_Integrity_Policy.thy) defines the smallest such policy and proves that it is well-formed if three rules hold:
 
 1. Nobody has the grant right on anything but itself. On a kernel without MCS every thread has it on itself, through the capability that its reply capabilities come from.
 2. The untrusted domain controls nothing but itself: its own thread, CSpace, address space and devices.
@@ -79,7 +79,7 @@ The rules do not depend on which tools, buffers and stores the monitor has grant
 **What is not shown.** The theorem itself has not been applied to this system in Isabelle:
 
 * Its definitions are copied from l4v and not imported, so nothing checks that they stay the same.
-* The step from the kernel’s state to the authority in the list is a script and not a proof, and the list is from x86-64, which has no integrity proof. The description of the system is the same on AArch64, apart from the devices.
+* The step from the kernel’s state to the authority in the list is a script and not a proof, and the list is from a debug kernel, which no proof covers. On AArch64 its listing code is [corrected](../../sandbox/system/kernel-list.patch) too. The description of the system is the same as for the verified configuration, apart from the console.
 * The list is taken at the end of start-up. That each monitor operation keeps the rules is an argument from `platform_sel4.c`.
 * The list does not show which capability was derived from which. A domain counts as controlling the holder of whatever is derived from its capabilities. Domains cannot copy theirs, so nothing should be.
 * The theorem’s other assumptions, such as the kernel’s own invariants after start-up, are not checked.
@@ -539,7 +539,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
-| The [capDL loader](#starting-from-a-capdl-specification) and the tools that write its specification are trusted, and no proof covers them | The result is recorded and checked against the kernel’s own list, but only on x86-64 |
+| The [capDL loader](#starting-from-a-capdl-specification) and the tools that write its specification are trusted, and no proof covers them | The result is recorded and checked against the kernel’s own list, on a debug kernel |
 
 ## What the model leaves out
 
