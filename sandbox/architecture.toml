@@ -255,6 +255,7 @@ kernel = [
     "seL4_IRQControl_GetTrigger",
     "seL4_IRQHandler_SetNotification",
     "seL4_TCB_BindNotification",
+    "seL4_TCB_ReadRegisters",
     "seL4_TCB_SetSpace",
     "seL4_Untyped_Retype",
     "seL4_X86_IOPortControl_Issue",

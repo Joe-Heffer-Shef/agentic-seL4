@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including tools with many other grants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 4841 non-blank lines in 35 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 4863 non-blank lines in 35 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -213,7 +213,7 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/system/src/boot.c` | 198 |
 | `sandbox/system/src/boot_agent.c` | 139 |
 | `sandbox/system/src/console.c` | 34 |
-| `sandbox/system/src/loader.c` | 622 |
+| `sandbox/system/src/loader.c` | 644 |
 | `sandbox/system/src/snapshot.c` | 37 |
 | `sandbox/system/src/start.c` | 107 |
 | `sandbox/tools/common/dispatch.c` | 162 |
