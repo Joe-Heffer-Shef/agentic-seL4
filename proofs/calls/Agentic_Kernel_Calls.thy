@@ -132,4 +132,51 @@ definition message_word :: "64 word \<Rightarrow> cptr list \<Rightarrow> 64 wor
   "message_word kind caps args =
      push_bit 12 kind OR push_bit 7 (of_nat (length caps)) OR of_nat (length args)"
 
+section \<open>What a program hands over when it enters the kernel\<close>
+
+text \<open>
+  A program on AArch64 enters the kernel with one instruction, \<open>svc\<close>. The number of the system
+  call is then in register x7, and the rest in x0 to x5 and in the program's memory. An entry
+  has x7 first, then the list of x0 to x5, then the memory.
+\<close>
+
+datatype (plugins only: code size) kernel_entry =
+  Entry (entry_number: "64 word") (entry_registers: "64 word list") (entry_memory: "64 word \<Rightarrow> 8 word")
+
+text \<open>The word at an address, lowest byte first, and word \<open>n\<close> of a message buffer.\<close>
+
+definition word_in :: "(64 word \<Rightarrow> 8 word) \<Rightarrow> 64 word \<Rightarrow> 64 word" where
+  "word_in m p = word_rcat (map (\<lambda>i. m (p + (7 - of_int i))) [0 .. 7])"
+
+definition nth_word :: "(64 word \<Rightarrow> 8 word) \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> 64 word" where
+  "nth_word m buf n = word_in m (buf + of_nat (n * 8))"
+
+text \<open>seL4's numbers for the system calls, from \<open>syscall.h\<close>, which its build generates.\<close>
+
+fun call_number :: "kernel_call \<Rightarrow> 64 word" where
+  "call_number (Signal n) = - 3"
+| "call_number Yield = - 7"
+| "call_number (Recv e) = - 5"
+| "call_number (ReplyRecv e info) = - 2"
+| "call_number _ = - 1"
+
+text \<open>
+  \<open>passes_on c buf e\<close> says that the entry \<open>e\<close> hands over the call \<open>c\<close>, with the message buffer at
+  \<open>buf\<close>. The first four arguments are in registers. The buffer has the others from word 5 on, and
+  the addresses of further capabilities from word 122 on. A yield has no message at all. A wait
+  has only an address. An answer also has the word about its message.
+\<close>
+
+definition passes_on :: "kernel_call \<Rightarrow> 64 word \<Rightarrow> kernel_entry \<Rightarrow> bool" where
+  "passes_on c buf e \<longleftrightarrow> entry_number e = call_number c \<and> length (entry_registers e) = 6
+   \<and> (case sends c of (address, kind, caps, args) \<Rightarrow> case c of
+        Yield \<Rightarrow> True
+      | Recv _ \<Rightarrow> entry_registers e ! 0 = address
+      | ReplyRecv _ info \<Rightarrow> entry_registers e ! 0 = address \<and> entry_registers e ! 1 = info
+      | _ \<Rightarrow> entry_registers e ! 0 = address
+          \<and> entry_registers e ! 1 = message_word kind caps args
+          \<and> (\<forall>i < length args. i < 4 \<longrightarrow> entry_registers e ! (2 + i) = args ! i)
+          \<and> (\<forall>i < length args. 4 \<le> i \<longrightarrow> nth_word (entry_memory e) buf (i + 1) = args ! i)
+          \<and> (\<forall>i < length caps. nth_word (entry_memory e) buf (122 + i) = caps ! i))"
+
 end

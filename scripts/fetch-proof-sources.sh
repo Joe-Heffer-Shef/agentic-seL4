@@ -4,7 +4,7 @@
 # pinned in proofs/docker/Dockerfile, into workspace/proof-sources/. Only the AFP
 # entries named in proofs/prover/library.toml are downloaded.
 #
-# Usage: scripts/fetch-proof-sources.sh [l4v] [afp] [holdout] [refinement] [bd-security] [integrity]
+# Usage: scripts/fetch-proof-sources.sh [l4v] [afp] [holdout] [refinement] [bd-security] [integrity] [sel4]
 # Default: l4v afp
 #
 # "holdout" downloads the sources of the held-out benchmark instead, at the
@@ -12,7 +12,8 @@
 # archive and keeps only the entries that the benchmark uses. "refinement"
 # and "bd-security" download the AFP entries that proofs/refinement/ and
 # proofs/afp/ are built on, from the same whole release. "integrity" clones l4v and
-# seL4 at the pinned commits for proofs/integrity/, so git checks every file.
+# seL4 at the pinned commits for proofs/integrity/, so git checks every file. "sel4"
+# clones only seL4, for proofs/libsel4.py.
 
 set -euo pipefail
 
@@ -27,7 +28,7 @@ die() {
 }
 
 usage() {
-    sed -n '3,16s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+    sed -n '3,17s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
 }
 
 pin() {
@@ -114,7 +115,7 @@ case "${1:-}" in
 esac
 [ "$#" -gt 0 ] || set -- l4v afp
 for source in "$@"; do
-    case "$source" in l4v | afp | holdout | refinement | bd-security | integrity) ;; *) die "unknown source: $source (expected l4v, afp, holdout, refinement, bd-security or integrity)" ;; esac
+    case "$source" in l4v | afp | holdout | refinement | bd-security | integrity | sel4) ;; *) die "unknown source: $source (expected l4v, afp, holdout, refinement, bd-security, integrity or sel4)" ;; esac
 done
 
 l4v_commit="$(pin L4V_COMMIT)"
@@ -150,11 +151,11 @@ for source in "$@"; do
             fetch_entries "afp-$afp_version" "https://www.isa-afp.org/release/afp-$afp_version.tar.gz" \
                 "$(pin AFP_SHA256)" Bounded_Deducibility_Security
             ;;
-        integrity)
+        integrity | sel4)
             sel4_commit="$(sed -n 's/.*<project name="seL4.git" .*revision="\([0-9a-f]*\)".*/\1/p' \
                 "$ROOT/sel4/tutorials-manifest.xml")"
             [ -n "$sel4_commit" ] || die "no seL4 commit in sel4/tutorials-manifest.xml"
-            clone "l4v-git-$l4v_commit" https://github.com/seL4/l4v.git "$l4v_commit"
+            [ "$source" = sel4 ] || clone "l4v-git-$l4v_commit" https://github.com/seL4/l4v.git "$l4v_commit"
             clone "sel4-git-$sel4_commit" https://github.com/seL4/seL4.git "$sel4_commit"
             ;;
         l4v) fetch "l4v-$l4v_commit" "https://github.com/seL4/l4v/archive/$l4v_commit.tar.gz" ;;

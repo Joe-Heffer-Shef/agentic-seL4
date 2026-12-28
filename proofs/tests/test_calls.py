@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proofs"))
 
+import libsel4  # noqa: E402
 from prover.extraction import mask_source  # noqa: E402
 
 CALLS = ROOT / "proofs" / "calls"
@@ -71,6 +72,108 @@ class CoverageTests(unittest.TestCase):
         for name, constant in (("own_thread", "seL4_CapInitThreadTCB"), ("own_cnode", "seL4_CapInitThreadCNode")):
             value = re.search(rf"\b{constant} = (\d+)", header)[1]
             self.assertIn(f'where "{name} = {value}"', source)
+
+
+def without_comments(source: str) -> str:
+    return re.sub(r"/\*.*?\*/", "", source, flags=re.DOTALL)
+
+
+def prototypes(source: str) -> dict[str, list[str]]:
+    """The types of each seL4 function's result and arguments, with the names of number types resolved."""
+    source = without_comments(source)
+    typedefs = re.findall(r"^typedef (\w[\w ]*?) (\w+);", source, re.MULTILINE)
+    meaning = {name: kind for kind, name in typedefs}
+
+    def resolve(declared: str) -> str:
+        words = declared.replace("*", " * ").split()
+        kind = " ".join(word for word in words if word not in ("static", "inline", "*"))
+        if kind in ("seL4_CapRights_t", "seL4_MessageInfo_t"):  # one word in both
+            return kind
+        while kind in meaning:
+            kind = meaning[kind]
+        kind = {"unsigned long int": "uint64_t", "unsigned long": "uint64_t", "unsigned char": "uint8_t"}.get(kind, kind)
+        return kind + "*" * words.count("*")
+
+    found = {}
+    for result, name, arguments in re.findall(r"^([\w ]+?)\s+(seL4_\w+)\(([^()]*)\)\s*[;{]", source, re.MULTILINE):
+        listed = [] if arguments.strip() == "void" else arguments.split(",")
+        found[name] = [resolve(result), *(resolve(re.sub(r"\w+\s*$", "", argument)) for argument in listed)]
+    return found
+
+
+class LibraryTests(unittest.TestCase):
+    """proofs/calls/libsel4/libsel4.c is seL4's code for the calls that the monitor makes."""
+
+    LIBRARY = CALLS / "libsel4" / "libsel4.c"
+
+    def test_it_is_at_the_pinned_commit(self):
+        self.assertIn(f"libsel4 at commit {libsel4.pinned_commit()},", self.LIBRARY.read_text(encoding="utf-8"))
+
+    def test_it_has_every_function_that_enters_the_kernel(self):
+        header = (ROOT / "sandbox/tests/kernel/sel4/sel4.h").read_text(encoding="utf-8")
+        declared = set(re.findall(r"^\w+ (seL4_\w+)\([^{]*?\);", header, re.MULTILINE))
+        at_the_kernel = declared - {"seL4_GetMR", "seL4_SetMR"}
+        self.assertEqual({name for name in at_the_kernel if "_X86_" not in name}, set(libsel4.CALLS))
+
+    def test_a_theorem_about_each_function_is_checked(self):
+        source, checks = theory("proof/Agentic_Library_Calls.thy"), theory("proof/Agentic_Call_Checks.thy")
+        proved = dict(re.findall(r"^theorem (\w+_passes):.*?\"(seL4_\w+)'", source, re.MULTILINE | re.DOTALL))
+        self.assertEqual(sorted(proved.values()), sorted(libsel4.CALLS))
+        for name in proved:
+            self.assertIn(f"libsel4_global_addresses.{name}\n", checks)
+
+    def test_the_proofs_about_the_monitor_use_the_same_functions(self):
+        """The header that those proofs read declares each function as seL4 does."""
+        header = prototypes((ROOT / "sandbox/tests/kernel/sel4/sel4.h").read_text(encoding="utf-8"))
+        library = prototypes(self.LIBRARY.read_text(encoding="utf-8"))
+        for name in libsel4.CALLS:
+            # The header has int for a truth value.
+            self.assertEqual(header[name], [kind.replace("signed char", "int") for kind in library[name]], name)
+
+    def test_only_the_marked_places_enter_the_kernel(self):
+        source = without_comments(self.LIBRARY.read_text(encoding="utf-8"))
+        self.assertNotIn("asm", source)
+        self.assertEqual(len(re.findall(r"^\s+enter_kernel\(", source, re.MULTILINE)), 4)
+
+
+class TranslationTests(unittest.TestCase):
+    ENTRY = """static void f(seL4_Word sys, seL4_Word a)
+{
+    register seL4_Word destptr asm("x0") = a;
+    register seL4_Word info asm("x1");
+    register seL4_Word scno asm("x7") = sys;
+    asm volatile(
+        "svc #0"
+        : "+r"(destptr), "=r"(info)
+        : "r"(scno)
+        : "memory"
+    );
+}"""
+
+    def test_each_variable_goes_to_the_register_it_names(self):
+        text = libsel4.translate(self.ENTRY)
+        self.assertIn("enter_kernel(scno, destptr, unset1, unset2, unset3, unset4, unset5);", text)
+        self.assertIn("seL4_Word unset1 = any_register();", text)
+        self.assertIn("info = returned_register();", text)
+        self.assertNotIn("asm", text)
+
+    def test_unknown_assembly_is_refused(self):
+        for old, new in (
+            ('"x1"', '"x0"'),  # two variables in one register
+            ('"x1"', '"x6"'),
+            ('"r"(scno)', '"m"(scno)'),
+            ('"r"(scno)', ""),  # a register variable that the assembly does not mention
+            ("svc #0", "svc #1"),
+        ):
+            with self.subTest(new=new), self.assertRaises(libsel4.TranslateError):
+                libsel4.translate(self.ENTRY.replace(old, new))
+
+    def test_only_what_is_needed_is_kept(self):
+        items = libsel4.top_level("typedef int a; typedef int b; int g(void); int g(void) { return h(); } a h(void) { }")
+        kept = libsel4.needed(items, ("g",))
+        self.assertEqual(kept, ["typedef int a;", "int g(void) { return h(); }", "a h(void) { }"])
+        with self.assertRaises(libsel4.TranslateError):
+            libsel4.needed(items, ("missing",))
 
 
 if __name__ == "__main__":

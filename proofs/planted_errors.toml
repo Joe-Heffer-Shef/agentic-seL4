@@ -1131,3 +1131,19 @@ file = "serve.c"
 find = "seL4_MessageInfo_new(0, 0, 0, 2)"
 replace = "seL4_MessageInfo_new(0, 0, 1, 2)"
 caught_by = "answer_calls"
+
+[[calls]]
+id = "library_registers"
+description = "seL4's library puts two arguments of a call into each other's registers"
+file = "libsel4.c"
+find = "enter_kernel(scno, destptr, info, msg0, msg1, msg2, msg3)"
+replace = "enter_kernel(scno, destptr, info, msg1, msg0, msg2, msg3)"
+caught_by = "send_and_receive"
+
+[[calls]]
+id = "library_buffer"
+description = "seL4's library puts the badge into the wrong word of the message buffer"
+file = "libsel4.c"
+find = "seL4_SetMR(5, badge)"
+replace = "seL4_SetMR(6, badge)"
+caught_by = "mint_passes"

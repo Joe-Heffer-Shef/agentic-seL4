@@ -233,7 +233,7 @@ class PlantedTests(unittest.TestCase):
             if getattr(m, "__file__", None)
             and Path(m.__file__).resolve().is_relative_to(planted.ROOT / "proofs")
             and "tests" not in Path(m.__file__).parts
-        } - {"proofs/lint.py", "proofs/layout.py"}  # loaded by their own tests, and not run by the Isabelle jobs
+        } - {"proofs/lint.py", "proofs/layout.py", "proofs/libsel4.py"}  # loaded by their own tests, and not run by the Isabelle jobs
         self.assertIn("proofs/prover/extraction.py", used)
         theories = {p.relative_to(planted.ROOT).as_posix() for p in planted.THEORIES.glob("*.thy")}
         needs = {
@@ -244,7 +244,7 @@ class PlantedTests(unittest.TestCase):
             "planted_c": {"proofs/planted.py", "proofs/audit.py", "proofs/ml_guard.py", "proofs/planted_errors.toml"}
             | {"proofs/prover/extraction.py", "scripts/isabelle.sh", "sandbox/monitor/src/core.c"}
             | {p.relative_to(planted.ROOT).as_posix() for p in planted.REFINEMENT.rglob("*.thy")},
-            "calls": {"proofs/planted.py", "proofs/audit.py", "proofs/ml_guard.py", "proofs/planted_errors.toml"}
+            "calls": {"proofs/libsel4.py", "sel4/tutorials-manifest.xml", "proofs/planted.py", "proofs/audit.py", "proofs/ml_guard.py", "proofs/planted_errors.toml"}
             | {"proofs/prover/extraction.py", "scripts/isabelle.sh", "sandbox/monitor/src/serve.c"}
             | {p.relative_to(planted.ROOT).as_posix() for p in planted.CALLS.rglob("*.thy")},
         }
@@ -346,6 +346,12 @@ class CallsTests(unittest.TestCase):
                 self.assertTrue((theory.parent / path).exists(), path)
         listed = (out / "serve" / "ROOT").read_text(encoding="utf-8").split("  theories\n")[1].split()
         self.assertEqual(listed, ["Agentic_Serve_Calls"])
+
+    def test_an_error_in_sel4s_library_goes_into_its_copy(self):
+        entry = self.ENTRY | {"id": "library", "file": "libsel4.c", "caught_by": "mint_passes",
+                              "find": "seL4_SetMR(5, badge)", "replace": "seL4_SetMR(6, badge)"}
+        source = (self.prepare(entry) / "library" / "libsel4" / "libsel4.c").read_text(encoding="utf-8")
+        self.assertIn("seL4_SetMR(6, badge)", source)
 
     def test_unknown_files_and_lemmas_are_rejected(self):
         with self.assertRaisesRegex(planted.PlantError, "no file"):

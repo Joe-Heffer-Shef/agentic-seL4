@@ -107,6 +107,8 @@ PATTERNS: dict[str, list[str]] = {
     # planted in it.
     "calls": [
         "proofs/calls/**",
+        "proofs/libsel4.py",
+        "sel4/tutorials-manifest.xml",
         "proofs/refinement/Dockerfile",
         "proofs/refinement/c-include/**",
         "proofs/audit.py",

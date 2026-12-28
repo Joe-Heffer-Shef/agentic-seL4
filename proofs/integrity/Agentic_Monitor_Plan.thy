@@ -2225,4 +2225,31 @@ theorem planned_run_witness:
 
 end
 
+text \<open>
+  The same for steps in which the monitor enters the kernel through seL4's library. Of the call
+  itself, \<open>library_step\<close> assumes only that it is on the list, and that the kernel starts from the
+  registers and the memory that the library left.
+\<close>
+
+definition library_step :: "'a PAS \<Rightarrow> (cptr \<Rightarrow> slot_use) \<Rightarrow> obj_ref \<Rightarrow> machine_word
+    \<Rightarrow> (det_state global_state \<times> det_state global_state) set" where
+  "library_step aag use mt ubuf = {(((tc, s), m, e), g'). (\<exists>uop. (((tc, s), m, e), g') \<in> Step (ADT_A uop) ())
+     \<and> (ct_running s \<longrightarrow> cur_thread s = mt)
+     \<and> (\<forall>ev r s1. m = KernelMode \<and> e = Some ev \<and> (r, s1) \<in> fst (save_registers tc (cur_thread s) s)
+          \<longrightarrow> no_vcpu_active (arch_state s1)
+            \<and> (ev = event.Interrupt
+               \<or> (\<exists>c entry. listed use c \<and> passes_on c ubuf entry \<and> delivered entry ubuf ev s1)))}"
+
+lemma library_step_planned: "library_step aag use mt ubuf \<subseteq> planned_step aag use mt"
+  unfolding library_step_def planned_step_def using passed_on_call_carries by fast
+
+theorem library_run_keeps_plan:
+  assumes run: "(g, g') \<in> (untrusted_step aag U \<union> library_step aag use mt ubuf)\<^sup>*"
+    and start: "may_go_on aag U g" "on_plan aag U use cn bits mt (snd (fst g))" "U \<noteq> {}"
+  shows "may_go_on aag U g' \<and> on_plan aag U use cn bits mt (snd (fst g'))"
+proof (rule planned_run_keeps_plan[OF _ start])
+  show "(g, g') \<in> (untrusted_step aag U \<union> planned_step aag use mt)\<^sup>*"
+    using run by (rule rtrancl_mono[THEN subsetD, rotated]) (use library_step_planned in blast)
+qed
+
 end

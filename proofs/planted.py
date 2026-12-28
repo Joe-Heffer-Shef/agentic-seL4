@@ -378,11 +378,14 @@ def prepare_calls(directory: Path, data: dict, calls: Path = CALLS, sandbox: Pat
     for name, (entry, listed) in sessions.items():
         target = directory / name
         shutil.copytree(calls / "c-include", target / "c-include")
+        shutil.copytree(calls / "libsel4", target / "libsel4")
         shutil.copytree(calls.parent / "refinement" / "c-include", target / "refinement" / "c-include")
         for part in ("monitor/src", "monitor/include", "tools/include", "tests/kernel"):
             shutil.copytree(sandbox / part, target / "sandbox" / part)
         for file, edits in edits_by_file(entry).items() if entry else ():
             path = target / "sandbox" / "monitor" / "src" / file
+            if file == "libsel4.c":
+                path = target / "libsel4" / file
             if not path.is_file():
                 raise PlantError(f"{name}: no file {file} in sandbox/monitor/src/")
             path.write_text(plant(path.read_text(encoding="utf-8"), entry, edits), encoding="utf-8")

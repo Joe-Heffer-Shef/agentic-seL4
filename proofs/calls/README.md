@@ -2,6 +2,8 @@
 
 The proof that the monitor’s C code makes only the kernel calls on a [stated list](#the-list), whatever it is asked and whichever calls fail. It covers the two C files of the monitor that make kernel calls, [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c) and [`serve.c`](../../sandbox/monitor/src/serve.c). The [refinement proofs](../refinement/README.md) are about `core.c`, which makes none.
 
+It also covers the next step down: [seL4’s own library](#sel4s-library) turns each of these calls into the registers and memory that the kernel reads.
+
 [`proofs/integrity/`](../integrity/README.md#the-monitors-own-calls) proves that the monitor’s calls keep the rules of seL4’s integrity theorem, if they are of certain kinds. It also proves that every call on the list is of those kinds, [under stated conditions](../integrity/README.md#from-the-c-codes-calls-to-the-kernels-requests).
 
 ```sh
@@ -13,12 +15,15 @@ This uses the same tools and cache as the [refinement proofs](../refinement/READ
 
 | File | Contents |
 | --- | --- |
-| `Agentic_Kernel_Calls.thy` | The kinds of call, the plan for the monitor’s slots, the list (`listed`), and the message that each call sends to seL4 (`sends`). `proofs/integrity/` uses this theory too, so it imports no library |
+| `Agentic_Kernel_Calls.thy` | The kinds of call, the plan for the monitor’s slots, the list (`listed`), the message that each call sends to seL4 (`sends`), and what a program hands over when it enters the kernel (`passes_on`). `proofs/integrity/` uses this theory too, so it imports no library |
 | `Agentic_Layout.thy` | What a description of an image says about each slot, and the check that it fits the plan (`layout_fits`). `proofs/integrity/` proves [what follows from it](../integrity/README.md#the-monitors-slots-at-the-start) |
 | `Agentic_Agent_Layout.thy` | The description of the image that runs an agent, and the proof that it passes. [`layout.py`](../layout.py) writes this file |
 | `Agentic_Platform_C.thy`, `Agentic_Serve_C.thy` | Read the two C files with AutoCorres2, and say what a kernel call does |
+| `libsel4/libsel4.c` | The functions of seL4’s library that the monitor uses. [`libsel4.py`](../libsel4.py) writes this file |
+| `Agentic_Library_C.thy` | Reads that file, and says what the instruction that enters the kernel does |
 | `proof/Agentic_Platform_Calls.thy` | The proof for `platform_sel4.c` |
 | `proof/Agentic_Serve_Calls.thy` | The proof for `serve.c` |
+| `proof/Agentic_Library_Calls.thy` | The proof for seL4’s library |
 | `proof/Agentic_Call_Checks.thy` | Checks that the results depend on no oracle, and so on no `sorry` |
 | `c-include/` | Small versions of two headers that the C parser cannot read |
 
@@ -55,16 +60,32 @@ A spare slot is empty, or holds the monitor’s own copy of a capability to a to
 
 The theorems assume little about seL4. A kernel call is added to a record and returns any result, so failures are covered. When a call lets other programs run (signal, yield, wait), and between two requests, all of the monitor’s ordinary memory may change. The tables with the slot numbers may not. They are C variables whose address the code never takes, so C has no pointer that could change them. No other program can write to the monitor’s memory for them.
 
+## seL4’s library
+
+The theorems above treat a kernel call as one step. In the program it is a function of seL4’s library, libsel4, which puts the arguments into registers and the message buffer and then runs one instruction, `svc`. Most of that code is generated when seL4 is built.
+
+[`libsel4.py`](../libsel4.py) builds libsel4 at the pinned commit, for the kernel’s verified configuration on AArch64. It copies out the 14 functions that the monitor uses and everything they need. The C parser cannot read assembly, so the script writes the `svc` instruction as a call to a function, `enter_kernel`, which is given what the code put into the registers. The comment at the top of the file lists every change. CI extracts the file again and compares.
+
+There is one theorem for each function, such as `mint_passes`. It says that, for all arguments, the function enters the kernel exactly once, that the registers and the message buffer then hold the call (`passes_on`), and that nothing in it is undefined in C. The conditions are:
+
+* The library’s pointer to the message buffer is valid, and the buffer is not in the free part of the stack (`ready`). `library_witness` shows that this can hold.
+* A pointer for a result is valid. For `seL4_Recv` and `seL4_ReplyRecv` it may also be `NULL`, which is what the monitor passes.
+* `seL4_TCB_ReadRegisters` is asked for at most four registers, with no flags. `start.c` asks for one.
+
+The proofs found one difference from what we had assumed: `seL4_Yield` sets no register but the one with the system call’s number. `proofs/integrity/` had assumed that a yield also sends zeros. It now assumes nothing about a yield, because the kernel does not look.
+
 ## What is tested, and not proved
 
 * **What the start tells the monitor fits a plan.** The theorem asks this of each call to the set-up functions in [`serve.h`](../../sandbox/monitor/include/agentic/serve.h) (`told`). `test_capdl_description.py` checks it for the description of every image: each number that `start.c` passes on names a slot with a capability of the right kind, and the spare slots start empty. The proofs do not cover `start.c`. For the image that runs an agent, Isabelle also checks that these numbers fit the description (`agent_layout_fits`).
 * **The calls that `start.c` makes itself are on the list.** It looks at its own slots with copies that cannot succeed, and reads the registers of domains. `proofs/tests/test_calls.py` compares the text of these calls.
 * **The proofs cover every function.** `proofs/tests/test_calls.py` compares the requests in the theorem with the functions in `platform.h` and `serve.h`, and checks that no other C file of the monitor makes kernel calls.
-* **The proofs notice a wrong call.** `make check-planted-calls` plants seven errors in the C code, such as a copy with the grant right or a call on the wrong slot, and requires a named lemma to fail for each. CI runs it with the proofs.
+* **The proofs about the monitor and about the library are about the same functions.** The first read a small header of ours, and the second seL4’s code. `proofs/tests/test_calls.py` compares the types of each function’s arguments, and checks that every function has a theorem.
+* **The proofs notice a wrong call.** `make check-planted-calls` plants nine errors in the C code, such as a copy with the grant right, a call on the wrong slot or two arguments in each other’s registers, and requires a named lemma to fail for each. CI runs it with the proofs.
 
 ## What is not proved
 
-* **That the conditions for using the list hold at every call.** [`listed_call_may_do`](../integrity/README.md#from-the-c-codes-calls-to-the-kernels-requests) proves that the kernel takes a call on the list as one that keeps the rules. It assumes that seL4’s own functions put the arguments into the right registers, and that the monitor’s CSpace holds what the plan says. The second is [proved for whole runs](../integrity/README.md#the-monitors-slots-over-a-whole-run), if the loader starts the system [as described](../integrity/README.md#the-monitors-slots-at-the-start).
-* **That the C code means the same to the compiler.** AutoCorres2 and its C parser are trusted, as in the refinement proofs. The file `sandbox/tests/kernel/sel4/sel4.h` stands in for seL4’s own header, which the parser cannot read. We compared the functions and types that the proofs use with the pinned release by hand. The code for x86-64 in `arch.h` is not covered.
+* **That the conditions for using the list hold at every call.** [`listed_call_may_do`](../integrity/README.md#from-the-c-codes-calls-to-the-kernels-requests) proves that the kernel takes a call on the list as one that keeps the rules. It assumes that the registers and the message buffer hold the call, and that the monitor’s CSpace holds what the plan says. The first [follows from the theorems about the library](../integrity/README.md#the-message-of-each-call), if the kernel starts from what the library leaves. The second is [proved for whole runs](../integrity/README.md#the-monitors-slots-over-a-whole-run), if the loader starts the system [as described](../integrity/README.md#the-monitors-slots-at-the-start).
+* **That the C code means the same to the compiler.** AutoCorres2 and its C parser are trusted, as in the refinement proofs. The file `sandbox/tests/kernel/sel4/sel4.h` stands in for seL4’s own header, which the parser cannot read. We compared the functions and types that the proofs use with the pinned release by hand. The code for x86-64 in `arch.h` is not covered, and neither is seL4’s library for x86-64.
+* **That `libsel4.py` translates the `svc` instruction correctly.** A variable that the C code ties to a register is taken to be in it when the instruction runs, as GCC promises. The library is compiled without its assertions, which would stop the program.
 * **That the monitor makes the right call.** The list allows, for example, suspending the wrong domain. [Host tests](../../sandbox/README.md#testing-the-kernel-calls) check what each request achieves.
 * **The turns of `serve.c` never end**, so its theorem is about any number of them, and that they are the turns of `agentic_serve` is shown by `serve_is_a_loop`. It also assumes that the stack has room for the function’s variables.
