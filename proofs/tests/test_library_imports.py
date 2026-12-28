@@ -132,7 +132,7 @@ class IntegrityTests(SessionTests, unittest.TestCase):
         ),
         (
             "Agentic_Integrity.thy",
-            "  then show ?thesis using in_to_copy[of x Types.Write y] by simp",
+            "  then show ?thesis using in_held_by_parties[of x Types.Write y aag s] by simp",
             "  show ?thesis sorry",
             "'sorry' is not allowed",
         ),

@@ -22,15 +22,31 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `kernel_entry_integrity` | Then one system call, fault or interrupt while an untrusted party runs changes only what that policy allows |
 | `memory_unchanged` | Memory of another party stays the same, unless the untrusted party has the right to write to it or it is a thread’s message buffer |
 | `capabilities_unchanged` | Every capability in another party’s CNode stays the same. The one exception is a reply capability that answers the untrusted party, which may disappear |
-| `may_enter_witness` | The conditions can hold: the kernel’s initial state in l4v meets them, for a party that has nothing yet |
+| `set_apart_keeps_rules` | The three rules follow from [plain conditions](#plain-conditions) on capabilities, threads, page tables and derivations, together with the kernel’s own invariants |
+| `kernel_entry_keeps_rules` | One entry by any untrusted party leaves a state in which the rules still hold for every untrusted party, and in which the next of them may enter. So untrusted programs cannot break the rules through the kernel, whatever they ask of it |
+| `may_enter_witness`, `may_run_witness` | The conditions can hold: the kernel’s initial state in l4v meets them, for a party that has nothing yet |
+| `agent_and_monitor_set_apart` | The plain conditions also hold in a state with an agent that can call a monitor (`agent_can_call`). That the kernel’s invariants hold in this state is not shown |
 
-`kernel_entry_integrity` holds for every state that satisfies `may_enter`: the kernel’s own invariants, the three rules, and that nobody controls the scheduler’s domains.
+`kernel_entry_integrity` holds for every state that satisfies `may_enter`: the kernel’s own invariants, the three rules, and that nobody controls the scheduler’s domains. `may_run` is the same for a set of untrusted parties. It adds that any party may run in any scheduler domain, because the sandbox uses only one.
+
+## Plain conditions
+
+`set_apart` asks for five things. The first two are about the whole system, and the others about one untrusted party. The last column says what supports each of them for the sandbox. None of it is a proof.
+
+| Condition | Meaning | Support |
+| --- | --- | --- |
+| `no_grant` | No endpoint or reply capability has the grant right, and neither has any message that waits. The one exception is the master of a thread’s own reply capabilities | `make sandbox-capabilities` checks the endpoints of the domains, and looks for endpoint capabilities with every right elsewhere. Replies and waiting messages get the right only from an endpoint capability |
+| `channels_apart` | An endpoint or notification never belongs to a party that has a thread | How we name the parties |
+| `own_caps` | The party’s capabilities are to endpoints, notifications, replies, mapped pages, and its own objects, interrupts and address space | `make sandbox-capabilities` lists its CNode and page tables. The list leaves out some slots of its thread, such as the one for its message buffer |
+| `own_derived` | Nobody else holds a capability derived from one of its own, except a reply | Not in the kernel’s list. The domains cannot copy capabilities, so nothing should be |
+| `own_tables` | Its page tables lead only to its own page tables, and its address-space numbers to its own address spaces. It has no virtual processor | `make sandbox-capabilities` for the tables. The rest is not in the list, and the system’s description creates no virtual processor |
 
 ## What is not proved
 
-* **That the running sandbox keeps the rules.** `make sandbox-capabilities` tests them on the kernel’s own list, on x86-64 and on AArch64, with debug kernels. No proof connects that list to `authority`, which is what l4v reads from the kernel’s state.
-* **A run of many steps.** The theorem is about one entry into the kernel. Between entries a program changes only the pages that its page tables let it write, which is not stated here.
-* **A state with an agent in it.** The example has no thread but the idle one.
+* **That the sandbox keeps the rules when it starts.** That would need `set_apart` and the kernel’s invariants for the state that start-up leaves. The kernel’s list, which `make sandbox-capabilities` tests on x86-64 and on AArch64, comes from debug kernels, and no proof connects it to that state.
+* **That the monitor’s own kernel calls keep the rules.** `kernel_entry_keeps_rules` is about the untrusted parties. The monitor controls them, so l4v’s theorem has no policy for it. It copies, mints and deletes capabilities, and stops and resumes threads.
+* **A run of many steps.** Entries by untrusted parties can follow one another, but between them a program also changes its registers and the pages that its page tables let it write. That is not stated here.
+* **A state with an agent in it that meets every condition.** The example with an agent does not cover the kernel’s invariants, and the one that does has no thread but the idle one.
 * **That secrets stay secret.** Integrity is about changes, not about reading.
 * **Anything below seL4’s abstract specification.** seL4’s refinement proofs connect that to the C code, and this session does not build them.
 
