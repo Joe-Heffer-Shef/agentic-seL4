@@ -240,7 +240,6 @@ cmd_refinement() {
     python3 "$ROOT/proofs/statements.py" --confirm "$log" --session "${ISABELLE_SESSION}_Refinement"
 }
 
-<<<<<<< HEAD
 cmd_calls() {
     if [ "$#" -ne 0 ]; then
         die "unexpected argument(s) for calls: $*"
@@ -248,13 +247,9 @@ cmd_calls() {
     run_with_autocorres "$CALLS_RUN"
 }
 
-# Isabelle2025-2 has a soundness bug in its unifier, which this rules out as the reason
-# that a proof was accepted. Remove it with the move to a release that has the fix.
-=======
 # Isabelle2025-2 has soundness bugs in its kernel. This rules out the ones that are known to us
 # as the reason that a proof was accepted (proofs/unifier). Remove it with the move to a
 # release that has the fixes.
->>>>>>> origin/main
 cmd_typed_unifier() {
     local part image=agentic-sel4-typed-unifier
     [ "$#" -gt 0 ] || set -- build afp
