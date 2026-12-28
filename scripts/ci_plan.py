@@ -5,8 +5,8 @@ Prints one ``name=true`` or ``name=false`` line for each part, for GITHUB_OUTPUT
 
 * A pull request runs the parts whose files it changes.
 * A push to main does the same, unless the pull request it came from passed CI with
-  exactly these files. Then only the Isabelle build runs, and only if a theory changed,
-  because pull requests can restore a saved heap only from main.
+  exactly these files. Then only the Isabelle and refinement builds run, and only if
+  their sources changed, because pull requests can restore a saved heap only from main.
 * Nightly and manual runs do everything, except that nightly runs leave out the
   citation check, which depends on other sites.
 
@@ -29,6 +29,10 @@ GATE = "ci-ok"
 PATTERNS: dict[str, list[str]] = {
     "isabelle": [
         "proofs/theories/**",
+        "proofs/afp/**",
+        "proofs/integrity/**",
+        "proofs/library_imports.py",
+        "scripts/fetch-proof-sources.sh",
         "proofs/audit.py",
         "proofs/ml_guard.py",
         "proofs/planted.py",
@@ -54,9 +58,56 @@ PATTERNS: dict[str, list[str]] = {
         "proofs/ml_guard.py",
         "proofs/planted.py",
         "proofs/planted_errors.toml",
-        "proofs/prover/**/*.py",
+        "proofs/prover/extraction.py",
         "scripts/isabelle.sh",
         ".github/workflows/isabelle.yml",
+    ],
+    # The C code that Agentic_C_Monitor.thy reads, and what those proofs build on.
+    "refinement": [
+        "proofs/refinement/**",
+        "proofs/statements.py",
+        "proofs/statements/**",
+        "proofs/audit.py",
+        "proofs/ml_guard.py",
+        "proofs/planted.py",
+        "proofs/planted_errors.toml",
+        "proofs/prover/extraction.py",
+        "proofs/prover/library.py",
+        "project/plan.toml",
+        "proofs/theories/*.thy",
+        "proofs/theories/ROOT",
+        "sandbox/monitor/src/core.c",
+        "sandbox/monitor/include/agentic/core.h",
+        "sandbox/monitor/include/agentic/monitor.h",
+        "sandbox/monitor/include/agentic/platform.h",
+        "proofs/docker/Dockerfile",
+        "scripts/isabelle.sh",
+        "scripts/fetch-proof-sources.sh",
+        ".github/workflows/refinement.yml",
+        "!**/*.md",
+    ],
+    # Errors planted in the C code and those proofs. A change to proofs/theories alone
+    # waits for the nightly run.
+    "planted_c": [
+        "proofs/refinement/**",
+        "proofs/audit.py",
+        "proofs/ml_guard.py",
+        "proofs/planted.py",
+        "proofs/planted_errors.toml",
+        "proofs/prover/extraction.py",
+        "sandbox/monitor/src/core.c",
+        "sandbox/monitor/include/agentic/core.h",
+        "sandbox/monitor/include/agentic/monitor.h",
+        "sandbox/monitor/include/agentic/platform.h",
+        "scripts/isabelle.sh",
+        ".github/workflows/refinement.yml",
+        "!**/*.md",
+    ],
+    # Checks the proofs again, slowly, so a change to the proofs waits for the nightly run.
+    "unifier": [
+        "proofs/unifier/**",
+        ".github/workflows/unifier.yml",
+        "!**/*.md",
     ],
     "sel4": [
         "scripts/sel4.sh",
@@ -67,6 +118,7 @@ PATTERNS: dict[str, list[str]] = {
         "evaluation/scenarios/**",
         "evaluation/sel4/**",
         "evaluation/results/**",
+        "benchmarks/sandbox/**",
         ".github/workflows/sel4-smoke.yml",
         "!sandbox/model/**",
         "!sandbox/tests/**",
@@ -84,7 +136,7 @@ PATTERNS: dict[str, list[str]] = {
         "proofs/**/README.md",
         "hpc/**/README.md",
         "agentlog/README.md",
-        "benchmarks/README.md",
+        "benchmarks/**/README.md",
         "experiments/**/README.md",
         "videos/README.md",
         "scripts/fetch-videos.sh",
@@ -101,7 +153,18 @@ PATTERNS: dict[str, list[str]] = {
 }
 # A change to the plan itself is tested on everything.
 EVERYTHING = {".github/workflows/ci.yml", "scripts/ci_plan.py"}
-THEORIES = ["proofs/theories/**/*.thy", "proofs/theories/**/ROOT"]
+# The sources of the heaps that main saves for pull requests to restore.
+HEAPS = {
+    "isabelle": ["proofs/theories/**/*.thy", "proofs/theories/**/ROOT"],
+    "refinement": [
+        "proofs/refinement/**",
+        "proofs/theories/*.thy",
+        "proofs/theories/ROOT",
+        "sandbox/monitor/src/core.c",
+        "sandbox/monitor/include/agentic/*.h",
+        "!**/*.md",
+    ],
+}
 
 
 def _regex(pattern: str) -> re.Pattern[str]:
@@ -122,8 +185,8 @@ def matches(path: str, patterns: list[str]) -> bool:
 def plan(files: list[str] | None, proven: bool = False) -> dict[str, bool]:
     """The parts to run for the changed files, or for an unknown change if None."""
     if proven and files is not None:
-        rebuild = any(matches(f, THEORIES) for f in files)
-        return {name: name == "isabelle" and rebuild for name in PATTERNS}
+        rebuild = {name for name, patterns in HEAPS.items() if any(matches(f, patterns) for f in files)}
+        return {name: name in rebuild for name in PATTERNS}
     if files is None or EVERYTHING & set(files):
         return dict.fromkeys(PATTERNS, True)
     return {name: any(matches(f, patterns) for f in files) for name, patterns in PATTERNS.items()}

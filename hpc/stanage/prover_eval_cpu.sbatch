@@ -38,8 +38,16 @@ stanage_ensure_python
 
 SUITE="${SUITE:-benchmarks/proving/dev_suite.toml}"
 NUM_WORKERS="${NUM_WORKERS:-4}"
-BASE_PORT="${BASE_PORT:-19100}"
+# Jobs that share a node share its loopback ports, so derive them from the job number.
+PORT_SLOT="$(( ${SLURM_JOB_ID:-0} % 400 ))"
+BASE_PORT="${BASE_PORT:-$((20000 + 50 * PORT_SLOT))}"
 ISABELLE_SESSION="${ISABELLE_SESSION:-Agentic_seL4}"
+# Where that session's ROOT is inside the container. For the held-out suite:
+#   ISABELLE_SESSION=Lib ISABELLE_SESSION_DIR=/opt/agentic-sel4/l4v
+ISABELLE_SESSION_DIR="${ISABELLE_SESSION_DIR:-/work/proofs/theories}"
+# More options for `python3 -m proofs.prover eval`, separated by spaces.
+EVAL_ARGS="${EVAL_ARGS:-}"
+read -r -a eval_args <<< "$EVAL_ARGS"
 WORKER_WAIT_S="${WORKER_WAIT_S:-180}"
 LLM_BASE_URL="${LLM_BASE_URL:-https://api.openai.com/v1}"
 LLM_MODEL="${LLM_MODEL:-}"
@@ -60,7 +68,9 @@ cleanup() {
         fi
     done
     if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ]; then
-        rm -rf "$JOB_TMP"
+        # A container that is still stopping can hold files open. Slurm clears this directory anyway,
+        # so that must not turn a finished run into a failed job.
+        rm -rf "$JOB_TMP" 2>/dev/null || printf 'warning: could not remove all of %s\n' "$JOB_TMP" >&2
     fi
 }
 trap cleanup EXIT
@@ -79,7 +89,8 @@ if [ "$PROVER_MOCK" = "1" ]; then
     exit 0
 fi
 
-[ -n "$LLM_MODEL" ] || stanage_die "LLM_MODEL must be set (or pass PROVER_MOCK=1 for an offline dry run)"
+[ -n "$LLM_MODEL" ] || [[ " $EVAL_ARGS " =~ \ --(no-model|replay)\  ]] \
+    || stanage_die "LLM_MODEL must be set (or EVAL_ARGS=--no-model or --replay, or PROVER_MOCK=1 for an offline dry run)"
 command -v apptainer >/dev/null 2>&1 || stanage_die "apptainer not found on PATH"
 [ -f "$ISABELLE_SIF" ] || stanage_die "Isabelle SIF not found at $ISABELLE_SIF (run hpc/stanage/00_setup.sh first)"
 
@@ -100,30 +111,7 @@ SERVER_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
 for ((i = 0; i < NUM_WORKERS; i++)); do
     worker_dir="${JOB_TMP}/worker-${i}"
     mkdir -p "${worker_dir}/isabelle_home/heaps" "${worker_dir}/tmp"
-    listen_port="$((BASE_PORT + 2 * i))"
-    internal_port="$((BASE_PORT + 2 * i + 1))"
-
-    apptainer exec \
-        --containall \
-        --cleanenv \
-        --cwd /tmp \
-        --bind "${REPO_ROOT}:/work:ro" \
-        --bind "${REPO_ROOT}/proofs/docker/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro" \
-        --bind "${worker_dir}/isabelle_home:/home/isabelle/.isabelle" \
-        --bind "${STANAGE_HEAPS_DIR}:/home/isabelle/.isabelle/heaps:ro" \
-        --bind "${SCRATCH_DIR}:/scratch:ro" \
-        --bind "${INFO_DIR}:/info" \
-        --bind "${worker_dir}/tmp:/tmp" \
-        --env "HOME=/home/isabelle" \
-        --env "ISABELLE_HOME_USER=/home/isabelle/.isabelle" \
-        --env "ISABELLE_SERVER_NAME=worker-${i}" \
-        --env "ISABELLE_LISTEN_HOST=127.0.0.1" \
-        --env "ISABELLE_SERVER_PORT=${listen_port}" \
-        --env "ISABELLE_INTERNAL_PORT=${internal_port}" \
-        --env "ISABELLE_SERVER_PASSWORD=${SERVER_PASSWORD}" \
-        --env "ISABELLE_INFO_FILE=/info/worker-${i}.json" \
-        "$ISABELLE_SIF" \
-        /usr/local/bin/entrypoint.sh > "${OUT_DIR}/worker-${i}.log" 2>&1 &
+    stanage_isabelle_worker "$i" "$worker_dir" "$((BASE_PORT + 2 * i))" "${OUT_DIR}/worker-${i}.log" &
     WORKER_PIDS+=("$!")
 done
 
@@ -153,7 +141,7 @@ printf 'ok   all %s Isabelle worker(s) ready\n' "$NUM_WORKERS"
         --suite "$SUITE" \
         --isabelle-info-dir "$INFO_DIR" \
         --isabelle-session "$ISABELLE_SESSION" \
-        --isabelle-session-dir /work/proofs/theories \
+        --isabelle-session-dir "$ISABELLE_SESSION_DIR" \
         --scratch-dir "$SCRATCH_DIR" \
         --container-scratch-dir /scratch \
         --llm-base-url "$LLM_BASE_URL" \
@@ -161,7 +149,8 @@ printf 'ok   all %s Isabelle worker(s) ready\n' "$NUM_WORKERS"
         --llm-api-key-env "$LLM_API_KEY_ENV" \
         --llm-input-cost "$LLM_INPUT_COST" \
         --llm-output-cost "$LLM_OUTPUT_COST" \
-        --output "$OUT_DIR"
+        --output "$OUT_DIR" \
+        "${eval_args[@]}"
 )
 
 stanage_record_manifest "$REPO_ROOT" "$OUT_DIR"

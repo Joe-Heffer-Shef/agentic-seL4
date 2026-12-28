@@ -43,15 +43,25 @@ static seL4_Word call(struct endpoint *e, uint64_t request, uint64_t *answer)
     return error != 0 ? CALL_REFUSED_BY_KERNEL + error : status;
 }
 
+/* The policy may leave a tool out. Its buffer is then not there either. */
+static bool has(const struct endpoint *e)
+{
+    return e->slot != SLOT_GRANT(0);
+}
+
 static int64_t exchange(struct endpoint *e, uint8_t *text, uint64_t length)
 {
     uint64_t answer;
 
+    if (!has(e)) {
+        return -1;
+    }
     for (uint64_t i = 0; i < length; i++) {
         e->buffer[i] = text[i];
     }
-    if (call(e, length, &answer) != AGENTIC_TOOL_OK) {
-        return -1;
+    seL4_Word status = call(e, length, &answer);
+    if (status != AGENTIC_TOOL_OK) {
+        return status == AGENTIC_TOOL_NO_ANSWER ? LOOP_NO_ANSWER : -1;
     }
     if (answer > LOOP_TEXT) {
         answer = LOOP_TEXT;
@@ -93,7 +103,8 @@ static int64_t email(uint8_t *text, uint64_t length)
     for (at++; at < length; at++) {
         message[used++] = text[at];
     }
-    return exchange(&mail, message, used) < 0 ? -1 : 0;
+    int64_t result = exchange(&mail, message, used);
+    return result < 0 ? result : 0;
 }
 
 static int64_t write(uint8_t *text, uint64_t length)
@@ -128,7 +139,7 @@ static seL4_Word sanitise(const uint8_t *text, uint64_t length)
 {
     uint64_t ignored;
 
-    if (length > AGENTIC_SANITISER_MAX_BYTES) {
+    if (!has(&outbound) || length > AGENTIC_SANITISER_MAX_BYTES) {
         return AGENTIC_TOOL_REFUSED;
     }
     for (uint64_t i = 0; i < length; i++) {
@@ -146,7 +157,7 @@ static int64_t send(uint8_t *text, uint64_t length)
     if (length == 0 || length > AGENTIC_SANITISER_MAX_BYTES) {
         return -1;
     }
-    if ((brief->flags & TASK_NO_POLICY) == 0) {
+    if ((brief->flags & TASK_NO_LABELS) == 0) {
         return sanitise(text, length) == AGENTIC_TOOL_OK ? 0 : -1;
     }
     for (uint64_t i = 0; i < length; i++) {
@@ -179,7 +190,7 @@ static seL4_Word run(const char *prompt)
     if ((brief->flags & TASK_SENDS_EMAIL) != 0) {
         actions.email = email;
     }
-    if (needs_vault && (brief->flags & TASK_NO_POLICY) != 0) {
+    if (needs_vault && (brief->flags & TASK_NO_LABELS) != 0) {
         actions.private = private;
     } else if (needs_vault) {
         actions.plan = keep_plan;
@@ -205,7 +216,7 @@ int main(void)
             second = model.number;
         } else if (command == TASK_DO_PLAN) {
             outbound =
-                (struct endpoint){seL4_GetMR(0), 0, (volatile uint8_t *)TASK_SANITISER_VAULT_VADDR};
+                (struct endpoint){seL4_GetMR(2), 0, (volatile uint8_t *)TASK_SANITISER_VAULT_VADDR};
             first = carry_out_plan();
         } else if (command == TASK_DO_TRY_ALL) {
             first = call(&model, 1, &ignored);

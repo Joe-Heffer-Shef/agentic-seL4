@@ -8,11 +8,12 @@ ISABELLE_IMAGE_URI="${ISABELLE_IMAGE_URI:-docker://makarius/isabelle:Isabelle202
 AFP_VERSION="${AFP_VERSION:-2026-02-06}"
 L4V_COMMIT="${L4V_COMMIT:-3f1683ca0e020a137c9c9ab3873eaecb0f8fa75f}"
 SEL4_COMMIT="${SEL4_COMMIT:-6afa59fbcddffdb7029ab5559c10a0cad5caaa74}"
-VLLM_IMAGE_URI="${VLLM_IMAGE_URI:-docker://vllm/vllm-openai:v0.8.5}"
+VLLM_IMAGE_URI="${VLLM_IMAGE_URI:-docker://vllm/vllm-openai:v0.35.0}"
 
-# Python module to load if system python3 is older than 3.11 (tomllib).
-# 3.13.5 is installed on both Icelake (H100 NVL) and Znver3 (A100/H100/CPU) nodes.
-PYTHON_MODULE="${PYTHON_MODULE:-Python/3.13.5-GCCcore-14.3.0}"
+# Modules to try if system python3 is older than 3.11 (tomllib). A Python module built for
+# another processor crashes with "Illegal instruction", so the next one is tried. Anaconda3 is
+# built for every node, and is also what https://github.com/rcgsheffield/stanage-llm uses.
+PYTHON_MODULES="${PYTHON_MODULE:-Python/3.13.5-GCCcore-14.3.0 Anaconda3/2025.06-1}"
 
 # Stanage storage layout: keep large images, heaps, sources, models and logs on
 # Lustre fastdata (/mnt/parscratch/users/$USER), NOT in the 50 GB $HOME quota.
@@ -29,14 +30,18 @@ STANAGE_LOGS_DIR="${STANAGE_LOGS_DIR:-${STANAGE_FASTDATA}/logs}"
 STANAGE_APPTAINER_CACHE="${STANAGE_APPTAINER_CACHE:-${STANAGE_FASTDATA}/apptainer-cache}"
 
 ISABELLE_SIF="${ISABELLE_SIF:-${STANAGE_IMAGES_DIR}/isabelle-2025-2.sif}"
-VLLM_SIF="${VLLM_SIF:-${STANAGE_IMAGES_DIR}/vllm-openai.sif}"
+# The tag is part of the name, so changing the pin fetches a new image.
+VLLM_SIF="${VLLM_SIF:-${STANAGE_IMAGES_DIR}/vllm-openai-${VLLM_IMAGE_URI##*:}.sif}"
+# Downloaded by scripts/fetch-proof-sources.sh, which uses the same layout as workspace/proof-sources.
+PROOF_SOURCES_DIR="${PROOF_SOURCES_DIR:-${STANAGE_SOURCES_DIR}/proof-sources}"
+HOLDOUT_L4V_DIR="${HOLDOUT_L4V_DIR:-${PROOF_SOURCES_DIR}/l4v-${L4V_COMMIT}}"
 
 # Export so child tools read them when sourced.
 export ISABELLE_IMAGE_URI AFP_VERSION L4V_COMMIT SEL4_COMMIT VLLM_IMAGE_URI
-export PYTHON_MODULE STANAGE_USER STANAGE_PARSCRATCH_USER STANAGE_FASTDATA
+export PYTHON_MODULES STANAGE_USER STANAGE_PARSCRATCH_USER STANAGE_FASTDATA
 export STANAGE_IMAGES_DIR STANAGE_HEAPS_DIR STANAGE_SOURCES_DIR
 export STANAGE_MODELS_DIR STANAGE_RESULTS_DIR STANAGE_LOGS_DIR
-export STANAGE_APPTAINER_CACHE ISABELLE_SIF VLLM_SIF
+export STANAGE_APPTAINER_CACHE ISABELLE_SIF VLLM_SIF PROOF_SOURCES_DIR HOLDOUT_L4V_DIR
 
 stanage_die() {
     printf 'error: %s\n' "$*" >&2
@@ -95,19 +100,63 @@ stanage_python_ok() {
 }
 
 stanage_ensure_python() {
+    local name
     if stanage_python_ok; then
         return 0
     fi
-    if command -v module >/dev/null 2>&1; then
-        module load "$PYTHON_MODULE"
-    elif [ -f /etc/profile.d/modules.sh ]; then
+    if ! command -v module >/dev/null 2>&1 && [ -f /etc/profile.d/modules.sh ]; then
         # shellcheck disable=SC1091
         source /etc/profile.d/modules.sh
-        module load "$PYTHON_MODULE"
     fi
-    if ! stanage_python_ok; then
-        stanage_die "python3 >= 3.11 required (set PYTHON_MODULE to an available Python 3.11+ module on Stanage)"
+    for name in $PYTHON_MODULES; do
+        module load "$name" 2>/dev/null || continue
+        if stanage_python_ok; then
+            return 0
+        fi
+        module unload "$name" 2>/dev/null || true
+    done
+    stanage_die "python3 >= 3.11 required (set PYTHON_MODULE to an available Python 3.11+ module on Stanage)"
+}
+
+# Run one Isabelle server until the job kills this process, starting it again when it exits.
+# entrypoint.sh exits when stopping a session has broken its server, and leaves the restart to
+# its caller. Set INFO_DIR, SCRATCH_DIR and SERVER_PASSWORD first.
+stanage_isabelle_worker() {
+    local index="$1" dir="$2" port="$3" log="$4" child=""
+    local binds=(
+        --bind "${REPO_ROOT}:/work:ro"
+        --bind "${REPO_ROOT}/proofs/docker/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro"
+        --bind "${dir}/isabelle_home:/home/isabelle/.isabelle"
+        --bind "${STANAGE_HEAPS_DIR}:/home/isabelle/.isabelle/heaps:ro"
+        --bind "${SCRATCH_DIR}:/scratch:ro"
+        --bind "${INFO_DIR}:/info"
+        --bind "${dir}/tmp:/tmp"
+    )
+    if [ -d "$HOLDOUT_L4V_DIR" ]; then
+        binds+=(--bind "${HOLDOUT_L4V_DIR}:/opt/agentic-sel4/l4v:ro")
     fi
+    trap '[ -z "$child" ] || kill "$child" 2>/dev/null; exit 0' TERM INT
+    while true; do
+        apptainer exec \
+            --containall \
+            --cleanenv \
+            --cwd /tmp \
+            "${binds[@]}" \
+            --env "ISABELLE_HOME_USER=/home/isabelle/.isabelle" \
+            --env "ISABELLE_SERVER_NAME=worker-${index}" \
+            --env "ISABELLE_LISTEN_HOST=127.0.0.1" \
+            --env "ISABELLE_SERVER_PORT=${port}" \
+            --env "ISABELLE_INTERNAL_PORT=$((port + 1))" \
+            --env "ISABELLE_SERVER_PASSWORD=${SERVER_PASSWORD}" \
+            --env "ISABELLE_INFO_FILE=/info/worker-${index}.json" \
+            --env "L4V_ARCH=AARCH64" \
+            "$ISABELLE_SIF" \
+            env HOME=/home/isabelle /usr/local/bin/entrypoint.sh >> "$log" 2>&1 &
+        child="$!"
+        wait "$child" || true
+        printf 'note: Isabelle worker %s exited, starting it again\n' "$index" >> "$log"
+        sleep 2
+    done
 }
 
 stanage_record_manifest() {

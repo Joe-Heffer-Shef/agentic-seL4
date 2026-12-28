@@ -1,0 +1,107 @@
+Capabilities in the agent image when the monitor takes its first request.
+Written by evaluation/capabilities.py, which explains what is left out.
+
+monitor
+  2 x CNode
+  10 x address space
+  5 x endpoint
+  4 x notification
+  12 x page
+  11 x thread
+
+supervisor
+  slot 8: endpoint received by the monitor: send, reply, badge 1
+  slot 9: endpoint received by supervisor: receive
+  slot 17: endpoint received by agent: send
+  slot 18: endpoint received by probe: send
+  page 0x60070000: R, shared with sanitiser (RW)
+  page 0x60680000: R
+
+agent
+  slot 2: endpoint received by supervisor: send, reply, badge 4
+  slot 9: endpoint received by supervisor: send, badge 3
+  slot 10: endpoint received by agent: receive
+
+probe
+  slot 2: endpoint received by supervisor: send, reply, badge 6
+  slot 9: endpoint received by supervisor: send, badge 5
+  slot 10: endpoint received by probe: receive
+
+llm-inference
+  slot 0: endpoint received by supervisor: send, reply, badge 8
+  slot 1: endpoint received by llm-inference: receive
+  slot 2: a CNode of its own, for replies
+  slot 4: notification received by network: send, badge 2
+  page 0x60200000: RW
+  page 0x60300000: RW
+  page 0x60400000: RW, shared with network (R)
+  page 0x60401000: R, shared with network (RW)
+  page 0x60690000: R
+  page 0x60691000: R, shared with random (RW)
+
+web-fetch
+  slot 0: endpoint received by supervisor: send, reply, badge 10
+  slot 1: endpoint received by web-fetch: receive
+  slot 2: a CNode of its own, for replies
+  slot 4: notification received by network: send, badge 4
+  page 0x60200000: RW
+  page 0x60300000: RW
+  page 0x60400000: RW, shared with network (R)
+  page 0x60401000: R, shared with network (RW)
+  page 0x60680000: R
+  page 0x60690000: R
+  page 0x60691000: R, shared with random (RW)
+
+email
+  slot 0: endpoint received by supervisor: send, reply, badge 12
+  slot 1: endpoint received by email: receive
+  slot 2: a CNode of its own, for replies
+  slot 4: notification received by network: send, badge 8
+  page 0x60200000: RW
+  page 0x60300000: RW
+  page 0x60400000: RW, shared with network (R)
+  page 0x60401000: R, shared with network (RW)
+  page 0x60680000: R
+  page 0x60690000: R
+  page 0x60691000: R, shared with random (RW)
+
+sanitiser
+  slot 0: endpoint received by supervisor: send, reply, badge 14
+  slot 1: endpoint received by sanitiser: receive
+  slot 2: a CNode of its own, for replies
+  page 0x60070000: RW, shared with supervisor (R)
+  page 0x60200000: RW
+  page 0x60300000: RW
+  page 0x60301000: RW
+
+network
+  slot 2: endpoint received by supervisor: send, reply, badge 16
+  slot 8: I/O ports 0x2f8 to 0x2ff
+  slot 9: interrupt 16
+  slot 10: notification received by network: receive
+  slot 12: notification received by no domain that is listed: send, badge 512
+  slot 13: notification received by no domain that is listed: send, badge 512
+  slot 14: notification received by no domain that is listed: send, badge 512
+  page 0x60400000: R, shared with llm-inference (RW)
+  page 0x60401000: RW, shared with llm-inference (R)
+  page 0x60402000: R, shared with web-fetch (RW)
+  page 0x60403000: RW, shared with web-fetch (R)
+  page 0x60404000: R, shared with email (RW)
+  page 0x60405000: RW, shared with email (R)
+
+clock
+  slot 2: endpoint received by supervisor: send, reply, badge 18
+  slot 8: I/O ports 0x70 to 0x71
+  slot 9: interrupt 17
+  slot 10: notification received by clock: receive
+  slot 12: notification received by no domain that is listed: send, badge 1024
+  slot 13: notification received by no domain that is listed: send, badge 1024
+  slot 14: notification received by no domain that is listed: send, badge 1024
+  slot 15: notification received by network: send, badge 16
+
+random
+  slot 2: endpoint received by supervisor: send, reply, badge 20
+  slot 10: notification received by random: receive
+  page 0x60620000: RW, shared with llm-inference (R)
+  page 0x60621000: RW, shared with web-fetch (R)
+  page 0x60622000: RW, shared with email (R)

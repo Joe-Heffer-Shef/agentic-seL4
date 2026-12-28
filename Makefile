@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean check-citations references
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-integrity check-unifier check-planted check-planted-c statements agents docs docs-serve clean check-citations references
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean references check-citations"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-integrity check-unifier check-planted check-planted-c statements agents docs docs-serve clean references check-citations"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -70,6 +70,16 @@ container-probes:
 sandbox-agent:
 	@$(SEL4) sandbox-agent $(ARGS)
 
+# Build the benchmark images and try them in QEMU, whose timings mean nothing
+# (benchmarks/sandbox/README.md). Needs SEL4_PLAT=bcm2711.
+sandbox-bench:
+	@$(SEL4) sandbox-bench $(ARGS)
+
+# Every capability and shared page in the sandbox and agent images, from the kernel,
+# compared with evaluation/results/capabilities/. Record again with ARGS=--record.
+sandbox-capabilities:
+	@$(SEL4) sandbox-capabilities $(ARGS)
+
 # Fast checks of the scripts, the reference model, the scenario suite and the
 # progress report; needs neither Docker nor seL4 sources.
 test:
@@ -119,11 +129,32 @@ crosscheck-proofs:
 check-skeleton:
 	@scripts/isabelle.sh skeleton
 
+# Check THM-09 and THM-08's run bound against the definition in the AFP (proofs/afp/README.md).
+check-afp:
+	@scripts/isabelle.sh afp
+
+# Check the C refinement proofs, which need AutoCorres2 (proofs/refinement/README.md).
+check-refinement:
+	@scripts/isabelle.sh refinement
+
+# Check the proofs in an Isabelle with soundness fixes, whose kernel checks its unifier's results (proofs/unifier/Dockerfile).
+check-unifier:
+	@scripts/isabelle.sh typed-unifier build afp refinement
+
+# Check what seL4's integrity theorem says of the sandbox (proofs/integrity/README.md).
+# The first run checks l4v's own proofs too, which takes up to an hour.
+check-integrity:
+	@scripts/isabelle.sh integrity
+
 # Plant deliberate errors in the model and theories, and check each is caught.
 check-planted:
 	@python3 proofs/planted.py model
 	@python3 proofs/planted.py audit
 	@scripts/isabelle.sh planted
+
+# The same for the monitor's C code and the proofs about it. Slow, so set ISABELLE_CACHE_DIR.
+check-planted-c:
+	@scripts/isabelle.sh planted-c
 
 # Rewrite proofs/statements/ after a theorem or definition changes on purpose.
 statements:

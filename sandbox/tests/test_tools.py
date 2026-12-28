@@ -18,7 +18,7 @@ REMOTE = ROOT / "sandbox" / "network" / "src" / "remote.c"  # shared by the netw
 CC = shutil.which("cc")
 REQUEST = 1
 DRAIN, ABORT = 1, 2
-OK, REFUSED, FAILED, UNIMPLEMENTED, HELD = range(5)
+OK, REFUSED, FAILED, UNIMPLEMENTED, HELD, NO_ANSWER = range(6)
 BUF_SIZE = 4096
 
 # file-store ops
@@ -49,6 +49,7 @@ class Server:
     def __init__(self, source, out):
         source = Path(source)
         extra = [str(REMOTE)] if source.parent.name in ("llm-inference", "web-fetch", "email") else []
+        extra += [str(source.with_name(name)) for name in ("address.c", "message.c") if source.with_name(name).exists()]
         subprocess.run([CC, "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
                         f"-I{TOOLS / 'include'}", f"-I{ROOT / 'sandbox/monitor/include'}",
                         str(source), str(TOOLS / "common" / "dispatch.c"), *extra, "-o", str(out)], check=True)

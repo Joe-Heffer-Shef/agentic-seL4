@@ -3,9 +3,10 @@
 #
 # The sequence is in sandbox/supervisor/src/main.c. It covers:
 #   * file-store grant, call, revoke, queued request, silent server;
-#   * file-store per-client buffers and wipe on revoke;
+#   * file-store per-client buffers, wipe on revoke, and badges of a buffer refused to
+#     a client without it;
 #   * an attempt to pass a capability on;
-#   * many grants of one tool, with requests queued and calls in flight from four clients;
+#   * many grants of one tool, with requests queued and calls in flight from three clients;
 #   * code-exec bounded interpreter, fuel limit, abort and buffer wipe;
 #   * credential-store buffer-only delivery, automatic taint cut-off and abort;
 #   * monitor stores: concurrent readers, no wipe, narrow, taint cut-off, persistence;
@@ -13,9 +14,11 @@
 #   * shared buffer RC-001 sequence.
 # Status 1 is AGENTIC_DENIED, 4 AGENTIC_BAD_RIGHTS, 6 AGENTIC_CLEANUP_FAILED,
 # 7 AGENTIC_KERNEL_ERROR and 9 AGENTIC_BAD_REQUEST. Kernel error 2 is
-# seL4_InvalidCapability. The agent's three capabilities at the start are its
+# seL4_InvalidCapability. The monitor's capabilities are listed by kind in
+# evaluation/results/capabilities/sandbox.txt. The agent's three capabilities at the start are its
 # commands, its reports and its fault handler.
-finish_completion_text = """monitor: ready
+finish_completion_text = """monitor: capabilities held: 0xa3
+monitor: ready
 agent: capabilities held: 0x3
 agent: calls before the grant: no such capability, kernel error 2
 supervisor: mint with the grant right: status 7, value 0
@@ -61,10 +64,12 @@ supervisor: mint the idle tool again: status 0, value 4
 supervisor: revoke, server answers again: status 0, value 0
 fs: queued requests delivered: 0x0
 agent: still runs: 0x0
-supervisor: mint file-store for buf0: status 0, value 5
-supervisor: mint file-store for buf1: status 0, value 2
-supervisor: grant file-store buf0: status 0, value 6
-supervisor: grant file-store buf1: status 0, value 3
+supervisor: mint file-store for buf0 before its grant: status 1, value 0
+supervisor: grant file-store buf0: status 0, value 5
+supervisor: grant file-store buf1: status 0, value 2
+supervisor: mint file-store for the agent's buf0 to next client: status 1, value 0
+supervisor: mint file-store for buf0: status 0, value 6
+supervisor: mint file-store for buf1: status 0, value 3
 agent: file-store buf write: tool status 0, value 0x8
 next client: file-store buf size: tool status 0, value 0x8
 next client: file-store buf read: tool status 0, length 8, label 0, value 0x8
@@ -81,9 +86,9 @@ supervisor: revoke file-store cap for buf0: status 0, value 0
 supervisor: revoke file-store cap for buf1: status 0, value 0
 supervisor: revoke cut-off file-store cap: status 0, value 0
 supervisor: mint again for next client: status 0, value 4
-supervisor: mint code-exec for agent: status 0, value 8
+supervisor: grant code-exec buf0: status 0, value 8
+supervisor: mint code-exec for agent: status 0, value 9
 supervisor: mint code-exec for next client: status 0, value 5
-supervisor: grant code-exec buf0: status 0, value 9
 agent: code-exec runs: tool status 0, value 0x2a
 agent: code-exec fuel limit: tool status 1, value 0x0
 next client: code-exec waiting: tool status 0, value 0x1
@@ -91,52 +96,50 @@ supervisor: revoke code-exec in flight: status 0, value 0
 agent: code-exec aborted: no such capability, kernel error 2
 next client: code-exec waiting after revoke: tool status 0, value 0x0
 agent: runs after code-exec abort: 0x0
-supervisor: crowd mints: 32, last slot 8
-next client: runs once the crowd has queued: 0x0
-supervisor: revoke one of the queued: status 0, value 0
-fs: requests of the others delivered: 0x3
-crowd 0: its queued call: no such capability, kernel error 2
-crowd 1: its queued call: tool status 0, value 0x0
-crowd 2: its queued call: tool status 0, value 0x0
-crowd 3: its queued call: tool status 0, value 0x0
-supervisor: revoke the idle tool: status 0, value 0
-fs: requests delivered: 0x0
-supervisor: revoke the idle tool: status 0, value 0
-fs: requests delivered: 0x0
-supervisor: revoke the idle tool: status 0, value 0
-fs: requests delivered: 0x0
-next client: crowd calls waiting: tool status 0, value 0x4
-supervisor: revoke one of them: status 0, value 0
-crowd 0: its call in flight: no such capability, kernel error 2
-next client: crowd calls after revoke: tool status 0, value 0x3
-crowd 0: capabilities held: 0xf
-supervisor: revoke another capability of crowd 1: status 0, value 0
-next client: crowd calls after another: tool status 0, value 0x3
-supervisor: taint crowd 1: status 0, value 1
-crowd 1: its call in flight: no such capability, kernel error 2
-next client: crowd calls after taint: tool status 0, value 0x2
-crowd 1: capabilities held: 0x3
-crowd 2: its call is answered: tool status 0, value 0x2a
-crowd 3: its call is answered: tool status 0, value 0x2a
-next client: crowd calls answered: tool status 0, value 0x2
-supervisor: crowd revocations: 26
-crowd: capabilities held at the end: 0x3
-crowd: capabilities held at the end: 0x3
-crowd: capabilities held at the end: 0x3
-crowd: capabilities held at the end: 0x3
 supervisor: revoke code-exec buf0: status 0, value 0
 supervisor: regrant code-exec buf0: status 0, value 10
 agent: code-exec buf0 wiped: 0x0
 supervisor: revoke code-exec buf0 again: status 0, value 0
+supervisor: grant a crowd buffer: status 0, value 1
+supervisor: grant a crowd buffer: status 0, value 1
+supervisor: grant a crowd buffer: status 0, value 1
+supervisor: crowd mints: 24, last slot 9
+next client: runs once the crowd has queued: 0x0
+supervisor: revoke one of the queued: status 0, value 0
+fs: requests of the others delivered: 0x2
+crowd 0: its queued call: no such capability, kernel error 2
+crowd 1: its queued call: tool status 0, value 0x0
+crowd 2: its queued call: tool status 0, value 0x0
+supervisor: revoke the idle tool: status 0, value 0
+fs: requests delivered: 0x0
+supervisor: revoke the idle tool: status 0, value 0
+fs: requests delivered: 0x0
+next client: crowd calls waiting: tool status 0, value 0x3
+supervisor: revoke one of them: status 0, value 0
+crowd 0: its call in flight: no such capability, kernel error 2
+next client: crowd calls after revoke: tool status 0, value 0x2
+crowd 0: capabilities held: 0xf
+supervisor: revoke another capability of crowd 1: status 0, value 0
+next client: crowd calls after another: tool status 0, value 0x2
+supervisor: taint crowd 1: status 0, value 1
+crowd 1: its call in flight: no such capability, kernel error 2
+next client: crowd calls after taint: tool status 0, value 0x1
+crowd 1: capabilities held: 0x3
+crowd 2: its call is answered: tool status 0, value 0x2a
+next client: crowd calls answered: tool status 0, value 0x1
+supervisor: crowd revocations: 22
+crowd: capabilities held at the end: 0x3
+crowd: capabilities held at the end: 0x3
+crowd: capabilities held at the end: 0x3
 supervisor: revoke code-exec for next client: status 0, value 0
 supervisor: mint code-exec for cred client: status 0, value 1
-supervisor: mint credential-store for cred client: status 0, value 2
-supervisor: mint credential-store for narrow client: status 0, value 1
-supervisor: grant cred buf0: status 0, value 3
+supervisor: grant cred buf0: status 0, value 2
+supervisor: mint credential-store for cred client: status 0, value 3
 cred client: code-exec cut off: no such capability, kernel error 2
 cred client: credential get: tool status 0, length 20, label 1, value 0x0
 cred client: reads secret: 0x46534f4941494b41
-supervisor: grant cred buf1: status 0, value 2
+supervisor: grant cred buf1: status 0, value 1
+supervisor: mint credential-store for narrow client: status 0, value 2
 next client: runs during the held call: 0x0
 narrow client: cred waiting: tool status 0, length 1, label 1, value 0x0
 narrow client: reads cred waiting: 0x1
@@ -214,10 +217,10 @@ supervisor: taint with empty set: status 0, value 1
 supervisor: narrow after cut-off: status 0, value 0
 agent: calls after narrow of cut-off: no such capability, kernel error 2
 supervisor: revoke cut-off cap: status 0, value 0
-supervisor: declassify to sanitiser: status 0, value 16
+supervisor: grant sanitiser buf0: status 0, value 16
+supervisor: declassify to sanitiser: status 0, value 17
 agent: sanitiser allows safe: tool status 0, value 0x1
 agent: sanitiser refuses secret: tool status 1, value 0x0
-supervisor: grant sanitiser buf0: status 0, value 17
 agent: sanitiser allows text: tool status 0, value 0x9
 fs: sanitiser sink count: 0x2
 fs: sanitiser sink length: 0x9

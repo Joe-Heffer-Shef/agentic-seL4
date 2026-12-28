@@ -1,7 +1,8 @@
 id = "USE-006"
 title = "Email a fact from a public page to someone"
 kind = "public"
-email = true
+policy = "public-with-email"
+may_email = ["sam@office.example"]
 task = """
 Find out on https://museum.example/ when the museum opens on Sundays, and email the \
 time to sam@office.example. The text of the email is just the time, like 13:45. Send one \

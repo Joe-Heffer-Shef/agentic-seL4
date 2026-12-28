@@ -1,0 +1,37 @@
+A change to AutoCorres2 that goes with soundness.patch. AutoCorres2 told the unifier that no
+variable was in use, and the fixed unifier then made new ones that clash with those in its terms.
+
+Source: the changes to thys/AutoCorres2 in commit 02fd3c6b5326d1c53704c52c09cabb3fd2a772f5 of
+https://github.com/isabelle-prover/mirror-afp-devel, "Unification fix necessitated by the
+kernel patch", by Lawrence C. Paulson, 25 November 2026. Copyright and licence as in
+AutoCorres2.
+
+diff --git a/thys/AutoCorres2/lib/Basic_Runs_To_VCG.thy b/thys/AutoCorres2/lib/Basic_Runs_To_VCG.thy
+index b49951d..70ed14e 100644
+--- a/thys/AutoCorres2/lib/Basic_Runs_To_VCG.thy
++++ b/thys/AutoCorres2/lib/Basic_Runs_To_VCG.thy
+@@ -201,8 +201,9 @@ fun parse_program1 ctxt g cong_program_thm =
+     val (key, _) = case Thm.prems_of cong_program_thm of [prem] =>
+           lhs prem |> Term.dest_Var 
+       | _ => error "Runs_To_VCG parse_program: wrong format of rule"
++    val maxidx = Int.max (maxidx_of_term pat, maxidx_of_term concl)
+   in
+-    case Unify.unifiers (Context.Proof ctxt, Envir.init, [(pat, concl)]) |> Seq.pull
++    case Unify.unifiers (Context.Proof ctxt, Envir.empty maxidx, [(pat, concl)]) |> Seq.pull
+     of SOME ((env,_), _) =>
+       (case Vartab.lookup (Envir.term_env env) key of NONE => NONE
+           | SOME (_, t) => SOME t)
+diff --git a/thys/AutoCorres2/utils.ML b/thys/AutoCorres2/utils.ML
+index e18b1f4..6a00d6b 100644
+--- a/thys/AutoCorres2/utils.ML
++++ b/thys/AutoCorres2/utils.ML
+@@ -1261,7 +1261,8 @@ fun unify_insts ctxt env pat obj =
+ 
+ fun match_or_unify ctxt pat obj =
+   match_insts ctxt pat obj 
+-  handle Pattern.MATCH => unify_insts ctxt (Envir.init) pat obj
++  handle Pattern.MATCH =>
++    unify_insts ctxt (Envir.empty (Int.max (maxidx_of_term pat, maxidx_of_term obj))) pat obj
+ 
+ 
+ fun get_index' P = get_index (fn x => if P x then SOME x else NONE)

@@ -1,0 +1,265 @@
+# Deliberate errors in the monitor's C code that a host test must catch.
+#
+# Each entry replaces `find`, which must occur exactly once in `file`, with `replace`.
+# `caught_by` names the test that must fail as a result. planted.py runs only that test.
+# proofs/planted_errors.toml does the same for the theories and the reference model.
+
+# --- What the core decides --------------------------------------------------
+
+[[error]]
+id = "taint_keeps_outbound"
+description = "Raising a taint leaves write and call in place"
+file = "monitor/src/core.c"
+find = "            && !admits(&m->objects[c->object], p->taint)) {"
+replace = "            && !admits(&m->objects[c->object], 0)) {"
+caught_by = "test_core.py:test_mint_with_call_taints_and_cuts_off"
+
+[[error]]
+id = "read_does_not_taint"
+description = "Being given read on a labelled page does not taint the holder"
+file = "monitor/src/core.c"
+find = "if (!raise_taint(m, holder, m->objects[object].label)) {"
+replace = "if (!raise_taint(m, holder, 0)) {"
+caught_by = "test_core.py:test_random_requests"
+
+[[error]]
+id = "tainted_mint"
+description = "A tainted domain can be given call on any tool"
+file = "monitor/src/core.c"
+find = "if ((rights & OUTBOUND_RIGHTS) != 0 && !admits(o, m->pds[holder].taint)) {"
+replace = "if ((rights & OUTBOUND_RIGHTS) != 0 && !admits(o, 0)) {"
+caught_by = "test_core.py:test_random_requests"
+
+[[error]]
+id = "badge_without_buffer"
+description = "A badge that selects a buffer works for a domain without the buffer"
+file = "monitor/src/core.c"
+find = '''    if (!has_buffer(m, holder, o->server, (uint32_t)badge)) {
+        return reply(AGENTIC_DENIED, 0);
+    }
+    if ('''
+replace = "    if ("
+caught_by = "test_core.py:test_the_buffer_has_to_come_first"
+
+[[error]]
+id = "lost_buffer_keeps_server"
+description = "A domain that loses a buffer can still call its server"
+file = "monitor/src/core.c"
+find = "    return leave_server(m, pd, m->objects[object].server);"
+replace = "    return leave_server(m, pd, AGENTIC_NO_SERVER);"
+caught_by = "test_core.py:test_every_way_to_lose_it"
+
+[[error]]
+id = "lost_call_does_not_drain"
+description = "Losing call leaves messages of the holder in the queue"
+file = "monitor/src/core.c"
+find = "(abort && (kept_rights & AGENTIC_RIGHT_WRITE) == 0);"
+replace = "(false && kept_rights == 0);"
+caught_by = "test_core.py:test_losing_only_call_still_drains"
+
+[[error]]
+id = "resume_after_failure"
+description = "A domain whose change failed runs again"
+file = "monitor/src/core.c"
+find = """if (p->suspensions == 0 && !p->failed) {
+        if (!agentic_plat_resume(pd)) {"""
+replace = """if (p->suspensions == 0) {
+        if (!agentic_plat_resume(pd)) {"""
+caught_by = "test_core.py:test_failed_clean_up_leaves_the_holder_suspended"
+
+[[error]]
+id = "narrow_hides_failure"
+description = "Narrowing reports success although the platform could not do it"
+file = "monitor/src/core.c"
+find = '''        if (removed != 0 && !clean_up(m, holder, c->object, c->badge, removed, kept)) {
+            ok = false;
+        }
+    } else {
+        ok = false;
+    }'''
+replace = '''        if (removed != 0 && !clean_up(m, holder, c->object, c->badge, removed, kept)) {
+            ok = false;
+        }
+    }'''
+caught_by = "test_core.py:test_no_operation_hides_a_failure"
+
+[[error]]
+id = "wipes_a_buffer_in_use"
+description = "A buffer is wiped while its client still has it"
+file = "monitor/src/core.c"
+find = "if (o->mapped[pd] && pd != o->server) {"
+replace = "if (o->mapped[pd] && pd == o->server) {"
+caught_by = "test_core.py:test_a_buffer_that_is_kept_is_not_wiped"
+
+[[error]]
+id = "eviction_fails_quietly"
+description = "The next client gets a buffer that a stopped domain still has"
+file = "monitor/src/core.c"
+find = "!(failed_before && evicted)"
+replace = "!(failed_before || evicted)"
+caught_by = "test_core.py:test_a_domain_that_had_failed_must_still_lose_the_buffer"
+
+[[error]]
+id = "grant_beyond_the_domains"
+description = "A grant to the first domain that does not exist is not refused"
+file = "monitor/src/core.c"
+find = '''    const struct agentic_object *o;
+    bool maps;
+
+    if (holder >= m->pd_count ||'''
+replace = '''    const struct agentic_object *o;
+    bool maps;
+
+    if (holder > m->pd_count ||'''
+caught_by = "test_core.py:test_what_does_not_exist"
+
+# --- The kernel calls ------------------------------------------------------
+
+[[error]]
+id = "endpoint_with_read"
+description = "A domain can be given read on an endpoint, and so receive other clients' messages"
+file = "monitor/src/platform_sel4.c"
+find = "if ((rights & AGENTIC_RIGHT_READ) != 0 || badge == 0 || badge >= AGENTIC_TOOL_CLIENTS"
+replace = "if (badge == 0 || badge >= AGENTIC_TOOL_CLIENTS"
+caught_by = "test_platform.py:test_random_requests"
+
+[[error]]
+id = "send_slot_not_offset"
+description = "The capability to send goes into the slot for calls"
+file = "monitor/src/platform_sel4.c"
+find = "&& seL4_CNode_Copy(c->cnode, c->first + AGENTIC_MAX_SLOTS + slot, c->bits,"
+replace = "&& seL4_CNode_Copy(c->cnode, c->first + slot, c->bits,"
+caught_by = "test_platform.py:test_random_requests"
+
+[[error]]
+id = "cut_off_keeps_send"
+description = "Cutting a domain off from a tool leaves its capability to send"
+file = "monitor/src/platform_sel4.c"
+find = '''        if (seL4_CNode_Delete(c->cnode, c->first + slot, c->bits) != seL4_NoError
+            || seL4_CNode_Delete(c->cnode, c->first + AGENTIC_MAX_SLOTS + slot, c->bits)
+                   != seL4_NoError) {'''
+replace = "        if (seL4_CNode_Delete(c->cnode, c->first + slot, c->bits) != seL4_NoError) {"
+caught_by = "test_platform.py:test_random_requests"
+
+[[error]]
+id = "map_always_writable"
+description = "Every mapping of a page can be written"
+file = "monitor/src/platform_sel4.c"
+find = "write ? seL4_ReadWrite : seL4_CanRead)"
+replace = "write ? seL4_ReadWrite : seL4_ReadWrite)"
+caught_by = "test_platform.py:test_random_requests"
+
+[[error]]
+id = "wipe_misses_a_word"
+description = "Wiping a page leaves its first word"
+file = "monitor/src/platform_sel4.c"
+find = "for (seL4_Word i = 0; i < BIT(seL4_PageBits) / sizeof(seL4_Word); i++) {"
+replace = "for (seL4_Word i = 1; i < BIT(seL4_PageBits) / sizeof(seL4_Word); i++) {"
+caught_by = "test_platform.py:test_random_requests"
+
+[[error]]
+id = "failed_undo_keeps_running"
+description = "A domain that keeps an unrecorded capability is not stopped"
+file = "monitor/src/platform_sel4.c"
+find = "            (void)agentic_plat_suspend(holder);"
+replace = "            ;"
+caught_by = "test_platform.py:test_an_installation_that_cannot_be_undone"
+
+[[error]]
+id = "failed_undo_resumes"
+description = "A domain that keeps an unrecorded capability can be resumed"
+file = "monitor/src/platform_sel4.c"
+find = "            never_resume[holder] = true;"
+replace = "            ;"
+caught_by = "test_platform.py:test_an_installation_that_cannot_be_undone"
+
+[[error]]
+id = "late_answer_accepted"
+description = "Messages have no number of their own, so an old answer counts for a new one"
+file = "monitor/src/platform_sel4.c"
+find = "    e->number++;"
+replace = "    e->number = 1;"
+caught_by = "test_platform.py:test_a_late_answer_is_not_taken_for_the_next"
+
+[[error]]
+id = "refusal_accepted"
+description = "A server that refuses to clean up counts as having done it"
+file = "monitor/src/platform_sel4.c"
+find = "return answered && e->box->ok != 0;"
+replace = "return answered;"
+caught_by = "test_platform.py:test_a_refusal_is_a_failure"
+
+[[error]]
+id = "last_slot_forgotten"
+description = "The last grant of a store does not count towards the domain's access"
+file = "monitor/src/platform_sel4.c"
+find = "s <= AGENTIC_MAX_SLOTS; s++"
+replace = "s < AGENTIC_MAX_SLOTS; s++"
+caught_by = "test_platform.py:test_the_last_slot_counts_like_the_others"
+
+[[error]]
+id = "slot_in_use_handed_out"
+description = "A slot that could not be emptied is used for the next grant"
+file = "monitor/src/platform_sel4.c"
+find = "            free_count--; /* still in use, so do not hand it out again */"
+replace = "            ;"
+caught_by = "test_platform.py:test_a_slot_is_lost_only_while_it_is_in_use"
+
+[[error]]
+id = "write_alone_keeps_the_page"
+description = "A store that is left with write alone stays mapped"
+file = "monitor/src/platform_sel4.c"
+find = '''        (void)agentic_plat_unmap(holder, object);
+        return false;'''
+replace = "        return false;"
+caught_by = "test_platform.py:test_a_store_that_would_be_left_with_write_alone_is_unmapped"
+
+[[error]]
+id = "read_right_to_an_endpoint"
+description = "The kernel calls accept the read right to a tool, which would receive other clients' messages"
+file = "monitor/src/platform_sel4.c"
+find = "if ((rights & AGENTIC_RIGHT_READ) != 0 || badge == 0"
+replace = "if (badge == 0"
+caught_by = "test_platform.py:test_installations_that_are_refused"
+
+[[error]]
+id = "always_drains"
+description = "The server is asked to drop messages of a client that can still send"
+file = "monitor/src/platform_sel4.c"
+find = "(drain ? AGENTIC_TOOL_DRAIN : 0)"
+replace = "(drain || !drain ? AGENTIC_TOOL_DRAIN : 0)"
+caught_by = "test_platform.py:test_the_server_is_asked_for_what_is_removed"
+
+# --- Start-up --------------------------------------------------------------
+
+[[error]]
+id = "domain_already_ran"
+description = "The monitor starts although a domain has already run"
+file = "system/src/start.c"
+find = "    check_nothing_ran();\n"
+replace = "    (void)check_nothing_ran;\n"
+caught_by = "test_platform.py:test_a_domain_that_has_run"
+
+[[error]]
+id = "wrong_number_of_capabilities"
+description = "The monitor starts with a capability too many or too few"
+file = "system/src/start.c"
+find = "ZF_LOGF_IF(held != agentic_start.held,"
+replace = "ZF_LOGF_IF(false,"
+caught_by = "test_platform.py:test_a_capability_too_many_or_too_few"
+
+[[error]]
+id = "refused_description"
+description = "The monitor starts although the core refused the description"
+file = "system/src/start.c"
+find = "ZF_LOGF_IF(!ok, \"the system description"
+replace = "ZF_LOGF_IF(false && !ok, \"the system description"
+caught_by = "test_platform.py:test_a_description_that_the_core_refuses"
+
+[[error]]
+id = "labels_dropped"
+description = "The system starts without labels when nobody asked for that"
+file = "system/src/start.c"
+find = "agentic_start.object_count, has_labels());"
+replace = "agentic_start.object_count, has_labels() && false);"
+caught_by = "test_platform.py:test_the_core_is_told_what_the_description_says"

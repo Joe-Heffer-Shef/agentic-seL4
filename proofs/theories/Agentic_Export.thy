@@ -23,9 +23,9 @@ fun nat_unfold :: "nat \<Rightarrow> nat option" where
 definition mk_obj ::
   "string \<Rightarrow> obj_kind \<Rightarrow> string list \<Rightarrow> string list option \<Rightarrow> bool \<Rightarrow>
    string \<Rightarrow> string \<Rightarrow> string option \<Rightarrow> string option \<Rightarrow> (string \<Rightarrow> bool) \<Rightarrow>
-   obj_state"
+   nat list \<Rightarrow> obj_state"
 where
-  "mk_obj nm k lbl clr ext cnt resp srv snk flt = \<lparr>
+  "mk_obj nm k lbl clr ext cnt resp srv snk flt sel = \<lparr>
     o_name = nm,
     o_kind = k,
     o_label = set lbl,
@@ -33,9 +33,11 @@ where
     o_external = ext,
     o_contents = cnt,
     o_response = resp,
+    o_answer = (\<lambda>r _. r),
     o_server = srv,
     o_sink = snk,
     o_filter = flt,
+    o_selected_by = set sel,
     o_mapped = {},
     o_badges = {},
     o_queue = [],
@@ -116,7 +118,7 @@ export_code
   Read Write Call Grant
   OpRevoke OpDeclassify
   ActRead ActWrite ActCall ActSend ActTransfer
-  SrvProcess SrvReply
+  SrvProcess SrvReply SrvAnswer SrvFill
   RetUnit RetDenied RetCap RetStr RetStrOpt RetLabel RetNat
   monitor_pd
   in SML module_name Agentic_Monitor file_prefix "agentic_monitor"

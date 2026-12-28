@@ -1,4 +1,4 @@
-# Kernel experiments for #62
+# Kernel experiments for Joe-Heffer/agentic-seL4#62
 
 A small seL4 system that tests how the kernel behaves in the cases that the monitor design depends on. The results support the [proposals for the open kernel questions](../../docs/proposals/kernel-design.md). It is test code, separate from the sandbox image, and nothing in `sandbox/` uses it.
 
@@ -35,7 +35,7 @@ All are debug kernels, so none is a configuration that the seL4 proofs cover.
 
 ## Results
 
-On 2026-12-24 the first four configurations and both RISC-V ones gave the results in `check_texts.py`, apart from the `T`, `W`, `N`, `S4` and `R` lines. Those were added on 2026-12-25 and ran on the five default configurations, not on RISC-V. `bcm2711` was added on 2026-12-26. A value of 1 means yes and 0 means no, unless the line says that it counts something.
+On 2026-12-24 the first four configurations and both RISC-V ones gave the results in `check_texts.py`, apart from the `T`, `W`, `N`, `S4` and `R` lines. Those were added on 2026-12-25 and ran on the five default configurations, not on RISC-V. `bcm2711` was added on 2026-12-26. `M10` to `M12` were added on 2026-12-27 and ran on `pc99`, `zynqmp` and `bcm2711`. A value of 1 means yes and 0 means no, unless the line says that it counts something.
 
 | Lines | Tests |
 | --- | --- |
@@ -44,7 +44,7 @@ On 2026-12-24 the first four configurations and both RISC-V ones gave the result
 | `B1` to `B8` | Granting, narrowing, revoking and wiping a buffer, as in RC-001 |
 | `T1` to `T4` | Which capabilities sent over IPC a revocation reaches, and whether it removes a mapping in use |
 | `C0` to `C4` | Replacing one endpoint capability and keeping copies of it |
-| `M1` to `M9` | Rights on endpoints, blocked senders, and calls in flight when a thread is suspended |
+| `M1` to `M12` | Rights on endpoints, blocked senders, calls in flight when a thread is suspended, and revoking without the grant right |
 | `W1` to `W8` | Leaving a domain running while the monitor works, and what a repeated call carries |
 | `N1`, `N2` | A process with a capability to a CNode that is not its own |
 | `S1` to `S4` | MCS only: stopping a thread by taking away its scheduling context, and receiving with a reply object that is in use |

@@ -9,16 +9,18 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import secrets
 import subprocess
 import time
 import tomllib
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 
-from . import holdout
+from . import holdout, theorems
 from .failure_taxonomy import FAILURE_CATEGORIES
 from .isabelle_backend import IsabelleBackend, IsabelleUnavailable, MockIsabelleBackend
 from .llm_backend import BudgetExhausted, LLMBackend, LLMResponse, OpenAICompatibleBackend, ScriptedLLMBackend
@@ -63,6 +65,8 @@ def load_suite(path: Path) -> tuple[dict, list[Obligation]]:
     meta = raw.get("suite", {})
     if meta.get("kind") == HELD_OUT:
         return meta, holdout.Suite(path).obligations()
+    if meta.get("kind") == theorems.KIND:
+        return meta, theorems.obligations()
     obligations = [
         Obligation(
             id=item["id"],
@@ -157,6 +161,66 @@ def factor_ablation_configs() -> list[OrchestratorConfig]:
 
 
 ABLATIONS = {"default": default_ablation_configs, "factors": factor_ablation_configs}
+
+
+AUTOMATION_TACTICS = ("simp", "auto", "blast", "force", "fastforce", "metis")
+AUTOMATION_MODEL = "isabelle-automation"
+
+
+def automation_config() -> OrchestratorConfig:
+    """A baseline without a language model: Isabelle's automation, then Sledgehammer's suggestions."""
+    width = len(AUTOMATION_TACTICS)
+    return OrchestratorConfig(
+        name="automation",
+        strategies=AUTOMATION_TACTICS,
+        max_workers=width,
+        use_retrieval=False,
+        use_sketcher=False,
+        budget=Budget(max_attempts=2 * width, max_wall_s=900.0),
+    )
+
+
+def build_automation_backend() -> ScriptedLLMBackend:
+    """Answers with one tactic for each strategy, and with a Sledgehammer hint once a prompt has some."""
+
+    def handler(role: str, strategy: str, prompt: str, temperature: float, seed: int | None) -> LLMResponse:
+        statement = prompt.rpartition("Statement:\n")[2].partition("Previous attempt diagnostics")[0]
+        using = "using assms " if re.search(r"\bassumes\b", statement) else ""
+        hints: list[str] = []
+        for block in re.findall(r"Sledgehammer hints:\n((?:    - .*\n?)+)", prompt):
+            hints += [h for line in block.splitlines() if (h := line.strip().removeprefix("- ")) not in hints]
+        place = AUTOMATION_TACTICS.index(strategy)
+        if hints:
+            text = hints[place % len(hints)]
+            text = using + (text if re.match(r"(by|using|apply|proof|unfolding)\b", text) else f"by {text}")
+            # Sledgehammer suggests ``apply`` when more goals follow the one that it proved.
+            if re.search(r"\bapply\b", text):
+                text += f" {using}by {strategy}"
+        else:
+            text = f"{using}by {strategy}"
+        return LLMResponse(text=text, model=AUTOMATION_MODEL)
+
+    return ScriptedLLMBackend(handler, model=AUTOMATION_MODEL)
+
+
+def replay_config() -> OrchestratorConfig:
+    return OrchestratorConfig(
+        name="replay", strategies=("recorded",), max_workers=1, use_retrieval=False, use_sketcher=False,
+        budget=Budget(max_attempts=1),
+    )
+
+
+def build_replay_backend(obligations: list[Obligation]) -> ScriptedLLMBackend:
+    """Answers with the recorded proofs, to show that the obligations can be proved within the time limits."""
+    proofs = {ob.id: ob.recorded_proof for ob in obligations}
+
+    def handler(role: str, strategy: str, prompt: str, temperature: float, seed: int | None) -> LLMResponse:
+        proof = proofs[prompt.split("Obligation: ", 1)[1].split(" ", 1)[0]]
+        if proof is None:
+            raise ValueError("this suite records no proofs to replay")
+        return LLMResponse(text=proof, model="recorded-proof")
+
+    return ScriptedLLMBackend(handler, model="recorded-proof")
 
 
 def build_mock_llm() -> ScriptedLLMBackend:
@@ -361,6 +425,7 @@ def run_ablation_suite(
     output_dir: Path | None = None,
     log: AgentLog | None = None,
     model_cutoff: date | None = None,
+    parallel: int = 1,
 ) -> dict:
     """Evaluate multiple ``OrchestratorConfig`` ablations on a frozen suite.
 
@@ -368,6 +433,9 @@ def run_ablation_suite(
     "cheap". ``model_cutoff`` is the end of the models' training data, the later of
     the two. A held-out suite
     reports the lemmas published after it apart from the others.
+
+    ``parallel`` obligations are attempted at the same time, for a model server that
+    answers many requests at once. The results keep the order of the suite.
 
     ``log`` receives the run's progress as it happens, for ``python3 -m agentlog``.
     """
@@ -408,17 +476,27 @@ def run_ablation_suite(
                 log=log,
             )
             results = []
-            for ob in obligations:
-                try:
-                    results.append(orch.prove(run_id, ob))
-                except (BudgetExhausted, IsabelleUnavailable) as exc:
-                    # An error may quote the statement, and held-out summaries are published.
-                    reason = str(exc) if public is None else type(exc).__name__
-                    stopped = f"{cfg.name}/{ob.id}: {reason}"
-                    break
-                done += 1
-                if log is not None:
-                    log.emit("progress", done=done, total=total)
+            with ThreadPoolExecutor(max_workers=max(1, parallel)) as pool:
+                futures = [pool.submit(orch.prove, run_id, ob) for ob in obligations]
+                for ob, future in zip(obligations, futures):
+                    if future.cancelled():
+                        continue
+                    try:
+                        results.append(future.result())
+                    except (BudgetExhausted, IsabelleUnavailable) as exc:
+                        # An error may quote the statement, and held-out summaries are published.
+                        reason = str(exc) if public is None else type(exc).__name__
+                        stopped = stopped or f"{cfg.name}/{ob.id}: {reason}"
+                        for waiting in futures:
+                            waiting.cancel()
+                        continue
+                    except BaseException:
+                        for waiting in futures:
+                            waiting.cancel()
+                        raise
+                    done += 1
+                    if log is not None:
+                        log.emit("progress", done=done, total=total)
             if results:
                 experiment = summarize_experiment(cfg, results)
                 if public is not None:

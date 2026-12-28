@@ -63,6 +63,7 @@ class PlantedTests(unittest.TestCase):
         data = planted.load()
         with tempfile.TemporaryDirectory() as tmp:
             planted.prepare(Path(tmp) / "out", data)
+            planted.prepare_c(Path(tmp) / "c", data)
 
     def test_prepare_changes_only_the_planted_copy(self):
         self.assertEqual((self.dir / "baseline" / "T.thy").read_text(encoding="utf-8"), THEORY)
@@ -90,11 +91,58 @@ class PlantedTests(unittest.TestCase):
         self.assertEqual(listed["unquoted_hypothesis"], ["Agentic_Checks"])
         self.assertEqual(listed["ml_in_print_translation"], ["Agentic_Checks"])
 
+    def test_unchanged_theories_are_shared_and_changed_ones_are_checked_again(self):
+        needs = {p.stem: planted._theory_imports(p.stem, planted.THEORIES) for p in planted.THEORIES.glob("*.thy")}
+        data = planted.load()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            planted.prepare(out, data)
+            parent, own = {}, {}
+            for name in (out / "ROOTS").read_text(encoding="utf-8").split():
+                root = (out / name / "ROOT").read_text(encoding="utf-8")
+                parent[name] = re.search(rf"session Planted_{name} = (?:Planted_)?(\w+) \+", root)[1]
+                own[name] = {p.stem: p.read_text(encoding="utf-8") for p in (out / name).glob("*.thy")}
+            listed = {n: (out / n / "ROOT").read_text(encoding="utf-8").split("  theories\n")[1].split() for n in own}
+
+        def ancestors(name: str) -> dict[str, str]:
+            """The session that checks each theory that a session takes from its ancestors."""
+            found = {}
+            while (name := parent[name]) != "HOL":
+                self.assertTrue(name.startswith(planted.BASE_PREFIX))
+                self.assertFalse(found.keys() & own[name].keys())
+                found |= dict.fromkeys(own[name], f"Planted_{name}")
+            return found
+
+        self.assertEqual(own["baseline"].keys() | ancestors("baseline").keys(), needs.keys())
+        changed = {e["id"]: {Path(f).stem for f in planted.edits_by_file(e)} for k in ("theory", "audit") for e in data[k]}
+        for name, theories in own.items():
+            shared = ancestors(name)
+            edited = changed.get(name, set())
+            with self.subTest(session=name):
+                self.assertFalse(theories.keys() & shared.keys())
+                needed = set().union(*(needs[t] for t in listed[name]))
+                self.assertLessEqual(needed, theories.keys() | shared.keys())
+                self.assertEqual(edited, edited & theories.keys())
+                self.assertFalse([t for t in shared if needs[t] & edited])
+                for theory, source in theories.items():
+                    original = (planted.THEORIES / f"{theory}.thy").read_text(encoding="utf-8")
+                    before, after = (planted._IMPORTS_RE.search(planted.mask_source(x)[0])[1] for x in (original, source))
+                    want = [f"{shared[i]}.{i}" if i in shared else i for i in before.split()]
+                    self.assertEqual(after.split(), want)
+
+    def test_an_error_must_be_in_a_theory_that_the_lemma_depends_on(self):
+        entry = {"id": "x", "description": "", "file": "Agentic_Checks.thy", "find": "\nend\n", "replace": "\n\nend\n"}
+        entry["caught_by"] = "selected_buffers_held"
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(planted.PlantError, "does not depend"):
+            planted.prepare(Path(tmp) / "out", {"theory": [entry]})
+
     def test_shards_cover_every_error_once(self):
         data = planted.load()
         built = sorted(e["id"] for kind in ("theory", "audit") for e in data[kind])
         parts = [planted.shard(data, f"{i}/3") for i in (1, 2, 3)]
         self.assertEqual(sorted(e["id"] for p in parts for kind in p.values() for e in kind), built)
+        parts = [planted.shard(data, f"{i}/3", ("c",))["c"] for i in (1, 2, 3)]
+        self.assertEqual(sorted(e["id"] for p in parts for e in p), sorted(e["id"] for e in data["c"]))
 
     def test_bad_shards_are_rejected(self):
         for spec in ("0/3", "4/3", "1", "a/b", "1/0", "2/2"):
@@ -102,10 +150,12 @@ class PlantedTests(unittest.TestCase):
                 planted.shard(DATA, spec)
 
     def test_workflow_runs_every_shard(self):
-        workflow = (planted.ROOT / ".github" / "workflows" / "isabelle.yml").read_text(encoding="utf-8")
-        count = int(re.search(r"isabelle\.sh planted \$\{\{ matrix\.shard \}\}/(\d+)", workflow)[1])
-        listed = re.search(r"shard: \[([\d, ]+)\]", workflow)[1]
-        self.assertEqual([int(i) for i in listed.split(",")], list(range(1, count + 1)))
+        for name, command in {"isabelle.yml": "planted", "refinement.yml": "planted-c"}.items():
+            with self.subTest(workflow=name):
+                workflow = (planted.ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+                count = int(re.search(rf"isabelle\.sh {command} \$\{{\{{ matrix\.shard \}}\}}/(\d+)", workflow)[1])
+                listed = re.search(r"shard: \[([\d, ]+)\]", workflow)[1]
+                self.assertEqual([int(i) for i in listed.split(",")], list(range(1, count + 1)))
 
     def test_text_to_replace_must_be_unique(self):
         for find in ("absent", "lemma"):
@@ -190,11 +240,72 @@ class PlantedTests(unittest.TestCase):
             "planted": {"proofs/planted.py", "proofs/audit.py", "proofs/prover/extraction.py"}
             | {"proofs/planted_errors.toml", "proofs/theories/ROOT", "scripts/isabelle.sh"}
             | theories,
+            "planted_c": {"proofs/planted.py", "proofs/audit.py", "proofs/ml_guard.py", "proofs/planted_errors.toml"}
+            | {"proofs/prover/extraction.py", "scripts/isabelle.sh", "sandbox/monitor/src/core.c"}
+            | {p.relative_to(planted.ROOT).as_posix() for p in planted.REFINEMENT.rglob("*.thy")},
         }
         for part, paths in needs.items():
             for path in sorted(paths):
                 with self.subTest(part=part, path=path):
                     self.assertTrue(ci_plan.plan([path])[part])
+
+
+class CTests(unittest.TestCase):
+    """Errors in the C code and the proofs about it."""
+
+    PROOF = {
+        "id": "proof", "description": "", "file": "Agentic_C_Runs.thy", "caught_by": "check_c_monitor_confined",
+        "find": '"c_works e c c\' \\<longleftrightarrow> plat_ok (c_plat c)"',
+        "replace": '"c_works e c c\' \\<longleftrightarrow> True"',
+    }  # fmt: skip
+    CODE = {
+        "id": "code", "description": "", "file": "core.c", "caught_by": "narrow_matches",
+        "find": "    if ((rights & ~c->issued) != 0) {", "replace": "    if (false) {",
+    }  # fmt: skip
+
+    def prepare(self, *entries: dict) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out = Path(tmp.name) / "out"
+        planted.prepare_c(out, {"c": list(entries)})
+        return out
+
+    def test_an_error_in_a_proof_reuses_the_c_code(self):
+        out = self.prepare(self.PROOF)
+        self.assertFalse((out / planted.CODE_BASELINE).exists())
+        self.assertFalse(list(out.rglob("core.c")))
+        self.assertFalse(list(out.rglob("Agentic_C_Monitor.thy")))
+        roots = [p.read_text(encoding="utf-8") for p in out.glob("*/ROOT")]
+        self.assertEqual(sum("= Agentic_seL4_C_Base +" in r for r in roots), 1)
+        self.assertIn("longleftrightarrow> True", (out / "proof" / "Agentic_C_Runs.thy").read_text(encoding="utf-8"))
+        checks = (out / "proof" / "Agentic_C_Checks.thy").read_text(encoding="utf-8")
+        self.assertIn('String.isPrefix "Planted_" s', checks)
+
+    def test_an_error_in_the_code_is_built_with_everything_that_depends_on_it(self):
+        out = self.prepare(self.CODE)
+        self.assertFalse((out / planted.BASELINE).exists())
+        original = (planted.MONITOR_C / "src" / "core.c").read_text(encoding="utf-8")
+        for name, changed in {"code": True, planted.CODE_BASELINE: False}.items():
+            source = (out / name / "monitor" / "src" / "core.c").read_text(encoding="utf-8")
+            self.assertEqual(source != original, changed)
+            self.assertIn("= AutoCorres2_Main +", (out / name / "ROOT").read_text(encoding="utf-8"))
+            theories = {p.stem: p.read_text(encoding="utf-8") for p in (out / name).glob("*.thy")}
+            for theory, text in theories.items():
+                for imported in planted._IMPORTS_RE.search(planted.mask_source(text)[0])[1].split():
+                    self.assertFalse(imported.startswith("Agentic_seL4_C_"), f"{theory}: {imported}")
+                    if imported.startswith("Agentic_C_"):
+                        self.assertIn(imported, theories)
+            for file in re.findall(r'_C_file "([^"]+)"', theories["Agentic_C_Monitor"]):
+                self.assertTrue((out / name / file).is_file(), file)
+
+    def test_both_unchanged_copies_must_build(self):
+        out = self.prepare(self.PROOF, self.CODE)
+        for log in ("Finished Planted_baseline (0:00:01)\n", "Finished Planted_baseline_code (0:00:01)\n"):
+            self.assertIn("did not build", planted.judge_c(out, log, {"c": [self.PROOF, self.CODE]})[0])
+
+    def test_unknown_files_are_rejected(self):
+        with self.assertRaisesRegex(planted.PlantError, "no file"):
+            self.prepare(self.CODE | {"file": "platform_sel4.c"})
 
 
 if __name__ == "__main__":

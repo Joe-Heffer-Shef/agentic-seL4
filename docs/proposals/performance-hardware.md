@@ -1,14 +1,16 @@
-# Hardware for the performance measurements (#70)
+# Hardware for the performance measurements
 
-**Status: decided on 2026-12-26.** Joe asked for the three decisions below to be made on his behalf, and they follow the recommendations here. The board has not been bought. This covers the first part of [#70](https://github.com/Joe-Heffer/agentic-seL4/issues/70): which machine to use for revocation latency (P1) and overhead against gVisor and Firecracker (P2).
+Issue numbers on this page are in the [earlier repository](https://github.com/Joe-Heffer/agentic-seL4/issues), unless they link to this one.
 
-**The project uses a Raspberry Pi 4 Model B with 8 GB of memory.** seL4 has a verified configuration for it, it can run both baselines in principle, and the project’s pinned tools already build an image for it that boots in QEMU. It is much cheaper than the ZCU102 that the reference design named before.
+**Status: decided on 2026-12-26.** Joe asked for the three decisions below to be made on his behalf, and they follow the recommendations here. The board was ordered the same day, **with 1 GB of memory and not the 8 GB that was recommended**, because of the price. [What 1 GB changes](#what-1-gb-changes) says what follows. This covers the first part of [#70](https://github.com/Joe-Heffer/agentic-seL4/issues/70): which machine to use for revocation latency (P1) and overhead against gVisor and Firecracker (P2).
+
+**The project uses a Raspberry Pi 4 Model B with 1 GB of memory.** seL4 has a verified configuration for it, it can run both baselines in principle, and the project’s pinned tools already build an image for it that boots in QEMU. It is much cheaper than the ZCU102 that the reference design named before.
 
 ## Decisions
 
 | # | Question | Decision | Confidence |
 | --- | --- | --- | --- |
-| 1 | Which board to obtain | Raspberry Pi 4 Model B, 8 GB | Medium: neither baseline has been run on one |
+| 1 | Which board to obtain | Raspberry Pi 4 Model B. The one ordered has 1 GB | Medium: neither baseline has been run on one |
 | 2 | Whether the reference design moves from ZynqMP to the same board | Yes. ZynqMP is the fallback if the sandbox cannot run on the Pi 4 | Medium: the sandbox runs on AArch64 in QEMU, and not yet on the board |
 | 3 | What P1 varies in place of the number of descendants | The number of other live grants of the same tool: 0, 10, 100 and 1000 | High that a change is needed, medium on the replacement |
 
@@ -32,7 +34,7 @@ The first four boards have an `AARCH64_*_verified.cmake` file in the pinned kern
 | Kria KV260 | Cortex-A53 | The same chip family, and cheap | The pinned kernel has no settings or verified configuration for it. 26 weeks’ lead time | $249 |
 | x86-64 PC | Any | Easiest for both baselines, and what the sandbox runs on today | seL4 has no integrity or confidentiality proof for x86-64, so the figures would describe a different design from the claims | Not checked |
 
-Prices were found by web search on 2026-12-26 and need checking with a supplier. Raspberry Pi prices rose several times in 2026 because of memory costs. A 4 GB Pi 4 would serve P1, and leaves less room for several microVMs in P2.
+Prices were found by web search on 2026-12-26 and need checking with a supplier. Raspberry Pi prices rose several times in 2026 because of memory costs.
 
 A rented Arm server does not fit: the seL4 kernel has no verified configuration for one.
 
@@ -53,12 +55,24 @@ To repeat the Raspberry Pi 4 run: `experiments/kernel-questions/run.sh bcm2711`.
 
 Probably, and this is the main risk.
 
-* **Firecracker.** Its tested Arm machines are all AWS Graviton servers. The Pi 4 has an older interrupt controller (GICv2), which Firecracker did not support at first. Its [source](https://github.com/firecracker-microvm/firecracker/blob/main/src/vmm/src/arch/aarch64/gic/mod.rs) now falls back to GICv2, and the [request for Pi 4 support](https://github.com/firecracker-microvm/firecracker/issues/1196) is closed as implemented. The host kernel should be one that Firecracker supports; 6.18 has the longest support.
+* **Firecracker.** Users report booting a microVM on a Pi 4 in 2020, with Firecracker [0.20](https://dev.classmethod.jp/articles/firecracker-with-raspi4b/) and [0.23](https://dev.to/l1x/getting-started-with-firecracker-on-raspberry-pi-1pbc) on Ubuntu Server. Neither says how much memory the board had. Its tested Arm machines are all AWS Graviton servers. The Pi 4 has an older interrupt controller (GICv2), which Firecracker did not support at first. Its [source](https://github.com/firecracker-microvm/firecracker/blob/main/src/vmm/src/arch/aarch64/gic/mod.rs) now falls back to GICv2, and the [request for Pi 4 support](https://github.com/firecracker-microvm/firecracker/issues/1196) is closed as implemented. The host kernel should be one that Firecracker supports; 6.18 has the longest support.
 * **gVisor.** Its default platform, `systrap`, does not need KVM. Users report that gVisor fails on a Raspberry Pi 5 with the stock Raspberry Pi OS kernel, which has 39-bit virtual addresses, and that a 48-bit kernel such as Ubuntu’s works. gVisor’s own advice is that KVM is usually fastest outside a virtual machine, so a fair comparison should try both platforms.
 
 The Raspberry Pi 5 and the ZCU102 also use GICv2, so choosing one of them would not avoid the Firecracker risk.
 
-**Test this first.** Before any seL4 work on the board, install Ubuntu, start one Firecracker microVM and run one container under `runsc`. If Firecracker fails, P1 is unaffected, and P2 needs another machine or a comparison with gVisor alone.
+**Test this first.** Before any seL4 work on the board, install Ubuntu Server, start one Firecracker microVM and run one container under `runsc`. If Firecracker fails, P1 is unaffected, and P2 needs another machine or a comparison with gVisor alone.
+
+## What 1 GB changes
+
+The pinned kernel has settings for a 1 GB board, and every image for the Raspberry Pi 4 now uses them (`RPI4_MEMORY` in `settings.cmake`).
+
+* **P1 is not affected.** Both benchmark images use 36 MB in QEMU, with 1000 other grants as well.
+* **The verified configuration still applies.** seL4’s file for this board does not set the memory size, and 8 GB is only the default. `make sandbox-check` shows that the kernel is identical to one built from that file for 1 GB. seL4’s proofs were not run for either size here.
+* **The root task gets less memory.** The verified kernel lists 50 regions, and with 1 GB one more of them is a device. `pad_bcm2711.ld` now ends the root task on a 4 MB boundary, which leaves it 124 MB or more.
+* **The tool-call part of P2 should fit.** The [benchmark guide](../../benchmarks/sandbox/README.md#memory) has the figures. Firecracker needs the most, at up to 266 MB for two microVMs.
+* **The end-to-end part of P2 is open.** Nothing is written for it, so its memory is not known. A language model does not fit on the board and has to run elsewhere, which the plan already assumed by reporting inference time separately. Two microVMs of 128 MiB leave little for an agent with a language runtime such as Python, so the agent should be small.
+
+QEMU only has a 2 GB machine, so no test here shows what happens when memory runs out on the board.
 
 ## Limits on what the figures can claim
 
@@ -74,7 +88,7 @@ The Raspberry Pi 5 and the ZCU102 also use GICv2, so choosing one of them would 
 
 What can grow is the number of **other** live grants of the same tool, which a revocation has to leave alone. P1 now uses 0, 10, 100 and 1000 of them, with and without shared state to clear. This tests whether the cost of a revocation depends on how many other clients a tool has.
 
-**The benchmark needs its own build of the monitor with higher limits.** The normal build allows 255 badges for each tool, 64 grants for each domain and 64 live tool grants in all. It never reuses a badge or a grant’s slot number, so 1000 runs would use them up even with no other grants. The limits are constants in `core.h` and `platform_sel4.c`. Some of the monitor’s loops run up to them, so they can affect the timing, and each result has to record them in `configuration`.
+**The benchmark needs its own build of the monitor with higher limits.** The normal build allows 255 badges for each tool, 64 grants for each domain and 64 live tool grants in all. It never reuses a badge or a grant’s slot number, so 1000 runs would use them up even with no other grants. The limits are constants in `core.h` and `platform_sel4.c`. Each result records them in `configuration`. The [benchmark image](../../benchmarks/sandbox/README.md#what-to-know-when-reading-results) raises them in a copy of the sources. It also forgets revoked grants between runs, so that the limits need to cover only the grants that are live.
 
 ## Loading images without a person
 
@@ -88,7 +102,7 @@ Linux for the baselines goes on a second SD card or a USB disk. Network loading 
 
 ## What to buy
 
-* Raspberry Pi 4 Model B, 8 GB, with its power supply and a heat sink or fan case
+* Raspberry Pi 4 Model B (ordered, 1 GB), with its power supply and a heat sink or fan case
 * two microSD cards
 * a 3.3 V USB serial adapter (5 V can damage the board)
 * an Ethernet cable
@@ -99,7 +113,7 @@ Linux for the baselines goes on a second SD card or a USB disk. Network loading 
 1. Test both baselines on the board, as above.
 2. Port the sandbox image to AArch64. **Done in QEMU on 2026-12-26** ([how to run it](../running-sel4.md#on-aarch64)). On the board, check the pins of the two serial ports: the driver for the line out of the system leaves them as the firmware set them, and the kernel’s console may need the same ones.
 3. Check on the board that the timer takes the processor from a thread that never blocks, because the monitor’s [limit on waiting](../spec/sandbox.md#waiting-for-a-tool-server) depends on it. It does in QEMU, once QEMU’s interrupt controller is [set up as the board’s is](../running-sel4.md#on-aarch64).
-4. Add the `sel4-hw` target, then the P1 and P2 programs.
+4. Add the `sel4-hw` target. The [programs](../../benchmarks/sandbox/README.md) for P1 and for P2’s tool call were written on 2026-12-26 and run in QEMU. They read the board’s output from a serial port. Loading the image and restarting the board are still to do, as are the end-to-end tasks.
 
 ## Not confirmed
 

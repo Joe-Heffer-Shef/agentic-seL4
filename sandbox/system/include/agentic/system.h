@@ -1,6 +1,6 @@
 /*
  * The system description: which domains and objects exist, and what the loader
- * puts in each domain's CSpace. boot.c, the supervisor and the agent share it.
+ * puts in each domain's CSpace. capdl/sandbox.py, the supervisor and the agent share it.
  */
 
 #ifndef AGENTIC_SYSTEM_H
@@ -24,13 +24,19 @@ enum {
     PD_SANITISER,
     PD_CREDENTIAL_STORE,
     PD_CODE_EXEC,
-    PD_CROWD, /* the first of several clients that use one tool at once */
-    PD_COUNT = PD_CROWD + 4
+    PD_CROWD, /* the first of several clients, each with a buffer of code-exec */
+    PD_COUNT = PD_CROWD + 3
 };
 #define CROWD (PD_COUNT - PD_CROWD)
 
 /* Endpoint capabilities that can be live at once, for the whole system. */
 #define ENDPOINT_GRANTS 40
+
+/* The tool servers have AGENTIC_PRIORITY_TOOL (agentic/serve.h). */
+#define PRIORITY_SUPERVISOR (AGENTIC_PRIORITY_TOOL + 1)
+#define PRIORITY_AGENT (AGENTIC_PRIORITY_TOOL - 1)
+/* Below every domain that can block, for one that never does. */
+#define PRIORITY_POLL (AGENTIC_PRIORITY_TOOL - 3)
 
 /* Objects. Each carries a fixed label. It is empty for every tool here, since none
  * returns labelled data in a reply: credential-store delivers secrets solely
@@ -51,6 +57,7 @@ enum {
     OBJECT_CODE_EXEC,
     OBJECT_EXEC_BUF_0,
     OBJECT_EXEC_BUF_1,
+    OBJECT_EXEC_BUF_2,
     OBJECT_COUNT
 };
 #define LABEL_CREDENTIALS 1u
@@ -68,6 +75,7 @@ enum {
 #define SAN_BUF0_VADDR 0x60050000ul
 #define EXEC_BUF0_VADDR 0x60060000ul
 #define EXEC_BUF1_VADDR 0x60061000ul
+#define EXEC_BUF2_VADDR 0x60062000ul
 #define SINK_VADDR 0x60070000ul
 /* Where a tool server sees its mailbox (agentic/tool.h). */
 #define MAILBOX_VADDR 0x60200000ul
@@ -80,6 +88,16 @@ enum {
 
 /* Where a domain that drives the serial port sees its registers, if they are in memory. */
 #define UART_VADDR 0x60500000ul
+/* Where a networked tool sees the list of what its clients may reach, and the supervisor of
+ * the agent image its policy. */
+#define ALLOWED_VADDR 0x60680000ul
+/* As UART_VADDR, for the clock domain and its timer. */
+#define CLOCK_VADDR 0x60600000ul
+/* The same for the domain for random numbers, and the page that it fills. */
+#define RANDOM_VADDR 0x60610000ul
+#define SEED_VADDR(service) (0x60620000ul + 0x1000ul * (service))
+/* Where a tool server sees the pages that only it can read (agentic/private.h). */
+#define PRIVATE_VADDR 0x60690000ul
 
 /* CSpaces. No domain gets a capability to its own CNode, VSpace or thread. */
 #define CSPACE_BITS 8
@@ -89,6 +107,7 @@ enum {
 #define SLOT_COMMANDS 10  /* agent: receives its commands */
 #define SLOT_SERVE 11     /* FS: receives requests for the idle tool */
 #define SLOT_COMMANDS_TO(pd) (16 + (pd)) /* supervisor: one endpoint for each agent */
+#define SLOT_CSPACE_OF(pd) (32 + (pd)) /* scripted supervisor: CNodes to inspect */
 #define SLOT_GRANT(n) (64 + (n)) /* agent: monitor grants for call, from 1 up */
 #define SLOT_SEND(n) (128 + (n)) /* agent: monitor grants for one-way send, from 1 up */
 
@@ -100,6 +119,18 @@ enum {
 /* Badges on its notification. */
 #define NETWORK_EVENT_IRQ 1u
 #define NETWORK_EVENT_LINK(service) (2u << (service))
+#define NETWORK_EVENT_CLOCK NETWORK_EVENT_LINK(AGENTIC_LINK_SERVICES) /* once a second */
+
+/* The clock domain's CSpace, which is laid out like the network domain's. */
+/* The first three only on pc99: on bcm2711 the clock is in memory, and polled. */
+#define CLOCK_SLOT_PORTS NETWORK_SLOT_UART
+#define CLOCK_SLOT_IRQ NETWORK_SLOT_IRQ
+#define CLOCK_SLOT_EVENTS NETWORK_SLOT_EVENTS
+#define CLOCK_SLOT_TICK(service) NETWORK_SLOT_WAKE(service)
+#define CLOCK_SLOT_TICK_NETWORK CLOCK_SLOT_TICK(AGENTIC_LINK_SERVICES)
+
+/* The CSpace of the domain for random numbers. */
+#define RANDOM_SLOT_EVENTS NETWORK_SLOT_EVENTS
 
 /* A tool server's addresses have more bits, which select a slot in its reply
  * CNode. Slot 0 of the root answers to every address below 2^8, which includes
@@ -119,7 +150,6 @@ enum {
  * report has the command as its label and the result in the first register. */
 enum {
     CMD_NOTHING = 1,
-    CMD_COUNT_CAPS, /* how many slots of its CSpace are full */
     CMD_COPY_CAP,   /* slot -> the kernel's error, or 0 if it was copied */
     CMD_PASS_CAP,   /* slot: calls it and sends the same capability along */
     CMD_SERVE_CAPS, /* answer one request -> how many capabilities came with it */

@@ -44,15 +44,20 @@ DOC_SOURCES: dict[str, str] = {
     "docs/running-sel4.md": "docs/running-sel4.md",
     "docs/related-work.md": "docs/related-work.md",
     "docs/resources.md": "docs/resources.md",
+    "docs/literature/README.md": "docs/literature/index.md",
+    "docs/literature/prompts/ai-search.md": "docs/literature/prompts/ai-search.md",
+    "docs/literature/prompts/scopus.md": "docs/literature/prompts/scopus.md",
     "docs/spec/README.md": "docs/spec/index.md",
     "docs/spec/sandbox.md": "docs/spec/sandbox.md",
     "docs/spec/proofs.md": "docs/spec/proofs.md",
     "docs/proposals/agent-hosting.md": "docs/proposals/agent-hosting.md",
+    "docs/proposals/networking.md": "docs/proposals/networking.md",
     "docs/proposals/holdout-protocol.md": "docs/proposals/holdout-protocol.md",
     "docs/proposals/performance-hardware.md": "docs/proposals/performance-hardware.md",
     "docs/proposals/kernel-design.md": "docs/proposals/kernel-design.md",
     "docs/proposals/red-teaming.md": "docs/proposals/red-teaming.md",
     "experiments/kernel-questions/README.md": "experiments/kernel-questions/index.md",
+    "experiments/capdl/README.md": "experiments/capdl/index.md",
     "docs/project/README.md": "docs/project/index.md",
     "docs/project/objectives.md": "docs/project/objectives.md",
     "docs/project/metrics.md": "docs/project/metrics.md",
@@ -67,14 +72,21 @@ DOC_SOURCES: dict[str, str] = {
     "proofs/provenance/README.md": "proofs/provenance/index.md",
     "proofs/docker/README.md": "proofs/docker/index.md",
     "proofs/theories/skeleton/README.md": "proofs/theories/skeleton/index.md",
+    "proofs/afp/README.md": "proofs/afp/index.md",
+    "proofs/integrity/README.md": "proofs/integrity/index.md",
     "proofs/refinement/README.md": "proofs/refinement/index.md",
     "hpc/README.md": "hpc/index.md",
     "hpc/stanage/README.md": "hpc/stanage/index.md",
     "agentlog/README.md": "agentlog/index.md",
     "benchmarks/README.md": "benchmarks/index.md",
+    "benchmarks/sandbox/README.md": "benchmarks/sandbox/index.md",
 }
 
 IGNORED_DIRS = {"archive", "workspace", ".docs-build", "build", "site", ".git", ".claude", ".github", "__pycache__"}
+
+# Working records that grow one file at a time. They are read on GitHub, so they
+# need no entry in DOC_SOURCES or the site navigation.
+UNPUBLISHED_PREFIXES = ("docs/literature/papers/", "docs/literature/reports/")
 
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _HEADING_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+[ \t]*)?$")
@@ -388,7 +400,7 @@ def discover_undocumented_markdown(
             if not name.endswith(".md"):
                 continue
             rel = name if rel_dir == "." else f"{rel_dir}/{name}"
-            in_docs = rel.startswith("docs/")
+            in_docs = rel.startswith("docs/") and not rel.startswith(UNPUBLISHED_PREFIXES)
             is_readme = name == "README.md"
             if (in_docs or is_readme) and rel not in doc_sources:
                 missing.append(rel)

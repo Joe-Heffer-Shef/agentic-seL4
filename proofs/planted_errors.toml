@@ -386,7 +386,7 @@ description = "In the flow system, a tainted domain can pass a capability to a l
 file = "Agentic_Flow_System.thy"
 find = '\<not> y_taint s p \<subseteq> y_taint s q \<or> unsafe g s q'
 replace = 'unsafe g s q'
-caught_by = "raw_silent"
+caught_by = "callers_dom_raw"
 
 [[theory]]
 id = "flow_copy_adds_rights"
@@ -421,12 +421,28 @@ replace = 'g_clear g x = Some C'
 caught_by = "high_outbound"
 
 [[theory]]
-id = "sole_caller_allows_all"
-description = "Any domain may hold the capability behind a call"
+id = "callers_ok_ignores_waiting"
+description = "A domain that the observer sees may wait for a tool that the observer does not see"
 file = "Agentic_Flow_System.thy"
-find = 'holds s q x b Call \<longrightarrow> q = p"'
-replace = 'holds s q x b Call \<longrightarrow> q = q"'
-caught_by = "sole_backs_own"
+find = '"waiting_ok g L s \<equiv> \<forall>x b p d. (b, p, d) \<in> set (y_calls s x) \<and> y_taint s p \<subseteq> L \<longrightarrow> g_label g x \<subseteq> L"'
+replace = '"waiting_ok g L s \<equiv> \<forall>x b p d. (b, p, d) \<in> set (y_calls s x) \<and> y_taint s p \<subseteq> L \<longrightarrow> g_label g x \<subseteq> g_label g x"'
+caught_by = "waitingD"
+
+[[theory]]
+id = "server_writes_anywhere"
+description = "A tool server may write to a buffer whose label does not cover the tool's"
+file = "Agentic_Flow_System.thy"
+find = 'g_server g x \<noteq> None \<and> g_server g y = g_server g x \<longrightarrow> g_label g x \<subseteq> g_label g y"'
+replace = 'g_server g x \<noteq> None \<and> g_server g y = g_server g x \<longrightarrow> g_label g x \<subseteq> g_label g x"'
+caught_by = "high_serve_raw"
+
+[[theory]]
+id = "server_reads_everything"
+description = "A tool server acts on data above its tool's label"
+file = "Agentic_Flow_System.thy"
+find = '(server (yobj_view g (g_label g x) s)) s"'
+replace = '(server (yobj_view g UNIV s)) s"'
+caught_by = "serve_consistent"
 
 [[theory]]
 id = "observer_ignores_objects"
@@ -480,14 +496,14 @@ description = "Being given call on a labelled tool does not taint the holder in 
 file = "Agentic_Flow_System.thy"
 find = 'if Call \<in> k_rights c then raise g p (g_label g (k_obj c)) (add_kcap p c s) else add_kcap p c s'
 replace = 'add_kcap p c s'
-caught_by = "see_mint"
+caught_by = "callers_mint"
 
 [[theory]]
 id = "flow_refused_mint_frees_badge"
 description = "A mint that the flow system refuses because of a taint leaves its badge free"
 file = "Agentic_Flow_System.thy"
-find = 'if unsafe g s p x R then use_kbadge x b s'
-replace = 'if unsafe g s p x R then s'
+find = 'if \<not> holds_selected g s p x (Some b) \<or> unsafe g s p x R then use_kbadge x b s'
+replace = 'if \<not> holds_selected g s p x (Some b) \<or> unsafe g s p x R then s'
 caught_by = "mint_consistent"
 
 [[theory]]
@@ -523,14 +539,6 @@ replace = 'None # releases g L prog es (ystep g prog e s)"'
 caught_by = "high_run_bounded"
 
 [[theory]]
-id = "unshared_only_at_start"
-description = "Calls in flight need to be unshared at the start of a run only"
-file = "Agentic_Declassification.thy"
-find = '\<forall>n. sole_caller (yrun g prog (take n es) s)"'
-replace = '\<forall>n. sole_caller (yrun g prog (take (0 * n) es) s)"'
-caught_by = "calls_unshared_Cons"
-
-[[theory]]
 id = "flow_revoke_shows_absence"
 description = "A revocation in the flow system tells every domain when there was nothing to revoke"
 file = "Agentic_Flow_System.thy"
@@ -538,7 +546,15 @@ find = '''Some c \<Rightarrow> settle g s (drop_below k (set_kcap k None s))
    | None \<Rightarrow> s)'''
 replace = '''Some c \<Rightarrow> settle g s (drop_below k (set_kcap k None s))
    | None \<Rightarrow> tell UNIV Done s)'''
-caught_by = "private_sup_raw"
+caught_by = "revoke_eq"
+
+[[theory]]
+id = "agents_may_copy"
+description = "What a domain holds is said not to depend on data although agents may copy capabilities"
+file = "Agentic_Authority.thy"
+find = 'prog p h l cs = DCopy k R \<longrightarrow> R = {}"'
+replace = 'prog p h l cs = DCopy k R \<longrightarrow> R = R"'
+caught_by = "ystep_auth"
 
 [[theory]]
 id = "extra_assumption_confidentiality"
@@ -559,11 +575,11 @@ find = 'section \<open>Non-vacuity witnesses\<close>'
 replace = '''
 theorem dynamic_confidentiality:
   assumes "tight_config g" "sys_ok g s" "sys_ok g t" "ylow g L s t"
-    and "calls_unshared g prog es s" "calls_unshared g prog es t"
+    and "callers_ok g L s"
     and "releases g L prog es s = releases g L prog es t"
     and "yrun g prog es s = yrun g prog es t"
   shows "ylow g L (yrun g prog es s) (yrun g prog es t)"
-  using assms(8) by (simp add: ylow_refl)
+  using assms(7) by (simp add: ylow_refl)
 '''
 
 [[theory]]
@@ -580,11 +596,11 @@ replace = 'theorem revocation_no_covert_channel_original:'
 find = 'section \<open>One step\<close>'
 replace = '''
 theorem revocation_no_covert_channel:
-  assumes "tight_config g" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "ylow g L s t"
+  assumes "tight_config g" "sys_ok g s" "sys_ok g t" "callers_ok g L s" "ylow g L s t"
     and "s = t"
   shows "ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t)"
     and "ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)"
-  using assms(7) by (simp_all add: ylow_refl)
+  using assms(6) by (simp_all add: ylow_refl)
 '''
 
 [[theory]]
@@ -601,7 +617,7 @@ replace = 'theorem high_revocation_invisible_original:'
 find = 'section \<open>One step\<close>'
 replace = '''
 theorem high_revocation_invisible:
-  assumes "tight_config g" "sys_ok g s" "sole_caller s" "\<not> y_taint s (fst k) \<subseteq> L"
+  assumes "tight_config g" "sys_ok g s" "callers_ok g L s" "\<not> y_taint s (fst k) \<subseteq> L"
     and "\<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c)"
     and "kcap_at s k = None"
   shows "ylow g L s (sup_step g (SRevoke k) s)"
@@ -623,7 +639,7 @@ replace = 'theorem high_taint_rise_invisible_original:'
 find = 'section \<open>One step\<close>'
 replace = '''
 theorem high_taint_rise_invisible:
-  assumes "tight_config g" "sys_ok g s" "sole_caller s" "\<not> y_taint s p \<subseteq> L"
+  assumes "tight_config g" "sys_ok g s" "callers_ok g L s" "\<not> y_taint s p \<subseteq> L"
     and "l \<subseteq> y_taint s p"
   shows "ylow g L s (sup_step g (STaint p l) s)"
   using assms(5) by (simp add: sup_step_def raise_def leave_idle[OF assms(2)] ylow_refl)
@@ -632,6 +648,22 @@ theorem high_taint_rise_invisible:
 # ---------------------------------------------------------------------------
 # The cut-off after a lost buffer
 # ---------------------------------------------------------------------------
+
+[[theory]]
+id = "mint_ignores_buffer"
+description = "A badge is minted for a domain that does not have the buffer it selects"
+file = "Agentic_Semantics.thy"
+find = 'if \<not> has_selected s holder obj (Some b) \<or>'
+replace = 'if'
+caught_by = "mint_form"
+
+[[theory]]
+id = "transfer_ignores_buffer"
+description = "A badge is passed to a domain that does not have the buffer it selects"
+file = "Agentic_Semantics.thy"
+find = '\<not> has_selected s to_pd target_obj (c_badge cap)'
+replace = 'False'
+caught_by = "transfer_form"
 
 [[theory]]
 id = "lost_buffer_ignored"
@@ -827,6 +859,13 @@ replace = 'if False:'
 caught_by = "RC-001"
 
 [[model]]
+id = "model_badge_ignores_buffer"
+description = "A badge is accepted although it selects a buffer that the holder does not have"
+find = 'if not self._has_buffer(holder, endpoint, badge):'
+replace = 'if False:'
+caught_by = "test_a_badge_that_selects_a_buffer_needs_the_buffer"
+
+[[model]]
 id = "model_queue_not_drained"
 description = "A queued message survives revocation"
 find = 'o.queue[:] = [m for m in o.queue if m[0] != cap.badge]'
@@ -839,3 +878,190 @@ description = "A copied capability can have more rights than its source"
 find = 'raise Denied("a copy cannot have more rights than its source")'
 replace = 'pass'
 caught_by = "test_copy_cannot_add_rights"
+
+# ---------------------------------------------------------------------------
+# The monitor's C code and the proofs about it (proofs/refinement/)
+#
+# `file` is core.c or a theory of proofs/refinement/. An error in core.c, or in
+# Agentic_C_Plat.thy, takes longest to check, because AutoCorres2 has to read the
+# C code again. sandbox/tests/planted_errors.toml has errors that host tests must catch.
+# ---------------------------------------------------------------------------
+
+[[c]]
+id = "c_taint_keeps_outbound"
+description = "Raising a taint leaves write and call in place"
+file = "core.c"
+find = "            && !admits(&m->objects[c->object], p->taint)) {"
+replace = "            && !admits(&m->objects[c->object], 0)) {"
+caught_by = "raise_taint'_refines"
+
+[[c]]
+id = "c_queue_not_drained"
+description = "Losing the last outbound right leaves queued messages behind"
+file = "core.c"
+find = "(removed & AGENTIC_RIGHT_WRITE) != 0 || (abort && (kept_rights & AGENTIC_RIGHT_WRITE) == 0);"
+replace = "(removed & AGENTIC_RIGHT_WRITE) != 0;"
+caught_by = "clean_up_endpoint'_ok"
+
+[[c]]
+id = "c_failed_domain_resumes"
+description = "A domain runs again after a change to its access has failed"
+file = "core.c"
+find = '''    if (!ok) {
+        p->failed = true;
+    }
+    p->suspensions--;'''
+replace = "    p->suspensions--;"
+caught_by = "resume'_fail_closed"
+
+[[c]]
+id = "c_lost_buffer_keeps_server"
+description = "A domain that has lost a buffer can still reach the buffer's server"
+file = "core.c"
+find = "    return leave_server(m, pd, m->objects[object].server);"
+replace = "    return true;"
+caught_by = "unmap'_ok"
+
+[[c]]
+id = "c_narrow_unchecked"
+description = "A request to narrow may ask for rights that were never issued"
+file = "core.c"
+find = "    if ((rights & ~c->issued) != 0) {"
+replace = "    if (!valid_rights(rights)) {"
+caught_by = "agentic_narrow'_refines"
+
+[[c]]
+id = "c_badge_without_buffer"
+description = "A badge that selects a buffer works for a domain without the buffer"
+file = "core.c"
+find = "&& badge <= o->badge_last && !o->mapped[holder]) {"
+replace = "&& badge < o->badge_last && !o->mapped[holder]) {"
+caught_by = "has_buffer'_spec"
+
+[[c]]
+id = "c_buffer_not_wiped"
+description = "A new client can read what the last one left in the buffer"
+file = "core.c"
+find = '''    if (!agentic_plat_wipe(object)) {
+        ok = false;
+    }
+    return ok;
+}
+
+/* ----'''
+replace = '''    return ok;
+}
+
+/* ----'''
+caught_by = "change_client'_refines"
+
+[[c]]
+id = "c_failure_adds_rights"
+description = "A platform call that fails can leave a domain with more rights than before"
+file = "Agentic_C_Plat.thy"
+find = '''\<longrightarrow> r AND NOT old = 0})"'''
+replace = '''\<longrightarrow> True})"'''
+caught_by = "plat_less_cap_view"
+
+[[c]]
+id = "c_read_without_right"
+description = "A domain can read memory through a capability without read"
+file = "Agentic_C_Outside.thy"
+find = 'then tells {p} (Data [plat_contents (c_plat c) ob]) c else tells {p} Refused c'
+replace = 'then tells {p} (Data [plat_contents (c_plat c) ob]) c else tells {p} (Data [plat_contents (c_plat c) ob]) c'
+caught_by = "dom_step_matches"
+
+[[c]]
+id = "c_sanitiser_passes_all"
+description = "A sanitiser passes on what its filter rejects"
+file = "Agentic_C_Outside.thy"
+find = "if ok d then tells"
+replace = "if True then tells"
+caught_by = "dom_step_matches"
+
+[[c]]
+id = "c_silent_changes_platform"
+description = "A step that is said to change nothing can change the platform's state"
+file = "Agentic_C_Outside.thy"
+find = "phantom_machine_state_'' s = c_plat c \\<and> heap_agentic_monitor_C s"
+replace = "heap_agentic_monitor_C s"
+caught_by = "c_silent_step"
+
+[[c]]
+id = "c_message_misread"
+description = "The meaning of a revoke message has its two numbers swapped"
+file = "Agentic_C_Dispatch.thy"
+find = "Some (Revoke_Req (n32 d) (n32 sl))"
+replace = "Some (Revoke_Req (n32 sl) (n32 d))"
+caught_by = "agentic_dispatch'_runs"
+
+[[c]]
+id = "c_slot_limit"
+description = "The limits allow a domain one capability more than the C code has room for"
+file = "Agentic_C_Step.thy"
+find = "l_slots = 64"
+replace = "l_slots = 65"
+caught_by = "asks_names"
+
+[[c]]
+id = "c_failed_domain_runs"
+description = "Every domain counts as running, even one that the monitor has stopped"
+file = "Agentic_C_Observe.thy"
+find = "Some pd \\<Rightarrow> plat_running (c_plat c) pd)"
+replace = "Some pd \\<Rightarrow> True)"
+caught_by = "c_safe_held"
+
+[[c]]
+id = "c_failures_count_as_success"
+description = "Runs in which platform calls fail are said to match the model"
+file = "Agentic_C_Runs.thy"
+find = '''"c_works e c c' \<longleftrightarrow> plat_ok (c_plat c)"'''
+replace = '''"c_works e c c' \<longleftrightarrow> True"'''
+caught_by = "c_implements"
+
+[[c]]
+id = "c_observer_sees_no_domain"
+description = "THM-17 leaves out what domains hold and have been told"
+file = "Agentic_C_Refinement.thy"
+find = '''    \<lambda>p. if c_taint (i_names i) (i_mon i) c p \<subseteq> L
+'''
+replace = '''    \<lambda>p. if False
+'''
+caught_by = "c_monitor_confidentiality"
+
+[[c]]
+id = "c_observer_sees_no_object"
+description = "THM-17 leaves out what tools have received"
+file = "Agentic_C_Refinement.thy"
+find = '''"c_low i L c = (c_view (config_of i) (i_names i) (i_mon i) c L,'''
+replace = '''"c_low i L c = (\<lambda>_. None,'''
+caught_by = "c_low_recv"
+
+[[c]]
+id = "c_extra_hypothesis"
+description = "THM-16 has a hypothesis that its restatement does not have"
+file = "Agentic_C_Refinement.thy"
+find = '''    and "outbound R"
+  shows'''
+replace = '''    and "outbound R" and "x \<noteq> p"
+  shows'''
+caught_by = "check_c_monitor_confined"
+
+[[c]]
+id = "c_extra_hypothesis_restated"
+description = "THM-16 and its restatement have a hypothesis that is not shown to be needed"
+file = "Agentic_C_Refinement.thy"
+caught_by = "check_statement"
+
+[[c.edit]]
+find = '''    and "outbound R"
+  shows'''
+replace = '''    and "outbound R" and "x \<noteq> p"
+  shows'''
+
+[[c.edit]]
+file = "Agentic_C_Checks.thy"
+find = '''    and "outbound R"
+  shows'''
+replace = '''    and "outbound R" and "x \<noteq> p"
+  shows'''

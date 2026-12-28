@@ -12,7 +12,17 @@ from datetime import date
 from pathlib import Path
 
 from .check import SKELETON_DIR, THEORIES_DIR, SnippetError, check_proof, format_report, load_snippet
-from .evaluate import ABLATIONS, HELD_OUT, format_markdown_report, load_suite, run_ablation_suite
+from .evaluate import (
+    ABLATIONS,
+    HELD_OUT,
+    automation_config,
+    build_automation_backend,
+    build_replay_backend,
+    format_markdown_report,
+    load_suite,
+    replay_config,
+    run_ablation_suite,
+)
 from .holdout import SUITE, Suite, write_session
 from .isabelle_backend import IsabelleServerBackend, IsabelleServerPool, MockIsabelleBackend
 from .library import DEFAULT_IMPORTS, PROJECT_SESSION, LibraryError, evaluate_queries, load_library
@@ -82,7 +92,8 @@ def _build_live_isabelle(args: argparse.Namespace) -> IsabelleServerPool:
     else:
         raise ValueError("live mode requires --isabelle-info-dir or --isabelle-port")
 
-    return IsabelleServerPool(workers)
+    # Checks beyond one a worker would slow each other down until correct proofs time out.
+    return IsabelleServerPool(workers, max_parallel=len(workers) if getattr(args, "parallel_obligations", 1) > 1 else None)
 
 
 def _cmd_eval(args: argparse.Namespace) -> int:
@@ -92,15 +103,18 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         return 1
 
     try:
-        meta, _ = load_suite(suite_path)
+        meta, obligations = load_suite(suite_path)
     except LibraryError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    if meta.get("kind") == HELD_OUT and not args.mock and args.model_cutoff is None:
+    if meta.get("kind") == HELD_OUT and not (args.mock or args.no_model or args.replay) and args.model_cutoff is None:
         print("error: a live run on a held-out suite needs --model-cutoff", file=sys.stderr)
         return 1
 
-    configs = ABLATIONS[args.ablation]()
+    scripted = args.no_model or args.replay
+    configs = (
+        [replay_config()] if args.replay else [automation_config()] if args.no_model else ABLATIONS[args.ablation]()
+    )
     if args.configs:
         by_name = {cfg.name: cfg for cfg in configs}
         if unknown := [name for name in args.configs.split(",") if name not in by_name]:
@@ -125,7 +139,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
-        if not args.llm_model:
+        if not args.llm_model and not scripted:
             print(
                 "error: live mode requires --llm-model (or pass --mock)",
                 file=sys.stderr,
@@ -136,6 +150,9 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
+        cheap_llm = None
+        llm = build_replay_backend(obligations) if args.replay else build_automation_backend()
+    if not args.mock and not scripted:
         try:
             extra_body = json.loads(args.llm_extra_body)
             if not isinstance(extra_body, dict):
@@ -186,7 +203,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     with AgentLog.start(
         kind="prover",
         task=f"eval {suite_path}" + (f" -> {output_dir}" if output_dir else ""),
-        model="mock" if args.mock else args.llm_model,
+        model="mock" if args.mock else llm.model if scripted else args.llm_model,
         pid=os.getpid(),
     ) as log:
         print(f"agent log: {log.agent_id}", file=sys.stderr)
@@ -200,6 +217,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             output_dir=output_dir,
             log=log,
             model_cutoff=args.model_cutoff,
+            parallel=args.parallel_obligations,
         )
     if args.json:
         print(json.dumps(summary, indent=2))
@@ -500,6 +518,9 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--obligation-timeout", type=_positive(float), default=None, help="start no more attempts on an obligation after this many seconds (default: set by the configuration)")
     p_eval.add_argument("--max-run-cost", type=_positive(float), default=None, help="stop the run before it can spend more than this (USD); needs both prices and --llm-max-tokens")
     p_eval.add_argument("--tool-timeout", type=_positive(int), default=10, help="time limit for each Nitpick or Sledgehammer call in seconds (default: 10)")
+    p_eval.add_argument("--parallel-obligations", type=_positive(int), default=1, metavar="N", help="attempt this many obligations at once, with one check at a time for each Isabelle worker (default: 1)")
+    p_eval.add_argument("--no-model", action="store_true", help="try Isabelle's own automation and Sledgehammer, without a language model, as a baseline")
+    p_eval.add_argument("--replay", action="store_true", help="check the proofs recorded in the sources instead of asking a model, to test the set-up and the time limits")
     p_eval.add_argument("--no-nitpick", action="store_true", help="disable automatic Nitpick checks on Sketcher claims")
     p_eval.add_argument("--no-sledgehammer", action="store_true", help="disable automatic Sledgehammer hints on unclosed subgoals")
     p_eval.add_argument("--no-feedback", action="store_true", help="disable feeding prior attempt diagnostics into retry prompts")

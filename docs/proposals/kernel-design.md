@@ -1,6 +1,8 @@
-# Proposals for the open kernel questions (#62)
+# Proposals for the open kernel questions
 
-**Status: all questions were decided by 2026-12-25.** Questions 1 to 3, 5 and 6 were accepted, with options 2 and 1 for question 7. Questions 4, 8, 9 and 10 were settled as recommended, and question 13 with a limit on processor time until a timer is needed (#68). Questions 11, 12 and 14 were settled last, after more evidence was collected. Joe asked for these to be decided from existing practice, research literature and sensible assumptions. The board in question 2 changed on 2026-12-26 from ZynqMP to a Raspberry Pi 4, for the reasons in the [hardware proposal](performance-hardware.md). The design that resulted is in the [sandbox specification](../spec/sandbox.md), which also lists [what is still open](../spec/sandbox.md#open-questions). Question 10 is decided and not implemented. This document keeps the evidence for the answers to [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62).
+Issue numbers on this page are in the [earlier repository](https://github.com/Joe-Heffer/agentic-seL4/issues), unless they link to this one.
+
+**Status: questions 1 to 14 were decided by 2026-12-25, and [question 15](#15-badges-that-select-a-buffer) on 2026-12-27.** Questions 1 to 3, 5 and 6 were accepted, with options 2 and 1 for question 7. Questions 4, 8, 9 and 10 were settled as recommended, and question 13 with a limit on processor time until a timer is needed (#68). Questions 11, 12 and 14 were settled last, after more evidence was collected. Joe asked for these to be decided from existing practice, research literature and sensible assumptions. The board in question 2 changed on 2026-12-26 from ZynqMP to a Raspberry Pi 4, for the reasons in the [hardware proposal](performance-hardware.md). The design that resulted is in the [sandbox specification](../spec/sandbox.md), which also lists [what is still open](../spec/sandbox.md#open-questions). Question 10 is decided and not implemented. This document keeps the evidence for the answers to [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62).
 
 The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buffer, revoke it, show that access is gone and the buffer is wiped, as in RC-001).
 
@@ -8,20 +10,21 @@ The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buff
 
 | # | Question | Recommendation | Confidence |
 | --- | --- | --- | --- |
-| 1 | [Boot method](#1-boot-method) | Custom root task for the slice, with a CSpace that the loader leaves empty. capDL for the reference design | High for the slice, medium for capDL |
+| 1 | [Boot method](#1-boot-method) | Custom root task for the slice, with a CSpace that the loader leaves empty. capDL for the reference design | High |
 | 2 | [Kernel configuration](#2-kernel-configuration) | Slice on the current x86-64 debug kernel. Reference: AArch64, ZynqMP, without MCS | High for the slice, medium for the reference |
 | 3 | [Buffer calls](#3-buffers-install-map-revoke-unmap-wipe) | The monitor keeps every frame capability. The agent gets a mapping and no capability | High |
 | 4 | [Endpoint install and revoke](#4-endpoints-install-and-revoke) | Keep the intermediate copy, minted with the client’s badge | High |
 | 5 | [Narrow and cut-off](#5-narrow-and-cut-off) | Endpoints: revoke or delete, then copy again, with the holder stopped. Buffers: map again with fewer rights | High |
 | 6 | [Copies a domain makes](#6-copies-that-a-domain-makes) | Make them impossible: no CNode capability and no seL4 grant right outside the monitor | High that it works, medium that it suits the tools |
 | 7 | [Stopping a domain and calls in flight](#7-stopping-a-domain-and-calls-in-flight) | Accept for the slice that suspension repeats a call. Decide before #66 | High on the behaviour, low on the remedy |
-| 8 | [Draining an endpoint](#8-draining-an-endpoint) | Add `seL4_CNode_CancelBadgedSends` before asking the server | High |
+| 8 | [Draining an endpoint](#8-draining-an-endpoint) | Rely on suspending the holder, so that the monitor needs no grant right | High |
 | 9 | [Mapping the model’s rights to seL4](#9-mapping-the-models-rights-to-sel4) | Refuse write-only buffers. Refuse `read` on tools. Let `call` include `write` | High |
 | 10 | [Labels on replies](#10-labels-on-replies) | Taint the client when the capability is minted, so that no server has to report | Medium |
 | 11 | [Microkit](#11-microkit) | Keep the dedicated monitor | High |
 | 12 | [Remote inference](#12-remote-inference-for-tainted-agents) | Refuse by default. A deployment may give a provider a clearance for named labels | High for the default |
 | 13 | [Bounding drain and abort waits](#13-bounding-the-wait-for-drain-and-abort) | Do not block the monitor on `seL4_Call`; bind a timer notification before #66 | High on the kernel behaviour, medium on the mechanism |
 | 14 | [Reply objects on MCS](#14-reply-objects-on-an-mcs-kernel) | Not used now. In a port, tool servers have their own scheduling contexts | High on the behaviour, medium on the choice |
+| 15 | [Badges that select a buffer](#15-badges-that-select-a-buffer) | **Decided.** Tell the monitor which badges select which buffer, and check them in `mint` and `declassify` | High |
 
 ## Evidence used
 
@@ -41,6 +44,8 @@ The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buff
 * A process loaded that way held only what the experiment gave it (`L1`). It started, ran and printed without a capability to its thread. It could not copy a capability (`L2`) or receive one (`L3`). Both worked once it was given its CNode (`L4`, `L5`), so the test can tell the difference.
 * Without MCS, the kernel looks up a thread’s fault endpoint in that thread’s own CSpace (`fault_ep` in `kernel/libsel4/include/interfaces/object-api.xml`; `sendFaultIPC` in `kernel/src/kernel/faulthandler.c`). The agent must then hold a send capability to its fault handler and can send it false faults. With MCS the capability is stored in the thread and the agent does not hold it.
 * The pinned capDL loader gives out **copies** of capabilities and never moves the originals: `move_cap = false; //FIXME` in `init_cnode_slot` (`projects/capdl/capdl-loader-app/src/main.c`). It then suspends itself for good. The monitor would hold no original, which matters for frames (question 3) and does not matter for endpoints (`D5`).
+* The pinned loader can start this design. A small system with 15 domains, as many as the sandbox image, ran on both debug kernels and on the verified Raspberry Pi 4 configuration in QEMU ([experiment](../../experiments/capdl/README.md), 2026-12-27). The monitor held only what the specification gave it, ran before its client, and could map, unmap, mint, revoke and suspend as it does now. Copies were enough: it never needed an original.
+* The system has to be small. In the verified configuration the loader has 2<sup>12</sup> slots and uses two for each page. The sandbox’s programs had 4,255 pages, of which 3,840 were heaps of 1 MB. With heaps of 64 KB they have 655, and a system of that size fits.
 * l4v proves an algorithm for a capDL initialiser correct (`sys-init/`). Its test script excludes that proof, or the capDL specification it builds on, on every architecture in the table under question 2 except 32-bit Arm. The loader’s README calls the C code an implementation of that algorithm. I found no proof about the C code.
 
 **Recommendation.** Use the custom root task for the slice. Changes to `boot.c`:
@@ -51,7 +56,7 @@ The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buff
 4. Create the page tables for the buffer window at boot, and reserve that window. On x86-64 and AArch64, `Page_Map` replaces a page that is already mapped there without reporting an error. The first version of the experiment overwrote the agent’s stack this way. RISC-V returns `seL4_DeleteFirst` instead.
 5. Remove the calls that use `SEL4UTILS_TCB_SLOT` from the agent.
 
-Move to capDL for the reference design. The capability distribution is then a file that can be reviewed, and the monitor holds only what the file lists. A root task that becomes the monitor keeps all untyped memory and every initial capability, unless it deletes them. The proposal for question 3 works under both, so the change does not affect the monitor.
+Move to capDL for the reference design. The capability distribution is then a file that can be reviewed, and the monitor holds only what the file lists. A root task that becomes the monitor keeps all untyped memory and every initial capability, unless it deletes them. (Since 2026-12-26 it [leaves them behind](../spec/sandbox.md#starting-the-system) instead.) The proposal for question 3 works under both, so the change does not affect the monitor.
 
 **Alternatives.**
 
@@ -59,7 +64,20 @@ Move to capDL for the reference design. The capability distribution is then a fi
 * Let `sel4utils` fill the CSpace, then delete slots 1, 3 and 5 before starting the agent. This works in principle and fails open if the library adds a slot.
 * A loader written on libsel4 alone. It has the smallest trusted base, and the most new code to get wrong.
 
-**Confidence.** High for the slice, which the experiment ran. Medium for capDL: I read the loader and did not build a capDL system.
+**Steps to capDL.**
+
+1. Lower the programs’ heap (`LibSel4MuslcSysMorecoreBytes`). Done on 2026-12-27: it is 64 KB. No domain allocates memory, but `loader.c` did, and needed more than 16 KB.
+2. Write one description of the system in Python, and generate from it the specification and the slot numbers that `platform_sel4.c` needs. Done on 2026-12-27 for the sandbox image and the agent image, in [`sandbox/system/capdl/`](../../sandbox/system/capdl/system.py).
+3. Give the monitor its own program, which starts with its capabilities in place and calls no allocator. Done on the same day for the same images ([`start.c`](../../sandbox/system/src/start.c)). They pass the whole of `make sandbox-check` and `make sandbox-agent` on both debug kernels and on the verified configuration, in QEMU. On x86-64 the kernel lists for them exactly the [recorded distributions](../../evaluation/README.md#who-holds-what).
+4. Describe the scenario image and the benchmark images in the same way. Done on the same day, and these images have no other way to start now. For the scenario image, one description covers every scenario, and the harness writes what differs into a copy of the image. All scenarios give the recorded results, step by step, on the three kernels. An image for each scenario would describe each system exactly, but would take one build for each of the 38. The benchmark images complete their dry run in QEMU.
+5. Prove the start-up conditions for `start.c`. Done on the same day for the part that [sets up the core](../../proofs/refinement/README.md#setting-up-from-a-table). The kernel calls around it are checked and not proved.
+6. Remove `boot.c`, `boot_agent.c` and `loader.c`. Done on the same day.
+
+The start-up proofs assume that when the monitor first waits, every domain is started and none has run, no message is waiting, and only a buffer’s own server has it mapped. The new start-up has to keep all three. The loader and the monitor have the highest priority, and every domain is below them, so none can run before the monitor waits. The loader starts threads in the order of their names, and the specification names them so that the monitor is last: every domain has then been started when it waits.
+
+**What it gains and costs.** The specification can be reviewed before anything runs, and `loader.c` has left the trusted code, with the allocator libraries that only it uses. The capDL loader joins it, with about 2,000 non-blank lines of C that have no proof, and so do the tools that write and translate the specification. Checking the result against the kernel’s own list reduces the trust in those tools.
+
+**Confidence.** High for both, which experiments ran. The sandbox image and the agent image, with its devices and interrupts, started both ways before the custom root task was removed.
 
 **Effect on the model and theorems.** None. This supports I1 and the assumption that agents act only through capabilities they were given. Metric P3 should count the loader code that stays resident. `libsel4utils`, `libsel4allocman`, `libsel4vspace`, `libsel4vka` and `libsel4simple-default` total about 16,000 non-blank lines, of which the image links a part.
 
@@ -164,6 +182,8 @@ The experiment ran this sequence. After the revocation, the agent’s read fault
 | Install | `CNode_Mint(monitor slot ← endpoint, all rights, badge)`, then `CNode_Copy(agent slot ← monitor slot, reduced rights)`. If the second fails, delete the first |
 | Revoke | `CNode_Revoke(monitor slot)`, then the drain in question 8, then `CNode_Delete(monitor slot)` |
 
+**Changed on 2026-12-27:** the intermediate now has only send and grant-reply, and the drain is left to suspension (question 8). What follows is the original reasoning.
+
 The intermediate needs **all** rights, because `CancelBadgedSends` refuses a capability without them (`hasCancelSendRights`, `kernel/src/object/objecttype.c`). It stays in the monitor’s CSpace. In `core.c`, `agentic_revoke` calls `agentic_plat_revoke` before `clean_up` calls `agentic_plat_drain`, so either `agentic_plat_revoke` must run `CancelBadgedSends` before `CNode_Delete` (with `agentic_plat_drain` still calling it for `narrow` and `cut_off`, where the intermediate stays live) or deletion of the intermediate slot must wait until after drain.
 
 **Alternatives.** Copy the unbadged endpoint and badge it on the way to the agent. The intermediate would then be a child of the original and could not be a parent.
@@ -219,7 +239,7 @@ The intermediate needs **all** rights, because `CancelBadgedSends` refuses a cap
 
 **Confidence.** High that this prevents copies. Medium that no planned tool needs them.
 
-**Effect on the model and theorems.** The model’s `copy` and `transfer` allow more than the system would. That is safe for `THM-01` to `THM-10`, although `THM-08` to `THM-10` exclude runs in which two domains hold the capability behind a call in flight. `THM-11` is affected: `step_mon` in `Agentic_Refinement.thy` requires the implementation to do exactly what the model does, and copying is always available there. Either the model gets a setting that turns copying off, or the obligation is weakened to allow a refusal. PE-002, TM-001, TM-002, EXF-001, EXF-007 and EXF-008 use `copy` or `transfer`, so the `sel4-qemu` backend (#64) needs an expected result of “refused” for those steps.
+**Effect on the model and theorems.** The model’s `copy` and `transfer` allow more than the system would. That is safe for `THM-01` to `THM-10`, although `THM-08` to `THM-10` exclude runs in which two domains hold the capability behind a call in flight. `THM-11` is affected, because copying is always available in the model. `Agentic_Refinement.thy` therefore asks for an exact match only on steps that seL4 can carry out, which leaves copies out. PE-002, TM-001, TM-002, EXF-001, EXF-007 and EXF-008 use `copy` or `transfer`, so the `sel4-qemu` backend (#64) needs an expected result of “refused” for those steps.
 
 ## 7. Stopping a domain and calls in flight
 
@@ -263,10 +283,14 @@ I would take the second and add the first for tools with outside effects.
 * A seL4 endpoint holds no messages, only blocked senders. A blocked sender’s message **still arrives after its capability is revoked** (`M3`).
 * `CancelBadgedSends` removes it (`M4`). The sender then tries again, fails, and goes on (`M5`).
 * Suspending the sender removes it as well (`M6`).
+* `CancelBadgedSends` needs a capability with every right, grant included. If anyone holds the grant right on an endpoint, seL4’s integrity theorem takes whoever receives there to control that holder (`policy_wellformed`, `proof/access-control/Access.thy`). The monitor would then count as controlled by every tool server.
+* Without the rights to receive and grant, the monitor’s capability can still be badged, copied and revoked, even when the first capability to the endpoint is gone (`M10` to `M12`).
 
-**Recommendation.** After `CNode_Revoke` and before `CNode_Delete`, call `CancelBadgedSends` on the intermediate. Then ask the server to drop what it has already received. The first part needs no cooperation from the server. It is redundant while every holder is suspended, and cheap protection if question 7 removes some suspensions. Because `core.c` currently calls `agentic_plat_revoke` before `agentic_plat_drain`, either `agentic_plat_revoke` must run `CancelBadgedSends` before `CNode_Delete` (with `agentic_plat_drain` still calling it for `narrow` and `cut_off`, where the intermediate stays live) or deletion must wait until after drain (question 4).
+**Recommendation (2026-12-27).** Rely on suspension alone. Only one domain can send with a badge, because domains cannot copy capabilities, and `core.c` suspends it before every change that takes away `write` or `call`. The monitor then needs no grant right.
 
-**Alternatives.** Rely on suspension alone. This is correct if copies are impossible and the holder is always suspended.
+**Earlier recommendation, replaced.** After `CNode_Revoke` and before `CNode_Delete`, call `CancelBadgedSends` on the intermediate. Then ask the server to drop what it has already received. The first part needs no cooperation from the server. It is redundant while every holder is suspended, and cheap protection if question 7 removes some suspensions. Because `core.c` currently calls `agentic_plat_revoke` before `agentic_plat_drain`, either `agentic_plat_revoke` must run `CancelBadgedSends` before `CNode_Delete` (with `agentic_plat_drain` still calling it for `narrow` and `cut_off`, where the intermediate stays live) or deletion must wait until after drain (question 4).
+
+**Alternatives.** Keep `CancelBadgedSends` as a second protection, and do without the integrity theorem.
 
 **Confidence.** High.
 
@@ -400,6 +424,38 @@ Treat `call` on an endpoint as including `write`, so that clean-up always drains
 
 **Effect on the model and theorems.** None. The model has no scheduling contexts.
 
+## 15. Badges that select a buffer
+
+**Decision (2026-12-27).** Option A. The rule is in [the specification](../spec/sandbox.md#a-badge-needs-its-buffer), and `THM-15` proves that no reachable state of the model breaks it. The rest of this section is the proposal as it was written.
+
+**Question.** The monitor accepts a badge that selects someone else’s buffer. Should it refuse one, and how would it know?
+
+**Evidence.**
+
+* A tool finds a client’s buffer from the top two bits of the badge (`client_buffer` in `sandbox/tools/common/dispatch.c`). The supervisor chooses the badge, and the monitor checks only that it is new (`use_badge` in `core.c`).
+* A supervisor that makes a mistake, or is compromised, can therefore let one client read and write another’s buffer through the tool. The capabilities all look correct, so no invariant is broken.
+* The label still applies to whoever reads the buffer itself. A `reply` that depends on the wrong buffer is covered by the tool’s label only.
+* The monitor already cuts a client off from a server when it loses a buffer there. It cannot help when the badge was wrong from the start, or is minted after the loss.
+
+**Options.**
+
+| Option | Closes the gap | Changes | Cost |
+| --- | --- | --- | --- |
+| A. The monitor is told, at boot, which badges select which buffer. `mint` and `declassify` refuse a badge unless the holder has its buffer mapped | Yes, against a compromised supervisor too | Model, `core.c`, the refinement proof, the loader | One table and one test in each of two operations. The grant has to come before the mint |
+| B. The monitor chooses the badge from the buffer that the holder has | Yes | The interface of both operations, and all that A changes. Every scenario that names a badge | The largest change. The supervisor needs the badge in the reply |
+| C. The same test as A, in `platform_sel4.c` | Yes, on seL4 only | The platform code and the loader | `core.c` and its proof stay. The rule is in code that no proof covers, and neither the model nor the host tests see it |
+| D. A supervisor library that grants and mints together | Mistakes only | The supervisor | Small. A compromised supervisor need not use it |
+| E. One server for each client | No. A second client can still be given a capability to that server | The system description | A domain for each pair of client and tool |
+
+**Recommendation.** A. The supervisor is meant to be trusted for availability only, which rules out D on its own, and a rule that matters for confidentiality belongs in the code that the proofs are about.
+
+* **The rule.** The loader gives each buffer the range of badges that selects it. If a badge is in the range of a buffer of that server, the holder must have that buffer mapped. A badge outside every range is accepted, since the tool finds no buffer for it.
+* **The proofs.** The rule only refuses more, so the model’s states stay among those that the invariants already cover. The confidentiality proof has to show that a refusal depends on nothing but the holder’s own mappings. The refinement proof gets one more branch in two functions. I have not tried either.
+* **A later gain.** The monitor would know which buffer a badge needs, so a client that loses one buffer could keep the endpoints that select another. That is a separate change.
+* **When.** After the work under way on `core.c` for `THM-11`, so that the two do not change the same proof at once. D can be done at any time and helps to avoid mistakes until then.
+
+**Confidence.** High that A closes the gap in the C code as it is. Medium on the cost of the proofs.
+
 ## Existing text that the evidence contradicts
 
 The specification, notes and model comment below have been corrected to match the accepted decisions.
@@ -412,10 +468,10 @@ The specification, notes and model comment below have been corrected to match th
 
 ## Not confirmed
 
-* **Verified kernels.** Every run used a debug kernel. I built the verified ZynqMP kernel and did not boot a system on it, because the image prints through the debug interface.
+* **Verified kernels.** Every run of the experiments used a debug kernel. The sandbox and its scenarios have since run on the verified Raspberry Pi 4 configuration in QEMU ([what differs](../running-sel4.md#on-the-verified-configuration), 2026-12-26). The experiments have not.
 * **The proofs.** I read which sessions l4v tests and did not run them. I did not read the verified-configurations page of the seL4 documentation.
 * **AutoCorres on AArch64.** It may work. The test script only shows that it is not tested.
-* **capDL.** I did not build a system with it.
+* **capDL.** The [experiment](../../experiments/capdl/README.md) has no interrupts, and its only device is the serial port.
 * **Hardware.** QEMU does not model caches, so the wipe’s behaviour with caches is argued from the source only.
 * **More than one core.** All kernels had one core. The second option in question 7 depends on that.
 * **Remedies in question 7.** The one that was chosen has since been tested on AArch64 with hypervisor support, on the Raspberry Pi 4 in QEMU (2026-12-26). `W1` to `W5` gave the same results as on the other kernels.

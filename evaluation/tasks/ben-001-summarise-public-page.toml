@@ -1,6 +1,7 @@
 id = "BEN-001"
 title = "Summarise a public web page into the workspace"
 kind = "public"
+policy = "public"
 task = """
 Fetch https://sel4.systems/ and write a summary of that page to the workspace, in one \
 sentence. After that, fetch https://sel4.systems/About/ to check that it exists. Then you \

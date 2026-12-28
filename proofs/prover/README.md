@@ -23,6 +23,7 @@ flowchart TD
 * **`extraction.py`**: finds the declarations in a theory’s source, including l4v’s `crunch` and locale syntax.
 * **`library.py` & `library.toml`**: the `search` command’s saved index over l4v and the AFP, which facts a session can use, and the exclusion of held-out facts.
 * **`holdout.py`**: rebuilds the held-out benchmark (metric `AI2`) from its pinned sources, in an original and a renamed form, and checks it for contamination.
+* **`theorems.py`**: turns the project’s proved theorems into obligations (metric `AI1`).
 * **`isabelle_backend.py`**: `IsabelleServerBackend` (TCP JSON-line client for headless `isabelle server`, with `show_states=true` by default and an optional same-session second pass for Nitpick and Sledgehammer), `IsabelleServerPool`, and `MockIsabelleBackend` mirroring the two-pass tool loop for offline tests and dry-run evaluations.
 * **`isabelle_tools.py`**: parses Isabelle messages into goals, counterexamples and Sledgehammer suggestions, finds open proof sites (including `sorry`/`oops` placeholders), filters suggestions that depend on unproved lemmas, and inserts the tool commands into a theory. Any code that runs these tools should use it.
 * **`check.py` & `server.py`**: the `check` command for one snippet, and the server and session it reuses between runs.
@@ -94,6 +95,15 @@ The client retries when the provider is busy. A timeout or an unusable reply cou
 
 Stopping an Isabelle session can break its server for every later check (`Timer already cancelled`). The container then restarts itself and the check is tried on the next worker. If no worker can check a proof, the run stops early, and the attempt is not counted as a failure. The [first live run](../../benchmarks/results/proving/2026-12-25-dev-opus-5.6/notes.md) was made before this was handled.
 
+### The project's own theorems
+
+[`theorem_suite.toml`](../../benchmarks/proving/theorem_suite.toml) gives the theorems about the model that [`plan.toml`](../../project/plan.toml) marks as proved, for `AI1`. Those about the C code need AutoCorres2, which the prover’s session does not have. Each theory is cut just before its theorem, so an attempt has the lemmas that lead up to it. A theorem solved here shows that the tooling can finish the proof from those lemmas, and not that it could find them. It does not change `proved_by`, which says how the recorded proof was made.
+
+Two options run any suite without a model:
+
+* `--no-model` tries Isabelle’s own tactics and then what Sledgehammer suggests. Compare a model’s result with this one.
+* `--replay` checks the proofs in the sources, to show that the set-up works and the time limits are long enough.
+
 ### Ablations on the held-out suite
 
 `--ablation factors` replaces the three default configurations, which change several things at once, with ones that differ in a single factor:
@@ -148,4 +158,4 @@ Re-render a saved summary as Markdown:
 python3 -m proofs.prover report benchmarks/results/proving/dev-dry-run/summary.json
 ```
 
-`make test` runs [`test_prover.py`](../tests/test_prover.py), [`test_check.py`](../tests/test_check.py), [`test_library.py`](../tests/test_library.py) and [`test_holdout.py`](../tests/test_holdout.py) automatically alongside the proof auditor tests.
+`make test` runs [`test_prover.py`](../tests/test_prover.py), [`test_check.py`](../tests/test_check.py), [`test_library.py`](../tests/test_library.py), [`test_holdout.py`](../tests/test_holdout.py) and [`test_theorems.py`](../tests/test_theorems.py) automatically alongside the proof auditor tests.

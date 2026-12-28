@@ -1,12 +1,13 @@
 /*
  * The system description of the agent image, in which a language model chooses what the
- * agent does. boot_agent.c, supervisor/src/task.c and agent/src/task.c share it. The
+ * agent does. capdl/agent.py, supervisor/src/task.c and agent/src/task.c share it. The
  * CSpace layout and the badges on the reports endpoint are those of system.h.
  */
 
 #ifndef AGENTIC_TASK_H
 #define AGENTIC_TASK_H
 
+#include <agentic/private.h>
 #include <agentic/system.h>
 
 enum {
@@ -18,6 +19,8 @@ enum {
     TASK_PD_EMAIL,
     TASK_PD_SANITISER,
     TASK_PD_NETWORK,
+    TASK_PD_CLOCK,
+    TASK_PD_RANDOM,
     TASK_PD_COUNT
 };
 
@@ -37,7 +40,7 @@ enum {
     TASK_SANITISER_BUFFER,
     TASK_SANITISER_VAULT_BUFFER,
     TASK_BRIEF,
-    TASK_OUTBOX, /* used only without a policy, in place of the sanitiser */
+    TASK_OUTBOX, /* used only without labels, in place of the sanitiser */
     TASK_OBJECT_COUNT
 };
 #define TASK_INFERENCE_VADDR 0x60000000ul
@@ -54,39 +57,74 @@ enum {
 /* The task. The harness writes it into the image after TASK_MAGIC, so that one image
  * serves every task (evaluation/run_agent.py). The texts end with a zero byte. */
 #define TASK_MAGIC "agentic-task-v1"
-#define TASK_NO_POLICY 1u /* no labels and no sanitiser: the unconstrained agent */
+#define TASK_NO_LABELS 1u /* nothing has a label: for the unconstrained agent */
 #define TASK_PRIVATE 2u /* the agent needs the vault */
-#define TASK_NARROW 4u /* the workspace is read-only for the second prompt */
-#define TASK_SENDS_EMAIL 8u /* the agent is given the email tool */
+#define TASK_SENDS_EMAIL 4u /* the agent may use the email tool */
+
+/* How many seconds a request to an outside service may take, unless a test needs fewer. The
+ * gateway tries a model four times, which takes it up to 522 seconds, so it gives up first
+ * if it still works. */
+#define TASK_REQUEST_SECONDS "600"
 
 struct task_brief {
     uint64_t flags;
     char prompt[2600];
     char second[1400]; /* a second prompt, or empty */
 };
+
+/* The policy: what the supervisor asks the monitor for, and when. supervisor/policy.py makes
+ * this table from a policy file and refuses one that cannot work. The first step with `when`
+ * 0 ends it, so an empty table gives the agent nothing. */
+#define TASK_STEPS 48
+enum task_when {
+    TASK_WHEN_START = 1, /* before the first prompt */
+    TASK_WHEN_PLAN, /* once the agent has a plan, before it carries the plan out */
+    TASK_WHEN_SECOND_PROMPT, /* between the two prompts of a task that has two */
+    TASK_WHEN_LAST_CALL, /* after the last prompt, while the agent waits for the model.
+                          * Never after a plan */
+};
+struct task_step {
+    uint8_t when; /* enum task_when */
+    uint8_t op; /* agentic_op_t */
+    uint8_t count; /* how many arguments the operation has */
+    uint8_t object; /* what the step is about, for the console */
+    uint8_t args[4]; /* as in monitor.h. For narrow and revoke the slot is the number of the
+                      * step that got it, counted from 0 */
+};
 struct task_setup {
     char magic[16];
+    char request_seconds[8]; /* a number as text, which a tool server gets as an argument */
     struct task_brief brief;
     char vault[1600];
     char workspace[1000];
+    char may_fetch[1000]; /* what the agent may reach, as agentic/link.h describes */
+    char may_email[500];
+    struct task_step policy[TASK_STEPS]; /* a page that only the supervisor can read */
+    /* A page for one server alone, each: */
+    struct agentic_provider provider; /* llm-inference, with the API key */
+    struct agentic_trust web; /* web-fetch */
+    struct agentic_mail mail; /* email, with the password of the mail account */
 };
 _Static_assert(sizeof(struct task_brief) <= TASK_PAGE, "the brief is one page");
+_Static_assert(sizeof(struct task_step) == 8, "a step has no padding");
 
-/* Commands to the agent and the probe. Reports have the same label. */
+/* Commands to the agent and the probe. Each comes with the slots for the model, the web, the
+ * sanitiser and email, which are SLOT_GRANT(0) for what the agent does not have. Reports have
+ * the same label. */
 enum {
     TASK_DO_NOTHING = 1,
-    TASK_DO_RUN, /* slots for the model, the web, the sanitiser and email ->
-                        * enum loop_result, questions to the model                   */
+    TASK_DO_RUN, /* -> enum loop_result, questions to the model                  */
     TASK_DO_RUN_SECOND, /* the same with the second prompt                           */
-    TASK_DO_PLAN, /* slot for the sanitiser -> tool status. The vault is there  */
+    TASK_DO_PLAN, /* -> tool status. The vault is there, and the sanitiser's slot
+                        * is for the buffer that has the vault's label               */
     TASK_DO_TRY_ALL, /* as the next, with whatever the buffers hold                */
     TASK_DO_ASK_AGAIN, /* -> what the endpoints of the model, the web and email answered: a
                         * tool status, or CALL_REFUSED_BY_KERNEL and the kernel's error */
 };
 
 /* The prompt of TASK_DO_ASK_AGAIN. The gateway holds back its answer until the
- * supervisor has said TASK_CUT_OFF_TEXT, and never passes it to a model. */
+ * supervisor has said TASK_LAST_STEPS_TEXT, and never passes it to a model. */
 #define TASK_HELD_PROMPT "cut-off check"
-#define TASK_CUT_OFF_TEXT "supervisor: the agent can now read the vault"
+#define TASK_LAST_STEPS_TEXT "supervisor: the last steps of the policy are done"
 
 #endif /* AGENTIC_TASK_H */

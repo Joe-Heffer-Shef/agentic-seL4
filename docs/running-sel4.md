@@ -67,13 +67,19 @@ The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, wh
 
 ## The sandbox image
 
-`make sandbox-check` builds the project’s own system from [`sandbox/`](../sandbox/README.md#the-sandbox-image) with the same container and pinned sources, boots it in QEMU and checks its output against `sandbox/system/check_texts.py`. `make sandbox-simulate` boots it interactively. Build output is in `workspace/sandbox_build/`.
+`make sandbox-check` builds the project’s own system from [`sandbox/`](../sandbox/README.md#the-sandbox-image) with the same container and pinned sources, boots it in QEMU and checks its output against `sandbox/system/check_texts.py`. `make sandbox-simulate` boots it interactively. Build output is in `workspace/sandbox_build/`. seL4’s capDL loader starts this image and the others below [from a specification](spec/sandbox.md#starting-from-a-capdl-specification), which is `sandbox.cdl` in that directory. The first build also builds the capDL tool, which takes about half a minute.
 
-`make sandbox-scenarios` builds a second image in `workspace/sandbox-scenarios_build/`, with the same monitor, and runs the [escape scenarios](../evaluation/README.md#results-on-sel4) on it. Once built, all of them take about 4 s with 4 CPUs.
+`make sandbox-scenarios` builds a second image in `workspace/sandbox-scenarios_build/`, with the same monitor, and runs the [escape scenarios](../evaluation/README.md#results-on-sel4) on it. Once built, all of them take about 10 s with 4 CPUs.
 
 `make sandbox-probes` uses the same image to report [what an agent can reach](../evaluation/baselines/README.md#boundary-probes) beyond its grants.
 
-`make sandbox-agent` builds a third image in `workspace/sandbox-agent_build/` and lets a [language model drive the agent](../sandbox/README.md#the-agent-image). With a fixed script as the model it takes about 15 s, including the first build after the sources are fetched. With a hosted model in a cloud session, set `SEL4_CA_BUNDLE` as above, so that the container can reach the proxy.
+`make sandbox-agent` builds a third image in `workspace/sandbox-agent_build/` and lets a [language model drive the agent](../sandbox/README.md#the-agent-image). With a fixed script as the model it takes about 45 s, including the build, the runs with a gateway that stops and the attack. With a hosted model in a cloud session, set `SEL4_CA_BUNDLE` as above, so that the container can reach the proxy.
+
+`SEL4_PLAT=bcm2711 make sandbox-bench` builds the two [benchmark images](../benchmarks/sandbox/README.md) and runs them in QEMU, to test them. The timings mean nothing there.
+
+`make sandbox-capabilities` builds the sandbox and agent images once more, so that they print [who holds what](../evaluation/README.md#who-holds-what) instead of starting, and compares the result with the record.
+
+If a build fails with “no CAPDL_TOOL”, the build directory is from before 27 December 2026. Run `make clean` once.
 
 ### On AArch64
 
@@ -85,13 +91,46 @@ SEL4_PLAT=bcm2711 make sandbox-scenarios
 SEL4_PLAT=bcm2711 make sandbox-agent
 ```
 
-The expected output and the recorded scenario results are the same files as for `pc99`. Build output is in `workspace/sandbox-bcm2711_build/` and so on. CI runs both platforms.
+The expected output and the recorded scenario results are the same files as for `pc99`. Build output is in `workspace/sandbox-bcm2711_build/` and so on. CI runs both platforms, and the [verified configuration](#on-the-verified-configuration).
 
-* **Kernel.** It has the board and hypervisor setting of `AARCH64_bcm2711_verified.cmake`. It is a debug kernel for 2 GB of memory, which is what QEMU’s machine has, so the seL4 proofs do not cover it.
+* **Kernel.** It has the board and hypervisor setting of `AARCH64_bcm2711_verified.cmake`. It is a debug kernel, so the seL4 proofs do not cover it.
+* **Memory.** The kernel is built for 1 GB, the smallest board and the one that the project has ordered. It would leave the rest of a larger board unused, as it does with QEMU’s machine, which always has 2 GB.
 * **Interrupts.** QEMU needs `-global arm_gic.has-security-extensions=on`. With hypervisor support, seL4 puts every interrupt in group 1 of the interrupt controller and sets the lowest enable bit. For a non-secure kernel on a controller with security extensions, that bit enables group 1. QEMU’s `raspi4b` has no such extensions, so the bit enables group 0 and no interrupt arrives, not even the timer’s.
-* **Serial ports.** The kernel’s console is the board’s second UART. The line out of the system is the first, a PL011.
+* **Serial ports.** The kernel’s console is the board’s second UART. The line out of the system is the first, a PL011. While nothing reads that line, QEMU stops the whole machine.
+* **System timer.** QEMU 10.0 has the board’s timer but does not connect it to the interrupt controller. The [clock domain](spec/sandbox.md#a-limit-on-waiting) reads it instead.
 
 Nothing here has run on a board.
+
+### On the verified configuration
+
+`SEL4_KERNEL=verified` builds the same images on the kernel configuration that seL4’s AArch64 proofs are about, `AARCH64_bcm2711_verified.cmake`. It needs `SEL4_PLAT=bcm2711`:
+
+```sh
+export SEL4_PLAT=bcm2711 SEL4_KERNEL=verified
+make sandbox-check
+make sandbox-scenarios
+make sandbox-probes
+make sandbox-agent
+```
+
+`make sandbox-check` also builds a kernel straight from seL4’s own file, with the memory set to 1 GB, and fails unless the two `kernel.elf` files are identical. Build output is in `workspace/sandbox-bcm2711-verified_build/` and so on.
+
+The fixed sequence, the recorded scenario results and the agent task are the same as on the debug kernels. These things differ:
+
+| | Debug kernel | Verified configuration |
+| --- | --- | --- |
+| Debug system calls | Any program can make them | None |
+| Printing | The kernel prints for any program | Only the monitor, the supervisor and the scenario driver print, through the port in [`console.h`](../sandbox/system/include/agentic/console.h). Output from every other domain is dropped |
+| Faults and failed kernel calls | The kernel reports them | No report. A failure shows as a check that runs out of time |
+| Regions of memory listed | 230 | 50 |
+| Slots in the root task’s CSpace | 2<sup>12</sup> | The same |
+| seL4 scheduling domains | 1 | 16. The system uses only the first |
+| SMC calls | Off | Possible with a capability, which no domain is given |
+| User programs | Debug build | Release build, without the assertions in seL4’s libraries |
+
+Use the debug kernel to find out why something fails. If the root task stops before `monitor: ready`, it can have run out of memory, which it cannot report because its port is not open yet.
+
+**What this does not show.** seL4’s proofs are about the kernel. They do not cover the monitor, the tools or the loader, and they assume that the kernel has booted correctly. They were not run on this kernel, whose memory size differs from the default of 8 GB in seL4’s file. QEMU is not the board.
 
 ## Pinning the image
 

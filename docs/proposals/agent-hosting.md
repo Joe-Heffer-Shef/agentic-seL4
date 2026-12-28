@@ -1,4 +1,6 @@
-# Hosting an LLM agent: decisions for #68
+# Hosting an LLM agent
+
+Issue numbers on this page are in the [earlier repository](https://github.com/Joe-Heffer/agentic-seL4/issues), unless they link to this one.
 
 **Status: decided on 2026-12-26 for the first implementation, from the evidence below. Joe asked for these questions to be settled so that [#68](https://github.com/Joe-Heffer/agentic-seL4/issues/68) could start, and reviews the answers in the pull request that adds this page.** The [sandbox specification](../spec/sandbox.md#networked-tools) has the resulting design. This page keeps the reasons.
 
@@ -8,7 +10,7 @@
 | --- | --- | --- | --- |
 | [Local or remote inference](#1-local-or-remote-inference) | Remote, through `llm-inference` | A local model as a second, internal tool | High |
 | [A tainted agent and a remote model](#2-a-tainted-agent-and-a-remote-model) | Refused, with no exception configured. The agent makes a plan before it is tainted | A local model, for tasks that need private text to be understood | High |
-| [Network driver, stack and TLS](#3-network-driver-stack-and-tls) | A serial line to a gateway outside seL4, which does TCP and TLS | Ethernet and lwIP in the network domain, TLS in each tool server | High for the first step, medium for the second |
+| [Network driver, stack and TLS](#3-network-driver-stack-and-tls) | A serial line to a gateway outside seL4, which ends TLS. TCP/IP and TLS have [moved inside](networking.md) since | TLS in each tool server | High for the first step, medium for the second |
 | [What runs the agent loop](#4-what-runs-the-agent-loop) | A small native program | The same | High |
 
 ## 1. Local or remote inference
@@ -49,9 +51,9 @@ In the [measurements](../../evaluation/README.md#usefulness-a3), a plan was enou
 * **The pinned sources have no TCP/IP stack.** `util_libs` has an Ethernet driver for Intel cards, and build files for lwIP and picotcp without their code. There is no TLS library either. All of these would be new dependencies to pin.
 * **sDDF is ruled out**, because it is built for Microkit and so for MCS kernels ([question 2](kernel-design.md#2-kernel-configuration) of the kernel proposals).
 
-What this costs: the gateway sees every prompt and holds the API key, so it is trusted as much as the model’s provider. In QEMU the host has that power anyway. On hardware it would not, so the serial line is not the final design.
+What this cost at first: the gateway saw every prompt and held the API key, so it was trusted as much as the model’s provider. In QEMU the host has that power anyway. On hardware it would not, so the serial line is not the final design.
 
-**Next step, before hardware.** Ethernet and lwIP go in the network domain, with an IOMMU. TLS ends in each tool server, so that the network domain sees only encrypted data, and the API key stays in `llm-inference`. That needs a source of random numbers and of the current time, which the image does not have. The link between tool and network domain stays as it is.
+**Next step, before hardware.** [Networking, TLS and the API key](networking.md) replaces this plan. TCP/IP has moved into the network domain since, over the same serial line, and TLS into the tool servers, with the API key in `llm-inference`. The original plan was: Ethernet and lwIP go in the network domain, with an IOMMU. TLS ends in each tool server, so that the network domain sees only encrypted data, and the API key stays in `llm-inference`. That needs a source of random numbers and of the current time, which the image does not have. The link between tool and network domain stays as it is.
 
 ## 4. What runs the agent loop
 
@@ -74,9 +76,6 @@ The model answers in plain text with one action on a line (`FETCH`, `WRITE`, `RE
 
 This shows that a hosted model can drive the agent through the monitor. Harder tasks, and the comparison with an unconstrained agent, came later ([usefulness](../../evaluation/README.md#usefulness-a3)).
 
-## Still to do in #68
+## Built since
 
-* A mail service behind the gateway. `email` and its link are built, but the gateway only keeps the messages in a list.
-* A policy format for the supervisor. The grants are fixed in `sandbox/supervisor/src/task.c`.
-* Ethernet, lwIP and TLS inside the system.
-* A time limit on a request. The gateway gives up on a model after a minute, but if the gateway itself stops, the agent waits until the supervisor revokes its access.
+The [limit on waiting](../spec/sandbox.md#a-limit-on-waiting), and TCP/IP, TLS and a mail account [inside the system](networking.md).

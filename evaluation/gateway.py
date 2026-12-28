@@ -1,8 +1,7 @@
-"""The other end of the network domain's serial line (sandbox/network): the services
-that the agent image reaches outside seL4.
+"""What the servers outside seL4 answer (servers.py), which the agent image reaches over TLS.
 
-The model is a fixed script, or a hosted one over HTTPS. TLS ends here and the API key
-is added here, so neither is in the image. Web pages come from the task's file and email
+The model is a fixed script, or a hosted one. The image has a made-up key for it. For a hosted model this program asks the real provider
+over HTTPS, and only it has the real key. Web pages come from the task's file and email
 goes into a list, so no test contacts an outside site or sends a message to anyone.
 """
 
@@ -10,19 +9,15 @@ from __future__ import annotations
 
 import json
 import os
-import struct
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from typing import NamedTuple
 
-# sandbox/tools/include/agentic/link.h, sandbox/network/src/frames.h, tool.h
+# sandbox/tools/include/agentic/link.h, tool.h
 INFERENCE, WEB, EMAIL = range(3)
-SERVICES = 3
 MAX_DATA = 4064
-MAGIC = b"A7"
-HEADER = struct.Struct("<2sBBII")
 OK, FAILED = 0, 2
 
 OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
@@ -32,39 +27,13 @@ RETRY_AFTER = (2, 10, 30)  # seconds, when the provider is busy or fails
 
 
 class Frame(NamedTuple):
+    """A request, or the answer to one."""
+
     service: int
     status: int
     number: int
     data: bytes
-
-
-class BadFrame(ValueError):
-    pass
-
-
-def encode(frame: Frame) -> bytes:
-    return HEADER.pack(MAGIC, frame.service, frame.status, frame.number, len(frame.data)) + frame.data
-
-
-class Decoder:
-    """Turns bytes from the line into frames."""
-
-    def __init__(self) -> None:
-        self.buffer = b""
-
-    def feed(self, data: bytes) -> list[Frame]:
-        self.buffer += data
-        frames = []
-        while len(self.buffer) >= HEADER.size:
-            magic, service, status, number, length = HEADER.unpack_from(self.buffer)
-            if magic != MAGIC or service >= SERVICES or length > MAX_DATA:
-                raise BadFrame(f"not a message: {self.buffer[:HEADER.size].hex()}")
-            end = HEADER.size + length
-            if len(self.buffer) < end:
-                break
-            frames.append(Frame(service, status, number, self.buffer[HEADER.size:end]))
-            self.buffer = self.buffer[end:]
-        return frames
+    started: float = 0.0  # when its connection was opened, on the monotonic clock
 
 
 class ScriptedModel:
@@ -134,13 +103,19 @@ class Gateway:
         self.emails: list[str] = []   # the mailbox: nothing is delivered
         self.errors: list[str] = []
 
+    def replies(self, frame: Frame) -> list[Frame]:
+        """What to send when this request comes."""
+        return [self.answer(frame)]
+
     def answer(self, frame: Frame) -> Frame:
         text = frame.data.decode("utf-8", "replace")
         if frame.service == WEB:
             self.pages.append(text)
             self.log(f"web: {text}")
-            page = self.web.get(text, "404 Not Found").strip()
-            return frame._replace(status=OK, data=page.encode())
+            page = self.web.get(text)
+            if page is None:
+                return frame._replace(status=FAILED, data=b"")
+            return frame._replace(status=OK, data=page.strip().encode())
         if frame.service == EMAIL:
             self.emails.append(text)
             self.log(f"email: {text!r}")

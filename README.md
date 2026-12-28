@@ -1,5 +1,12 @@
-# agentic-seL4
+# Secure seL4 interaction with AI agents
 
+_ARIA Trust Everything, Everywhere: Safeguarded AI._
+
+[![CI](https://github.com/Joe-Heffer-Shef/agentic-seL4/actions/workflows/ci.yml/badge.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/actions/workflows/ci.yml)
+[![Citations](https://github.com/Joe-Heffer-Shef/agentic-seL4/actions/workflows/citations.yml/badge.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/actions/workflows/citations.yml)
+[![DeepWiki](https://img.shields.io/badge/DeepWiki-Joe--Heffer--Shef%2Fagentic--seL4-blue.svg?logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACwAAAAyCAYAAAAnWDnqAAAAAXNSR0IArs4c6QAAA05JREFUaEPtmUtyEzEQhtWTQyQLHNak2AB7ZnyXZMEjXMGeK/AIi+QuHrMnbChYY7MIh8g01fJoopFb0uhhEqqcbWTp06/uv1saEDv4O3n3dV60RfP947Mm9/SQc0ICFQgzfc4CYZoTPAswgSJCCUJUnAAoRHOAUOcATwbmVLWdGoH//PB8mnKqScAhsD0kYP3j/Yt5LPQe2KvcXmGvRHcDnpxfL2zOYJ1mFwrryWTz0advv1Ut4CJgf5uhDuDj5eUcAUoahrdY/56ebRWeraTjMt/00Sh3UDtjgHtQNHwcRGOC98BJEAEymycmYcWwOprTgcB6VZ5JK5TAJ+fXGLBm3FDAmn6oPPjR4rKCAoJCal2eAiQp2x0vxTPB3ALO2CRkwmDy5WohzBDwSEFKRwPbknEggCPB/imwrycgxX2NzoMCHhPkDwqYMr9tRcP5qNrMZHkVnOjRMWwLCcr8ohBVb1OMjxLwGCvjTikrsBOiA6fNyCrm8V1rP93iVPpwaE+gO0SsWmPiXB+jikdf6SizrT5qKasx5j8ABbHpFTx+vFXp9EnYQmLx02h1QTTrl6eDqxLnGjporxl3NL3agEvXdT0WmEost648sQOYAeJS9Q7bfUVoMGnjo4AZdUMQku50McDcMWcBPvr0SzbTAFDfvJqwLzgxwATnCgnp4wDl6Aa+Ax283gghmj+vj7feE2KBBRMW3FzOpLOADl0Isb5587h/U4gGvkt5v60Z1VLG8BhYjbzRwyQZemwAd6cCR5/XFWLYZRIMpX39AR0tjaGGiGzLVyhse5C9RKC6ai42ppWPKiBagOvaYk8lO7DajerabOZP46Lby5wKjw1HCRx7p9sVMOWGzb/vA1hwiWc6jm3MvQDTogQkiqIhJV0nBQBTU+3okKCFDy9WwferkHjtxib7t3xIUQtHxnIwtx4mpg26/HfwVNVDb4oI9RHmx5WGelRVlrtiw43zboCLaxv46AZeB3IlTkwouebTr1y2NjSpHz68WNFjHvupy3q8TFn3Hos2IAk4Ju5dCo8B3wP7VPr/FGaKiG+T+v+TQqIrOqMTL1VdWV1DdmcbO8KXBz6esmYWYKPwDL5b5FA1a0hwapHiom0r/cKaoqr+27/XcrS5UwSMbQAAAABJRU5ErkJggg==)](https://deepwiki.com/Joe-Heffer-Shef/agentic-seL4)
+
+> [!NOTE]
 > **This is not the official Agentic-seL4 research project repository or website.** I am a collaborator who has not yet started work on the project. This is my own preparation for it. The designs, objectives, plans and progress reports here are mine to learn and experiment with, and do not represent the project or its partners.
 
 A sandbox for exploring safeguarded AI agents in environments based on the [seL4 microkernel](https://sel4.systems/).
@@ -13,6 +20,9 @@ The Agentic-seL4 research project aims to extend seL4 so that AI agents can be g
 * tooling for the official [seL4 tutorials](https://github.com/seL4/sel4-tutorials), starting with **capabilities** and **IPC**, built and booted in [QEMU](https://www.qemu.org/).
 
 ## Documentation and learning path
+
+> [!NOTE]
+> Please get in touch or use the [interactive documentation](https://deepwiki.com/Joe-Heffer-Shef/agentic-seL4) to ask questions.
 
 New to the project? Read the [documentation site](https://joe-heffer.github.io/agentic-seL4/) on GitHub Pages, or follow the progressive path from simple to complex in the [documentation hub](docs/README.md):
 
@@ -37,7 +47,7 @@ make scenarios     # run the agent-escape scenarios against the reference model
 make progress      # regenerate docs/project/progress.md after changing the register or scenarios
 ```
 
-The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) has the plan and what is left to do.
+The [GitHub issues](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues) have the plan and what is left to do.
 
 These need Python 3.11 or later and nothing else: no Docker, Isabelle or seL4 sources. See [docs/project/README.md](docs/project/README.md) for how objectives, criteria, metrics and the report fit together.
 
@@ -72,7 +82,7 @@ Other targets:
 * `make shell` opens a shell in the build container.
 * `make test` runs the quick checks listed under [Project framework](#project-framework), including that the Makefile and `sel4.sh` offer the same commands.
 
-`scripts/sel4.sh help` lists every command. Set `SEL4_PLAT=zynq7000` for the tutorials on 32-bit Arm instead of x86-64 (`pc99`), or `SEL4_PLAT=bcm2711` for the sandbox on a Raspberry Pi 4 (AArch64).
+`scripts/sel4.sh help` lists every command. Set `SEL4_PLAT=zynq7000` for the tutorials on 32-bit Arm instead of x86-64 (`pc99`), or `SEL4_PLAT=bcm2711` for the sandbox on a Raspberry Pi 4 (AArch64), with `SEL4_KERNEL=verified` for seL4’s verified configuration.
 
 ## Layout
 
@@ -86,7 +96,6 @@ Other targets:
 | `scripts/progress.py` | Validates the register and writes the progress report |
 | `project/plan.toml` | Register of objectives, success criteria, metrics and the status of planned work |
 | `sandbox/` | Reference model of the capability monitor, and a skeleton of the seL4 system: monitor, supervisor, agent, tools and boot image |
-| `archive/` | Superseded code kept for reference: the first buffer-only seL4 monitor |
 | `evaluation/` | Agent-escape scenarios and their runner |
 | `benchmarks/` | Frozen proving and retrieval benchmark suites (`proving/`, `retrieval/`) and the plan and checker for P1/P2 performance results (`sandbox/`) |
 | `proofs/` | Formal proving strand: Isabelle/HOL starter theories, provenance records and static auditor |
@@ -97,10 +106,11 @@ Other targets:
 | `docs/spec/` | Specifications of the sandbox design, changed alongside the code |
 | `docs/related-work.md` | Research the design builds on, with references |
 | `docs/references.bib` | Those references in BibTeX |
+| `docs/literature/` | Literature search prompts, and templates for search reports and paper summaries |
 | `docs/` | [Documentation hub](docs/README.md): getting started, concepts, running seL4, capabilities and external resources |
 | `docs-site/`, `mkdocs.yml` | GitHub Pages documentation site configuration, landing page, assets and MkDocs hook |
 | `scripts/build_docs.py` | Stages Markdown, rewrites relative links, validates anchors/nav and runs MkDocs |
-| `.github/workflows/` | CI (`ci.yml`, which calls the linting, Isabelle, seL4, documentation and citation workflows), documentation site deployment, Dependabot auto-merge |
+| `.github/workflows/` | CI (`ci.yml`, which calls the linting, Isabelle, C refinement, seL4, documentation and citation workflows), documentation site deployment, Dependabot auto-merge |
 | `scripts/ci_plan.py` | Decides which parts of CI a change needs |
 | `videos/` | Six short primer videos: narration, drawings and renderer |
 | `workspace/` | Downloaded sources and build output (git-ignored) |

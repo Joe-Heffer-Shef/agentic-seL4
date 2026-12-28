@@ -550,7 +550,7 @@ id = "THM-08"
 name = "sanitised_declassification"
 theory = "Agentic_Declassification"
 invariant = "I8"
-summary = "If a step by a domain tainted above an observer changes what the observer sees, the change is one message that a sanitiser accepted. Assumes that no other domain holds the capability behind a call in flight."
+summary = "If a step by a domain tainted above an observer changes what the observer sees, the change is one message that a sanitiser accepted."
 dynamic_policy = true
 witness = "sanitised_declassification_nonvacuous"
 status = "proved"
@@ -559,7 +559,7 @@ provenance = "proofs/provenance/thm-08.toml"
 
 [theorem.hypotheses]
 "sys_ok g s" = "needed_sys_ok"
-"sole_caller s" = "needed_sole_caller"
+"callers_ok g L s" = "needed_callers_ok"
 "tight_config g" = "needed_tight_config"
 '\<not> y_taint s p \<subseteq> L' = "needed_above_observer"
 '\<not> ylow g L s (ystep g prog (Go p) s)' = "needed_visible_change"
@@ -569,7 +569,7 @@ id = "THM-09"
 name = "dynamic_confidentiality"
 theory = "Agentic_Confidentiality"
 invariant = "I5-I8"
-summary = "End-to-end confidentiality theorem covering dynamic tainting, revocation and sanitised declassification. Assumes that no other domain holds the capability behind a call in flight."
+summary = "End-to-end confidentiality theorem covering dynamic tainting, revocation, sanitised declassification and arbitrary tool servers."
 dynamic_policy = true
 witness = "dynamic_confidentiality_nonvacuous"
 status = "proved"
@@ -581,8 +581,7 @@ provenance = "proofs/provenance/thm-09.toml"
 "sys_ok g s" = "needed_sys_ok_run_s"
 "sys_ok g t" = "needed_sys_ok_run_t"
 "ylow g L s t" = "needed_ylow"
-"calls_unshared g prog es s" = "needed_unshared_s"
-"calls_unshared g prog es t" = "needed_unshared_t"
+"callers_ok g L s" = "needed_callers_ok_run"
 "releases g L prog es s = releases g L prog es t" = "needed_same_releases"
 
 [[theorem]]
@@ -590,7 +589,7 @@ id = "THM-10"
 name = "revocation_no_covert_channel"
 theory = "Agentic_Confidentiality"
 invariant = "I7"
-summary = "Two systems that look the same to an observer still look the same after the same revocation or narrowing. Assumes that no other domain holds the capability behind a call in flight."
+summary = "Two systems that look the same to an observer still look the same after the same revocation or narrowing."
 dynamic_policy = true
 witness = "revocation_no_covert_channel_nonvacuous"
 status = "proved"
@@ -601,20 +600,26 @@ provenance = "proofs/provenance/thm-10.toml"
 "tight_config g" = "needed_tight_revoke"
 "sys_ok g s" = "needed_sys_ok_revoke_s"
 "sys_ok g t" = "needed_sys_ok_revoke_t"
-"sole_caller s" = "needed_sole_revoke_s"
-"sole_caller t" = "needed_sole_revoke_t"
+"callers_ok g L s" = "needed_callers_ok_revoke"
 "ylow g L s t" = "needed_ylow_revoke"
 
 [[theorem]]
 id = "THM-11"
-name = "monitor_refinement"
-theory = "Agentic_Refinement"
-invariant = "I1-I8"
-summary = "Refinement link connecting the abstract monitor policy theorems to the executable implementation."
+name = "c_monitor_refinement"
+theory = "Agentic_C_Refinement"
+invariant = "I2-I6"
+summary = "After any run, the monitor’s C code has given every domain the taint, capabilities and data that the abstract model gives it, and tools have received the same."
 dynamic_policy = true
-witness = "monitor_refinement_nonvacuous"
-status = "planned"
-proved_by = "none"
+witness = "c_monitor_refinement_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-11.toml"
+
+# Each hypothesis, as written, and the lemma in Agentic_C_Checks.thy that says the
+# theorem is false without it.
+[theorem.hypotheses]
+"run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v))" = "needed_fits"
+"c_run i c_works prog es v c" = "needed_run"
 
 [[theorem]]
 id = "THM-12"
@@ -641,7 +646,7 @@ id = "THM-13"
 name = "high_revocation_invisible"
 theory = "Agentic_Confidentiality"
 invariant = "I7"
-summary = "An observer cannot tell that a domain above it had a capability revoked or narrowed, unless an observable domain holds one derived from it. Makes the same assumption as THM-10 about calls in flight."
+summary = "An observer cannot tell that a domain above it had a capability revoked or narrowed, unless an observable domain holds one derived from it."
 dynamic_policy = true
 witness = "revocation_no_covert_channel_nonvacuous"
 status = "proved"
@@ -651,7 +656,7 @@ provenance = "proofs/provenance/thm-13.toml"
 [theorem.hypotheses]
 "tight_config g" = "needed_tight_high_revoke"
 "sys_ok g s" = "needed_sys_ok_high_revoke"
-"sole_caller s" = "needed_sole_high_revoke"
+"callers_ok g L s" = "needed_callers_ok_high_revoke"
 '\<not> y_taint s (fst k) \<subseteq> L' = "needed_high_revoke"
 '\<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c)' = "needed_no_low_descendant"
 
@@ -660,7 +665,7 @@ id = "THM-14"
 name = "high_taint_rise_invisible"
 theory = "Agentic_Confidentiality"
 invariant = "I7"
-summary = "An observer cannot tell that a domain above it lost access because its taint rose. Makes the same assumption as THM-10 about calls in flight."
+summary = "An observer cannot tell that a domain above it lost access because its taint rose."
 dynamic_policy = true
 witness = "revocation_no_covert_channel_nonvacuous"
 status = "proved"
@@ -670,8 +675,61 @@ provenance = "proofs/provenance/thm-14.toml"
 [theorem.hypotheses]
 "tight_config g" = "needed_tight_taint"
 "sys_ok g s" = "needed_sys_ok_taint"
-"sole_caller s" = "needed_sole_taint"
+"callers_ok g L s" = "needed_callers_ok_taint"
 '\<not> y_taint s p \<subseteq> L' = "needed_high_taint"
+
+[[theorem]]
+id = "THM-15"
+name = "selected_buffers_held"
+theory = "Agentic_Selected"
+invariant = "I9"
+summary = "A domain can use a badge that selects a tool buffer only while it has that buffer."
+dynamic_policy = true
+witness = "selected_buffers_held_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-15.toml"
+
+[theorem.hypotheses]
+"reachable s" = "needed_reachable_selected"
+
+[[theorem]]
+id = "THM-16"
+name = "c_monitor_confined"
+theory = "Agentic_C_Refinement"
+invariant = "I5"
+summary = "With the monitor’s C code, no running domain can write to or call an object that does not admit its taint, even if platform calls fail (other than suspend)."
+dynamic_policy = true
+witness = "c_monitor_confined_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-16.toml"
+
+[theorem.hypotheses]
+"c_run i c_any prog es v c" = "needed_confined_run"
+"c_usable i c p k = Some (x, R)" = "needed_usable"
+"outbound R" = "needed_outbound"
+
+[[theorem]]
+id = "THM-17"
+name = "c_monitor_confidentiality"
+theory = "Agentic_C_Refinement"
+invariant = "I5-I8"
+summary = "End-to-end confidentiality for the monitor’s C code: secrets above an observer’s level change nothing that it sees, apart from what sanitisers release."
+dynamic_policy = true
+witness = "c_monitor_confidentiality_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-17.toml"
+
+[theorem.hypotheses]
+"tight_config (config_of i)" = "needed_tight"
+"run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v))" = "needed_fits_s"
+"run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v'))" = "needed_fits_t"
+"c_run i c_works prog es v c" = "needed_run_s"
+"c_run i c_works prog es v' c'" = "needed_run_t"
+"ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v'))" = "needed_low"
+"releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))" = "needed_releases"
 
 # ---------------------------------------------------------------------------
 # Manual measurements (P1, P2, R1, R2, V5, V6, AI2, AI3, AI4, AI6, and A2/A3
@@ -712,6 +770,20 @@ value = "$0.024 to $0.077 in model tokens per solved obligation, by configuratio
 date = 2026-12-25
 backend = "isabelle2025-2-docker"
 source = "benchmarks/results/proving/2026-12-25-dev-opus-5.6-repeat/summary.json"
+
+[[measurement]]
+metric = "AI2"
+value = "pass@1 0.083, pass@4 0.167 (renamed: 0.042, 0.167); gpt-oss-120b, holdout-v1, 24 lemmas after the cut-off, kernel proofs not covered"
+date = 2026-12-26
+backend = "isabelle2025-2-stanage"
+source = "benchmarks/results/proving/2026-12-26-holdout-open-weights/gpt-oss-120b/summary.json"
+
+[[measurement]]
+metric = "AI2"
+value = "pass@1 0.146, pass@4 0.208 (renamed: 0.104, 0.208); Qwen3.8-27B, holdout-v1, 24 lemmas after the cut-off, kernel proofs not covered"
+date = 2026-12-26
+backend = "isabelle2025-2-stanage"
+source = "benchmarks/results/proving/2026-12-26-holdout-open-weights/qwen3.8-27b/summary.json"
 
 # ---------------------------------------------------------------------------
 # Independent red-team findings (metric A4), for example:

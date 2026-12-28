@@ -19,7 +19,7 @@ Workflow for running live prover evaluations (`AI1`–`AI6`) and seL4 performanc
 
 * **Local run:** small prover runs with `python3 -m proofs.prover eval` (run `python3 -m proofs.prover eval --help` for live flags; overview in [`proofs/prover/README.md`](../../../proofs/prover/README.md)). A live run needs a running Isabelle server ([set-up](../../../proofs/docker/README.md)), `--isabelle-session Agentic_seL4` (the CLI defaults to `HOL`), and `--output <dir>` (without it, nothing is written to disk).
 * **Stanage HPC:** multi-model or multi-suite prover sweeps via Snakemake ([`hpc/README.md`](../../../hpc/README.md)), or standalone Slurm + Apptainer jobs ([`hpc/stanage/README.md`](../../../hpc/stanage/README.md)). Offline GPU jobs (`prover_eval_gpu.sbatch` / Snakemake `vllm`) need no API key; hosted CPU jobs (`prover_eval_cpu.sbatch` / `api`) need outbound network access and an env-var-only key.
-* **seL4 benchmarks:** `P1` and `P2` cannot be run yet, because the hardware target and the measuring programs do not exist (issue #70). Stop and tell the person who asked. [`benchmarks/README.md`](../../../benchmarks/README.md) gives the procedure to follow once they do.
+* **seL4 benchmarks:** `P1` and the tool-call part of `P2` have programs, and [`benchmarks/sandbox/README.md`](../../../benchmarks/sandbox/README.md) gives the procedure. They need a Raspberry Pi 4, which the project does not have yet (issue #56). Without it, only a dry run is possible: say so, and report no figure from it.
 
 ### 2. Check the benchmark before paying for a run
 

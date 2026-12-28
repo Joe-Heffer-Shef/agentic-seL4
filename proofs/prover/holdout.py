@@ -252,6 +252,7 @@ class Item:
             theory_prefix=_with_header(form.prefix, theory, self.imports),
             reviewed_prefix=True,
             premises=self._index(form, theory),
+            recorded_proof=form.proof,
         )
 
     def _index(self, form: Lemma, theory: str) -> PremiseIndex:

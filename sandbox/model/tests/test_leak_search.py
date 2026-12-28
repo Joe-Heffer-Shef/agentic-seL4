@@ -17,8 +17,8 @@ from leak_search import LEVELS, run_trial, view  # noqa: E402
 
 # Seeds that leak with a planted error. A change to the generator or the model can move
 # them: find new ones with a loop over run_trial.
-MINT = (785, 1082, 3038)  # for MintWithoutTaint
-COPIES = (161, 606, 1213)  # for CutOffTakesCopies
+MINT = (45, 63, 77)  # for MintWithoutTaint
+COPIES = (2, 45, 63)  # for CutOffTakesCopies
 
 
 class TransferIgnoresTaint(Monitor):
@@ -66,6 +66,15 @@ class CutOffTakesCopies(MintWithoutTaint):
                 self._delete([self.caps[c] for c in self._descendants(cap_id)])
 
 
+class ServersIgnoreLabels(Monitor):
+    """Lets a server copy what it knows to every buffer that it has, whatever its label."""
+
+    def fill(self, tool, buffer, data):
+        for b in self.objects.values():
+            if b.kind == "buffer" and b.server == self.objects[tool].server:
+                super().fill(tool, b.name, data)
+
+
 def leaks(seeds, **kwargs):
     return [s for s in seeds if run_trial(s, **kwargs).outcome == "leak"]
 
@@ -80,6 +89,7 @@ class LeakSearch(unittest.TestCase):
         for seed in MINT:
             self.assertEqual(leaks([seed], monitor_class=MintWithoutTaint), [seed])
         self.assertTrue(leaks(COPIES, monitor_class=CutOffTakesCopies))
+        self.assertTrue(leaks(range(200), monitor_class=ServersIgnoreLabels))
 
     def test_whoever_can_call_a_labelled_tool_has_its_label(self):
         # Including through a copy. The search's domains pass capabilities on.
@@ -96,6 +106,9 @@ class LeakSearch(unittest.TestCase):
                     found += any(c.holder in leak_search.DOMAINS and "call" in c.rights
                                  and not m.objects[c.obj].label <= m.pds[c.holder].taint
                                  for c in m.caps.values())
+                    # So a server's answer never raises a taint.
+                    found += any(not o.label <= m.pds[caller].taint
+                                 for o in m.objects.values() for _, caller, _ in o.inflight)
             return found
 
         self.assertEqual(untainted(Monitor, range(300)), 0)

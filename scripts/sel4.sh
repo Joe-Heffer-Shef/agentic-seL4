@@ -14,6 +14,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 : "${SEL4_IMAGE:=trustworthysystems/camkes:latest}"
 : "${SEL4_PLAT:=pc99}"
+: "${SEL4_KERNEL:=debug}"
 SEL4_WORKSPACE="$REPO_ROOT/workspace"
 MANIFEST_URL="https://github.com/seL4/sel4-tutorials-manifest.git"
 MANIFEST_FILE="$REPO_ROOT/sel4/tutorials-manifest.xml"
@@ -52,11 +53,20 @@ Commands:
   sandbox-agent [args]      Build the agent image and let a language model carry out
                             a task on it in QEMU. By default the model is a
                             fixed script. See evaluation/run_agent.py
+  sandbox-bench [args]      Build the benchmark images and dry-run them in QEMU, whose
+                            timings mean nothing. Needs SEL4_PLAT=bcm2711.
+                            See benchmarks/sandbox/README.md
+  sandbox-capabilities [--record]
+                            List every capability and shared page in the sandbox and
+                            agent images, and compare the lists with the recorded ones.
+                            See evaluation/capabilities.py
   clean [<tut>]             Remove generated tutorial and build directories
 
 Environment:
   SEL4_PLAT    Target platform: pc99 (default), zynq7000 (tutorials only) or
                bcm2711 (Raspberry Pi 4 in QEMU, sandbox only)
+  SEL4_KERNEL  Kernel of the sandbox images: debug (default) or verified, which
+               is seL4's verified configuration and needs SEL4_PLAT=bcm2711
   SEL4_IMAGE   Build container image (default: $SEL4_IMAGE)
   SEL4_NATIVE  Set to 1 to run directly instead of inside Docker
   SEL4_CA_BUNDLE
@@ -98,7 +108,7 @@ run_in_docker() {
         --platform linux/amd64 \
         --hostname sel4 \
         -v "$REPO_ROOT:/host" -w /host \
-        -e SEL4_NATIVE=1 -e SEL4_PLAT \
+        -e SEL4_NATIVE=1 -e SEL4_PLAT -e SEL4_KERNEL \
         -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
         ${net[@]+"${net[@]}"} ${key[@]+"${key[@]}"} \
         "$SEL4_IMAGE" bash /host/scripts/sel4.sh "$@"
@@ -348,13 +358,40 @@ cmd_test_solution() {
     log "upstream solution test passed for $tut on $SEL4_PLAT"
 }
 
-# Each platform has its own build directory. evaluation/sel4_qemu.py repeats this.
+# Each platform and kernel has its own build directory. evaluation/sel4_qemu.py repeats this.
 image_name() {
-    if [ "$SEL4_PLAT" = pc99 ]; then echo "$1"; else echo "$1-$SEL4_PLAT"; fi
+    local name="$1"
+    if [ "$SEL4_PLAT" != pc99 ]; then name="$name-$SEL4_PLAT"; fi
+    if [ "$SEL4_KERNEL" != debug ]; then name="$name-$SEL4_KERNEL"; fi
+    echo "$name"
+}
+
+CAPDL_TOOL="$SEL4_WORKSPACE/capdl-tool/parse-capDL"
+
+# Translates a capDL specification for the loader. It is written in Haskell, and the
+# container has the compiler and the libraries.
+build_capdl_tool() {
+    local dir
+    dir="$(dirname "$CAPDL_TOOL")"
+    [ ! -x "$CAPDL_TOOL" ] || return 0
+    log "building the capDL tool"
+    mkdir -p "$dir"
+    cp -a "$SEL4_WORKSPACE/projects/capdl/capDL-tool/." "$dir/"
+    (
+        cd "$dir"
+        export STACK_ROOT="${STACK_ROOT:-/etc/stack}"
+        stack --allow-different-user build --fast
+        stack --allow-different-user install
+    )
 }
 
 # The sandbox image uses the sources that the tutorials manifest pins.
 # Builds <name>, with any further arguments passed to CMake.
+# The agent image. All of these commands run it in QEMU, whose Raspberry Pi has no device for
+# random numbers (sandbox/system/include/agentic/random.h). An image for a board must not have this.
+AGENT_OPTIONS=(-DAGENTIC_AGENT=ON)
+if [ "$SEL4_PLAT" = bcm2711 ]; then AGENT_OPTIONS+=(-DAGENTIC_TEST_SEED=ON); fi
+
 build_image() {
     local dir name="$1" cross=()
     shift
@@ -364,12 +401,19 @@ build_image() {
             -DCMAKE_TOOLCHAIN_FILE="$SEL4_WORKSPACE/kernel/gcc.cmake") ;;
         *) die "the sandbox image supports only SEL4_PLAT=pc99 and bcm2711" ;;
     esac
+    case "$SEL4_KERNEL:$SEL4_PLAT" in
+        debug:* | verified:bcm2711) ;;
+        verified:*) die "SEL4_KERNEL=verified needs SEL4_PLAT=bcm2711" ;;
+        *) die "SEL4_KERNEL must be debug or verified" ;;
+    esac
     require_fetched
+    build_capdl_tool
     dir="$(build_dir "$(image_name "$name")")"
     mkdir -p "$dir"
     if [ ! -f "$dir/build.ninja" ]; then
         (cd "$dir" && cmake -G Ninja -DSEL4_WORKSPACE="$SEL4_WORKSPACE" \
-            -DAGENTIC_PLATFORM="$SEL4_PLAT" ${cross[@]+"${cross[@]}"} "$@" \
+            -DAGENTIC_PLATFORM="$SEL4_PLAT" -DAGENTIC_KERNEL="$SEL4_KERNEL" \
+            -DCAPDL_TOOL="$CAPDL_TOOL" ${cross[@]+"${cross[@]}"} "$@" \
             -C "$REPO_ROOT/sandbox/system/settings.cmake" "$REPO_ROOT/sandbox/system")
     fi
     ninja -C "$dir"
@@ -386,9 +430,38 @@ cmd_sandbox_simulate() {
     ./simulate
 }
 
+# The verified kernel must be the one that seL4's own configuration file gives, apart from
+# the size of the memory (sandbox/system/settings.cmake).
+check_verified_kernel() {
+    local dir reference
+    dir="$(build_dir "$(image_name sandbox)")"
+    reference="$(build_dir reference-kernel)"
+    mkdir -p "$reference"
+    # Every time, because an earlier build may have had another size.
+    (cd "$reference" && cmake -G Ninja -DCROSS_COMPILER_PREFIX=aarch64-linux-gnu- \
+        -DCMAKE_TOOLCHAIN_FILE="$SEL4_WORKSPACE/kernel/gcc.cmake" -DRPI4_MEMORY=1024 \
+        -C "$SEL4_WORKSPACE/kernel/configs/AARCH64_bcm2711_verified.cmake" "$SEL4_WORKSPACE/kernel")
+    ninja -C "$reference" kernel.elf
+    cmp "$reference/kernel.elf" "$dir/kernel/kernel.elf" \
+        || die "the kernel differs from the one that seL4's verified configuration gives"
+    log "the kernel is identical to a build from seL4's verified configuration"
+}
+
 cmd_sandbox_check() {
     cmd_sandbox_build "$@"
+    if [ "$SEL4_KERNEL" = verified ]; then check_verified_kernel; fi
     run_check "$(image_name sandbox)"
+}
+
+run_agent_tests() {
+    log "the agent's tasks"
+    python3 "$REPO_ROOT/evaluation/run_agent.py"
+    log "a gateway that stops"
+    python3 "$REPO_ROOT/evaluation/gateway_stops.py"
+    log "an agent that a web page has taken over"
+    python3 "$REPO_ROOT/evaluation/agent_attack.py"
+    log "other policies for the same image"
+    python3 "$REPO_ROOT/evaluation/policy_changes.py"
 }
 
 cmd_sandbox_scenarios() {
@@ -414,8 +487,37 @@ cmd_sandbox_probes() {
 }
 
 cmd_sandbox_agent() {
-    build_image sandbox-agent -DAGENTIC_AGENT=ON
-    python3 "$REPO_ROOT/evaluation/run_agent.py" "$@"
+    build_image sandbox-agent "${AGENT_OPTIONS[@]}"
+    if [ $# -eq 0 ]; then
+        run_agent_tests
+    else
+        python3 "$REPO_ROOT/evaluation/run_agent.py" "$@"
+    fi
+}
+
+cmd_sandbox_bench() {
+    local name commit
+    [ "$SEL4_PLAT" = bcm2711 ] || die "the benchmark images need SEL4_PLAT=bcm2711"
+    SEL4_KERNEL=verified # with two counters added (sandbox/system/settings.cmake)
+    # The results name the commit that the image came from, which may not be the one
+    # that is checked out when it runs.
+    commit="$(git -c safe.directory='*' -C "$REPO_ROOT" describe --always --dirty --abbrev=40 --exclude='*')"
+    for name in revoke tool-call; do
+        build_image "sandbox-bench-$name" -DAGENTIC_BENCHMARK="$name"
+        echo "$commit" > "$(build_dir "$(image_name "sandbox-bench-$name")")/commit"
+    done
+    python3 "$REPO_ROOT/benchmarks/sandbox/run_sel4.py" "$@"
+}
+
+# The list comes from the kernel's debug calls, which the verified configuration lacks.
+cmd_sandbox_capabilities() {
+    case "$SEL4_PLAT" in pc99 | bcm2711) ;; *) die "sandbox-capabilities needs SEL4_PLAT=pc99 or bcm2711" ;; esac
+    if [ "$SEL4_KERNEL" != debug ]; then
+        die "sandbox-capabilities needs SEL4_KERNEL=debug"
+    fi
+    build_image snapshot-sandbox -DAGENTIC_SNAPSHOT=ON
+    build_image snapshot-agent -DAGENTIC_SNAPSHOT=ON "${AGENT_OPTIONS[@]}"
+    python3 "$REPO_ROOT/evaluation/capabilities.py" "$@"
 }
 
 cmd_clean() {
@@ -442,7 +544,7 @@ main() {
     local cmd="${1:-help}"
     case "$cmd" in
         help | -h | --help) usage; return 0 ;;
-        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-probes | sandbox-agent | clean) ;;
+        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-probes | sandbox-agent | sandbox-bench | sandbox-capabilities | clean) ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac
 
@@ -450,7 +552,7 @@ main() {
         run_in_docker "$@"
     fi
     load_image_env
-    export SEL4_PLAT
+    export SEL4_PLAT SEL4_KERNEL
     trap restore_ownership EXIT
     shift
     "cmd_${cmd//-/_}" "$@"

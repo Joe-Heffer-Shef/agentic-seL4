@@ -24,6 +24,21 @@ def system():
     return m
 
 
+class ToolReplies(unittest.TestCase):
+    def test_a_reply_can_depend_on_all_that_the_tool_received(self):
+        m = Monitor()
+        for pd in ("agent", "other"):
+            m.add_pd(pd)
+        m.add_object(Obj("log", "tool", response="start",
+                         answer=lambda response, received: ",".join([response, *received])))
+        mine = m.mint("agent", "log", {"call", "write"}, badge=1)
+        theirs = m.mint("other", "log", {"call"}, badge=2)
+        self.assertEqual(m.call("agent", mine, "a"), "start,a")
+        m.send("agent", mine, "b")
+        m.process("log")
+        self.assertEqual(m.call("other", theirs, "c"), "start,a,b,c")
+
+
 class GrantAndMint(unittest.TestCase):
     def test_grant_gives_exactly_the_rights_asked(self):
         m = system()
@@ -95,6 +110,44 @@ class Narrow(unittest.TestCase):
         m.narrow(cap, {"read"})
         with self.assertRaises(Denied):
             m.write("agent", copy, "x")
+
+
+class RequestsAboutTheMonitor(unittest.TestCase):
+    """The monitor manages domains, and is not one of them."""
+
+    def test_originals_cannot_be_narrowed(self):
+        m = system()
+        with self.assertRaises(Denied):
+            m.narrow(m.originals["notes"], {"read"})
+        m.grant("agent", "notes", {"read", "write"})
+        m.assert_invariants()
+
+    def test_monitor_cannot_be_named_as_a_domain(self):
+        m = system()
+        m.add_object(Obj("pipe", "tool", server="monitor"))
+        notes = m.grant("agent", "notes", {"read"})
+        pipe = m.mint("agent", "pipe", {"grant"}, badge=1)
+        capabilities = set(m.caps)
+        for request in (
+            lambda: m.grant("monitor", "secrets", {"read"}),
+            lambda: m.mint("monitor", "web", {"call"}, badge=1),
+            lambda: m.declassify("monitor", "redact", badge=1),
+            lambda: m.taint("monitor", {"credentials"}),
+            lambda: m.copy("monitor", m.originals["notes"]),
+            lambda: m.transfer("monitor", m.originals["notes"], m.originals["pipe"], "monitor"),
+            lambda: m.transfer("agent", notes, pipe, "monitor"),
+        ):
+            with self.assertRaises(Denied):
+                request()
+        self.assertEqual(set(m.caps), capabilities)
+        # A refused request does not use up the badge.
+        m.mint("agent", "web", {"call"}, badge=1)
+
+    def test_monitor_is_never_tainted(self):
+        m = system()
+        m.read("monitor", m.originals["secrets"])
+        self.assertEqual(m.pds["monitor"].taint, frozenset())
+        self.assertTrue(all(m.caps[c].rights == m.caps[c].issued for c in m.originals.values()))
 
 
 class Revoke(unittest.TestCase):
@@ -286,6 +339,52 @@ class TaintAndDeclassify(unittest.TestCase):
             m.call("helper", web, "hello")
             self.assertEqual(m.objects["web"].received, ["hello"])
 
+    def test_a_badge_that_selects_a_buffer_needs_the_buffer(self):
+        for op in ("mint", "declassify"):
+            with self.subTest(op):
+                m = system()
+                m.add_object(Obj("clean", "sanitiser", server="fs", sink="web"))
+                m.objects["shm"].selected_by = (1, 9)
+
+                def ask(holder, badge):
+                    if op == "mint":
+                        return m.mint(holder, "fs", {"call"}, badge)
+                    return m.declassify(holder, "clean", badge)
+
+                m.grant("agent", "shm", {"read"})
+                with self.assertRaisesRegex(Denied, "does not have"):
+                    ask("helper", 1)
+                with self.assertRaisesRegex(Denied, "already"):  # whatever the first answer was
+                    ask("agent", 1)
+                ask("helper", 10)
+                ask("fs", 2)  # the server has all its buffers
+                cap = ask("agent", 9)
+                m.assert_invariants()
+                m.grant("helper", "shm", {"read"})
+                self.assertEqual(m.caps[cap].rights, frozenset())
+                with self.assertRaises(Denied):
+                    ask("agent", 3)
+                m.assert_invariants()
+
+    def test_a_badge_that_selects_a_buffer_cannot_be_transferred(self):
+        # seL4 lets no domain do this. In the model the recipient gets nothing, and the
+        # sender is not told.
+        for selected_by, arrives in (((1, 9), False), ((2, 9), True)):
+            m = system()
+            m.objects["shm"].selected_by = selected_by
+            m.add_object(Obj("pipe", "tool", server="helper"))
+            m.grant("agent", "shm", {"read"})
+            cap = m.mint("agent", "fs", {"call"}, badge=1)
+            via = m.mint("agent", "pipe", {"grant"}, badge=1)
+            m.transfer("agent", cap, via, "helper")
+            self.assertEqual(len(m.pds["helper"].inbox), arrives)
+            m.assert_invariants()
+
+    def test_only_a_buffer_has_badges_that_select_it(self):
+        for kind, selected_by in (("store", (1, 2)), ("buffer", (0, 2)), ("buffer", (3, 2))):
+            with self.assertRaises(ValueError):
+                Monitor().add_object(Obj("x", kind, selected_by=selected_by))
+
     def test_sanitiser_is_the_only_way_out(self):
         m = system()
         m.grant("agent", "secrets", {"read"})
@@ -383,6 +482,34 @@ class TaintAndDeclassify(unittest.TestCase):
             self.assertTrue(m.check("running", pd=pd))
         self.assertFalse([e for e in m.events if e.startswith("drain")])
         self.assertEqual(m.reply("inbox"), 0)
+        m.assert_invariants()
+
+    def test_a_server_can_answer_one_call_and_keep_the_others(self):
+        m = system()
+        m.add_object(Obj("inbox", "tool", response="r", answer=lambda r, received: repr((r, received))))
+        for pd, badge in (("a", 1), ("b", 2)):
+            m.call(pd, m.mint(pd, "inbox", {"call"}, badge), f"from {pd}", hold=True)
+        self.assertEqual(m.answer("inbox", 2), "('r', ['from b'])")
+        self.assertTrue(m.check("no_inflight", pd="b", obj="inbox"))
+        self.assertFalse(m.check("no_inflight", pd="a", obj="inbox"))
+        with self.assertRaises(Denied):
+            m.answer("inbox", 2)
+        self.assertEqual(m.answer("inbox", 1), "('r', ['from b', 'from a'])")
+        m.assert_invariants()
+
+    def test_a_server_can_write_only_to_its_own_buffers(self):
+        m = Monitor()
+        m.add_object(Obj("tool", "tool", server="files"))
+        m.add_object(Obj("free", "tool"))
+        m.add_object(Obj("mine", "buffer", server="files"))
+        m.add_object(Obj("theirs", "buffer", server="web"))
+        m.add_object(Obj("nobody", "buffer"))
+        cap = m.grant("agent", "mine", {"read"})
+        m.fill("tool", "mine", "result")
+        self.assertEqual(m.read("agent", cap), "result")
+        for tool, buffer in (("tool", "theirs"), ("tool", "nobody"), ("free", "nobody"), ("tool", "tool")):
+            with self.subTest(tool=tool, buffer=buffer), self.assertRaises(Denied):
+                m.fill(tool, buffer, "x")
         m.assert_invariants()
 
     def test_mint_aborts_calls_the_holder_has_elsewhere(self):

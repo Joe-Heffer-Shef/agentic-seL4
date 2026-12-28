@@ -3,13 +3,15 @@
 #
 # A component lists its files, the other components whose headers it may include
 # (`uses`), the headers from outside the project that it may include (`system`),
-# and the kernel functions that it may call (`kernel`). An empty `kernel` means
-# that the code runs on a host as well. Its object files may then refer to the
-# functions in `links` alone, and `stateless` ones have no variables of their own.
+# and the kernel functions that it may call (`kernel`). With no `kernel`, and no
+# sel4/sel4.h in `system`, the code runs on a host as well. Its object files may
+# then refer to the functions in `links` alone, and `stateless` ones have no
+# variables of their own.
+# `host = false` is for code that needs a library which a host may not have.
 # `tcb` says whether metric P3 counts it. An entry that nothing needs is an error.
 
 # experiments/ is left out: it answers questions once and is not part of a system.
-paths = ["sandbox", "evaluation/sel4"]
+paths = ["sandbox", "evaluation/sel4", "benchmarks/sandbox/sel4"]
 
 # For one function. `complexity` is one more than the number of branches,
 # counting each && and ||.
@@ -42,7 +44,7 @@ files = ["sandbox/monitor/include/agentic/monitor.h"]
 system = ["stdint.h"]
 tcb = true
 
-# Decides every request. THM-11 is to cover it, so it keeps to the C that the
+# Decides every request. THM-11 covers it, so it keeps to the C that the
 # l4v parser accepts.
 [component.monitor-core]
 files = [
@@ -69,7 +71,6 @@ system = ["stddef.h", "sel4/sel4.h", "utils/util.h"]
 kernel = [
     "seL4_ARM_Page_Map",
     "seL4_ARM_Page_Unmap",
-    "seL4_CNode_CancelBadgedSends",
     "seL4_CNode_Copy",
     "seL4_CNode_Delete",
     "seL4_CNode_Mint",
@@ -95,7 +96,11 @@ tcb = true
 # --- Tool servers ----------------------------------------------------------
 
 [component.tool-protocol]
-files = ["sandbox/tools/include/agentic/*.h", "sandbox/tools/common/dispatch.c"]
+files = [
+    "sandbox/tools/include/agentic/*.h",
+    "sandbox/tools/common/dispatch.c",
+    "sandbox/tools/common/stream.c",
+]
 uses = ["monitor-interface"]
 system = ["stdbool.h", "stddef.h", "stdint.h"]
 tcb = true
@@ -124,35 +129,144 @@ uses = ["tool-protocol"]
 links = ["agentic_tool_*"]
 tcb = true
 
+# Holds a networked tool's call until the answer comes. In llm-inference it sees every prompt.
+[component.networked-tools]
+files = ["sandbox/network/src/remote.c"]
+uses = ["tool-protocol"]
+links = ["agentic_tool_*"]
+tcb = true
+
+# What the networked tools share in the agent image: connections to the outside. In llm-inference it
+# sees the API key, and reads what the model's provider sends.
+[component.outside]
+files = [
+    "sandbox/tools/tls/http.c",
+    "sandbox/tools/tls/http.h",
+    "sandbox/tools/tls/outside.c",
+    "sandbox/tools/tls/outside.h",
+    "sandbox/tools/tls/writer.c",
+    "sandbox/tools/tls/writer.h",
+]
+uses = ["tool-protocol", "tls"]
+system = ["stdbool.h", "stddef.h", "stdint.h"]
+links = ["agentic_remote_*", "agentic_stream_*", "agentic_tool_*", "put", "tls_*"]
+tcb = true
+
+# The only code that knows the TLS library.
+[component.tls]
+files = [
+    "sandbox/tools/tls/crypto_config.h",
+    "sandbox/tools/tls/tls.c",
+    "sandbox/tools/tls/tls.h",
+    "sandbox/tools/tls/tls_config.h",
+]
+uses = ["tool-protocol"]
+system = ["stdbool.h", "stddef.h", "stdint.h", "time.h", "mbedtls/*", "psa/*"]
+host = false
+tcb = true
+
+# Has the API key. tool.c is the plain version for the scenario image, without it.
+[component.llm-inference]
+files = [
+    "sandbox/tools/llm-inference/json.c",
+    "sandbox/tools/llm-inference/json.h",
+    "sandbox/tools/llm-inference/provider.c",
+    "sandbox/tools/llm-inference/request.c",
+    "sandbox/tools/llm-inference/request.h",
+    "sandbox/tools/llm-inference/tool.c",
+]
+uses = ["outside", "tool-protocol"]
+system = ["stdbool.h", "stddef.h", "stdint.h"]
+links = [
+    "agentic_remote_*",
+    "agentic_tool_*",
+    "http_*",
+    "is_plain",
+    "json_*",
+    "outside_*",
+    "put",
+    "put_*",
+    "request_*",
+]
+tcb = true
+
+# The web and email. They see only what agents send through them, and email has the password of
+# its mail account.
+[component.web-and-email]
+files = [
+    "sandbox/tools/email/message.c",
+    "sandbox/tools/email/message.h",
+    "sandbox/tools/email/smtp.c",
+    "sandbox/tools/email/tool.c",
+    "sandbox/tools/web-fetch/address.c",
+    "sandbox/tools/web-fetch/address.h",
+    "sandbox/tools/web-fetch/fetch.c",
+    "sandbox/tools/web-fetch/tool.c",
+]
+uses = ["outside", "tool-protocol"]
+system = ["stdbool.h", "stddef.h", "stdint.h"]
+links = [
+    "address_*",
+    "agentic_remote_*",
+    "agentic_tool_*",
+    "http_*",
+    "is_plain",
+    "message_*",
+    "outside_*",
+    "put",
+    "put_*",
+]
+
 [component.tools]
 files = [
-    "sandbox/network/src/remote.c",
     "sandbox/tools/code-exec/tool.c",
-    "sandbox/tools/email/tool.c",
     "sandbox/tools/file-store/tool.c",
-    "sandbox/tools/llm-inference/tool.c",
-    "sandbox/tools/web-fetch/tool.c",
 ]
 uses = ["tool-protocol"]
 system = ["limits.h"]
-links = ["agentic_remote_*", "agentic_tool_*"]
+links = ["agentic_tool_*"]
 [component.tools.recursive]
 "sandbox/tools/code-exec/tool.c" = "the interpreter counts its depth and stops at MAX_DEPTH"
 
 # --- The network domain ----------------------------------------------------
 
-# The messages on the serial line. The bytes come from outside the system.
-[component.network-frames]
-files = ["sandbox/network/src/frames.c", "sandbox/network/src/frames.h"]
-uses = ["tool-protocol"]
-system = ["stdbool.h", "stdint.h"]
-
-# Drives the serial port for the networked tools.
+# Drives the serial port for the networked tools, and runs TCP/IP over it with lwIP.
 [component.network]
-files = ["sandbox/network/src/network.c"]
-uses = ["network-frames", "tool-protocol", "system-description", "serial-port"]
-system = ["stdio.h", "sel4/sel4.h"]
+files = [
+    "sandbox/network/lwip/arch/cc.h",
+    "sandbox/network/lwip/lwipopts.h",
+    "sandbox/network/src/network.c",
+    "sandbox/network/src/relay.c",
+    "sandbox/network/src/relay.h",
+    "sandbox/network/src/stack.c",
+    "sandbox/network/src/stack.h",
+]
+uses = ["tool-protocol", "system-description", "serial-port"]
+system = [
+    "stdbool.h",
+    "stddef.h",
+    "stdint.h",
+    "stdio.h",
+    "lwip/*",
+    "netif/slipif.h",
+    "sel4/sel4.h",
+]
 kernel = ["seL4_IRQHandler_Ack", "seL4_Signal", "seL4_Wait"]
+
+# Wakes the networked tools once a second, so that they can stop waiting.
+[component.clock]
+files = ["sandbox/clock/src/clock.c"]
+uses = ["tool-protocol", "system-description", "clock-device"]
+system = ["stdbool.h", "sel4/sel4.h"]
+kernel = ["seL4_IRQHandler_Ack", "seL4_Signal", "seL4_Wait"]
+
+# Fills the pages from which the networked tools take their random numbers, once.
+[component.random]
+files = ["sandbox/random/src/random.c", "sandbox/random/src/test_seed.h"]
+uses = ["tool-protocol", "system-description", "random-device"]
+system = ["stdbool.h", "stdint.h", "sel4/sel4.h"]
+kernel = ["seL4_Wait"]
+tcb = true
 
 # --- The sandbox image -----------------------------------------------------
 
@@ -169,49 +283,70 @@ system = ["stdbool.h", "stdint.h", "sel4/sel4.h"]
 kernel = ["seL4_X86_IOPort_In8", "seL4_X86_IOPort_Out8"]
 tcb = true
 
-# Creates the domains at boot, with the whole of the root task's authority.
-[component.system-loader]
-files = [
-    "sandbox/system/include/agentic/loader.h",
-    "sandbox/system/src/boot.c",
-    "sandbox/system/src/boot_agent.c",
-    "sandbox/system/src/loader.c",
-]
-uses = [
-    "monitor-core",
-    "monitor-platform",
-    "tool-protocol",
-    "system-description",
-    "serial-port",
-]
-system = [
-    "stdio.h",
-    "allocman/*",
-    "sel4/sel4.h",
-    "sel4platsupport/bootinfo.h",
-    "sel4utils/*",
-    "simple-default/*",
-    "simple/*",
-    "utils/*",
-    "vka/*",
-    "vspace/*",
-]
+# The driver for the device that interrupts once a second, for the clock domain.
+[component.clock-device]
+files = ["sandbox/system/include/agentic/clock.h"]
+uses = ["system-description"]
+system = ["stdbool.h", "stdint.h", "sel4/sel4.h"]
+kernel = ["seL4_X86_IOPort_In8", "seL4_X86_IOPort_Out8"]
+tcb = true
+
+# The driver for the device that makes random numbers, for the domain for them.
+[component.random-device]
+files = ["sandbox/system/include/agentic/random.h"]
+uses = ["system-description"]
+system = ["stdbool.h", "stdint.h", "sel4/sel4.h"]
+tcb = true
+
+# What programs print with on a kernel that cannot. Every program has the code, but only
+# the domains to which the loader gives the port can print.
+[component.console]
+files = ["sandbox/system/include/agentic/console.h", "sandbox/system/src/console.c"]
+system = ["arch_stdio.h", "stddef.h", "stdint.h", "sel4/sel4.h"]
+tcb = true
+
+# Test equipment for the scripted supervisors: counts what another domain holds.
+[component.inspect]
+files = ["sandbox/system/include/agentic/inspect.h"]
+uses = ["system-description"]
+system = ["sel4/sel4.h"]
+kernel = ["seL4_CNode_Copy"]
+tcb = true
+
+# Test equipment: prints who holds what. Only an image that never starts has it.
+[component.snapshot]
+files = ["sandbox/system/include/agentic/snapshot.h", "sandbox/system/src/snapshot.c"]
+system = ["stdbool.h", "stdio.h", "sel4/sel4.h", "sel4utils/sel4_zf_logif.h", "utils/util.h"]
 kernel = [
-    "seL4_CNode_Copy",
-    "seL4_CNode_Mint",
-    "seL4_CapRights_new",
-    "seL4_IRQControl_GetIOAPIC",
-    "seL4_IRQControl_GetTrigger",
-    "seL4_IRQHandler_SetNotification",
-    "seL4_TCB_BindNotification",
-    "seL4_X86_IOPortControl_Issue",
+    "seL4_CNode_CancelBadgedSends",
+    "seL4_DebugCapIdentify",
+    "seL4_DebugNameThread",
+    "seL4_DebugSnapshot",
+    "seL4_TCB_Suspend",
 ]
+tcb = true
+
+# The monitor's start, when seL4's capDL loader has created the system. It can look at its
+# own capabilities, and creates nothing.
+[component.system-start]
+files = ["sandbox/system/include/agentic/start.h", "sandbox/system/src/start.c"]
+uses = ["monitor-core", "monitor-platform", "system-description", "console", "snapshot"]
+system = ["stdbool.h", "stdio.h", "sel4/sel4.h", "sel4utils/*", "utils/*"]
+kernel = ["seL4_CNode_Copy", "seL4_TCB_ReadRegisters"]
+tcb = true
+
+# The last thing that seL4's capDL loader does. It can only delete.
+[component.capdl-finish]
+files = ["sandbox/system/include/agentic/capdl_finish.h", "sandbox/system/src/capdl_finish.c"]
+uses = ["monitor-platform", "snapshot"]
+system = ["capdl.h", "sel4/sel4.h", "sel4utils/*", "utils/*"]
+kernel = ["seL4_CNode_Delete", "seL4_TCB_SetPriority"]
 tcb = true
 
 # Asks the monitor over its endpoint, and cannot reach into it.
 [component.supervisor]
 files = ["sandbox/supervisor/src/main.c", "sandbox/supervisor/src/task.c"]
-uses = ["monitor-interface", "tool-protocol", "system-description"]
+uses = ["monitor-interface", "tool-protocol", "system-description", "console", "inspect"]
 system = ["stdbool.h", "stddef.h", "stdint.h", "stdio.h", "sel4/sel4.h"]
 kernel = [
     "seL4_Call",
@@ -246,12 +381,6 @@ links = ["strlen"]
 
 # --- The scenario image and tests -------------------------------------------
 
-[component.scenario-boot]
-files = ["evaluation/sel4/boot.c"]
-uses = ["monitor-core", "system-loader", "scenario-domains"]
-system = ["stdio.h", "string.h", "sel4utils/sel4_zf_logif.h", "utils/util.h"]
-kernel = ["seL4_CapRights_new", "seL4_X86_IOPortControl_Issue"]
-
 [component.scenario-domains]
 files = [
     "evaluation/sel4/domain.c",
@@ -259,16 +388,51 @@ files = [
     "evaluation/sel4/scenario.h",
     "evaluation/sel4/tool.c",
 ]
-uses = ["tool-protocol", "system-description", "serial-port"]
+uses = ["tool-protocol", "system-description", "serial-port", "console", "inspect"]
 system = ["stdbool.h", "stdint.h", "sel4/sel4.h", "sel4utils/sel4_zf_logif.h", "utils/util.h"]
 kernel = ["seL4_*"]
+
+# The images that measure the monitor, for metrics P1 and P2.
+[component.benchmark-domains]
+files = [
+    "benchmarks/sandbox/sel4/bench.h",
+    "benchmarks/sandbox/sel4/call.c",
+    "benchmarks/sandbox/sel4/client.c",
+    "benchmarks/sandbox/sel4/driver.c",
+    "benchmarks/sandbox/sel4/forget.c",
+    "benchmarks/sandbox/sel4/revoke.c",
+    "benchmarks/sandbox/sel4/tool.c",
+]
+uses = ["monitor-core", "tool-protocol", "system-description", "serial-port"]
+system = ["stdbool.h", "stdint.h", "sel4/sel4.h", "sel4bench/sel4bench.h"]
+kernel = ["seL4_Call", "seL4_GetMR", "seL4_MessageInfo_*", "seL4_Recv", "seL4_Send", "seL4_SetMR", "seL4_Yield"]
+
+# Stands in for seL4 under platform_sel4.c and start.c, for test_platform.py.
+[component.host-kernel]
+files = ["sandbox/tests/fake_kernel.c", "sandbox/tests/kernel/*"]
+uses = ["monitor-platform", "system-description", "system-start"]
+system = ["sel4/sel4.h", "stdbool.h", "stdint.h", "stdlib.h", "string.h", "utils/util.h"]
+kernel = ["seL4_*"]
+test = true
+
+[component.host-kernel.limits] # seL4_CNode_Mint has eight
+parameters = 8
 
 [component.host-tests]
 files = [
     "sandbox/tests/fake_platform.c",
+    "sandbox/tests/fuzz_outside.c",
     "sandbox/tests/fuzz_tools.c",
     "sandbox/tests/hook_platform.c",
+    "sandbox/tests/plain_tls.c",
 ]
-uses = ["monitor-core", "tool-protocol"]
+uses = [
+    "llm-inference",
+    "monitor-core",
+    "outside",
+    "tls",
+    "tool-protocol",
+    "web-and-email",
+]
 system = ["stdio.h", "stdlib.h", "string.h"]
 test = true

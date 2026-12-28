@@ -25,7 +25,7 @@ A curated list of upstream documentation, repositories, tools and benchmarks rel
 * [Isabelle documentation](https://isabelle.in.tum.de/documentation.html) — official manuals covering Isar, Sledgehammer, Nitpick and the Isabelle server protocol.
 * [Concrete Semantics (Nipkow & Klein)](http://concrete-semantics.org/) — free introductory textbook for learning Isabelle/HOL.
 * [Archive of Formal Proofs (AFP)](https://www.isa-afp.org/) — curated library of Isabelle/HOL developments indexed by `proofs.prover search`.
-* [AFP: Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) — formalisation of declassification bounds and triggers. `THM-08` (sanitised release) draws on it but does not import it.
+* [AFP: Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) — formalisation of declassification bounds and triggers. `THM-08` (sanitised release) draws on it, and `proofs/afp/` states `THM-09` and the run bound of `THM-08` as instances of the definition.
 * [`seL4/l4v`](https://github.com/seL4/l4v) — official seL4 verification proofs in Isabelle/HOL (tracked for upstream alignment under challenge `C7` and metric `V6`).
 * [`seL4/verification-manifest`](https://github.com/seL4/verification-manifest) — pinned manifest tracking compatible versions of `isabelle`, `l4v` and `seL4`.
 * [Proofcraft](https://proofcraft.systems/) — formal verification partner maintaining upstream `l4v` and collaborating on `agentic-seL4`.
@@ -33,6 +33,7 @@ A curated list of upstream documentation, repositories, tools and benchmarks rel
 ## AI agent security and benchmarks
 
 * [ARIA Safeguarded AI programme](https://www.aria.org.uk/programme-safeguarded-ai/) — the UK funding programme supporting `agentic-seL4` within the TA2 Cybersecurity track.
+* [Can AI help us prove software is secure?](https://aria.org.uk/insights/2026/can-ai-help-us-prove-software-is-secure) — ARIA article (29 October 2026) introducing the eight funded projects, including `agentic-seL4`, and how a Red Team tests their claims after each eight-week sprint.
 * [AgentDojo](https://github.com/ethz-spylab/agentdojo) — dynamic benchmark for evaluating prompt injection attacks and utility trade-offs in LLM agents; inspires scenarios in [`evaluation/scenarios/`](../evaluation/README.md).
 * [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent) — benchmark of indirect prompt injection attacks against tool-integrated LLM agents.
 

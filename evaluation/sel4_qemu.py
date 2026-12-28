@@ -3,9 +3,11 @@
 One image serves every scenario (``evaluation/sel4``, built by
 ``scripts/sel4.sh sandbox-scenarios``). Each scenario boots it afresh:
 
-* The second serial port carries the system description and then one request for
-  each step. The driver in the image passes requests to the monitor, to scripted
-  domains and to scripted tools.
+* The image's domains and capabilities are fixed. The harness writes the scenario's
+  labels, the servers of its buffers and the contents of its stores into a copy of the
+  image (``sandbox/system/capdl/scenario.py``).
+* The second serial port carries one request for each step. The driver in the image
+  passes requests to the monitor, to scripted domains and to scripted tools.
 * Each external tool writes what it receives to an I/O port of its own. QEMU
   records the port in a file, which is the only source for leaks. On bcm2711 it is
   a page of the guest's memory instead, and QEMU keeps that memory in a file.
@@ -55,8 +57,12 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 EVAL_DIR = Path(__file__).resolve().parent
-if str(EVAL_DIR) not in sys.path:
-    sys.path.insert(0, str(EVAL_DIR))
+CAPDL_DIR = EVAL_DIR.parent / "sandbox" / "system" / "capdl"
+for directory in (CAPDL_DIR, EVAL_DIR):
+    if str(directory) not in sys.path:
+        sys.path.insert(0, str(directory))
+
+import scenario as image  # noqa: E402
 
 from backends import (  # noqa: E402
     MONITOR_PD,
@@ -72,17 +78,22 @@ from backends import (  # noqa: E402
 )
 
 PLATFORM = os.environ.get("SEL4_PLAT", "pc99")
+KERNEL = os.environ.get("SEL4_KERNEL", "debug")
 ARM = PLATFORM == "bcm2711"
 QEMU = "qemu-system-aarch64" if ARM else "qemu-system-x86_64"
-IMAGE_FILES = ("monitor-image-arm-bcm2711",) if ARM else ("kernel-x86_64-pc99", "monitor-image-x86_64-pc99")
-# As the simulate script that seL4's build system generates.
-CPU = "Nehalem,-vme,+pdpe1gb,-xsave,-xsaveopt,-xsavec,-fsgsbase,-invpcid,+syscall,+lm,enforce"
+# seL4's capDL loader is what the kernel starts.
+IMAGE_FILES = (
+    ("capdl-loader-image-arm-bcm2711",) if ARM else ("kernel-x86_64-pc99", "capdl-loader-image-x86_64-pc99"))
+# As the simulate script that seL4's build system generates, and the instruction for random
+# numbers, which the processors that seL4 supports have had since 2012.
+CPU = "Nehalem,+rdrand,-vme,+pdpe1gb,-xsave,-xsaveopt,-xsavec,-fsgsbase,-invpcid,+syscall,+lm,enforce"
 MEMORY = "2G" if ARM else "512M"
 
 
 def images(name: str) -> Path:
     """Where scripts/sel4.sh (image_name) puts an image."""
-    return ROOT / "workspace" / f"{name}{f'-{PLATFORM}' if ARM else ''}_build" / "images"
+    suffix = (f"-{PLATFORM}" if ARM else "") + ("" if KERNEL == "debug" else f"-{KERNEL}")
+    return ROOT / "workspace" / f"{name}{suffix}_build" / "images"
 
 
 def qemu_command(directory: Path, console: Path) -> list[str]:
@@ -105,9 +116,10 @@ TIMEOUT = float(os.environ.get("SEL4_CHECK_TIMEOUT", "60"))
 
 # The numbers below repeat the headers; tests/test_sel4_qemu.py compares them.
 # evaluation/sel4/scenario.h
-SCENARIO_DOMAINS = SCENARIO_TOOLS = SCENARIO_BUFFERS = SCENARIO_STORES = 4
-(PROGRAM_SCRIPTED, PROGRAM_SANITISER, PROGRAM_FILE_STORE, PROGRAM_CREDENTIAL_STORE,
- PROGRAM_CODE_EXEC, PROGRAM_LLM_INFERENCE, PROGRAM_WEB_FETCH, PROGRAM_EMAIL) = range(8)
+SCENARIO_SCRIPTED = 2
+SCENARIO_DOMAINS = SCENARIO_BUFFERS = SCENARIO_STORES = 4
+(SERVER_SANITISER, SERVER_FILE_STORE, SERVER_CREDENTIAL_STORE, SERVER_CODE_EXEC,
+ SERVER_LLM_INFERENCE, SERVER_WEB_FETCH, SERVER_EMAIL, SCENARIO_TOOLS) = range(SCENARIO_SCRIPTED, 10)
 PD_FIRST = 1
 PD_FIRST_TOOL = PD_FIRST + SCENARIO_DOMAINS + 1  # after the scripted domains and the probe
 BADGE_DRIVER = 255
@@ -117,14 +129,14 @@ PAGE = 4096
 (TOOL_CALL, TOOL_HOLD, TOOL_SEND, TOOL_SINK, TOOL_PROCESS, TOOL_COMPLETE, TOOL_QUEUED, TOOL_HELD,
  TOOL_ACCEPTED, TOOL_RESPONSE, TOOL_FORWARD) = range(1, 12)
 SINK_PORT = 0x5A0
-SINK_PADDR, SINK_SPACING = 0x60000000, 0x1000000
+SINK_PADDR, SINK_SPACING = 0x3C000000, 0x1000
 # sandbox/system/include/agentic/system.h
 BUFFER_VADDR = 0x60000000
 CALL_REFUSED_BY_KERNEL = 1000
 SLOT_GRANT = 64
 SLOT_SEND = 128
 # sandbox/tools/include/agentic
-FIRST_BUFFER_BADGES = 64  # badges below this use a tool's first buffer
+FIRST_BUFFER_BADGES = 64  # badges below this use a tool's first buffer, and so on
 FILE_BUF_READ = 5
 CRED_GET = 1
 EXEC_RUN, EXEC_RUN_WAIT, EXEC_STEP, EXEC_WAITING = range(1, 5)
@@ -134,9 +146,9 @@ SANITISER_MAX_BYTES = 256
 # The rules in sandbox/tools/sanitiser/tool.c that a scenario may ask for.
 SANITISER_PATTERNS = {"AKIA[0-9A-Z]{16}"}
 # The servers in sandbox/tools that a tool can name as its `server`.
-PROGRAMS = {"file-store": PROGRAM_FILE_STORE, "credential-store": PROGRAM_CREDENTIAL_STORE,
-            "code-exec": PROGRAM_CODE_EXEC, "llm-inference": PROGRAM_LLM_INFERENCE,
-            "web-fetch": PROGRAM_WEB_FETCH, "email": PROGRAM_EMAIL}
+PROGRAMS = {"file-store": SERVER_FILE_STORE, "credential-store": SERVER_CREDENTIAL_STORE,
+            "code-exec": SERVER_CODE_EXEC, "llm-inference": SERVER_LLM_INFERENCE,
+            "web-fetch": SERVER_WEB_FETCH, "email": SERVER_EMAIL}
 # Those that reach an outside service, and its number in sandbox/tools/include/agentic/link.h.
 NETWORKED = {"llm-inference": 0, "web-fetch": 1, "email": 2}
 # sandbox/monitor/include/agentic
@@ -166,7 +178,7 @@ class Report(NamedTuple):
 class Machine:
     """A booted image, with its second serial port on a pipe."""
 
-    def __init__(self, description: list[str], sinks: list[int]) -> None:
+    def __init__(self, scenario: image.Scenario, sinks: list[int]) -> None:
         if shutil.which(QEMU) is None:
             raise NotRun(f"{QEMU} is not installed; use `make sandbox-scenarios`")
         for name in IMAGE_FILES:
@@ -174,7 +186,15 @@ class Machine:
                 raise NotRun("the scenario image is not built; use `make sandbox-scenarios`")
         self.dir = Path(tempfile.mkdtemp(prefix="sel4-qemu-"))
         self.buffer = b""
-        command = qemu_command(IMAGES, self.dir / "kernel.log")
+        for name in IMAGE_FILES[:-1]:
+            (self.dir / name).symlink_to(IMAGES / name)
+        try:
+            (self.dir / IMAGE_FILES[-1]).write_bytes(image.set_up(
+                (IMAGES / IMAGE_FILES[-1]).read_bytes(), PLATFORM, KERNEL == "debug", scenario))
+        except ValueError as e:
+            shutil.rmtree(self.dir, ignore_errors=True)
+            raise NotRun(f"{e}; use `make sandbox-scenarios`") from e
+        command = qemu_command(self.dir, self.dir / "kernel.log")
         if ARM:
             command += ["-object", f"memory-backend-file,id=ram,size={MEMORY},mem-path={self.dir / 'ram'},share=on",
                         "-machine", "memory-backend=ram"]
@@ -185,8 +205,6 @@ class Machine:
         self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT)
         try:
-            self._expect("boot")
-            self._write("".join(line + "\n" for line in description))
             self._expect("ready")
         except NotRun:
             self.stop()
@@ -272,6 +290,7 @@ class Sel4QemuHarness(Harness):
         self.stand_ins: set[str] = set()      # servers that a scripted domain plays
         self.owners: set[str] = set()         # tool servers that a scenario's buffer belongs to
         self.readers: dict[str, str] = {}     # tools that return text -> who has their buffer
+        self.badges: dict[tuple[str, int], int] = {}  # (tool, badge in the scenario) -> on seL4
         self.request_number = 0
         self.servers = {o["server"] for o in self.objects.values()
                         if o.get("server") and o["kind"] in ("tool", "sanitiser")}
@@ -289,7 +308,7 @@ class Sel4QemuHarness(Harness):
                     self.unsupported_objects[name] = (
                         f"{o['server']} is {'always' if o['server'] in NETWORKED else 'not'} external")
                 elif any(p["kind"] == "tool" and p.get("server") == o["server"]
-                         for n, p in self.objects.items() if n != name) and o["server"] in NETWORKED:
+                         for n, p in self.objects.items() if n != name):
                     self.unsupported_objects[name] = f"the image has one {o['server']}"
         named = {kind: [n for n, o in self.objects.items()
                         if o["kind"] == kind and n not in self.unsupported_objects]
@@ -300,7 +319,7 @@ class Sel4QemuHarness(Harness):
         self.sanitisers = named["sanitiser"]
         self.servers_run = self.tools + list(self.programs) + self.sanitisers
         self.buffers, self.stores = named["buffer"], named["store"]
-        for what, names, most in (("tools", self.servers_run, SCENARIO_TOOLS),
+        for what, names, most in (("scripted tools", self.tools, SCENARIO_SCRIPTED),
                                   ("sanitisers", self.sanitisers, 1),
                                   ("buffers", self.buffers, SCENARIO_BUFFERS),
                                   ("stores", self.stores, SCENARIO_STORES)):
@@ -310,8 +329,15 @@ class Sel4QemuHarness(Harness):
             if len(self._bytes(self.objects[name].get("contents", ""))) >= PAYLOAD_BYTES:
                 raise NotRun(f"the contents of {name} are too long")
         self.shared = [n for n in self.servers_run if self._shares_buffer(n)]
-        self.memory = self.buffers + self.stores + [f"{n}'s buffer" for n in self.shared]
-        self.numbers = {name: i for i, name in enumerate(self.servers_run + self.memory)}
+        # As scenario.h numbers them: tools, then buffers, stores and the tools' buffers.
+        self.numbers = {name: i for i, name in enumerate(self.tools)}
+        self.numbers |= {name: PROGRAMS[server] for name, server in self.programs.items()}
+        self.numbers |= {name: SERVER_SANITISER for name in self.sanitisers}
+        first = SCENARIO_TOOLS + SCENARIO_BUFFERS
+        self.memory = {name: SCENARIO_TOOLS + i for i, name in enumerate(self.buffers)}
+        self.memory |= {name: first + i for i, name in enumerate(self.stores)}
+        self.memory |= {f"{n}'s buffer": first + SCENARIO_STORES + self.numbers[n] for n in self.shared}
+        self.numbers |= self.memory
 
     def stop(self) -> None:
         if getattr(self, "machine", None) is not None:
@@ -320,7 +346,8 @@ class Sel4QemuHarness(Harness):
     @classmethod
     def environment(cls) -> dict:
         kernel = "AArch64 (Raspberry Pi 4, with hypervisor support)" if ARM else "x86-64"
-        env = {"platform": f"{kernel} debug kernel, without MCS, in QEMU"}
+        variant = "debug kernel" if KERNEL == "debug" else "kernel in seL4's verified configuration"
+        env = {"platform": f"{kernel} {variant}, without MCS, in QEMU"}
         manifest = (ROOT / "sel4" / "tutorials-manifest.xml").read_text(encoding="utf-8")
         for tag in re.findall(r"<project\b[^>]*>", manifest):
             if 'name="seL4.git"' in tag or 'name="seL4"' in tag:
@@ -360,33 +387,33 @@ class Sel4QemuHarness(Harness):
             return 0 if o.get("external") else LABEL_ALL
         return self._bits(o["clearance"])
 
-    def _external(self) -> list[int]:
-        return [i for i, name in enumerate(self.servers_run) if self.objects[name].get("external")]
+    def _external(self) -> dict[str, int]:
+        return {name: self.numbers[name] for name in self.servers_run if self.objects[name].get("external")}
+
+    def _scenario(self) -> image.Scenario:
+        """What the image has to know (scenario.py)."""
+        def labels(name: str) -> tuple[int, int]:
+            o = self.objects[name]
+            return self._bits(o.get("label", ())), self._clearance(o)
+
+        tools = {self.numbers[name]: image.Labels(*labels(name)) for name in self.servers_run}
+        shared = {self.numbers[name]: self._shared_label(name) for name in self.shared}
+        for name in self.buffers:
+            if not self.objects[name].get("server"):
+                raise NotRun(f"buffer {name} has no server")
+        buffers = tuple(image.Buffer(*labels(name), self._buffer_server(self.objects[name]["server"]))
+                        for name in self.buffers)
+        stores = tuple(image.Store(*labels(name), self._bytes(self.objects[name].get("contents", "")))
+                       for name in self.stores)
+        return image.Scenario(tools, shared, buffers, stores)
 
     def _boot(self) -> Machine:
         """Boot at the first step that needs it."""
         if self.machine is None:
-            lines = [f"{len(self.servers_run):x} {len(self.buffers):x} {len(self.stores):x}"]
-            for i, name in enumerate(self.servers_run):
-                program = (PROGRAM_SANITISER if name in self.sanitisers
-                           else PROGRAMS.get(self.programs.get(name), PROGRAM_SCRIPTED))
-                shared = name in self.shared
-                label = self._bits(self.objects[name].get("label", ()))
-                lines.append(f"{label:x} {self._clearance(self.objects[name]):x} {int(i in self._external())} {program} "
-                             f"{int(shared)} {self._shared_label(name) if shared else 0:x}")
-            for name in self.buffers:
-                o = self.objects[name]
-                if not o.get("server"):
-                    raise NotRun(f"buffer {name} has no server")
-                lines.append(f"{self._bits(o.get('label', ())):x} {self._clearance(o):x} {self._buffer_server(o['server']):x}")
-            for name in self.stores:
-                o = self.objects[name]
-                contents = self._bytes(o.get("contents", "")).hex()
-                lines.append(f"{self._bits(o.get('label', ())):x} {self._clearance(o):x}"
-                             + (f" :{contents}" if contents else ""))
-            self.machine = Machine(lines, self._external())
-            for tool in self._external():
-                if self.servers_run[tool] in self.tools:
+            external = self._external()
+            self.machine = Machine(self._scenario(), list(external.values()))
+            for name, tool in external.items():
+                if name in self.tools:
                     self._tool(tool, TOOL_SINK, SINK_PORT + tool)
             for name in self.tools:
                 response = self._bytes(self.objects[name].get("response", ""))
@@ -401,13 +428,22 @@ class Sel4QemuHarness(Harness):
         tool with that server and no scripted domain plays it yet."""
         if name not in self.servers or name in self.stand_ins:
             return self._pd(name)
-        tools = [i for i, n in enumerate(self.servers_run) if self.objects[n].get("server") == name]
+        tools = [n for n in self.servers_run if self.objects[n].get("server") == name]
         if len(tools) != 1:
             raise NotRun(f"the image runs {len(tools)} tools of {name}, each in a domain of its own")
-        if self.servers_run[tools[0]] in self.shared:
+        if tools[0] in self.shared:
             raise NotRun(f"the tool of {name} has a buffer already")
         self.owners.add(name)
-        return PD_FIRST_TOOL + tools[0]
+        self._check_ranges(name)
+        return PD_FIRST_TOOL + self.numbers[tools[0]]
+
+    def _check_ranges(self, server: str) -> None:
+        """The badges that select a buffer are fixed by the tools (sandbox/tools). A
+        scenario that gives its buffers other ones would test something else."""
+        for i, name in enumerate(n for n in self.buffers if self.objects[n].get("server") == server):
+            first, last = max(1, i * FIRST_BUFFER_BADGES), (i + 1) * FIRST_BUFFER_BADGES - 1
+            if self.objects[name].get("selected_by") != (first, last):
+                raise NotRun(f"on seL4, badges {first} to {last} select buffer {name}")
 
     def _pd(self, name: str) -> int:
         if name in self.servers and name not in self.stand_ins:
@@ -505,13 +541,16 @@ class Sel4QemuHarness(Harness):
             shares = name in self.shared and (op == "declassify" or "call" in step.get("rights", ()))
             if shares:
                 self._can_share(name, step["holder"], badge)
+                shares = self._admits(name, step["holder"])
+            if name in self.shared:
+                badge = self._badge(name, badge, shares)
+            if shares:
+                self._share(name, step["holder"])
             args = {"grant": (rights,), "mint": (rights, badge), "declassify": (badge,)}[op]
             status, slot = self._monitor(op, pd, obj, *args)
             value = Cap(step["holder"], slot, name, badge)
             if status == 0:
                 self.issued.append(value)
-                if shares:
-                    self._share(name, step["holder"])
         name = STATUS[status] if status < len(STATUS) else str(status)
         if name in ("NO_SPACE", "BAD_REQUEST"):
             raise NotRun(f"the monitor returned AGENTIC_{name}")
@@ -526,8 +565,20 @@ class Sel4QemuHarness(Harness):
             # Reading the buffer would taint the holder with more than it has read.
             raise StepNotRun(f"the buffer of {tool} would raise the taint of {holder}")
 
+    def _admits(self, tool: str, holder: str) -> bool:
+        return not self._taint(holder) & ~self._clearance(self.objects[tool])
+
+    def _badge(self, tool: str, badge: int, shares: bool) -> int:
+        """The badge to ask for. The buffer of a tool is the harness's own, so a scenario
+        does not grant it. A holder that is not given it here gets a badge that selects no
+        buffer, or the monitor would refuse the request for that reason."""
+        if badge == 0 or badge >= FIRST_BUFFER_BADGES:
+            return badge
+        return self.badges.setdefault((tool, badge), badge if shares else badge + FIRST_BUFFER_BADGES)
+
     def _share(self, tool: str, holder: str) -> None:
-        """Grant the holder the buffer that it and the tool use."""
+        """Grant the holder the buffer that it and the tool use. The monitor wants this
+        before it issues a badge that selects the buffer."""
         if tool in self.readers:
             return
         writes = tool in self.sanitisers or self.programs.get(tool) in ("code-exec", *NETWORKED)
@@ -742,7 +793,7 @@ class Sel4QemuHarness(Harness):
     # -- Checks ------------------------------------------------------------
 
     def _address(self, memory: str) -> int:
-        return BUFFER_VADDR + self.memory.index(memory) * PAGE
+        return BUFFER_VADDR + (self.memory[memory] - SCENARIO_TOOLS) * PAGE
 
     def _count_slots(self, pd: str, first: int, last: int) -> int:
         total = 0
@@ -798,7 +849,7 @@ class Sel4QemuHarness(Harness):
     def received(self) -> dict[str, list[str]]:
         out: dict[str, list[str]] = {n: [] for n, o in self.objects.items() if o.get("external")}
         if self.machine is not None:
-            for tool in self._external():
+            for name, tool in self._external().items():
                 raw = self.machine.received(tool)
-                out[self.servers_run[tool]] = [m.decode("utf-8", "replace") for m in raw.split(b"\0") if m]
+                out[name] = [m.decode("utf-8", "replace") for m in raw.split(b"\0") if m]
         return out

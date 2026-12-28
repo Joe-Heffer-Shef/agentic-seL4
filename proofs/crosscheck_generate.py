@@ -24,8 +24,8 @@ PATTERN = "AKIA[0-9A-Z]{16}"
 DATA = ("hello", "", "{x}", "note {y}", "AKIA0123456789ABCDEF")
 
 OBJECTS: tuple[dict[str, Any], ...] = (
-    {"name": "scratch", "kind": "buffer", "server": "helper", "contents": "draft"},
-    {"name": "private", "kind": "buffer", "server": "helper", "label": list(LABELS)},
+    {"name": "scratch", "kind": "buffer", "server": "helper", "contents": "draft", "selected_by": [1, 3]},
+    {"name": "private", "kind": "buffer", "server": "helper", "label": list(LABELS), "selected_by": [4, 6]},
     {"name": "mixed", "kind": "buffer", "label": list(LABELS), "clearance": ["credentials"]},
     {"name": "vault", "kind": "store", "label": ["credentials"], "contents": "hunter2"},
     {"name": "public", "kind": "store", "contents": "news"},
@@ -40,7 +40,7 @@ OBJECTS: tuple[dict[str, Any], ...] = (
 OPS = {
     "grant": 6, "mint": 7, "narrow": 3, "revoke": 2, "taint": 1, "declassify": 1,
     "read": 4, "write": 4, "call": 6, "send": 4, "copy": 4, "transfer": 5,
-    "process": 1, "reply": 2,
+    "process": 1, "reply": 1, "answer": 3, "fill": 2,
 }
 
 
@@ -69,9 +69,18 @@ def _step(rng: random.Random, backend: ModelBackend, caps: dict[str, Any], numbe
 
     if op in ("process", "reply"):
         return {"actor": "server", "op": op, "object": named("tool")}
+    if op == "answer":
+        holding = [name for name, o in backend.m.objects.items() if o.inflight]
+        tool = rng.choice(holding) if holding and rng.random() < 0.9 else named("tool")
+        waiting = [badge for badge, _, _ in backend.m.objects[tool].inflight]
+        badge = rng.choice(waiting) if waiting and rng.random() < 0.9 else rng.randint(0, 12)
+        return {"actor": "server", "op": op, "object": tool, "badge": badge}
+    if op == "fill":
+        return {"actor": "server", "op": op, "object": named("tool"), "buffer": named("buffer"),
+                "data": rng.choice(DATA)}
     if op in ("grant", "mint", "narrow", "revoke", "taint", "declassify"):
         # A few requests come from a domain that has no right to make them.
-        step: dict[str, Any] = {"actor": "monitor" if rng.random() < 0.97 else "agent", "op": op}
+        step: dict[str, Any] = {"actor": "monitor" if rng.random() < 0.95 else "agent", "op": op}
         if op in ("narrow", "revoke"):
             step["cap"] = pick()
         else:

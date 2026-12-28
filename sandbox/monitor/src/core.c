@@ -202,9 +202,9 @@ static bool reaches_server(const struct agentic_monitor *m, agentic_pd_id_t pd,
 
 /* A server finds a client's buffer from the badge of the request, so a badge that
  * outlives its buffer would reach whoever has the buffer next. A domain that has
- * lost a buffer is therefore cut off from the server too. The monitor does not
- * know which badge goes with which buffer, so this covers every endpoint of the
- * server, even if the domain has another buffer there. */
+ * lost a buffer is therefore cut off from the server too. This covers every
+ * endpoint of the server, whatever its badge, even if the domain has another
+ * buffer there. */
 static bool leave_server(struct agentic_monitor *m, agentic_pd_id_t pd, agentic_pd_id_t server)
 {
     bool failed_before = m->pds[pd].failed;
@@ -392,6 +392,24 @@ static agentic_status_t use_badge(struct agentic_object *o, uint64_t badge)
     return AGENTIC_OK;
 }
 
+/* Does the holder have every buffer that the endpoint's server would use for this
+ * badge? The server itself needs none. */
+static bool has_buffer(const struct agentic_monitor *m, agentic_pd_id_t holder,
+                       agentic_pd_id_t server, uint32_t badge)
+{
+    if (server == AGENTIC_NO_SERVER || server == holder) {
+        return true;
+    }
+    for (uint32_t i = 0; i < m->object_count; i++) {
+        const struct agentic_object *o = &m->objects[i];
+        if (o->server == server && o->badge_first != 0 && badge >= o->badge_first
+            && badge <= o->badge_last && !o->mapped[holder]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool valid_rights(uint32_t rights)
 {
     return rights != 0 && (rights & ~AGENTIC_RIGHTS_ALL) == 0;
@@ -490,6 +508,9 @@ struct agentic_reply agentic_mint(struct agentic_monitor *m, agentic_pd_id_t hol
     if (status != AGENTIC_OK) {
         return reply(status, 0);
     }
+    if (!has_buffer(m, holder, o->server, (uint32_t)badge)) {
+        return reply(AGENTIC_DENIED, 0);
+    }
     if ((rights & OUTBOUND_RIGHTS) != 0 && !admits(o, m->pds[holder].taint)) {
         return reply(AGENTIC_DENIED, 0);
     }
@@ -520,6 +541,9 @@ struct agentic_reply agentic_declassify(struct agentic_monitor *m, agentic_pd_id
     status = use_badge(o, badge);
     if (status != AGENTIC_OK) {
         return reply(status, 0);
+    }
+    if (!has_buffer(m, holder, o->server, (uint32_t)badge)) {
+        return reply(AGENTIC_DENIED, 0);
     }
     return issue(m, holder, object, AGENTIC_RIGHT_CALL, (uint32_t)badge);
 }
@@ -644,6 +668,54 @@ bool agentic_add_object(struct agentic_monitor *m, agentic_kind_t kind, agentic_
     }
     m->object_count++;
     return true;
+}
+
+bool agentic_set_badges(struct agentic_monitor *m, agentic_object_id_t object, uint32_t first,
+                        uint32_t last)
+{
+    struct agentic_object *o;
+
+    if (object >= m->object_count || first == 0 || first > last || last > AGENTIC_MAX_BADGE) {
+        return false;
+    }
+    o = &m->objects[object];
+    if (o->kind != AGENTIC_KIND_BUFFER) {
+        return false;
+    }
+    o->badge_first = first;
+    o->badge_last = last;
+    return true;
+}
+
+static bool add_described(struct agentic_monitor *m, const struct agentic_object_setup *o,
+                          agentic_object_id_t id, bool labels)
+{
+    agentic_label_t label = labels ? o->label : 0;
+    bool ok = agentic_add_object(m, o->kind, label, o->clearance, o->server);
+
+    if (o->badge_first != 0 && !agentic_set_badges(m, id, o->badge_first, o->badge_last)) {
+        ok = false;
+    }
+    return ok;
+}
+
+bool agentic_set_up(struct agentic_monitor *m, uint32_t pd_count,
+                    const struct agentic_object_setup *objects, uint32_t object_count, bool labels)
+{
+    bool ok = true;
+
+    agentic_init(m);
+    for (agentic_pd_id_t pd = 0; pd < pd_count; pd++) {
+        if (!agentic_add_pd(m)) {
+            ok = false;
+        }
+    }
+    for (agentic_object_id_t id = 0; id < object_count; id++) {
+        if (!add_described(m, objects + id, id, labels)) {
+            ok = false;
+        }
+    }
+    return ok;
 }
 
 /* How many arguments an operation takes, or 0 if there is no such operation. */

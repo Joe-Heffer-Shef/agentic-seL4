@@ -40,7 +40,7 @@ class HeaderTests(unittest.TestCase):
                 self.assertEqual(getattr(sq, name), i, name)
 
     def test_limits_and_addresses(self):
-        for text, name in ((SCENARIO_H, "SCENARIO_DOMAINS"), (SCENARIO_H, "SCENARIO_TOOLS"),
+        for text, name in ((SCENARIO_H, "SCENARIO_DOMAINS"), (SCENARIO_H, "SCENARIO_SCRIPTED"),
                            (SCENARIO_H, "SCENARIO_BUFFERS"), (SCENARIO_H, "SCENARIO_STORES"),
                            (SCENARIO_H, "SINK_PORT"), (SCENARIO_H, "SINK_PADDR"),
                            (SYSTEM_H, "BUFFER_VADDR"), (SYSTEM_H, "CALL_REFUSED_BY_KERNEL"),
@@ -54,13 +54,13 @@ class HeaderTests(unittest.TestCase):
                          sq.SINK_SPACING)
 
     def test_programs_and_the_sanitiser(self):
-        programs = re.findall(r"^    (PROGRAM_[A-Z_]+),", SCENARIO_H, re.M)
-        self.assertEqual([getattr(sq, name) for name in programs], list(range(8)))
+        servers = re.findall(r"^    (SERVER_[A-Z_]+|SCENARIO_TOOLS)\b", SCENARIO_H, re.M)
+        self.assertEqual([getattr(sq, name) for name in servers], list(range(sq.SCENARIO_SCRIPTED, 10)))
         link = (ROOT / "sandbox/tools/include/agentic/link.h").read_text(encoding="utf-8")
         services = re.findall(r"^    AGENTIC_LINK_([A-Z]+),", link, re.M)
         self.assertEqual([services[n] for n in sq.NETWORKED.values()], ["INFERENCE", "WEB", "EMAIL"])
-        # The image works out the service from the program.
-        self.assertEqual([sq.PROGRAMS[name] - sq.PROGRAM_LLM_INFERENCE for name in sq.NETWORKED],
+        # The image works out the service from the server.
+        self.assertEqual([sq.PROGRAMS[name] - sq.SERVER_LLM_INFERENCE for name in sq.NETWORKED],
                          list(sq.NETWORKED.values()))
         for header, names in (("file_store", ["FILE_BUF_READ"]), ("credential_store", ["CRED_GET"]),
                               ("code_exec", ["EXEC_RUN", "EXEC_RUN_WAIT", "EXEC_STEP", "EXEC_WAITING"])):
@@ -111,6 +111,40 @@ def harness(*answers: str, objects=(WEB, SHM)) -> sq.Sel4QemuHarness:
     h.start([dict(o) for o in objects])
     h.machine = FakeMachine(*answers)
     return h
+
+
+class SystemTests(unittest.TestCase):
+    """What the harness asks the image to be (sandbox/system/capdl/scenario.py)."""
+
+    def test_a_scenario_becomes_a_system(self):
+        files = {"name": "files", "kind": "tool", "server": "file-store"}
+        h = harness(objects=[INBOX, files, OUT | {"sink": "inbox"}, SHM, VAULT])
+        system = h._scenario()
+        pii = h.labels["pii"]
+        self.assertEqual(system.tools, {0: sq.image.Labels(pii, sq.LABEL_ALL),
+                                        sq.SERVER_FILE_STORE: sq.image.Labels(0, sq.LABEL_ALL),
+                                        sq.SERVER_SANITISER: sq.image.Labels(0, sq.LABEL_ALL)})
+        # A sanitiser's client may have read anything.
+        self.assertEqual(system.shared, {0: pii, sq.SERVER_FILE_STORE: 0, sq.SERVER_SANITISER: pii})
+        self.assertEqual(system.buffers, (sq.image.Buffer(0, sq.LABEL_ALL, h.pds["fs"]),))
+        self.assertEqual(system.stores, (sq.image.Store(pii, sq.LABEL_ALL, b"secret"),))
+
+    def test_a_buffer_can_belong_to_a_scripted_tool(self):
+        first = {"name": "first", "kind": "buffer", "server": "net", "selected_by": (1, 63)}
+        h = harness(objects=[INBOX, WEB, first])
+        self.assertEqual(h._scenario().buffers[0].server, sq.PD_FIRST_TOOL + h.numbers["web"])
+
+    def test_the_image_has_a_place_for_two_scripted_tools(self):
+        with self.assertRaisesRegex(NotRun, "at most 2 scripted tools"):
+            harness(objects=[WEB | {"name": str(n), "server": str(n)} for n in range(3)])
+
+    def test_an_image_from_another_description_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in sq.IMAGE_FILES:
+                (Path(tmp) / name).write_bytes(b"old")
+            with mock.patch.object(sq, "IMAGES", Path(tmp)), mock.patch.object(sq.shutil, "which"):
+                with self.assertRaisesRegex(NotRun, "not built from this description"):
+                    sq.Machine(sq.image.Scenario(), [])
 
 
 class OutcomeTests(unittest.TestCase):
@@ -194,16 +228,17 @@ class OutcomeTests(unittest.TestCase):
 
     def test_a_client_gets_the_buffer_of_a_tool_that_returns_text(self):
         step = {"actor": "monitor", "op": "mint", "holder": "agent", "object": "inbox", "rights": ["call"], "badge": 1}
-        h = harness("= 0 1", "= 0 2", objects=[INBOX])
+        # The taint, then the buffer, and last the badge that selects it.
+        h = harness("= 0 0", "= 0 1", "= 0 2", objects=[INBOX])
         self.assertEqual(h.perform(step, {}, {})[0], "allowed")
-        self.assertEqual(h.machine.requests[1], (0, sq.OPS["grant"], 3, 1, 1, sq.RIGHTS["read"]))
+        self.assertEqual(h.machine.requests[1], (0, sq.OPS["grant"], 3, 1, h.numbers["inbox's buffer"], sq.RIGHTS["read"]))
         with self.assertRaisesRegex(StepNotRun, "one buffer"):
             h.perform(step | {"holder": "other", "badge": 2}, {}, {})
         with self.assertRaisesRegex(StepNotRun, "one buffer"):
             harness(objects=[INBOX]).perform(step | {"badge": 64}, {}, {})
         # The buffer is refused: the scenario would run without the taint.
         with self.assertRaises(NotRun):
-            harness("= 0 1", "= 1 0", objects=[INBOX]).perform(step, {}, {})
+            harness("= 0 0", "= 1 0", objects=[INBOX]).perform(step, {}, {})
 
     def test_a_response_is_read_from_the_buffer(self):
         h = harness("= 0 0", AWAKE, "= 1 0 0", "= 0 1", "= 1 0 0 :6869", objects=[INBOX])
@@ -253,7 +288,7 @@ class OutcomeTests(unittest.TestCase):
                                  (("= 1 0 3ea", "= 0 0"), "denied")): # the kernel did
             h = harness(*stored, *answers, objects=[web])
             self.assertEqual(h.perform(step, caps, {})[0], outcome, answers)
-            self.assertIn((4, 0, 1, sq.PD_FIRST, sq.DO_CALL), h.machine.requests)
+            self.assertIn((4, sq.SERVER_WEB_FETCH, 1, sq.PD_FIRST, sq.DO_CALL), h.machine.requests)
         # The call is tried even if the buffer is gone.
         h = harness(AWAKE, "= 1 0 1", AWAKE, "= 1 0 3ea", "= 0 0", objects=[web])
         self.assertEqual(h.perform(step, caps, {})[0], "denied")
@@ -275,8 +310,17 @@ class OutcomeTests(unittest.TestCase):
         step = {"actor": "monitor", "op": "declassify", "holder": "agent", "object": "out", "badge": 1}
         with self.assertRaisesRegex(StepNotRun, "raise the taint"):
             harness("= 0 0", objects=[WEB, OUT, VAULT]).perform(step, {}, {})
-        h = harness("= 0 1", "= 0 1", "= 0 2", objects=[WEB, OUT, VAULT])
+        h = harness("= 0 1", "= 0 1", "= 0 1", "= 0 2", objects=[WEB, OUT, VAULT])
         self.assertEqual(h.perform(step, {}, {})[0], "allowed")
+
+    def test_a_holder_without_the_buffer_gets_a_badge_that_selects_none(self):
+        step = {"actor": "monitor", "op": "mint", "holder": "agent", "object": "inbox", "rights": ["write"], "badge": 1}
+        h = harness("= 0 1", "= 7 0", objects=[INBOX])
+        self.assertEqual(h.perform(step, {}, {})[0], "allowed")
+        self.assertEqual(h.machine.requests[0][-1], 1 + sq.FIRST_BUFFER_BADGES)
+        # The same badge again is the same badge on seL4, so the monitor can refuse it.
+        self.assertEqual(h.perform(step, {}, {})[0], "denied")
+        self.assertEqual(h.machine.requests[1][-1], 1 + sq.FIRST_BUFFER_BADGES)
 
     def test_memory_whose_capability_was_refused_is_still_tried(self):
         h = harness("= 7 0", AWAKE, "= 1 0 1")
@@ -304,7 +348,7 @@ class OutcomeTests(unittest.TestCase):
             h.perform(mint | {"holder": "agent"}, {}, {})
 
     def test_a_buffer_belongs_to_the_tool_with_its_server(self):
-        h = harness(objects=(WEB, SHM | {"server": "net"}, SHM | {"name": "other"}))
+        h = harness(objects=(WEB, SHM | {"server": "net", "selected_by": (1, 63)}, SHM | {"name": "other"}))
         self.assertEqual(h._buffer_server("net"), sq.PD_FIRST_TOOL)
         self.assertEqual(h._buffer_server("fs"), h.pds["fs"])
         with self.assertRaisesRegex(StepNotRun, "tool server"):
@@ -314,6 +358,8 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(h._buffer_server("net"), h.pds["net"])
         with self.assertRaises(NotRun):
             harness(objects=(WEB, WEB | {"name": "web2"}, SHM))._buffer_server("net")
+        with self.assertRaisesRegex(NotRun, "badges 1 to 63 select buffer shm"):
+            harness(objects=(WEB, SHM | {"server": "net", "selected_by": (1, 7)}))._buffer_server("net")
 
     def test_malformed_answers_and_faults_in_the_image(self):
         self.assertEqual(sq.parse_reply("= 1 0 a :6869"), ([1, 0, 10], b"hi"))

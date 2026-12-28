@@ -308,16 +308,20 @@ class Checker:
         for path, owner in self.owner.items():
             if owner is None:
                 continue
-            counted = any(path.startswith(f"{directory}/") for directory in progress.TCB_PATHS)
+            counted = any(f"{path}/".startswith(f"{counted}/") for counted in progress.TCB_PATHS)
             if counted != self.components[owner].get("tcb", False):
                 self.report(path, 1, "tcb", f"component {owner} and TCB_PATHS in "
                             "scripts/progress.py disagree on whether this counts in metric P3")
 
     def check_declarations(self) -> None:
         """What a header declares, the component behind it or its test double defines."""
-        defined = Counter(f.name for path, s in self.sources.items() if not self._is_test(path)
-                          for f in s.functions if not f.static)
+        def count(sources: dict[str, Source]) -> Counter:
+            return Counter(f.name for s in sources.values() for f in s.functions if not f.static)
+        real = count({path: s for path, s in self.sources.items() if not self._is_test(path)})
+        everything = count(self.sources)
         for path, source in self.sources.items():
+            # A test's own header stands in for one from outside the project.
+            defined = everything if self._is_test(path) else real
             for _, name, line in source.prototypes:
                 if path.endswith(".h") and defined[name] != 1:
                     self.report(path, line, "declaration",
@@ -357,7 +361,7 @@ class Checker:
     def check_includes(self, source: Source, owner: str) -> None:
         for quote, name, line in source.includes:
             if quote == '"':
-                target = str(Path(source.path).parent / name)
+                target = os.path.normpath(Path(source.path).parent / name)
             else:
                 matches = [p for p in self.sources if p.endswith(f"/include/{name}")]
                 target = matches[0] if matches else ""
@@ -488,6 +492,8 @@ def host_sources(checker: Checker) -> list[str]:
     return [path for path, owner in checker.owner.items()
             if path.endswith(".c") and owner is not None
             and not checker.components[owner].get("kernel")
+            and checker.components[owner].get("host", True)
+            and "sel4/sel4.h" not in checker.components[owner].get("system", [])
             and not checker.components[owner].get("test", False)]
 
 
@@ -511,7 +517,7 @@ def compile_host_sources(checker: Checker, compiler: str) -> None:
         output = Path(directory) / "out.o"
         for path in host_sources(checker):
             result = subprocess.run(
-                [compiler, "-std=c11", "-O2", "-fno-stack-protector", "-fanalyzer", *flags,
+                [compiler, "-std=c11", "-O2", "-fno-pie", "-fno-stack-protector", "-fanalyzer", *flags,
                  *includes, "-c", path, "-o", str(output)],
                 cwd=root, check=False, capture_output=True, text=True)
             if result.returncode != 0:

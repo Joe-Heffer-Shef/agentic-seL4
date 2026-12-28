@@ -50,6 +50,8 @@ OBJECTS = (
     ("closed", "tool", ("credentials",), (), True),  # cut off as soon as it is minted
     ("clean", "sanitiser", (), None, True),
 )
+# The badges with which the server uses each buffer. Badges above these select none.
+SELECTED_BY = {"scratch": (1, 10), "private": (11, 20)}
 MAX_BADGE = 40
 _build = None
 lib = None
@@ -65,12 +67,15 @@ def setUpModule():
         raise unittest.SkipTest("no C compiler")
     _build = tempfile.TemporaryDirectory()
     out = Path(_build.name) / "libcore.so"
+    # An index beyond the end of a table ends the process, instead of changing the next one.
     subprocess.run([CC, "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
+                    "-fsanitize=undefined", "-fsanitize-undefined-trap-on-error",
                     f"-I{MONITOR / 'include'}", str(MONITOR / "src" / "core.c"),
                     str(SANDBOX / "tests" / "fake_platform.c"), "-o", str(out)], check=True)
     lib = ctypes.CDLL(str(out))
     lib.fake_taint.restype = ctypes.c_uint64
-    for name in ("add_pd", "add_object", "running", "failed", "live", "mapped", "dirty"):
+    for name in ("add_pd", "add_object", "set_badges", "running", "failed", "live", "mapped", "dirty",
+                 "fail_pending"):
         getattr(lib, f"fake_{name}").restype = ctypes.c_bool
 
 
@@ -82,8 +87,9 @@ def tearDownModule():
 class Pair:
     """The core and the model, set up alike and given the same requests."""
 
-    def __init__(self, max_badge=MAX_BADGE):
+    def __init__(self, max_badge=MAX_BADGE, selected_by=None):
         self.max_badge = max_badge
+        selected_by = selected_by or {}
         self.model = Monitor()
         lib.fake_reset()
         for pd in PDS:
@@ -93,12 +99,15 @@ class Pair:
             self.model.add_object(Obj(
                 name, kind, label=frozenset(label),
                 clearance=None if clearance is None else frozenset(clearance),
-                server="server" if served else None, sink="net" if kind == "sanitiser" else None))
+                server="server" if served else None, sink="net" if kind == "sanitiser" else None,
+                selected_by=selected_by.get(name)))
             assert lib.fake_add_object(
                 KINDS.index(kind), ctypes.c_uint64(bits(label, LABELS)),
                 ctypes.c_uint64(2**64 - 1 if clearance is None else bits(clearance, LABELS)),
                 PDS.index("server") if served else 2**32 - 1)
         self.names = [o[0] for o in OBJECTS]
+        for name, (first, last) in selected_by.items():
+            assert lib.fake_set_badges(self.names.index(name), first, last)
 
     def core(self, op, *args):
         value = ctypes.c_uint64()
@@ -228,7 +237,8 @@ class CoreMatchesModel(unittest.TestCase):
         allowed = dict.fromkeys(OPS, 0)
         for seed in range(120):
             rng = random.Random(seed)
-            pair = Pair()
+            # Half of the runs have badges that select a buffer.
+            pair = Pair(selected_by=SELECTED_BY if seed % 2 else None)
             history = []
             for _ in range(40):
                 pair.disturb(rng)
@@ -239,10 +249,81 @@ class CoreMatchesModel(unittest.TestCase):
                 self.assertEqual(pair.core_state(), pair.model_state(), (seed, history))
                 self.assertEqual(pair.mapped_access(), pair.granted_access(), (seed, history))
                 self.assertEqual(lib.fake_unsafe_waits(), 0, (seed, history))
+                self.assertEqual(pair.model.check_invariants(), [], (seed, history))
                 allowed[request[0]] += core[0]
         # Guards against a generator whose requests are all refused.
         for op, count in allowed.items():
             self.assertGreater(count, 50, op)
+
+
+class Refusals(unittest.TestCase):
+    """Why a request is refused. The model says only that it is."""
+
+    READ, WRITE, CALL, GRANT = (1 << i for i in range(4))
+
+    def assert_refused(self, pair, expected, op, *args):
+        before = pair.core_state()
+        self.assertEqual(pair.core(OPS[op], *args), (CONSTANTS[expected], 0), (op, args))
+        self.assertEqual(pair.core_state(), before, (op, args))
+
+    def test_each_refusal_says_why_and_changes_nothing(self):
+        pair = Pair(selected_by=SELECTED_BY)
+        n = {name: i for i, name in enumerate(pair.names)}
+        self.assertEqual(pair.core(OPS["mint"], 0, n["internal"], self.CALL, 30), (OK, 1))
+        self.assertEqual(pair.core(OPS["taint"], 1, 3)[0], OK)
+        for expected, op, *args in (
+                ("BAD_RIGHTS", "grant", 0, n["vault"], 0), ("BAD_RIGHTS", "grant", 0, n["vault"], 16),
+                ("DENIED", "grant", 0, n["internal"], self.WRITE), ("DENIED", "grant", 0, n["vault"], self.CALL),
+                ("DENIED", "grant", 1, n["people"], self.CALL | self.READ),
+                ("DENIED", "grant", 1, n["mixed"], self.WRITE),  # tainted
+                ("BAD_RIGHTS", "grant", 0, n["vault"], 2**32 - 1),
+                ("BAD_RIGHTS", "mint", 0, n["internal"], 0, 31), ("BAD_RIGHTS", "mint", 0, n["internal"], 16, 31),
+                ("DENIED", "mint", 0, n["vault"], self.CALL, 31), ("DENIED", "mint", 0, n["clean"], self.CALL, 31),
+                ("BADGE_IN_USE", "mint", 0, n["internal"], self.CALL, 30),
+                ("DENIED", "mint", 0, n["internal"], self.CALL, 0),
+                ("DENIED", "mint", 0, n["internal"], self.CALL, 256),
+                ("DENIED", "mint", 0, n["internal"], self.CALL, 1),  # selects a buffer
+                ("DENIED", "mint", 1, n["net"], self.CALL, 31),  # tainted
+                ("DENIED", "declassify", 0, n["internal"], 31), ("DENIED", "declassify", 0, n["clean"], 0),
+                ("DENIED", "declassify", 0, n["clean"], 1),
+                ("NO_SUCH_SLOT", "narrow", 0, 2, 0), ("NO_SUCH_SLOT", "narrow", 0, 0, 0),
+                ("BAD_RIGHTS", "narrow", 0, 1, self.CALL | self.WRITE),
+                ("NO_SUCH_SLOT", "revoke", 0, 2), ("NO_SUCH_SLOT", "revoke", 0, 0)):
+            self.assert_refused(pair, expected, op, *args)
+        # The highest badge there is.
+        self.assertEqual(pair.core(OPS["mint"], 0, n["internal"], self.CALL, 255), (OK, 2))
+
+    def test_what_does_not_exist(self):
+        for pd, target in ((len(PDS), len(OBJECTS)), (16, 32)):  # and with the tables full
+            pair = Pair()
+            for _ in range(pd - len(PDS)):
+                self.assertTrue(lib.fake_add_pd())
+            for _ in range(target - len(OBJECTS)):
+                self.assertTrue(lib.fake_add_object(KINDS.index("store"), ctypes.c_uint64(0),
+                                                    ctypes.c_uint64(0), 2**32 - 1))
+            if pd == 16:
+                self.assertFalse(lib.fake_add_pd())
+                self.assertFalse(lib.fake_add_object(KINDS.index("store"), ctypes.c_uint64(0),
+                                                     ctypes.c_uint64(0), 2**32 - 1))
+                self.assertEqual(pair.core(OPS["mint"], 15, pair.names.index("internal"), self.CALL, 9), (OK, 1))
+                self.assertEqual(pair.core(OPS["grant"], 15, pair.names.index("scratch"), self.READ), (OK, 2))
+                self.assertEqual(pair.core(OPS["grant"], 0, pair.names.index("scratch"), self.READ), (OK, 1))
+                self.assertEqual(lib.fake_access(pair.names.index("scratch"), 15), 0)
+            for holder, thing in ((pd, 0), (0, target), (pd, target), (2**32 - 1, 0), (0, 2**32 - 1)):
+                self.assert_refused(pair, "NO_SUCH_OBJECT", "grant", holder, thing, self.READ)
+                self.assert_refused(pair, "NO_SUCH_OBJECT", "mint", holder, thing, self.CALL, 1)
+                self.assert_refused(pair, "NO_SUCH_OBJECT", "declassify", holder, thing, 1)
+            for holder in (pd, 2**32 - 1):
+                self.assert_refused(pair, "NO_SUCH_OBJECT", "taint", holder, 1)
+                self.assert_refused(pair, "NO_SUCH_SLOT", "narrow", holder, 1, 0)
+                self.assert_refused(pair, "NO_SUCH_SLOT", "revoke", holder, 1)
+
+    def test_a_domain_with_every_slot_in_use(self):
+        pair = Pair()
+        vault = pair.names.index("vault")
+        for slot in range(1, 65):
+            self.assertEqual(pair.core(OPS["grant"], 0, vault, self.READ), (OK, slot))
+        self.assert_refused(pair, "NO_SPACE", "grant", 0, vault, self.READ)
 
 
 class ManyGrants(unittest.TestCase):
@@ -389,6 +470,30 @@ class BufferTakenAway(unittest.TestCase):
                 self.assertEqual((state["queued"], state["inflight"]), ([("internal", 2)],) * 2)
                 self.assertEqual(lib.fake_unsafe_waits(), 0)
 
+    def test_a_buffer_that_is_kept_is_not_wiped(self):
+        scratch, read = self.pair.names.index("scratch"), frozenset({"read"})
+        for client in ("agent", "helper"):
+            self.setUp()
+            first = self.pair.request("grant", client, "scratch", read | {"write"})[0][1]
+            self.assertEqual(self.pair.request("grant", client, "scratch", read)[0], (True, first + 1))
+            self.pair.model.objects["scratch"].contents = "draft"
+            lib.fake_write(scratch)
+            steps = [(("revoke", client, first + 1), True), (("narrow", client, first, read), True),
+                     (("revoke", client, first), False)]
+            if client == "agent":  # which has had it since setUp
+                steps.insert(0, (("revoke", client, 1), True))
+            for request, dirty in steps:
+                self.assertEqual(*self.pair.request(*request))
+                self.assertEqual(self.pair.core_state(), self.pair.model_state(), request)
+                self.assertEqual(lib.fake_dirty(scratch), dirty, request)
+
+    def test_a_grant_that_gives_no_access_is_taken_away_too(self):
+        pair = Pair()  # the helper has nothing else
+        self.assertEqual(*pair.request("grant", "helper", "private", frozenset({"grant"})))
+        self.assertEqual(*pair.request("grant", "agent", "private", frozenset({"read"})))
+        self.assertEqual(pair.core_state(), pair.model_state())
+        self.assertEqual(lib.fake_rights(1, 1), 0)
+
     def test_a_buffer_that_is_kept_costs_nothing(self):
         for request in (("narrow", "agent", 1, frozenset({"read"})),
                         ("grant", "agent", "scratch", frozenset({"read"}))):
@@ -412,6 +517,100 @@ class BufferTakenAway(unittest.TestCase):
         self.assertEqual(self.pair.core(OPS["narrow"], 0, 1, 0)[0], CLEANUP_FAILED)
         self.assertEqual(self.pair.core(OPS["grant"], 1, scratch, 1)[0], OK)
         self.assertEqual(lib.fake_rights(0, 2), bits({"grant"}, RIGHTS))
+
+    def test_a_domain_that_had_failed_must_still_lose_the_buffer(self):
+        # The first failure leaves the buffer mapped. Then: cut off the buffer, unmap it,
+        # suspend, cut off the endpoint and ask the server.
+        scratch = self.pair.names.index("scratch")
+        for call in range(1, 6):
+            self.setUp()
+            lib.fake_fail_after(1)
+            self.assertEqual(self.pair.core(OPS["narrow"], 0, 1, 0)[0], CLEANUP_FAILED)
+            self.assertTrue(lib.fake_mapped(scratch, 0))
+            lib.fake_fail_after(call)
+            self.assertEqual(self.pair.core(OPS["grant"], 1, scratch, 1), (CLEANUP_FAILED, 0), call)
+            self.assertFalse(lib.fake_mapped(scratch, 1), call)
+
+    def test_a_grant_to_a_domain_that_had_failed_says_so(self):
+        lib.fake_fail_after(1)
+        self.assertEqual(self.pair.core(OPS["narrow"], 0, 1, 0)[0], CLEANUP_FAILED)
+        vault = self.pair.names.index("vault")
+        # Write does not taint, so nothing else in this grant can fail.
+        self.assertEqual(self.pair.core(OPS["grant"], 0, vault, 1 << RIGHTS.index("write"))[0], CLEANUP_FAILED)
+        self.assertFalse(lib.fake_running(0))
+
+    def test_a_grant_that_can_be_neither_mapped_nor_undone(self):
+        scratch = self.pair.names.index("scratch")
+        # Cut off, unmap, suspend, cut off, ask, resume, wipe, install, map, revoke.
+        lib.fake_fail_after(9)
+        self.assertEqual(self.pair.core(OPS["grant"], 1, scratch, 1), (KERNEL_ERROR, 0))
+        self.assertEqual((lib.fake_live(1, 2), lib.fake_running(1)), (False, True))
+        self.setUp()
+        lib.fake_fail_after(9)
+        lib.fake_fail_twice()
+        self.assertEqual(self.pair.core(OPS["grant"], 1, scratch, 1), (CLEANUP_FAILED, 0))
+        self.assertEqual((lib.fake_live(1, 2), lib.fake_running(1)), (True, False))
+
+
+class BadgesThatSelectABuffer(unittest.TestCase):
+    """A tool server finds a client's buffer from the badge, so only the domain that has
+    the buffer is given such a badge."""
+
+    READ, CALL = frozenset({"read"}), frozenset({"call"})
+
+    def setUp(self):
+        self.pair = Pair(selected_by=SELECTED_BY)
+
+    def ask(self, *request):
+        core, model = self.pair.request(*request)
+        self.assertEqual(core, model, request)
+        self.assertEqual(self.pair.core_state(), self.pair.model_state(), request)
+        self.assertEqual(self.pair.model.check_invariants(), [], request)
+        return core[0]
+
+    def test_the_buffer_has_to_come_first(self):
+        for op, target in (("mint", "internal"), ("declassify", "clean")):
+            with self.subTest(op):
+                self.setUp()
+                rights = (self.CALL,) if op == "mint" else ()
+                self.assertFalse(self.ask(op, "agent", target, *rights, 1))
+                self.assertTrue(self.ask("grant", "agent", "scratch", self.READ))
+                self.assertFalse(self.ask(op, "agent", target, *rights, 1))  # used up
+                self.assertTrue(self.ask(op, "agent", target, *rights, 2))
+                self.assertFalse(self.ask(op, "agent", target, *rights, 11))  # the other buffer
+                self.assertFalse(self.ask(op, "helper", target, *rights, 3))
+                self.assertTrue(self.ask(op, "helper", target, *rights, 21))  # selects none
+                self.assertTrue(self.ask(op, "server", target, *rights, 4))
+
+    def test_the_limits_of_a_range(self):
+        for badge, allowed in ((1, False), (10, False), (11, True), (20, True), (21, True)):
+            self.setUp()
+            self.assertTrue(self.ask("grant", "agent", "private", self.READ))
+            self.assertEqual(self.ask("mint", "agent", "inbox", self.CALL, badge), allowed, badge)
+
+    def test_the_next_client_takes_the_badges_over(self):
+        self.assertTrue(self.ask("grant", "agent", "scratch", self.READ))
+        self.assertTrue(self.ask("mint", "agent", "internal", self.CALL, 1))
+        self.assertTrue(self.ask("grant", "helper", "scratch", self.READ))
+        self.assertEqual(lib.fake_rights(0, 2), 0)
+        self.assertFalse(self.ask("mint", "agent", "internal", self.CALL, 2))
+        self.assertTrue(self.ask("mint", "helper", "internal", self.CALL, 3))
+
+    def test_set_up_refuses_a_range_that_makes_no_sense(self):
+        scratch, vault = map(self.pair.names.index, ("scratch", "vault"))
+        for args in ((scratch, 0, 5), (scratch, 6, 5), (scratch, 1, 256), (vault, 1, 5),
+                     (len(OBJECTS), 1, 5)):
+            self.assertFalse(lib.fake_set_badges(*args), args)
+        self.assertTrue(lib.fake_set_badges(scratch, 1, 255))
+        self.assertTrue(lib.fake_set_badges(scratch, 5, 5))
+
+
+class SetUp(unittest.TestCase):
+    def test_more_domains_than_the_table_has(self):
+        lib.agentic_set_up.restype = ctypes.c_bool
+        for domains, fits in ((16, True), (17, False)):
+            memory = ctypes.create_string_buffer(1 << 20)  # more than a monitor needs
+            self.assertEqual(lib.agentic_set_up(memory, domains, None, 0, True), fits, domains)
 
 
 class FailureHandling(unittest.TestCase):
@@ -479,12 +678,35 @@ class FailureHandling(unittest.TestCase):
         self.assertGreater(reported, 8)
         self.assertLess(reported, 19)
 
+    def test_no_operation_hides_a_failure(self):
+        """Any platform call of any request can fail, and the caller is always told."""
+        reported = dict.fromkeys(OPS, 0)
+        for seed in range(400):
+            rng = random.Random(seed)
+            pair, history = Pair(), []
+            for _ in range(rng.randint(0, 12)):
+                history.append(random_request(rng, sorted(pair.core_state()["caps"])))
+                pair.request(*history[-1])
+            last = random_request(rng, sorted(pair.core_state()["caps"]))
+            for nth in range(1, 100):
+                pair = Pair()
+                for request in history:
+                    pair.request(*request)
+                lib.fake_fail_after(nth)
+                (allowed, _), _ = pair.request(*last)
+                if lib.fake_fail_pending():
+                    break
+                self.assertFalse(allowed, (seed, nth, history, last))
+                reported[last[0]] += 1
+        for op, count in reported.items():
+            self.assertGreater(count, 0, op)
+
     def test_malformed_requests_are_refused(self):
         pair = Pair()
-        for op, args in ((0, ()), (7, (0, 0)), (OPS["grant"], (0, 0)), (OPS["taint"], (0,)),
+        for op, args in ((0, ()), (0, (0,)), (7, (0,)), (7, (0, 0)), (OPS["grant"], (0, 0)), (OPS["taint"], (0,)),
                          (OPS["grant"], (2**32, 0, 1)), (OPS["grant"], (0, 0, 2**32 + 1)),
                          (OPS["revoke"], (0, 2**32 + 1))):
-            self.assertEqual(pair.core(op, *args)[0], BAD_REQUEST, (op, args))
+            self.assertEqual(pair.core(op, *args), (BAD_REQUEST, 0), (op, args))
 
 
 class LabelledTools(unittest.TestCase):

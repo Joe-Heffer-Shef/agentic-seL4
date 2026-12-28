@@ -13,6 +13,7 @@ repos:
         exclude: ^mkdocs\.yml$  # uses custom !!python tags
       - id: end-of-file-fixer
       - id: trailing-whitespace
+        exclude: \.patch$  # an empty line of context is one space
         args: [--markdown-linebreak-ext=md]
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.11.0.1
@@ -36,18 +37,18 @@ repos:
         name: C architecture
         entry: python3 scripts/check_c.py
         language: system
-        files: ^(sandbox/|evaluation/sel4/|scripts/(check_c|progress)\.py)
+        files: ^(sandbox/|evaluation/sel4/|benchmarks/sandbox/sel4/|scripts/(check_c|progress)\.py)
         pass_filenames: false
       - id: clang-format
         name: clang-format
         entry: clang-format -i
         language: python
         additional_dependencies: [clang-format==18.1.8]
-        files: ^(sandbox|evaluation/sel4)/.*\.[ch]$
+        files: ^(sandbox|evaluation/sel4|benchmarks/sandbox)/.*\.[ch]$
       # The files that build without seL4; compile_flags.txt has their flags.
       - id: clang-tidy
         name: clang-tidy
         entry: clang-tidy --quiet
         language: python
         additional_dependencies: [clang-tidy==18.1.8]
-        files: ^sandbox/(monitor/src/core|network/src/(frames|remote)|agent/src/(loop|plan)|tests/(fake_platform|fuzz_tools|hook_platform)|tools/([^/]+/tool|common/dispatch))\.c$
+        files: ^sandbox/(monitor/src/core|network/src/remote|agent/src/(loop|plan)|tests/(fake_platform|fuzz_tools|hook_platform)|tools/([^/]+/tool|common/(dispatch|stream)|email/(message|smtp)|llm-inference/(json|provider|request)|tls/(http|outside|writer)|web-fetch/(address|fetch)))\.c$

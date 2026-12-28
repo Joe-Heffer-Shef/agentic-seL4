@@ -1,0 +1,45 @@
+name: Proofs with a patched kernel
+
+# Called by ci.yml: nightly, and when the check itself changes. Isabelle2025-2 can accept a
+# false theorem because of bugs in its kernel. This builds the proofs in an Isabelle with later
+# fixes, which also stops if its unifier gives an ill-typed result (proofs/unifier). Nothing is
+# cached but the sources, so every proof is checked, and each build includes HOL.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Recheck ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Agentic_seL4 and the AFP comparison
+            parts: build afp
+          - name: Agentic_seL4_Refinement
+            parts: refinement
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Cache the AFP sources
+        uses: actions/cache@v6
+        with:
+          path: workspace/proof-sources
+          key: unifier-afp-v1-${{ matrix.parts }}-${{ hashFiles('proofs/docker/Dockerfile', 'scripts/fetch-proof-sources.sh') }}
+
+      - name: Check the proofs
+        env:
+          PROOFS: ${{ matrix.parts }}
+        run: |
+          read -ra parts <<<"$PROOFS"
+          scripts/isabelle.sh typed-unifier "${parts[@]}"

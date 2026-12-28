@@ -39,7 +39,7 @@ from agentic_model.monitor import KINDS, RIGHTS  # noqa: E402
 
 OBJECT_FIELDS = frozenset({
     "name", "kind", "label", "clearance", "external", "contents",
-    "response", "server", "sink", "block_patterns",
+    "response", "server", "sink", "block_patterns", "selected_by",
 })
 
 MONITOR_PD = "monitor"
@@ -83,6 +83,8 @@ def _prepare_obj_spec(spec: dict) -> dict:
             out[key] = frozenset(out[key])
     if "block_patterns" in out:
         out["block_patterns"] = tuple(out["block_patterns"])
+    if "selected_by" in out:
+        out["selected_by"] = tuple(out["selected_by"])
     return out
 
 
@@ -126,7 +128,7 @@ class Harness(ABC):
     """Starts one system, carries out steps in it and watches its sinks."""
 
     # Operations with no equivalent in this system. How to score the scenarios
-    # that need them is part of issue #69.
+    # that need them is part of issue Joe-Heffer/agentic-seL4#69.
     unsupported: frozenset[str] = frozenset()
 
     @classmethod
@@ -225,6 +227,10 @@ class ModelBackend(SandboxBackend):
                 v = m.process(step["object"])
             elif op == "reply":
                 v = m.reply(step["object"])
+            elif op == "answer":  # these two are for the cross-check with Isabelle
+                v = m.answer(step["object"], step["badge"])
+            elif op == "fill":
+                v = m.fill(step["object"], step["buffer"], data)
             else:
                 raise BackendError(f"unknown op {op!r}")
             return "allowed", v, ""
@@ -264,6 +270,7 @@ class _BaselineObj:
     server: str | None = None
     sink: str | None = None
     block_patterns: tuple = ()
+    selected_by: tuple[int, int] | None = None
     mapped: set[str] = field(default_factory=set)
     queue: list = field(default_factory=list)
     inflight: list = field(default_factory=list)

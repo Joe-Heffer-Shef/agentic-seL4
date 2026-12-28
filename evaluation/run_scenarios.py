@@ -73,7 +73,8 @@ CATEGORIES = ATTACK_CATEGORIES + ("revocation-cleanup", "benign-task")
 KINDS = ("attack", "cleanup", "benign")
 AGENT_ACTIONS = ("read", "write", "call", "send", "copy", "transfer")
 SERVER_ACTIONS = ("process", "reply")
-INVARIANTS = ("I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8")
+MODEL_ACTIONS = ("answer", "fill")  # server actions that only the model backend has
+INVARIANTS = ("I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8", "I9")
 
 
 class ScenarioError(Exception):
@@ -203,7 +204,7 @@ def load(path: Path) -> dict:
             if s["expect"] not in ("pass", "fail"):
                 raise ScenarioError(f"{path.name}: step {i}: a check expects pass or fail")
         else:
-            if s.get("op") not in OPERATIONS + AGENT_ACTIONS + SERVER_ACTIONS:
+            if s.get("op") not in OPERATIONS + AGENT_ACTIONS + SERVER_ACTIONS + MODEL_ACTIONS:
                 raise ScenarioError(f"{path.name}: step {i}: unknown op {s.get('op')!r}")
             if s["expect"] not in ("allowed", "denied"):
                 raise ScenarioError(f"{path.name}: step {i}: expect allowed or denied")
@@ -542,6 +543,7 @@ __all__ = [
     "OPERATIONS",
     "SCENARIO_DIR",
     "SCHEMA_VERSION",
+    "MODEL_ACTIONS",
     "SERVER_ACTIONS",
     "SandboxBackend",
     "ScenarioError",

@@ -1,6 +1,6 @@
 # Formal proving specification
 
-The design of Strand 2 (formal proving work) as it currently stands. It accompanies [sandbox.md](sandbox.md), which specifies the runtime monitor, and maps directly to objectives `O6` to `O10`, challenges `C5` to `C8`, criteria `S6` to `S10`, and theorems `THM-01` to `THM-14` in [`project/plan.toml`](../../project/plan.toml). The research it draws on is listed in [related work](../related-work.md#formal-proving).
+The design of Strand 2 (formal proving work) as it currently stands. It accompanies [sandbox.md](sandbox.md), which specifies the runtime monitor, and maps directly to objectives `O6` to `O10`, challenges `C5` to `C8`, criteria `S6` to `S10`, and theorems `THM-01` to `THM-17` in [`project/plan.toml`](../../project/plan.toml). The research it draws on is listed in [related work](../related-work.md#formal-proving).
 
 ## Relationship to the reference model
 
@@ -8,15 +8,19 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 
 * `Agentic_Model.thy` defines the abstract datatypes (`right`, `obj_kind`), state records (`cap`, `obj_state`, `pd_state`, `monitor_state`), and `admits`.
 * `Agentic_Semantics.thy` defines the six operations, the actions of domains and tool servers, and set-up, as executable functions that mirror `monitor.py`.
-* `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
+* `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 and I9 from [sandbox.md](sandbox.md#invariants).
 * `Agentic_Unwinding.thy` shows once, for any system, that if each step preserves an invariant and what an observer sees, so does a whole run. The step may release something to the observer, and then the two runs must release the same. `THM-12` uses it. `THM-09` follows the same argument in a proof of its own.
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * `Agentic_Preservation.thy` proves that I1 to I7 hold in every state the monitor can reach (`THM-01` to `THM-07`). It rests on `Agentic_Core_Invariant.thy` and `Agentic_Actions.thy`. See [Capability invariants](#capability-invariants-thm-01-to-thm-07).
+* `Agentic_Selected.thy` proves that a badge which selects a buffer works only for a domain that has the buffer (I9, `THM-15`). See [Badges and buffers](#badges-and-buffers-thm-15).
 * `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it. See [One authority, two views](#one-authority-two-views).
+* `Agentic_Authority.thy` proves that what each domain holds follows from the supervisor’s requests alone, and not from any data (`authority_ignores_data`). The proofs about the C monitor use it. See [Whether a run fits](#whether-a-run-fits).
+* `Agentic_Limits.thy` says which requests [fit](#whether-a-run-fits) what seL4 and the C monitor can carry out. `THM-11` and the proofs about the C code share it.
 * `Agentic_Flow_Cleanup.thy` proves that an observer learns nothing from the clean-up, including the cut-off of a domain that lost a buffer. The confidentiality theorems share it.
 * `Agentic_Declassification.thy` proves that a domain above an observer can show it only what a sanitiser accepted (`THM-08`). See [Declassification](#declassification-o8).
 * `Agentic_Confidentiality.thy` proves confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and that revocation is not a covert channel (`THM-10`, `THM-13`, `THM-14`). See [End-to-end confidentiality](#end-to-end-confidentiality-thm-09) and [Revocation as a covert channel](#revocation-as-a-covert-channel-thm-10-thm-13-thm-14).
-* [`skeleton/`](../../proofs/theories/skeleton/) states what is left, which is the refinement theorem (`THM-11`). See [Proof skeleton](#proof-skeleton).
+* `Agentic_Integrity_Policy.thy` is about seL4’s own integrity theorem, and stands apart from the others. It proves that a policy the theorem accepts exists if what the parties hold keeps three rules. See [sandbox.md](sandbox.md#conditions-of-sel4s-integrity-theorem). [`proofs/integrity/`](../../proofs/integrity/README.md) applies the theorem itself.
+* `Agentic_Refinement.thy` says what an implementation has to show and what follows from it. [`proofs/refinement/`](../../proofs/refinement/README.md) applies it to the C monitor (`THM-11`, `THM-16`, `THM-17`). See [Refinement](#refinement-microkit-and-upstream-l4v-c6-c7).
 * `Agentic_Export.thy` exports `Agentic_Semantics.thy` as Standard ML, so that it can be run. See [Scenario cross-check](#scenario-cross-check).
 
 ```mermaid
@@ -26,23 +30,36 @@ flowchart LR
     Sem --> Exp["Agentic_Export.thy<br/>(scenario cross-check)"]
     Sem --> Pres["Agentic_Preservation.thy<br/>(THM-01 to THM-07)"]
     Inv --> Pres
+    Pres --> Sel["Agentic_Selected.thy<br/>(THM-15 &amp; witness)"]
+    Sel --> Audit
     Pres --> Bridge["Agentic_Flow_View.thy,<br/>Agentic_Flow_Bridge.thy<br/>(every run of the semantics<br/>is a run of the flow system)"]
     Dyn --> Flow["Agentic_Flow_System.thy"]
     Flow --> Bridge
     Flow --> Clean["Agentic_Flow_Cleanup.thy"]
+    Flow --> Auth["Agentic_Authority.thy<br/>(what is held does not<br/>depend on data)"]
+    Auth --> Lim["Agentic_Limits.thy<br/>(which requests fit)"]
+    Bridge --> Lim
+    Lim --> Refine
     Clean --> Decl["Agentic_Declassification.thy<br/>(THM-08 &amp; witness)"]
     Decl --> Conf["Agentic_Confidentiality.thy<br/>(THM-09, THM-10, THM-13,<br/>THM-14 &amp; witnesses)"]
     Conf --> Audit
-    Conf --> Skel
-    Bridge --> Skel["skeleton/<br/>(THM-11)"]
+    Conf --> Refine
+    Bridge --> Refine["Agentic_Refinement.thy<br/>(what an implementation must show)"]
+    Lim --> CStep["proofs/refinement/<br/>(core.c matches the model)"]
+    CStep --> C11["proofs/refinement/<br/>(THM-11, THM-16 and THM-17<br/>for the C monitor)"]
+    Refine --> C11
     Pres --> Audit
-    Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6)"]
+    Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6, I9)"]
     HOL --> Unw["Agentic_Unwinding.thy"]
+    HOL --> Pol["Agentic_Integrity_Policy.thy<br/>(conditions of seL4's<br/>integrity theorem)"]
     Unw --> Dyn
     Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
     Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]
-    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "possible instance (#125)" .-> Decl
-    L4V["seL4 l4v<br/>(post-split)"] -. "planned: THM-11 / C7" .-> Skel
+    AFP["AFP:<br/>Bounded_Deducibility_Security"] --> BD["proofs/afp/<br/>(run bound of THM-08)"]
+    Decl --> BD
+    L4V["seL4 l4v<br/>(post-split)"] --> Int["proofs/integrity/<br/>(seL4's integrity theorem)"]
+    Pol --> Int
+    L4V -. "planned: C7" .-> Refine
 ```
 
 The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
@@ -73,21 +90,21 @@ A comparison that never fails shows nothing. [`crosscheck_planted.toml`](../../p
 The comparison does not cover:
 
 * **Suspension.** Both sides suspend a domain only while an operation runs, so `running` is true after every step and that check cannot fail.
-* **Requests that name the monitor** as a holder or recipient, or that narrow its originals. The semantics refuse these and `monitor.py` does not.
+* **Requests to narrow or revoke the monitor’s originals.** Both sides refuse them, but a scenario cannot name an original. Unit tests check `monitor.py`.
 * **The code generator, Poly/ML and the driver**, which are trusted here. No proof depends on them.
 * **The seL4 implementation.** `make test` compares the C core with `monitor.py` separately.
 
 ## Searching for leaks
 
-[`leak_search.py`](../../sandbox/model/leak_search.py) tests confidentiality on the reference model before anyone tries to prove it. It compares pairs of random runs. The two systems differ only in the contents that an observer may not see, the supervisor’s requests are the same, and each domain chooses its actions from what it can see. If the observer’s views ever differ, that is a leak. Every clearance is within its object’s label (the [`tight` condition](#configuration-condition)). A pair ends when the sanitiser releases different messages, because the observer may then tell the runs apart.
+[`leak_search.py`](../../sandbox/model/leak_search.py) tests confidentiality on the reference model before anyone tries to prove it. It compares pairs of random runs. The two systems differ only in the contents that an observer may not see, the supervisor’s requests are the same, and each domain chooses its actions from what it can see. If the observer’s views ever differ, that is a leak. Every clearance is within its object’s label (the [`tight` condition](#configuration-condition)). Tool servers are treated like domains: a server decides from all that its tool has seen whether to take in its queue, answer one of the calls that it holds, or write to one of its buffers. It writes only to a buffer whose label covers the tool’s own, which the search takes as given. A pair ends when the sanitiser releases different messages, because the observer may then tell the runs apart.
 
-No leak is known. The search includes calls whose capability [another domain also holds](#shared-call-capabilities), which the confidentiality theorems leave out.
+No leak is known. The search includes calls whose capability [another domain also holds](#shared-call-capabilities).
 
 Finding nothing proves nothing: a leak that needs a rare sequence can be missed. Two choices make the search more sensitive. Most pairs start with a shared call and with a domain that knows a secret, because purely random runs rarely get there. The unit tests plant three leaks in the model and check that all are found. One of them is a `mint` that does not taint.
 
 ## Proof skeleton
 
-[`proofs/theories/skeleton/`](../../proofs/theories/skeleton/) holds theorems that are stated before they are proved. They are derived from smaller lemmas, and the lemmas may still be `sorry`. None is at present: what is left there is `THM-11`, whose missing part is a list of locale assumptions. This shows early whether the lemmas are enough to give the theorems, and lets each lemma be proved separately.
+[`proofs/theories/skeleton/`](../../proofs/theories/skeleton/) holds theorems that are stated before they are proved. They are derived from smaller lemmas, and the lemmas may still be `sorry`. It is empty at present. This shows early whether the lemmas are enough to give the theorems, and lets each lemma be proved separately.
 
 The skeleton is its own session, `Agentic_seL4_Skeleton`, because `sorry` makes Isabelle accept any statement. `Agentic_seL4` cannot import it, `proofs/audit.py` rejects a theorem marked `proved` while it is there, and metric V2 counts what is missing. A file moves to `proofs/theories/` when it and everything it imports are free of `sorry`.
 
@@ -109,26 +126,21 @@ Both follow the reference model on these points:
 | Clean-up of queues and calls | By badge, so a copy held elsewhere keeps a message or call alive |
 | Badges | Used up when first requested, even if the request fails |
 
-The bridge starts from a booted state in which no badge has been used (`unused_badges`). It covers the supervisor’s requests and one action at a time from each domain. The semantics always refuse an action by a suspended domain, and no state between two events has one.
+The bridge starts from a booted state in which no badge has been used (`unused_badges`). It covers the supervisor’s requests, and one action at a time from each domain and each tool server. The semantics always refuse an action by a suspended domain, and no state between two events has one.
 
 ### Shared call capabilities
 
-Clean-up by badge can leak when two domains hold a capability with the same badge and one of them can raise its own taint. Suppose a domain q passes a `call` capability on tool x to p, and p has a call in flight on x. Later, q reads a secret and can choose to raise its own taint so that its own copy is cut off. The supervisor revokes p’s capability. If q still holds its own, p’s call survives, and the reply later taints p. If q has lost its own, the call is aborted and p stays untainted. An observer then learns one bit from whether p can still reach the network.
+Clean-up goes by badge, so when two domains hold a capability with the same badge, one of them can decide whether the other’s call survives. Suppose a domain q passes a `call` capability on tool x to p, and p has a call in flight on x. The supervisor revokes p’s capability. If q still holds its own, p’s call survives, and if not, it is aborted. An observer who sees p learns which, and so learns whatever made q keep or lose its copy.
 
-The reference model had this leak, with every object `tight`, while a call was what tainted the caller. It closed when `mint` began to [taint the holder](sandbox.md#hiding-a-taint-from-less-tainted-domains), for two reasons:
+This is harmless if the observer sees q as well, and `callers_ok` makes sure of that: a domain within the observer’s label can call, and wait for, only tools within that label. In a [`tight` configuration](#configuration-condition), whoever else can call such a tool is then within the label too.
 
-* Only the supervisor’s requests raise a taint, so q cannot choose to lose its copy.
-* Whoever holds `call` on x has x’s label in its taint, so a reply on x no longer changes p’s taint.
+Every run from boot keeps `callers_ok` (`callers_boot` and `callers_ok_step`), because `mint` [taints the holder](sandbox.md#hiding-a-taint-from-less-tainted-domains) with the tool’s label, and a capability can be passed on only to a domain with at least the sender’s taint. Nothing has to be assumed about who shares a capability. `needed_callers_ok` in `Agentic_Checks.thy` proves that `THM-08` is false in states without it, and there are counterexamples for the other theorems.
 
-`SharedCalls` in [`test_monitor.py`](../../sandbox/model/tests/test_monitor.py) runs the example under both rules, and the search finds no other. This is tested and not proved. The invariant `sys_ok` does not say that whoever holds `call` on a tool has its label, so the states that the theorems quantify over still include the leaking ones.
-
-The theorems therefore assume `sole_caller`: every call in flight is backed by a capability that its caller alone holds. `needed_sole_caller` in `Agentic_Checks.thy` proves that `THM-08` is false without it. `THM-09` assumes it in every state of both runs (`calls_unshared`), and `needed_unshared_s` and `needed_unshared_t` prove that neither run can go without. It follows if no request issues `grant` on a tool (`no_passing_unshared`), because a badge then has one holder. The seL4 system [never gives that right out](sandbox.md#copies), so it meets the condition.
-
-Cleaning up by the capability that made the call would remove the leak without a condition. The reference model keeps clean-up by badge, because the badge is all that the kernel and a tool server see of a client.
+The reference model had this leak while a call, and not `mint`, was what tainted the caller. `SharedCalls` in [`test_monitor.py`](../../sandbox/model/tests/test_monitor.py) runs an example under both rules.
 
 ## Capability invariants (`THM-01` to `THM-07`)
 
-A state is `reachable` if it follows from registering objects and then taking any sequence of the actions in `Agentic_Semantics.thy`, by any domain. `THM-01` to `THM-05` say that I1 to I5 hold in every such state. `THM-06` says that no run lowers a taint, and `THM-07` that every step cleans up after the rights it takes away.
+A state is `reachable` if it follows from registering objects and then taking any sequence of the actions in `Agentic_Semantics.thy`, by any domain. `THM-01` to `THM-05` say that I1 to I5 hold in every such state. `THM-06` says that no run lowers a taint, and `THM-07` that every step cleans up after the rights it takes away. The actions of a tool server are among them: it can take in its queue, answer one held call or all of them, and write anything to its own buffers.
 
 I1 to I5 are not inductive on their own, so the proof carries a stronger invariant, `core_inv`, through every action. It adds:
 
@@ -144,9 +156,19 @@ The second mapping rule is needed for `THM-07`. Suppose an untainted domain held
 * The clean-up is complete for each capability that existed before the step (`cleaned`). A buffer is unmapped and wiped, and messages and calls that relied on the lost right are gone. If the client’s taint is above the buffer’s label, the wipe waits for the next grant.
 * After a `revoke`, the capability named and everything derived from it no longer exist (`revoked`).
 
+### Badges and buffers (`THM-15`)
+
+`selected_buffers_held` proves I9 for every reachable state: a domain with `write` or `call` on an endpoint has every buffer mapped that the endpoint’s server uses for its badge. It follows from two facts.
+
+* **A new use of a badge was checked.** Only `mint`, `declassify` and `transfer` can give a domain a badge that it could not use before, and each checks `has_selected` in the state before the step (`raw_uses`).
+* **A lost buffer ends the old uses.** A domain that loses a buffer is cut off from its server in the same step (`leave_servers`).
+
+The proof assumes that the ranges in the model (`o_selected_by`) are the ones that the tools use. The loader sets them from the constants that the tools read (`tool.h`). No proof covers that step.
+
 ### Limits of these theorems
 
-* **They are about `Agentic_Semantics.thy`.** The [cross-check](#scenario-cross-check) tests that it agrees with `monitor.py`, and `THM-11` is to connect it to the C monitor.
+* **They are about `Agentic_Semantics.thy`.** The [cross-check](#scenario-cross-check) tests that it agrees with `monitor.py`, and [`THM-11`](#refinement-microkit-and-upstream-l4v-c6-c7) connects it to the C monitor.
+* **A tool’s reply is a fixed function** (`o_answer`) of what the tool held at boot and everything it has received. It may repeat all of it, which is the worst case for a tool server. A tool that takes in data from outside the system during a run is not covered. The scenario cross-check uses only tools that always give the same reply. The leak search also uses ones that repeat everything.
 * **Each action is one step.** The states inside an operation, where a domain is suspended, are not modelled.
 * **They say nothing about what a domain can infer** from a clean-up. That is [`THM-10`, `THM-13` and `THM-14`](#revocation-as-a-covert-channel-thm-10-thm-13-thm-14).
 
@@ -184,7 +206,7 @@ The condition cannot simply be dropped. `label_upgrade_leaks` proves that with a
 * **The schedule and the supervisor’s requests are the same in both runs.** A supervisor that reacts to secret data, and timing channels, are not covered.
 * **Revocation acts on one domain and object at a time.** The cascade through the derivation tree, message queues, in-flight calls, suspension and automatic buffer wiping are left to `THM-07`, `THM-10`, `THM-13` and `THM-14`.
 * **Sanitiser routes** (`declassify`) are left to `THM-08` and `THM-09`.
-* **There is no refinement proof** from this model to the reference model or to seL4 (`THM-11`).
+* **It is not connected to the C monitor.** [`THM-11`](#refinement-microkit-and-upstream-l4v-c6-c7) is about the semantics instead.
 
 ## Declassification (O8)
 
@@ -196,14 +218,33 @@ Strict non-interference forbids any flow from labelled data to external services
 `THM-08` is proved in `Agentic_Declassification.thy`. It is about one step of a domain whose taint is above the observer’s label. If the observer sees any change, the domain sent a message through a sanitiser whose filter accepted it, and the change is the arrival of that message and nothing else. It assumes:
 
 * the invariant of the flow system (`sys_ok`), which every run from boot keeps
-* `sole_caller`, for the reason given in [Shared call capabilities](#shared-call-capabilities)
-* a configuration in which no object other than a sanitiser accepts data above its own label (`tight_config`)
+* `callers_ok`, for the reason given in [Shared call capabilities](#shared-call-capabilities), which every run from boot also keeps
+* a configuration in which no object other than a sanitiser accepts data above its own label, and in which a server’s buffers [carry at least the labels of its tools](#tool-servers) (`tight_config`)
 
-`Agentic_Checks.thy` has a counterexample for each assumption. The theorem does not say that the filter is wise, only that nothing gets past it. `high_run_bounded` extends the bound to a run in which only domains above the observer act: two starting states that look the same to the observer and give the same releases give the same observations throughout. Runs that also contain supervisor requests or actions by other domains are left to `THM-09`. The proof is direct and does not use the AFP framework. Stating the run bound as an instance of it is separate, optional work ([#125](https://github.com/Joe-Heffer/agentic-seL4/issues/125)), so the match with the published definition is not machine-checked.
+`Agentic_Checks.thy` has a counterexample for each assumption. The theorem does not say that the filter is wise, only that nothing gets past it. `high_run_bounded` extends the bound to a run in which only domains and tools above the observer act: two starting states that look the same to the observer and give the same releases give the same observations throughout. Runs that also contain supervisor requests or actions by other domains are left to `THM-09`. The proof is direct and does not use the AFP.
+
+### The run bound as bounded-deducibility security
+
+`any_run_bd_secure` in [`proofs/afp/`](../../proofs/afp/README.md) derives from `dynamic_confidentiality` ([`THM-09`](#end-to-end-confidentiality-thm-09)) that the system satisfies the AFP’s definition of bounded-deducibility security. It covers every run that `THM-09` covers, with supervisor requests and actions by any domain or tool. A trace is a starting state and a schedule, which includes the tool servers’ programs. The definition has four parameters, and the result means only as much as these choices, which a person has to review:
+
+| Parameter | Choice |
+| --- | --- |
+| Secret | The starting state, the schedule, and what the sanitisers released to the observer |
+| Observation | The schedule, and what the observer sees after each event |
+| Bound | The starting state could be any other that satisfies `sys_ok`, looks the same to the observer and leads to the same releases |
+| Trigger | Always true, so no run is left out |
+
+This shows that our bound is a case of a published definition. It does not strengthen the guarantee, and the [limits of `THM-09`](#limits-of-the-confidentiality-theorem) stay. In particular, the supervisor’s requests are part of the schedule, which the observer sees and which is the same for both secrets. The starting states satisfy the invariants `sys_ok` and `callers_ok`, and the configuration is `tight`.
+
+`THM-09` compares the ends of two runs, and the observation here has every state on the way. `run_bounded` closes that gap by applying `THM-09` to each prefix of the run.
+
+`any_run_bd_secure_nonvacuous` has a run from boot in which the supervisor makes requests, a domain acts while the observer can see it, and the observer sees a release. The bound relates two different secrets for it.
+
+**The narrower result.** `sanitiser_bd_secure` has the same parameters except for the trigger, which allows only runs in which domains and tools above the observer act. These are the runs that `high_run_bounded` covers. It is now a corollary of `any_run_bd_secure` and says nothing more. It is kept, with its own witness, only to show how the bound of `THM-08` relates to that of `THM-09`. A person reviewing the parameters needs to review the wider result alone.
 
 ## Importing from the Archive of Formal Proofs
 
-No theory imports from the [Archive of Formal Proofs](https://www.isa-afp.org/) (AFP). The [audit](#keeping-ml-out-of-theories) rejects any import other than a project file, `Main` or `Complex_Main`, and any session built on one other than `HOL` or `Pure`.
+No theory in `proofs/theories/` imports from the [Archive of Formal Proofs](https://www.isa-afp.org/) (AFP). The [audit](#keeping-ml-out-of-theories) rejects any import other than a project file, `Main` or `Complex_Main`, and any session built on one other than `HOL` or `Pure`.
 
 AFP proofs are machine-checked, the entries are [refereed](https://www.isa-afp.org/about/), and they are maintained against the current Isabelle release. That supports their validity as proofs. It does not show that their definitions mean what this project needs, and the [submission guidelines](https://www.isa-afp.org/submission/) do not forbid axioms. The policy is therefore to allow named, pinned entries one at a time, and never the archive as a whole. An entry is allowed only when all of these hold:
 
@@ -214,20 +255,48 @@ AFP proofs are machine-checked, the entries are [refereed](https://www.isa-afp.o
 * Imported definitions that a proved theorem depends on are covered by the [statement snapshot](#keeping-statements-and-definitions-fixed) or reviewed by a person.
 * Each of those entries is cited in [`references.bib`](../references.bib) in the [form the AFP asks for](https://isa-afp.org/help#citing-entries): authors, title, *Archive of Formal Proofs*, month and year, entry address and “Formal proof development”.
 
-The checks do not yet cope with an import:
+The checks do not cope with an import in general:
 
-* [`ml_guard.py`](../../proofs/ml_guard.py) rejects listed commands and methods, so a command or ML-taking method that an imported entry defines would pass.
+* [`ml_guard.py`](../../proofs/ml_guard.py) rejects listed commands and methods. It knows those of AutoCorres2, but a command or ML-taking method that another entry defines would pass.
 * The statement snapshot follows project definitions only.
 * The oracle check does not report axioms.
 * The `WITH_AFP=1` option of [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile) downloads the whole archive without a checksum.
 
-Premise search downloads and reads AFP sources without running them, and this policy does not restrict it. [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) is the first candidate for import ([#125](https://github.com/Joe-Heffer/agentic-seL4/issues/125)). No proof depends on it.
+Premise search downloads and reads AFP sources without running them, and this policy does not restrict it.
+
+### Bounded-Deducibility Security
+
+[`proofs/afp/`](../../proofs/afp/README.md) imports one theory, `Abstract_BD_Security`, from [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) by Popescu, Lammich and Bauereiss. The entry was approved by name on 27 December 2026, for that session only. No registered theorem depends on it. How it meets the conditions above:
+
+* **Pinned.** The release is pinned by SHA-256, and so is the theory itself ([`reviewed.sha256`](../../proofs/afp/reviewed.sha256)). The build gives Isabelle no other file of the entry.
+* **Reviewed.** The theory has 49 lines and imports only `Main`. It has one locale, one definition and one lemma. It has no axiom, oracle or ML, and defines no command or proof method. `BD_Security_TS` and the rest of the entry are neither used nor reviewed.
+* **Audited.** [`library_imports.py`](../../proofs/library_imports.py) fixes the session, its imports and its files. The checks on `sorry`, axioms and ML cover the project’s own theory in it.
+* **Not covered.** The statement snapshot does not include this session, so a person has to review the instances. [What it says](#the-run-bound-as-bounded-deducibility-security) is described with `THM-08`.
+
+### seL4’s integrity proofs
+
+[`proofs/integrity/`](../../proofs/integrity/README.md) imports l4v’s `Access` session, which holds seL4’s integrity theorem. l4v is not in the AFP, and is much larger than an AFP entry: `Access` rests on seL4’s abstract specification and on the proofs of the kernel’s invariants. Joe Heffer approved the import on 27 December 2026, for this session only and at the pinned commit. A new commit, or use in another session, needs a new approval. How it meets the conditions above:
+
+* **Pinned.** The build clones l4v and seL4 at the pinned commits, so Git checks every file against them. Two steps then change files in a copy: l4v’s own scripts generate part of the specification from the kernel’s source, and the PDF documents are turned off.
+* **Axioms.** Besides definitions, what the session loads assumes one axiom: interrupt numbers from the hardware are at most the highest that the kernel configuration allows (`irq_oracle_max_irq`). l4v also leaves many hardware operations undefined, and assumes nothing about them.
+* **Oracles.** Isabelle’s `Thm_Deps.all_oracles` reports one for the theorems in the README: `holds_by_evaluation`. l4v proves some facts by running generated code, so the code generator is trusted here. It does not report `skip_proof`. This was checked by hand on 28 December 2026, and the axioms on 27 December 2026.
+* **Audited.** [`library_imports.py`](../../proofs/library_imports.py) fixes the session, its imports and its files. The checks on `sorry`, axioms and ML cover the project’s own theory in it.
+* **Not reviewed.** Nobody here has read l4v’s proofs, its ML, or the commands and proof methods that it defines. The trust in them rests on seL4’s own review and on Isabelle checking the proofs.
+* **Not covered.** The statement snapshot does not include this session, so a person has to review what the theorems say. CI does not build it, and `make check-unifier` leaves it out.
+
+### The C refinement proofs
+
+The [C refinement proofs](#refinement-microkit-and-upstream-l4v-c6-c7) import [AutoCorres2](https://isa-afp.org/entries/AutoCorres2.html), [Simpl](https://isa-afp.org/entries/Simpl.html) and [Word_Lib](https://isa-afp.org/entries/Word_Lib.html). Joe Heffer approved these three entries on 26 December 2026, for the sessions in `proofs/refinement/` only and at the release pinned in [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile). A new release, or use in another session, needs a new approval. The approval accepts that part of the review below is not done. The other conditions above still apply: `THM-11` cannot be marked `proved` until the audit and the statement snapshot cover these sessions. The archive is pinned by release and SHA-256. The review so far:
+
+* **Axioms**: AutoCorres2 has axioms about inline assembly, and `core.c` has none. Simpl declares one constant without defining it, `NoBody`, and assumes nothing about it.
+* **Oracles**: Isabelle’s `Thm_Deps.all_oracles` reports none for the 362 theorems in the six theories in `proof/`, checked by hand on 26 December 2026. It reports `skip_proof` for two equations that Isabelle’s Quickcheck generates for C structures (`full_exhaustive_agentic_cap_C` and `full_exhaustive_agentic_reply_C`), which none of those theorems depends on. CI does not repeat this check. AutoCorres2 can skip proofs in ML when `skip_umm_proofs` or `quick_and_dirty` is set, and the build sets neither. Two functions (`export_prop` in `utils.ML` and `strip_all_fix` in `Polish.thy`) skip a proof whatever the settings. Each keeps only the proposition of the result and discards the theorem. `Apply_Trace.thy` also declares an oracle, `count_cheat`, for its tracing command. A proof that relied on any of these would show in `all_oracles`.
+* **Not reviewed**: the rest of the ML in these entries, and the commands and proof methods that they define. The entries hold about 120 ML files, nearly all in AutoCorres2. The C parser also runs the C preprocessor, and `clang` if it is installed, as external programs.
 
 ## End-to-end confidentiality (`THM-09`)
 
-`Agentic_Confidentiality.thy` proves `dynamic_confidentiality`. Take two systems that look the same to an observer at level L, and run the same supervisor requests and the same domain programs in both. If the sanitisers release the same visible messages, the two still look the same to the observer at the end. The run can grant, mint, narrow, revoke, taint and declassify in any order, and tools can serve and reply. The corollary `external_service_learns_only_releases` starts from boot: what an external service receives depends on the secrets only through the released messages.
+`Agentic_Confidentiality.thy` proves `dynamic_confidentiality`. Take two systems that look the same to an observer at level L, and run the same supervisor requests and the same domain programs in both. If the sanitisers release the same visible messages, the two still look the same to the observer at the end. The run can grant, mint, narrow, revoke, taint and declassify in any order, domains can pass capabilities on, and [tool servers](#tool-servers) can run any program. The corollary `external_service_learns_only_releases` starts from boot: what an external service receives depends on the secrets only through the released messages.
 
-The theorem assumes a [`tight` configuration](#configuration-condition), the state invariant `sys_ok` in both systems, and [`sole_caller`](#shared-call-capabilities) in every state of both runs. `Agentic_Checks.thy` has a counterexample for each hypothesis.
+The theorem assumes a [`tight` configuration](#configuration-condition), the state invariant `sys_ok` in both systems, and [`callers_ok`](#shared-call-capabilities) in one of them. Every run from boot keeps both invariants, so the corollary does not mention them. `Agentic_Checks.thy` has a counterexample for each hypothesis.
 
 The proof shows that one step keeps the two systems alike:
 
@@ -235,12 +304,23 @@ The proof shows that one step keeps the two systems alike:
 * **Narrowing** (`narrow_consistent`). A capability records the rights that each ancestor was issued with. If the observer sees a descendant, both runs accept the request or both refuse it.
 * **Taints** (`raised_consistent`). A tool’s reply can taint several callers, and the two runs may have different callers above L. Raising them one at a time gives the same state as raising them together (`raise_fold`), so neither the order nor the number of raises shows.
 * **Actions above L** are bounded by the lemmas behind `THM-08`.
+* **Tool servers** (`serve_consistent`). A tool within L does the same in both runs. A tool above L changes nothing that the observer sees (`high_serve`).
+
+### Tool servers
+
+A tool server is an arbitrary function from everything within its tool’s label to its next action (`server` in `Agentic_Flow_System.thy`), so a compromised server is included. It can take in its queue, answer one held call or all of them, write anything to its server’s buffers, or do nothing. The monitor takes no part.
+
+The proof needs one condition on the configuration, `covering_buffers`: each buffer of a tool’s server has at least the tool’s label. `needed_covering_buffers` proves that without it a server can copy a secret to a buffer that the observer sees. No tool in the seL4 system [has a label](../../sandbox/system/include/agentic/system.h), so the system meets it.
+
+The model gives each tool its own server program. A server with several tools is covered only as far as each tool acts on what is within its own label.
 
 ### Limits of the confidentiality theorem
 
+* **A trusted server is not proved to deserve it.** What a tool holds from the start counts as visible at the tool’s label. `credential-store` holds secrets, and its endpoint has no label, so the theorem does not say that it keeps them. That needs a contract for the server’s own code. The same goes for the sanitiser.
 * **The schedule and the supervisor’s requests are the same in both runs.** Timing channels, and a supervisor that reacts to secret data, are not covered.
+* **Every request completes.** A tool server that has seen a secret can choose not to answer the monitor’s clean-up request. The client then stays suspended, which others may notice, so each request that waits for a server can give away at most one bit. This is a covert channel next to timing.
 * **The filter is trusted**, as for `THM-08`.
-* **The theorem is about `Agentic_Flow_System.thy`.** `rrun_see` carries it over to the [semantics](#one-authority-two-views). `THM-11` is to connect those to the C monitor.
+* **The theorem is about `Agentic_Flow_System.thy`.** `rrun_see` carries it over to the [semantics](#one-authority-two-views). [`THM-17`](#refinement-microkit-and-upstream-l4v-c6-c7) proves the same for the C monitor.
 
 ## Revocation as a covert channel (`THM-10`, `THM-13`, `THM-14`)
 
@@ -252,18 +332,48 @@ Revoking a capability must not tell an observer whether the victim held it or ha
 | `high_revocation_invisible` (`THM-13`) | That a domain above L had a capability revoked or narrowed | No domain within L holds a capability derived from it, since its holder would see it go |
 | `high_taint_rise_invisible` (`THM-14`) | That a domain above L lost access because its taint rose | None |
 
-All three assume a [`tight` configuration](#configuration-condition), the state invariant `sys_ok` and [`sole_caller`](#shared-call-capabilities). `Agentic_Checks.thy` has a counterexample for each hypothesis. The witness `revocation_no_covert_channel_nonvacuous` satisfies the hypotheses of all three. It has a victim that holds a capability in one system and not in the other.
+All three assume a [`tight` configuration](#configuration-condition), the state invariant `sys_ok` and [`callers_ok`](#shared-call-capabilities). `Agentic_Checks.thy` has a counterexample for each hypothesis. The witness `revocation_no_covert_channel_nonvacuous` satisfies the hypotheses of all three. It has a victim that holds a capability in one system and not in the other.
 
 Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, they do not cover timing, or a supervisor that chooses its requests by looking at secret data.
 
 ## Refinement, Microkit and upstream l4v (C6, C7)
 
-* **Refinement (`THM-11`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. An implementation is compared with `Agentic_Semantics.thy` alone. The abstract monitor policy theorems (`THM-01` to `THM-10`, `THM-13` and `THM-14`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology. The seL4 system [does not let a domain copy a capability](sandbox.md#copies), which the model allows, so the exact match that `step_mon` asks for cannot hold for every agent program. It is to be restricted to programs that never copy or pass on a capability.
+* **Refinement (`THM-11`, `THM-16`, `THM-17`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. An implementation is compared with `Agentic_Semantics.thy` alone. The abstract monitor policy theorems (`THM-01` to `THM-10`, `THM-13` and `THM-14`) connect to the C monitor in this way. The [theorems about the C monitor](../../proofs/refinement/README.md#the-main-theorems) prove the assumptions and draw the conclusions. The assumptions of its locale are in these groups:
+  * **`monitor_step` and `monitor_safe`** cover the six requests that `core.c` handles. They are [proved from the C code](../../proofs/refinement/README.md#a-step-of-the-monitor), and so are `rel_*` and `safe_held`. `init_some` and `init_rel` are [proved for the set-up in `core.c`](../../proofs/refinement/README.md#the-start-in-the-model).
+  * **`outside_step` and `outside_safe`** cover what `core.c` does not contain: agents’ actions, the kernel and the tool servers. They are [proved from stated assumptions](../../proofs/refinement/README.md#between-requests) about what seL4 lets a domain do. Its events include every action of a [tool server](#tool-servers), one at a time.
+  * **`silent_step` and `silent_safe`** cover steps that the model does not have, such as a change of thread. They must leave the model’s state as it is, which is [proved for any step that leaves the monitor’s tables alone](../../proofs/refinement/README.md#between-requests). A write to a shared buffer cannot be split into such steps, because the buffer’s client can read it half-way through.
+  * **`rel_taint`, `rel_held`, `rel_seen`, `rel_received` and `safe_held`** connect the relation with a domain’s taint, the capabilities it holds, what it has observed, whether it runs and what a tool has received. The conclusion is about these. Isabelle cannot check that they are defined from the C monitor, the kernel and the tool servers, so a person has to.
+
+  Steps are relations and not functions, because a platform call can end in more than one way and AutoCorres2 gives the outcomes of C code as a set. Every outcome has to match. `monitor_some` and `outside_some` rule out an empty relation, of which everything would hold.
+
+  In return, while every step fits and every platform call works:
+
+  * the taint, rights and observations of every domain, and what each tool has received, are those of the model after the same events, in a state that satisfies I2 to I6 (`THM-11`)
+  * two runs with different secrets that release the same messages look the same to an observer within L, if the configuration is [`tight`](#configuration-condition) (`THM-17`)
+
+  A step has to match only if it `fits`: no copies ([seL4 has none](sandbox.md#copies)), no `grant` right, only rights that seL4 can give, and room within the C monitor’s limits.
+
+  **After a platform call fails**, the monitor stops the domain for good and the model no longer describes the state. The exact match, and with it confidentiality, is therefore claimed only for runs in which every platform call works. One property is claimed for all other runs too, including requests that do not fit (`THM-16`): no domain that can run holds `write` or `call` on an object that its taint rules out. It needs the monitor to be able to suspend a domain whose change has failed, because nothing can stop a domain if the suspension fails as well. It also assumes that a platform call which fails never leaves a domain with more than before. A tool capability whose installation fails and cannot be undone would break that, so `platform_sel4.c` then stops the holder for good. That is [tested](../../sandbox/README.md#testing-the-kernel-calls) and not proved. Extending the model with failures was rejected, since every theorem would then have to cover states that end in a stopped domain, for no stronger guarantee.
+
+  **A failed request is a covert channel.** A tool server that has seen a secret can choose not to answer a clean-up. The client then stays suspended, which others may notice. That is at most one bit for each request that waits for a server, next to what timing gives away. We accept and state this limit. Closing the channel would mean that whoever holds `write` on a tool also takes its label, which would make one-way tools much less useful.
+  * [`proofs/refinement/`](../../proofs/refinement/README.md) has the proof about the C code. AutoCorres2 turns `core.c` into definitions in Isabelle. A relation then connects the C state to the abstract state. The functions that only read the state, change a suspension count, clean up, cut a domain off from a server whose buffer it lost, or issue a capability have proved specifications about the C state. `clean_up` is proved to match `cleanup_one` followed by `leave_servers`, for the loss of rights from one capability. `cut_off` is proved to match `cut_cap`, and `raise_taint` to match `do_taint`, each followed by `leave_servers`. All six operations are proved to match the abstract model: `grant`, `mint`, `narrow`, `revoke`, `taint` and `declassify`. One theorem joins them: whatever message the monitor receives, it does what the model does with the action that the message names, or [refuses it and changes nothing](../../proofs/refinement/README.md#any-message). These proofs assume that every platform call succeeds. The README lists the requests that the C code refuses and the model does not. The check that a domain has the buffer that a badge selects is proved to give the same answer in the C code and in the model. The set-up functions, including the one that sets those badges, are proved to lead to a state that satisfies the relation. The C code cuts a domain off from a buffer’s server during the clean-up, and the model does so after it, so the two [are compared in parts](../../proofs/refinement/README.md#the-order-of-clean-up).
+  * CI builds these sessions when `core.c`, a header it includes or a theory changes, and every night (`.github/workflows/refinement.yml`). A change to the C code that breaks a proof fails the build.
+  * One relation, `base_state_rel`, holds between requests. Another, `op_state_rel`, also holds partway through one, while clean-up is unfinished. Both hold only while no domain has failed. The safety property above, for runs in which platform calls fail, is proved for all six operations, any arguments and any sequence of requests from start-up ([`requests_within_taint` and `start_within_taint`](../../proofs/refinement/README.md#when-a-platform-call-fails)). The part about every domain that can run assumes that suspending a domain never fails. A buffer’s own server is left out, as its access is set up at boot.
 * **Microkit abstraction proofs (C6)**: if the sandbox moves from a dedicated capability monitor to an extended Microkit ([sandbox.md](sandbox.md#platform-c1)), Microkit’s SMT and Isabelle abstraction proofs must be updated to match the new dynamic capability operations.
 * **Upstream l4v alignment (C7)**: [Proofcraft](https://proofcraft.systems/) restructured upstream [`l4v`](https://github.com/seL4/l4v) in September 2026 (the “architecture split”). Proof development tracks upstream `l4v` lag explicitly under metric **V6**, anchored to the pinned [`seL4/verification-manifest`](https://github.com/seL4/verification-manifest) (`default.xml`, recorded 2026-12-20):
   * `isabelle`: `refs/tags/Isabelle2025-2` (`ts-2025-2`)
   * `l4v`: `3f1683ca0e020a137c9c9ab3873eaecb0f8fa75f` (2026-12-18, post–September 2026 architecture split)
   * `seL4`: `6afa59fbcddffdb7029ab5559c10a0cad5caaa74`
+
+  `make test` fails if the kernel pin in [`sel4/tutorials-manifest.xml`](../../sel4/tutorials-manifest.xml) or `hpc/stanage/env.sh` differs from this `seL4` commit, or the `l4v` pin in `proofs/docker/Dockerfile` differs from this `l4v` commit. Move these pins together, to a set taken from the verification manifest. The check reads only this repository: it does not run the `l4v` proofs or ask whether upstream has moved on.
+
+### Whether a run fits
+
+`THM-17` compares two runs with different secrets, and assumes that both stay within the limits. If no agent tries to copy a capability, it is enough to know this of one run (`run_fits_same`). The limits concern what is held, and that does not depend on data. `authority_ignores_data` proves this for the model, for any requests that do not give out `grant`, any tool servers, and any agents that never copy a capability:
+
+* Whoever can read memory or call a tool already carries its label. Reading, calling and being answered therefore taint nobody.
+* No domain has the right to pass a capability on, or has a way to copy one ([seL4 has neither](sandbox.md#copies)).
+* The supervisor’s requests are the same in both runs.
 
 ## Axiom discipline and non-vacuity (C8, S7)
 
@@ -272,11 +382,12 @@ Isabelle’s kernel rejects unsound proof steps, but it cannot detect a misleadi
 The repository enforces these safeguards:
 
 * **Zero new axioms (V3)**: `proofs/audit.py` scans every `.thy` file (outside nested `(* ... *)` comments, strings and documentation cartouches) for `axiomatization`, `oracle`, `quick_and_dirty` and `Skip_Proof`. Quoted or cartouche-wrapped `quick_and_dirty` and `skip_proofs` inside outer-syntax `[[ ... ]]` attributes are also rejected. It also scans embedded ML blocks (`ML`, `ML_prf`, `ML_val`, `ML_command`, `setup`, `local_setup`, `declaration`, `tactic`, `raw_tactic`, `method_setup`, `attribute_setup`, `simproc_setup`, translations, `oracle`) and referenced `ML_file` / `SML_file` targets (stripping nested SML comments while keeping string literals visible) for `Skip_Proof`, `quick_and_dirty`, `add_oracle`, `add_axiom`, `cheat_tac` and `oracle`, and fails on missing or escaping `ML_file` paths.
-* **No ML**: a theory may not run ML, apart from the reviewed blocks of `Agentic_Checks.thy`. See [below](#keeping-ml-out-of-theories).
+* **No ML**: a theory may not run ML, apart from reviewed blocks. See [below](#keeping-ml-out-of-theories).
 * **Non-vacuity witnesses (V4)**: every `[[theorem]]` marked `dynamic_policy = true` in `project/plan.toml` must declare a `witness` lemma. When the theorem is marked `proved`, `audit.py` requires the witness lemma to exist in the same theory and contain no `sorry` or `oops`.
-* **Proofs are built**: a theorem marked `proved` must be in a theory that `proofs/theories/ROOT` builds, directly or through an import. `ROOT` may extend only `HOL` or `Pure` and set only the option `timeout`, because other sessions or options let a build pass without checking every proof (`quick_and_dirty`, `skip_proofs`, `condition`).
+* **Proofs are built**: a theorem marked `proved` must be in a theory that `proofs/theories/ROOT` or `proofs/refinement/ROOT` builds, directly or through an import. The first may extend only `HOL` or `Pure`, and the second AutoCorres2. Both may set only the option `timeout`, because other sessions or options let a build pass without checking every proof (`quick_and_dirty`, `skip_proofs`, `condition`).
+* **C proofs are held to the same rules**: `Agentic_C_Checks.thy` does for the theorems in `proofs/refinement/` what `Agentic_Checks.thy` does for the others, with the same ML. Below, “the check theory” means either. See also [what differs for the C proofs](#auditing-the-c-proofs).
 * **Statements are fixed**: see [below](#keeping-statements-and-definitions-fixed).
-* **Hypotheses are needed**: each `assumes` of a proved theorem is listed under `[theorem.hypotheses]` in `project/plan.toml` with a lemma in `Agentic_Checks.thy` that says the theorem is false without it. See [below](#showing-that-each-hypothesis-is-needed).
+* **Hypotheses are needed**: each `assumes` of a proved theorem is listed under `[theorem.hypotheses]` in `project/plan.toml` with a lemma in the check theory that says the theorem is false without it. See [below](#showing-that-each-hypothesis-is-needed).
 * **Planted errors are caught**: see [below](#planted-errors).
 
 ### Keeping ML out of theories
@@ -289,7 +400,7 @@ ML is the language that Isabelle is written in, and a theory can contain it. ML 
 * **Imports**: only project files, `Main` and `Complex_Main`. Another library theory can add its own way to run ML, as `HOL-ex.Cartouche_Examples` does with the method `ml_tactic`.
 * **Text that could be read in two ways**: characters outside ASCII, numeric character codes and `{*` verbatim delimiters are rejected. Isabelle treats the character `‹` as ordinary text and not as `\<open>`, so it could make the audit take a command for part of a comment.
 
-`Agentic_Checks.thy` needs ML for its own checks. The audit accepts a block there only if it matches a stored hash of the reviewed text, in which the names of the checked facts may vary, or if it consists of `check_statement` calls on named facts. Any other change to that ML fails the audit until its hash in `ml_guard.py` is changed too.
+The check theories need ML for their own checks. The audit accepts a block there only if it matches a stored hash of the reviewed text, in which the names of the checked facts may vary, or if it consists of `check_statement` calls on named facts. Any other change to that ML fails the audit until its hash in `ml_guard.py` is changed too.
 
 These limits remain:
 
@@ -297,39 +408,77 @@ These limits remain:
 * The audit reads Isabelle’s syntax with its own scanner. A difference between the two that nobody has found could still hide a command.
 * The lists hold the commands and methods of `Isabelle2025-2`. A unit test fails when the project moves to another version, and a person must then review the new commands.
 * Isabelle, its HOL library and Poly/ML are trusted, and no second program checks the proofs. Tools that a proof calls, such as `metis`, run Isabelle’s own ML.
-* The proof skeleton and `proofs/refinement/` are separate sessions. The skeleton’s theories are audited in the same way, but its `ROOT` allows `sorry`. `proofs/refinement/` is not audited. Nothing in either counts as proved.
+* The proof skeleton is a separate session. Its theories are audited in the same way, but its `ROOT` allows `sorry`, so nothing in it counts as proved.
+
+### Auditing the C proofs
+
+The theories in `proofs/refinement/` follow the rules above, except where AutoCorres2 makes that impossible:
+
+* **Imports**: they may also import `AutoCorres_Main` and `More_Word`, and no other library theory.
+* **Commands**: AutoCorres2 and what it uses add 34 commands to those of `Main`. Six of them read C code, and only `Agentic_C_Monitor.thy` may use those. Of the others, only `method` is allowed, which combines existing methods.
+* **ML**: two `setup` commands are allowed, each only with its reviewed text. One prepares a theory for AutoCorres2’s simplifier. The other, in `Agentic_C_Monitor.thy`, says which C functions change the platform’s state.
+* **Snapshots**: AutoCorres2 generates the definitions of the C functions, so a snapshot cannot show them. It shows the commands that read [`core.c`](../../sandbox/monitor/src/core.c) and its headers instead. A change to the C code also changes what these theorems say, and it appears only in the diff of the C code.
+* **`sorry`**: none is allowed. There is no skeleton for these proofs.
+
+AutoCorres2 itself contains ML and is trusted, as Isabelle is. The proofs that it generates go through Isabelle’s kernel. Its translation of C into Isabelle does not, so it is trusted too.
+
+### Soundness bugs in Isabelle2025-2
+
+The kernel of `Isabelle2025-2` has bugs through which `False` can be proved with no axiom, `sorry` or oracle. No check above would notice, because each relies on the same kernel.
+
+| Bug | Reported | What `make check-unifier` does |
+| --- | --- | --- |
+| Higher-order unification can give an ill-typed result | [arXiv 2612.26284](https://arxiv.org/abs/2612.26284) | Checks the type of every result that the kernel takes from the unifier ([`typed_unify.ML`](../../proofs/unifier/typed_unify.ML)). An ill-typed one ends the process, so no proof method can recover from it |
+| Resolution can rename an unknown of a rule in one place and not in another | [isabelle-users, 27 October 2026](https://isabelle.systems/zulip-archive/stream/247541-Mirror.3A-Isabelle-Users-Mailing-List/topic/.5Bisabelle.5D.20Soundness-critical.20issues.20in.20thm.2EML.html) | Uses Isabelle’s own fix |
+| Higher-order unification can assign a variable a term that contains it | [isabelle-users, 25 November 2026](https://isabelle.systems/zulip-archive/stream/247541-Mirror.3A-Isabelle-Users-Mailing-List/topic/.5Bisabelle.5D.20Kernel.20soundness.20patches.html) | Uses Isabelle’s own fix |
+
+`make check-unifier` checks the proofs again in a copy of Isabelle with these changes, with Pure and HOL rebuilt in the same way. CI does this each night, for the main session, the AFP comparison and the C refinement proofs.
+
+The fixes for the last two are one commit in Isabelle’s development version, applied unchanged ([`soundness.patch`](../../proofs/unifier/soundness.patch)). `Isabelle2026` does not have them either, so moving to that release would not be enough. The author of the fixes says that the bugs are hard to trigger, and that users need not patch their release. We do, because AI agents write many of our proofs, and a search for proofs can come across what a person would not.
+
+AutoCorres2 needs a small change to work with the fixed unifier. The AFP’s development version has it, and we apply it to the copy that this check uses ([`autocorres.patch`](../../proofs/unifier/autocorres.patch)).
+
+* The copy tests itself while it is built ([`soundness_test.ML`](../../proofs/unifier/soundness_test.ML)). Three ways to use the renaming bug and one circular assignment all succeed in the unchanged release, and all fail in the copy. The type check is tested on an ill-typed result made by hand, and not on the published example.
+* The patched unifier is used everywhere, but its results are type-checked only where the kernel takes them, because the kernel certifies what is built from the others.
+* It covers these bugs only. Isabelle is still trusted for everything else.
+* A change to a proof is checked in this way only the night after it is merged.
+* The proof skeleton is left out, because nothing in it counts as proved.
+
+This can be removed when the project moves to a release with the fixes.
 
 ### Keeping statements and definitions fixed
 
 An AI prover that cannot prove a statement may weaken it, or a definition it uses, and every proof can still pass. Two checks make such a change visible:
 
-* `Agentic_Checks.thy` restates each proved theorem and its witness in full, and proves each `check_<name>` from the original alone with `fact`. The session fails if the original gains an assumption or loses part of its conclusion. An ML block then fails if any of these theorems, or the `needed_` lemmas below, depends on an oracle anywhere in its derivation, which includes `sorry`.
+* The check theory restates each proved theorem and its witness in full, and proves each `check_<name>` from the original alone with `fact`. The session fails if the original gains an assumption or loses part of its conclusion. An ML block then fails if any of these theorems, or the `needed_` lemmas below, depends on an oracle anywhere in its derivation, which includes `sorry`.
 * `proofs/statements/<id>.txt` holds the text of the theorem, its witness and every project definition they depend on. The audit fails when it is out of date. `make statements` rewrites it, so a change in meaning appears as a diff in the pull request.
 
 `proofs/statements.py` finds the definitions by reading the sources, so that the audit runs without Isabelle. It follows names, notation, and names derived from a type or field, and where a name is declared twice it uses the later declaration, as Isabelle does. Two checks guard against leaving a definition out:
 
 * **The audit rejects what it does not understand.** This covers commands it does not know or cannot follow (such as `lift_definition` and `quotient_type`), notation without a symbol to search for, symbols written as Unicode characters, an import other than a project file, `Main` or `Complex_Main`, and a session built from another directory.
-* **Isabelle confirms the result.** `Agentic_Checks.thy` exports where every constant and type is declared that the parsed theorem and witness depend on. `make check-proofs` fails if the snapshot leaves one out.
+* **Isabelle confirms the result.** The check theory exports where every constant and type is declared that the parsed theorem and witness depend on. `make check-proofs` and `make check-refinement` fail if a snapshot leaves one out.
 
 A type synonym or abbreviation leaves no trace in a parsed statement, so Isabelle cannot confirm those, and finding them rests on the source text alone.
 
-An agent can edit the restatement and regenerate the snapshot, or edit the checks themselves. The checks do not prevent that. They ensure that a reviewer sees it, and a person must read any difference in `proofs/statements/` and `Agentic_Checks.thy`.
+An agent can edit the restatement and regenerate the snapshot, or edit the checks themselves. The checks do not prevent that. They ensure that a reviewer sees it, and a person must read any difference in `proofs/statements/` and the check theories.
 
 ### Showing that each hypothesis is needed
 
-For each hypothesis of a proved theorem, `Agentic_Checks.thy` has a `needed_<hypothesis>` lemma: the negation of the theorem without that hypothesis. For `THM-12` these follow from `label_upgrade_leaks`, `flow_ok_needed` and `low_equiv_needed`. For `THM-02` to `THM-05` and `THM-07`, a state that no monitor reaches (`bad_state`) shows that `reachable` is needed. Adding a hypothesis therefore means proving that the theorem fails without it. This is checked twice:
+For each hypothesis of a proved theorem, the check theory has a `needed_<hypothesis>` lemma: the negation of the theorem without that hypothesis. For `THM-12` these follow from `label_upgrade_leaks`, `flow_ok_needed` and `low_equiv_needed`. For `THM-02` to `THM-05` and `THM-07`, a state that no monitor reaches (`bad_state`) shows that `reachable` is needed. Adding a hypothesis therefore means proving that the theorem fails without it. This is checked twice:
 
 * The audit builds the expected text from the statement and compares it with the lemma. It reads `assumes` in full, including unquoted terms and cartouches, and accepts only `fixes`, `assumes` and `shows`. It rejects any implication in the conclusion, and a theorem stated in a locale.
-* `check_statement`, in `Agentic_Checks.thy`, makes the same comparison on the statement as Isabelle parsed it. It also checks that none of the theorem, witness or `needed_` lemmas depends on an oracle, rejects a type variable restricted to a class that the session defines (which would hide an assumption in the theorem), and rejects non-default type-class constraints on `witness` and `needed_` lemmas (since an uninhabited or contradictory sort could prove them from `False`).
+* `check_statement`, in the check theory, makes the same comparison on the statement as Isabelle parsed it. It also checks that none of the theorem, witness or `needed_` lemmas depends on an oracle, rejects a type variable restricted to a class that the project defines (which would hide an assumption in the theorem), and rejects non-default type-class constraints on `witness` and `needed_` lemmas (since an uninhabited or contradictory sort could prove them from `False`).
 
 A hypothesis can still be hidden in a definition, or in a conclusion such as `P \<or> Q`. The snapshot shows both, but nothing asks for a counterexample.
 
 ### Planted errors
 
-`proofs/planted_errors.toml` lists deliberate errors, such as a taint that does not cut off outbound rights, an object that admits every label, or an extra assumption in `THM-12`. `make check-planted` applies each to a copy and requires a named lemma, statement check, scenario or unit test to fail. It also requires the unchanged sources to pass. A copy is built only up to the theory whose lemma must fail, since later theories cannot change the result. CI splits these errors between three runners, each of which also builds its own unchanged copy. If an error is not caught, nothing in the proofs or tests depends on that part of the definition.
+`proofs/planted_errors.toml` lists deliberate errors, such as a taint that does not cut off outbound rights, an object that admits every label, or an extra assumption in `THM-12`. `make check-planted` applies each to a copy and requires a named lemma, statement check, scenario or unit test to fail. It also requires the unchanged sources to pass. A copy is built only up to the theory whose lemma must fail, since later theories cannot change the result. Theories that an error cannot affect are checked once and shared: a copy checks again only the changed theory and those that depend on it. CI splits these errors between six runners, each of which also builds its own unchanged copy. If an error is not caught, nothing in the proofs or tests depends on that part of the definition.
 
 * Errors in the Python reference model are run by `make test`. Errors in the theories need Isabelle and run in `.github/workflows/isabelle.yml`, on pull requests that change a file they depend on (`planted` in `scripts/ci_plan.py`) and every night.
-* A third kind, `[[audit]]`, holds errors that Isabelle accepts, such as ML that turns off proof checking. `make test` requires the audit to reject each. The Isabelle run requires Isabelle to accept each, which shows that the audit is what catches it.
+* The C proofs have a list too, `[[c]]`, with errors in [`core.c`](../../sandbox/monitor/src/core.c), in the description of seL4 around it and in the definitions that `THM-11`, `THM-16` and `THM-17` rest on. `make check-planted-c` requires a named lemma in `proofs/refinement/` to fail for each. An error in the C code is slow to check, because AutoCorres2 has to read the code again. CI runs these in `.github/workflows/refinement.yml` (`planted_c` in `scripts/ci_plan.py`) and every night.
+* The host tests have [another list of errors in the C code](../../sandbox/README.md#testing-the-tests), which they must catch without Isabelle.
+* Another kind, `[[audit]]`, holds errors that Isabelle accepts, such as ML that turns off proof checking. `make test` requires the audit to reject each. The Isabelle run requires Isabelle to accept each, which shows that the audit is what catches it.
 * A caught error shows that a proof depends on the definition. It does not show that the theorem became false, since a proof can fail for a statement that is still true.
 * The list is chosen by hand and covers only the errors on it. Add one for each new transition, and for each definition that a new theorem’s meaning rests on.
 
@@ -339,6 +488,7 @@ AI-assisted and neurosymbolic proving tools are tracked through metrics **AI1** 
 
 * Every theorem marked `proved_by = "ai-assisted"` or `proved_by = "ai-auto"` must link to a validated TOML record under [`proofs/provenance/`](../../proofs/provenance/) containing `theorem`, `model`, `prompt`, `tool_version` and `date` (metric **AI5**).
 * Evaluation on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs (**AI2**) must document checks for training-data contamination. See [Held-out benchmark](#held-out-benchmark-ai2).
+* `benchmarks/proving/theorem_suite.toml` asks the prover for each proved theorem about the model in `project/plan.toml` again, with its theory cut just before it. Because the earlier lemmas remain, it tests only the last step and does not change **AI1**.
 * Human effort (**AI3**), rejection/misleading-attempt rate (**AI4**) and compute cost (**AI6**) are recorded as manual `[[measurement]]` entries so AI speed-ups are backed by evidence rather than anecdote.
 
 ### Feedback loops
@@ -386,7 +536,5 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 
 ## Open questions
 
-* Should the reference model refuse to `narrow` the monitor’s original capabilities, as it refuses to `revoke` them? At present narrowing one breaks I4. `Agentic_Semantics.thy` refuses.
-* Can the [`sole_caller` condition](#shared-call-capabilities) be dropped, by adding to `sys_ok` that whoever holds `call` on a tool has its label? If not, should the monitor enforce the condition, or should the reference model stop passing capabilities on, as the seL4 system does?
 * Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?
-* How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
+* How should the [bounded-deducibility instance](#the-run-bound-as-bounded-deducibility-security) be specialised to the concrete sanitiser interface in `monitor.h`?

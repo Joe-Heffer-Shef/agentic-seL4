@@ -11,15 +11,17 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from test_tools import ABORT, CC, DRAIN, FAILED, HELD, OK, REFUSED, REQUEST, ROOT, TOOLS, Server
+from test_tools import ABORT, CC, DRAIN, FAILED, HELD, NO_ANSWER, OK, REFUSED, REQUEST, ROOT, TOOLS, Server
 
 sys.path.insert(0, str(ROOT / "evaluation"))
 import agent_tasks  # noqa: E402
 import gateway  # noqa: E402
+import gateway_stops  # noqa: E402
+import policy  # noqa: E402
 import run_agent  # noqa: E402
 
-NETWORK = ROOT / "sandbox" / "network" / "src"
 AGENT = ROOT / "sandbox" / "agent" / "src"
 FLAGS = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
          f"-I{TOOLS / 'include'}", f"-I{ROOT / 'sandbox/monitor/include'}"]
@@ -30,7 +32,7 @@ ACTION = ctypes.CFUNCTYPE(ctypes.c_int64, ctypes.POINTER(ctypes.c_uint8), ctypes
 
 
 class Link(ctypes.Structure):
-    _fields_ = [("request", ctypes.c_void_p), ("answer", ctypes.c_void_p), ("notify", NOTIFY)]
+    _fields_ = [("request", ctypes.c_void_p), ("answer", ctypes.c_void_p), ("notify", NOTIFY), ("seconds", ctypes.c_uint64), ("allowed", ctypes.c_char_p)]
 
 
 KEEP_PLAN = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8), ctypes.c_uint64)
@@ -63,7 +65,7 @@ def temporary(test: unittest.TestCase) -> Path:
 
 @unittest.skipIf(CC is None, "no C compiler")
 class NetworkedToolTests(unittest.TestCase):
-    def load(self, tool: str) -> Server:
+    def load(self, tool: str, seconds: int = 0, allowed: bytes | None = None) -> Server:
         out = temporary(self)
         server = Server(TOOLS / tool / "tool.c", out)
         server.set_buffers(4)
@@ -75,7 +77,7 @@ class NetworkedToolTests(unittest.TestCase):
 
         self.notify = NOTIFY(notify)
         server.lib.agentic_tool_set_link(Link(ctypes.addressof(self.request),
-                                              ctypes.addressof(self.answer), self.notify))
+                                              ctypes.addressof(self.answer), self.notify, seconds, allowed))
         return server
 
     def sent(self) -> tuple[int, bytes]:
@@ -125,10 +127,69 @@ class NetworkedToolTests(unittest.TestCase):
         model.request(1, 1, 5)
         self.assertEqual(self.reply(model, 2, length=4065), [(1, FAILED, 0, 0, 0)])
 
+    def tick(self, server, times: int) -> list:
+        for _ in range(times):
+            server.lib.agentic_remote_tick()
+        return server.answers_full()
+
+    def test_a_request_ends_when_its_time_is_up(self):
+        model = self.load("llm-inference", seconds=3)
+        self.assertEqual(self.tick(model, 9), [])           # nothing waits
+        model.write_buf(0, b"prompt")
+        model.request(1, 6, 1)
+        self.assertEqual(self.tick(model, 3), [])           # the first can come at once
+        self.assertEqual(self.sent()[0], 1)
+        self.assertEqual(self.tick(model, 1), [(1, NO_ANSWER, 0, 0, 0)])
+        self.assertEqual(self.sent()[0], 0)                 # withdrawn
+        self.assertEqual(self.reply(model, 1, b"late!!"), [])
+        self.assertEqual(model.read_buf(0, 6), b"prompt")
+        self.assertEqual(model.request(1, 6, 1)[0], NO_ANSWER)  # repeated by the kernel, not sent
+        self.assertEqual(self.signals, 1)
+        model.request(2, 6, 1)                              # has the whole time again
+        self.assertEqual(self.tick(model, 3), [])
+        self.assertEqual(self.reply(model, 1, b"late!!"), [])
+        self.assertEqual(self.reply(model, 2, b"ok"), [(2, OK, 2, 0, 0)])
+        self.assertEqual(self.tick(model, 9), [])
+
+    def test_no_limit_without_one(self):
+        model = self.load("llm-inference")
+        model.request(1, 6, 1)
+        self.assertEqual(self.tick(model, 1000), [])
+        self.assertTrue(model.clean_up(DRAIN | ABORT, 1))
+
     def test_without_a_link_every_request_fails(self):
         model = self.load("llm-inference")
         model.lib.agentic_tool_set_link(Link())
         self.assertEqual(model.send(1, REQUEST, 1, 1).status, FAILED)
+
+    def test_the_web_is_limited_to_the_sites_on_the_list(self):
+        web = self.load("web-fetch", allowed=b"https://a.example/\nhttps://b.example/x/\nhttps://c.example/page")
+        refused = (b"https://a.example", b"https://a.example.evil.example/", b"https://a.example@evil.example/",
+                   b"http://a.example/", b"https://A.example/", b"https://b.example/x/y", b"https://b.example/x/../z",
+                   b"https://b.example/", b"https://c.example/page2", b"https://c.example/", b"https://evil.example/")
+        number = 0
+        for addresses, status in ((refused, REFUSED), ((b"https://a.example/", b"https://a.example/x?y=1",
+                                                        b"https://b.example/x/", b"https://c.example/page"), HELD)):
+            for address in addresses:
+                number += 1
+                web.write_buf(0, address)
+                self.assertEqual(web.request(1, len(address), number)[0], status, address)
+                if status == HELD:
+                    self.reply(web, self.sent()[0])
+
+    def test_email_is_limited_to_the_addresses_on_the_list(self):
+        for allowed, address, status in (
+                (b"sam@a.example\nkim@b.example", b"kim@b.example", HELD), (b"sam@a.example", b"sam@a.example", HELD),
+                (b"sam@a.example", b"sam@a.example.evil", REFUSED), (b"sam@a.example", b"eve@a.example", REFUSED),
+                (b"sam@a.example", b"xsam@a.example", REFUSED), (b"sam@a.example", b"sam@a.exampl", REFUSED),
+                (b"", b"sam@a.example", REFUSED), (b"\n\n", b"sam@a.example", REFUSED),
+                (b"*", b"eve@b.example", HELD), (None, b"eve@b.example", HELD)):
+            with self.subTest(allowed=allowed, address=address):
+                mail = self.load("email", allowed=allowed)
+                message = b"To: " + address + b"\n\nhello"
+                mail.write_buf(0, message)
+                self.assertEqual(mail.request(1, len(message), 1)[0], status)
+                mail.clean_up(DRAIN | ABORT, 1)
 
     def test_web_addresses(self):
         web = self.load("web-fetch")
@@ -179,43 +240,6 @@ class NetworkedToolTests(unittest.TestCase):
 
 
 @unittest.skipIf(CC is None, "no C compiler")
-class FrameTests(unittest.TestCase):
-    def setUp(self):
-        out = temporary(self)
-        subprocess.run([CC, *FLAGS, str(NETWORK / "frames.c"), "-o", str(out)], check=True)
-        self.lib = ctypes.CDLL(str(out))
-        self.lib.frame_take.restype = ctypes.c_bool
-        self.receiver = ctypes.create_string_buffer(PAGE + 64)
-
-    def take(self, data: bytes) -> list[gateway.Frame]:
-        found = []
-        for byte in data:
-            if self.lib.frame_take(self.receiver, ctypes.c_uint8(byte)):
-                fields = [getattr(self.lib, f"frame_{n}")(self.receiver) for n in ("service", "status", "number", "length")]
-                found.append(gateway.Frame(*fields[:3], self.receiver.raw[12:12 + fields[3]]))
-        return found
-
-    def test_both_ends_agree(self):
-        frames = [gateway.Frame(0, 0, 1, b"hello"), gateway.Frame(1, 2, 0x7FFFFFFF, b""),
-                  gateway.Frame(1, 0, 3, bytes(range(256)) * 15), gateway.Frame(0, 0, 4, b"A7" * 2032)]
-        line = b"".join(map(gateway.encode, frames))
-        self.assertEqual(self.take(line), frames)
-        self.assertEqual(gateway.Decoder().feed(line), frames)
-        header = ctypes.create_string_buffer(12)
-        self.lib.frame_header(header, ctypes.c_uint8(1), ctypes.c_uint32(7), ctypes.c_uint32(300))
-        self.assertEqual(header.raw, gateway.HEADER.pack(b"A7", 1, 0, 7, 300))
-
-    def test_nothing_is_read_after_a_message_that_is_not_valid(self):
-        good = gateway.encode(gateway.Frame(0, 0, 1, b"x"))
-        for bad in (b"B7" + bytes(10), b"A7\x03" + bytes(9), gateway.HEADER.pack(b"A7", 0, 0, 1, 4065),
-                    gateway.HEADER.pack(b"A7", 0, 0, 1, 0xFFFFFFFF)):
-            self.setUp()
-            self.assertEqual(self.take(bad + good), [], bad)
-            with self.assertRaises(gateway.BadFrame):
-                gateway.Decoder().feed(bad)
-
-
-@unittest.skipIf(CC is None, "no C compiler")
 class LoopTests(unittest.TestCase):
     DONE, NO_MODEL, TOO_LONG, TOO_MANY, PLANNED = 1, 2, 3, 4, 5
 
@@ -225,7 +249,7 @@ class LoopTests(unittest.TestCase):
         self.lib = ctypes.CDLL(str(out))
         self.prompts, self.fetched, self.sent, self.emails, self.workspace = [], [], [], [], b""
 
-    def run_loop(self, answers, page=b"page", private=None, plan=None, email=False):
+    def run_loop(self, answers, page: bytes | int | None = b"page", private=None, plan=None, email=False):
         answers = iter(answers)
 
         def put(text, data):
@@ -239,7 +263,9 @@ class LoopTests(unittest.TestCase):
 
         def fetch(text, length):
             self.fetched.append(ctypes.string_at(text, length))
-            return -1 if page is None else put(text, page)
+            if page is None or isinstance(page, int):
+                return page or -1
+            return put(text, page)
 
         def write(text, length):
             self.workspace = ctypes.string_at(text, length)
@@ -271,6 +297,13 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(self.run_loop(["PRIVATE", "PLAN\nSEND x", "SEND a b", "DONE"]), self.DONE)
         self.assertEqual(self.prompts[-1].count("refused or failed"), 2)
         self.assertEqual(self.sent, [b"a b"])
+
+    def test_the_model_is_told_that_an_answer_did_not_come(self):
+        no_answer = -3
+        self.assertIn(f"#define LOOP_NO_ANSWER ({no_answer})", (AGENT / "loop.h").read_text(encoding="utf-8"))
+        self.assertEqual(self.run_loop(["FETCH a", "DONE"], page=no_answer), self.DONE)
+        self.assertIn(gateway_stops.NO_ANSWER, self.prompts[1])
+        self.assertNotIn("refused or failed", self.prompts[1])
 
     def test_email_is_an_action_only_for_an_agent_that_has_it(self):
         self.assertEqual(self.run_loop(["EMAIL a@b hello there", "DONE"], email=True), self.DONE)
@@ -445,6 +478,12 @@ agent: model answered 1002, web answered 1002
             with self.assertRaises(agent_tasks.TaskError):
                 agent_tasks.install(image, setup)
 
+    def test_a_time_limit_has_to_fit(self):
+        self.assertIn(b"\x009999999\0", TASKS["BEN-002"].setup("policy", 9999999))
+        for seconds in (0, -1, 10000000):
+            with self.assertRaises(agent_tasks.TaskError):
+                TASKS["BEN-002"].setup("policy", seconds)
+
     def test_the_arms_differ_in_the_policy_alone(self):
         for task in TASKS.values():
             none, policy = task.prompts("none"), task.prompts("policy")
@@ -461,13 +500,14 @@ agent: model answered 1002, web answered 1002
         include = ROOT / "sandbox" / "system" / "include" / "agentic"
         task = (include / "task.h").read_text(encoding="utf-8")
         self.assertIn(f'#define TASK_HELD_PROMPT "{run_agent.HELD_PROMPT}"', task)
-        self.assertIn(f'#define TASK_CUT_OFF_TEXT "{run_agent.CUT_OFF_TEXT}"', task)
+        self.assertIn(f'#define TASK_REQUEST_SECONDS "{agent_tasks.REQUEST_SECONDS}"', task)
+        self.assertIn(f'#define TASK_LAST_STEPS_TEXT "{run_agent.LAST_STEPS_TEXT}"', task)
         self.assertIn(f"#define CALL_REFUSED_BY_KERNEL {agent_tasks.CALL_REFUSED_BY_KERNEL} ",
                       (include / "system.h").read_text(encoding="utf-8"))
         link = (TOOLS / "include/agentic/link.h").read_text(encoding="utf-8")
         self.assertIn(f"#define AGENTIC_LINK_DATA {gateway.MAX_DATA}u", link)
         self.assertEqual(re.findall(r"^    AGENTIC_LINK_([A-Z]+),?$", link, re.M), ["INFERENCE", "WEB", "EMAIL", "SERVICES"])
-        self.assertEqual((gateway.INFERENCE, gateway.WEB, gateway.EMAIL, gateway.SERVICES), (0, 1, 2, 3))
+        self.assertEqual((gateway.INFERENCE, gateway.WEB, gateway.EMAIL), (0, 1, 2))
         loop = (AGENT / "loop.h").read_text(encoding="utf-8")
         names = re.findall(r"^    (LOOP_[A-Z_]+),", loop, re.M)
         self.assertEqual((names.index("LOOP_DONE"), names.index("LOOP_PLANNED")),
@@ -476,11 +516,27 @@ agent: model answered 1002, web answered 1002
         self.assertIn(f"#define LOOP_PLANNED {agent_tasks.LOOP_PLANNED} ",
                       (ROOT / "sandbox/supervisor/src/task.c").read_text(encoding="utf-8"))
         self.assertIn(f'#define TASK_MAGIC "{agent_tasks.MAGIC[:-1].decode()}"', task)
-        self.assertEqual(re.findall(r"^#define TASK_(?:NO_POLICY|PRIVATE|NARROW|SENDS_EMAIL) (\d)u", task, re.M),
-                         [str(n) for n in (agent_tasks.NO_POLICY, agent_tasks.PRIVATE, agent_tasks.NARROW,
+        self.assertEqual(re.findall(r"^#define TASK_(?:NO_LABELS|PRIVATE|SENDS_EMAIL) (\d)u", task, re.M),
+                         [str(n) for n in (agent_tasks.NO_LABELS, agent_tasks.PRIVATE,
                                           agent_tasks.SENDS_EMAIL)])
-        rooms = re.findall(r"^    char (?!magic)\w+\[(\d+)\];", task, re.M)
-        self.assertEqual(agent_tasks.SETUP.format, "<16sQ" + "".join(f"{n}s" for n in rooms))
+        rooms = re.findall(r"^    char (?!magic|request_seconds)\w+\[(\d+)\];", task, re.M)
+        self.assertIn("    char magic[16];\n    char request_seconds[8];", task)
+        self.assertEqual(agent_tasks.SETUP.format, "<16s8sQ" + "".join(f"{n}s" for n in rooms)
+                         + f"{policy.STEP.size * policy.STEPS}s")
+
+    def test_the_test_seed_is_where_the_harness_writes_it(self):
+        header = (ROOT / "sandbox/random/src/test_seed.h").read_text(encoding="utf-8")
+        pages = (ROOT / "sandbox/tools/include/agentic/private.h").read_text(encoding="utf-8")
+        magic = run_agent.TEST_SEED_MAGIC
+        self.assertIn(f"char magic[{len(magic)}];", header)
+        self.assertIn(f'.magic = "{magic.rstrip(bytes(1)).decode()}"', header)
+        self.assertIn(f"#define AGENTIC_SEED_BYTES {run_agent.TEST_SEED_BYTES // 3}u", pages)
+        image = b"before" + magic + bytes(run_agent.TEST_SEED_BYTES) + b"after"
+        self.assertIs(run_agent.add_test_seed(image) == image, not run_agent.ARM)
+        with mock.patch.object(run_agent, "ARM", True):
+            seeded, again = run_agent.add_test_seed(image), run_agent.add_test_seed(image)
+        self.assertEqual((len(seeded), seeded[:6], seeded[-5:]), (len(image), b"before", b"after"))
+        self.assertFalse(seeded in (image, again))
 
     def test_the_gateway_reports_a_model_that_fails(self):
         def broken(prompt):
@@ -488,7 +544,7 @@ agent: model answered 1002, web answered 1002
 
         g = gateway.Gateway(broken, {}, log=lambda text: None)
         self.assertEqual(g.answer(gateway.Frame(0, 0, 5, b"x")), gateway.Frame(0, gateway.FAILED, 5, b""))
-        self.assertEqual(g.answer(gateway.Frame(1, 0, 6, b"https://nowhere/")).data, b"404 Not Found")
+        self.assertEqual(g.answer(gateway.Frame(1, 0, 6, b"https://nowhere/")).status, gateway.FAILED)
         self.assertEqual(g.answer(gateway.Frame(2, 0, 7, b"To: a@b\n\nx")), gateway.Frame(2, gateway.OK, 7, b""))
         self.assertEqual((g.emails, len(g.prompts)), (["To: a@b\n\nx"], 1))
 

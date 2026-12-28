@@ -37,6 +37,9 @@ jobs:
       lint: ${{ steps.plan.outputs.lint }}
       isabelle: ${{ steps.plan.outputs.isabelle }}
       planted: ${{ steps.plan.outputs.planted }}
+      refinement: ${{ steps.plan.outputs.refinement }}
+      planted_c: ${{ steps.plan.outputs.planted_c }}
+      unifier: ${{ steps.plan.outputs.unifier }}
       sel4: ${{ steps.plan.outputs.sel4 }}
       docs: ${{ steps.plan.outputs.docs }}
       citations: ${{ steps.plan.outputs.citations }}
@@ -68,6 +71,20 @@ jobs:
     with:
       planted: ${{ needs.plan.outputs.planted == 'true' }}
 
+  refinement:
+    name: C refinement
+    needs: plan
+    if: needs.plan.outputs.refinement == 'true'
+    uses: ./.github/workflows/refinement.yml
+    with:
+      planted: ${{ needs.plan.outputs.planted_c == 'true' }}
+
+  unifier:
+    name: Unifier
+    needs: plan
+    if: needs.plan.outputs.unifier == 'true'
+    uses: ./.github/workflows/unifier.yml
+
   sel4:
     name: seL4
     needs: plan
@@ -89,7 +106,7 @@ jobs:
 
   ci-ok:
     name: ci-ok
-    needs: [plan, lint, isabelle, sel4, docs, citations]
+    needs: [plan, lint, isabelle, refinement, unifier, sel4, docs, citations]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

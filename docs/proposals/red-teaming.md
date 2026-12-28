@@ -1,4 +1,6 @@
-# Proposal: red-teaming and AgentDojo (#41)
+# Proposal: red-teaming and AgentDojo
+
+Issue numbers on this page are in the [earlier repository](https://github.com/Joe-Heffer/agentic-seL4/issues), unless they link to this one.
 
 **Status: Joe settled questions 1 and 2 on 2026-12-25, as recommended. [Questions 3 and 4](#decisions) are proposals and are not decided.** It answers [#41](https://github.com/Joe-Heffer/agentic-seL4/issues/41): how to use prompt-injection benchmarks, and how to attack the parts of the system that they do not reach.
 
@@ -13,7 +15,8 @@
 
 | Surface | Tested by | Not tested |
 | --- | --- | --- |
-| Monitor decisions, C against model | Random requests in `sandbox/tests/test_core.py` | The kernel calls in `platform_sel4.c`, except by `make sandbox-check` |
+| Monitor decisions, C against model | Random requests in `sandbox/tests/test_core.py` | The kernel calls, which the next row covers |
+| Kernel calls and start-up of the monitor | Random requests, and each kernel call failing in turn, in `sandbox/tests/test_platform.py` | A stand-in answers for seL4. `make sandbox-check` uses the real kernel, with a fixed sequence |
 | The C core and the tool servers together | Random attacks by two hostile clients in `sandbox/tests/test_attacks.py` | `platform_sel4.c`, and the networked tools, which are only fuzzed |
 | Monitor and domains acting in any order | Random runs in `sandbox/model/tests/test_random_runs.py`: invariants, leaks, tainting, and what a loss of access leaves behind. `sandbox/model/leak_search.py`: signals that a less tainted domain can see | Finding nothing [proves nothing](../spec/proofs.md#searching-for-leaks) |
 | Clean-up of queues and calls in flight | The random runs, RC-001 to RC-004, and `sandbox/tests/test_tools.py` | Two events at once. The model treats each operation as one step |

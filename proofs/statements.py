@@ -11,10 +11,10 @@ always appears in a diff that a person can review.
 Definitions are found by reading the theory sources, so that this runs without
 Isabelle. Two things guard against leaving one out. Source text that is not
 understood is an error. ``--confirm`` compares the result with the dependencies
-that ``Agentic_Checks.thy`` takes from Isabelle; ``scripts/isabelle.sh build``
-runs it.
+that ``Agentic_Checks.thy`` and ``Agentic_C_Checks.thy`` take from Isabelle;
+``scripts/isabelle.sh build`` and ``scripts/isabelle.sh refinement`` run it.
 
-Usage: statements.py [--check | --confirm LOG]
+Usage: statements.py [--check | --confirm LOG [--session NAME]]
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "proofs"))
 
+from ml_guard import C_THEORY  # noqa: E402
 from prover.extraction import (  # noqa: E402
     _AND_RE,
     _COMMANDS,
@@ -38,23 +39,34 @@ from prover.extraction import (  # noqa: E402
     _LEMMA_KINDS,
     _LOCALE_KINDS,
     _PROOF_RE,
+    C_COMMANDS,
     Command,
     declared_name,
     extract_premises,
     mask_source,
     scan_commands,
 )
-from prover.library import _HEADER_RE, _IMPORT_RE, parse_root  # noqa: E402
+from prover.library import _HEADER_RE, _IMPORT_RE, Session, parse_root  # noqa: E402
 
 SESSION = "Agentic_seL4"
+# HOL and Pure bring in no command that the audit does not know about.
+_LIBRARY_SESSIONS = frozenset({"HOL", "Pure"})
+# The sessions for the C code, in build order, and what each may extend.
+C_SESSIONS = {
+    "Agentic_seL4_C_Core": frozenset({"AutoCorres2_Main"}),
+    "Agentic_seL4_C_Base": frozenset({"Agentic_seL4_C_Core"}),
+    "Agentic_seL4_Refinement": frozenset({"Agentic_seL4_C_Base"}),
+}
+# Each session that ends by checking statements, and its theory that does so.
+CHECK_THEORIES = {SESSION: "Agentic_Checks", "Agentic_seL4_Refinement": "Agentic_C_Checks"}
 _SYMBOL_RE = re.compile(r"\\<\^?\w+>")
 _WORD_RE = re.compile(r"[A-Za-z][\w']*(?:\.[A-Za-z][\w']*)*")
 _COMMENT_RE = re.compile(r"\\<comment>\s*\\<open>.*?\\<close>", re.DOTALL)
 # Commands that change what other text means without naming a constant that a
 # statement mentions. They are always included.
 _AMBIENT = frozenset(
-    {"ML", "ML_file", "adhoc_overloading", "axiomatization", "consts", "declaration", "global_interpretation",
-     "hide_const", "hide_type", "interpretation", "local_setup", "no_adhoc_overloading", "no_notation", "no_syntax",
+    {*C_COMMANDS, "ML", "ML_file", "adhoc_overloading", "axiomatization", "consts", "declaration",
+     "global_interpretation", "hide_const", "hide_type", "interpretation", "local_setup", "no_adhoc_overloading", "no_notation", "no_syntax",
      "no_translations", "no_type_notation", "nonterminal", "notation", "parse_ast_translation", "parse_translation",
      "setup", "subclass", "sublocale", "syntax", "syntax_declaration", "translations", "type_notation", "typedecl",
      "unbundle"}
@@ -84,7 +96,8 @@ _TIMEOUT_RE = re.compile(r"\[\s*timeout\s*=\s*\d+\s*\]")
 # Other library theories can add commands and proof methods that run ML. For example,
 # HOL-ex.Cartouche_Examples has the method ml_tactic.
 _LIBRARY_THEORIES = frozenset({"Main", "Complex_Main", "Pure"})
-_LIBRARY_SESSIONS = frozenset({"HOL", "Pure"})
+# The sessions for the C code may also import these. proofs/ml_guard.py knows the commands that they add.
+_C_LIBRARY_THEORIES = frozenset({"AutoCorres2_Main.AutoCorres_Main", "Word_Lib.More_Word"})
 _IMPLICATION_RE = re.compile(r"\\<(?:Long|long)rightarrow>|\\<Rrightarrow>|==>|-->|⟹|⟶")
 _PROP_RE = re.compile(
     r'(?P<string>"[^"]*")|(?P<label>[A-Za-z][\w\']*\s*(?:\[[^\]]*\]\s*)?:(?!:))|(?P<word>[A-Za-z][\w\'.]*)|(?P<pattern>\(\s*is\b)'
@@ -113,87 +126,115 @@ class Declaration:
 
 
 class Theories:
-    """The declarations of the theories that the ``Agentic_seL4`` session builds."""
+    """The declarations of the theories that the project's sessions build.
 
-    def __init__(self, directory: Path) -> None:
+    ``directory`` has ``Agentic_seL4``. ``refinement``, if given, has the sessions for the C code.
+    """
+
+    def __init__(self, directory: Path, refinement: Path | None = None) -> None:
         self.errors: list[str] = []
         self.built: list[str] = []
         self.declarations: list[Declaration] = []
-        self._directory = directory
+        self._proofs = directory.resolve().parent
         self._paths: dict[str, Path] = {}
+        self._sessions: dict[str, str] = {}  # the session of each theory
         self._scope: dict[str, set[str]] = {}  # each theory with all that it imports
-        self._load_session(directory)
+        self._loaded: dict[str, Session] = {}
+        self._tops: dict[str, Path] = {}  # the directory that each session must stay in
+        self._load_sessions(directory, {SESSION: _LIBRARY_SESSIONS})
+        if refinement is not None:
+            self._load_sessions(refinement, C_SESSIONS)
         for i, theory in enumerate(self.built):
-            self._read(i, theory, self._paths[theory].read_text(encoding="utf-8"))
+            self._read(i, theory, self.source(theory))
         self._definitions = [d for d in self.declarations if d.kind not in _LEMMA_KINDS]
-        self._hiding = any(d.kind.startswith("hide_") for d in self._definitions)
+        self._hiding = {d.theory for d in self._definitions if d.kind.startswith("hide_")}
 
-    def _load_session(self, directory: Path) -> None:
+    def check_theory(self, theory: str) -> str:
+        """The theory that must check a theorem of ``theory``."""
+        return CHECK_THEORIES[SESSION if self._sessions[theory] == SESSION else "Agentic_seL4_Refinement"]
+
+    def source(self, theory: str) -> str:
+        return self._paths[theory].read_text(encoding="utf-8")
+
+    def _load_sessions(self, directory: Path, allowed: dict[str, frozenset[str]]) -> None:
+        """Load the theories of the sessions in ``allowed``, each with the sessions that it may extend."""
         root = directory / "ROOT"
+        where = f"proofs/{directory.name}/ROOT"
         if not root.is_file():
-            self.errors.append("proofs/theories/ROOT is missing")
+            self.errors.append(f"{where} is missing")
             return
         clean, mask = mask_source(root.read_text(encoding="utf-8"))
         for option in sorted(set(_UNSAFE_OPTION_RE.findall(clean))):
-            self.errors.append(f"proofs/theories/ROOT must not set {option!r}")
+            self.errors.append(f"{where} must not set {option!r}")
         # An option name may be quoted, with characters written as codes, so allow only what is used.
         if (
             not clean.isascii()
             or re.search(r"\\\d{3}", clean)
             or not all(_TIMEOUT_RE.fullmatch(o) for o in re.findall(r"\[[^\]]*\]?", mask))
         ):
-            self.errors.append("proofs/theories/ROOT may set only the option 'timeout'")
-        session = next((s for s in parse_root(root, "") if s.name == SESSION), None)
-        if session is None:
-            self.errors.append(f"proofs/theories/ROOT does not define session {SESSION}")
-            return
-        if session.directory.resolve() != directory.resolve():
-            self.errors.append(
-                f"proofs/theories/ROOT builds {SESSION} from another directory, {session.directory.name!r}"
-            )
-            return
-        if session.parent not in _LIBRARY_SESSIONS:
-            self.errors.append(f"proofs/theories/ROOT: {SESSION} must extend HOL or Pure, not {session.parent!r}")
+            self.errors.append(f"{where} may set only the option 'timeout'")
+        found = {s.name: s for s in reversed(parse_root(root, ""))}
+        for name, parents in allowed.items():
+            session = found.get(name)
+            if session is None:
+                self.errors.append(f"{where} does not define session {name}")
+                return
+            if name == SESSION and session.directory.resolve() != directory.resolve():
+                self.errors.append(f"{where} builds {name} from another directory, {session.directory.name!r}")
+                return
+            if not session.directory.resolve().is_relative_to(directory.resolve()):
+                self.errors.append(f"{where} builds {name} from outside proofs/{directory.name}")
+                return
+            if session.parent not in parents:
+                self.errors.append(f"{where}: {name} must extend {' or '.join(sorted(parents))}, not {session.parent!r}")
+            self._loaded[name], self._tops[name] = session, directory.resolve()
+            for theory in session.roots:
+                self._visit(theory, root, where, name)
 
-        def visit(name: str, importer: Path, where: str) -> str:
-            """Load a theory and return its base name, or "" for a library theory."""
-            path = self._resolve(name, importer, [directory, *session.directories], where)
-            if path is None:
-                return ""
-            theory = path.stem
-            if theory in self._paths:
-                if self._paths[theory] != path:
-                    self.errors.append(f"{where}: two theories are called {theory}")
-                return theory
-            self._paths[theory] = path
-            header = _HEADER_RE.search(mask_source(path.read_text(encoding="utf-8"))[0])
-            if header is None:
-                self.errors.append(f"{self._shown(path)}: cannot read the theory header")
-            elif not header.group().endswith("begin"):
-                self.errors.append(f"{self._shown(path)}: declares its own keywords, which the audit does not understand")
-            self._scope[theory] = {theory}
-            for quoted, bare in _IMPORT_RE.findall(header.group("imports")) if header else ():
-                imported = visit(quoted or bare, path, self._shown(path))
-                self._scope[theory] |= self._scope.get(imported, set())
-            self.built.append(theory)
+    def _visit(self, name: str, importer: Path, where: str, session: str) -> str:
+        """Load a theory and return its base name, or "" for a library theory."""
+        resolved = self._resolve(name, importer, where, session)
+        if resolved is None:
+            return ""
+        path, session = resolved
+        theory = path.stem
+        if theory in self._paths:
+            if self._paths[theory] != path:
+                self.errors.append(f"{where}: two theories are called {theory}")
             return theory
-
-        for name in session.roots:
-            visit(name, root, "proofs/theories/ROOT")
+        self._paths[theory] = path
+        self._sessions[theory] = session
+        header = _HEADER_RE.search(mask_source(path.read_text(encoding="utf-8"))[0])
+        if header is None:
+            self.errors.append(f"{self._shown(path)}: cannot read the theory header")
+        elif not header.group().endswith("begin"):
+            self.errors.append(f"{self._shown(path)}: declares its own keywords, which the audit does not understand")
+        self._scope[theory] = {theory}
+        for quoted, bare in _IMPORT_RE.findall(header.group("imports")) if header else ():
+            imported = self._visit(quoted or bare, path, self._shown(path), session)
+            self._scope[theory] |= self._scope.get(imported, set())
+        self.built.append(theory)
+        return theory
 
     def _shown(self, path: Path) -> str:
-        return f"proofs/theories/{path.relative_to(self._directory.resolve())}"
+        return f"proofs/{path.relative_to(self._proofs)}"
 
-    def _resolve(self, name: str, importer: Path, directories: list[Path], where: str) -> Path | None:
-        """The file of an imported theory, or None if Isabelle's library has it."""
+    def _resolve(self, name: str, importer: Path, where: str, session: str) -> tuple[Path, str] | None:
+        """The file and session of an imported theory, or None if Isabelle's library has it."""
         qualifier, _, base = name.rpartition(".") if "/" not in name else ("", "", name)
-        if qualifier and qualifier != SESSION:
+        if session != SESSION and name in _C_LIBRARY_THEORIES:
+            return None
+        if qualifier and (qualifier not in self._loaded or (session == SESSION and qualifier != SESSION)):
             self.errors.append(
                 f"{where}: imports {name!r}. Only project theories, Main and Complex_Main are allowed, because "
                 "another library theory could add a command that runs ML"
             )
             return None
-        places = [importer.parent] if "/" in name else [importer.parent, *directories]
+        source = self._loaded[qualifier or session]
+        directories = [source.directory, *source.directories]
+        # A qualified name is looked up in its own session, and any other name beside the importing file first.
+        beside = [] if qualifier and qualifier != session else [importer.parent]
+        places = beside if "/" in name else [*beside, *directories]
         found = {p for d in places if (p := (d / f"{base}.thy").resolve()).is_file()}
         if base in _LIBRARY_THEORIES and not qualifier:
             if found:
@@ -203,10 +244,11 @@ class Theories:
             self.errors.append(f"{where}: {'several files match' if found else 'cannot find'} the import {name!r}")
             return None
         path = found.pop()
-        if not path.is_relative_to(self._directory.resolve()):
-            self.errors.append(f"{where}: imports {name!r} from outside proofs/theories")
+        top = self._tops[source.name]
+        if not path.is_relative_to(top):
+            self.errors.append(f"{where}: imports {name!r} from outside {self._shown(top)}")
             return None
-        return path
+        return path, source.name
 
     def _read(self, index: int, theory: str, raw: str) -> None:
         where = self._shown(self._paths[theory])
@@ -249,7 +291,7 @@ class Theories:
         _, mask = mask_source(raw)
         header = _HEADER_RE.search(mask)
         start = header.end() if header else 0
-        for m in re.finditer(r"^[A-Za-z_][\w']*", mask[start:], re.MULTILINE):
+        for m in re.finditer(r"^(?:init-autocorres|[A-Za-z_][\w']*)", mask[start:], re.MULTILINE):
             if m.group() not in _COMMANDS and m.group() not in _LINE_WORDS:
                 line = mask.count("\n", 0, start + m.start()) + 1
                 self.errors.append(f"{where}:{line}: the audit does not understand {m.group()!r}")
@@ -303,13 +345,13 @@ class Theories:
                     if name in short:
                         candidates.setdefault(name, []).append(decl)
             for decls in candidates.values():
-                used |= self._latest(decls)
+                used |= self._latest(decls, user)
         used |= {d for d in visible if any(all(part in text for part in parts) for parts in d.notation)}
         return used
 
-    def _latest(self, decls: list[Declaration]) -> set[Declaration]:
+    def _latest(self, decls: list[Declaration], user: Declaration) -> set[Declaration]:
         """Those that a short name can refer to, as a later declaration hides an earlier one."""
-        if self._hiding:
+        if self._hiding & self._scope[user.theory]:
             return set(decls)
         return {d for d in decls if not any(other.hides and other != d and self._visible(d, other) for other in decls)}
 
@@ -540,8 +582,11 @@ def render(theories: Theories, thm: dict) -> str | None:
 _DEPENDENCY_RE = re.compile(r"^statement-check: (\S+) (\S+) (\d+) (const|type) (\S+)$", re.MULTILINE)
 
 
-def confirm(plan: dict, theories: Theories, log: str) -> list[str]:
-    """Constants and types that Isabelle says a theorem depends on, but its snapshot does not show."""
+def confirm(plan: dict, theories: Theories, log: str, session: str = SESSION) -> list[str]:
+    """Constants and types that Isabelle says a theorem depends on, but its snapshot does not show.
+
+    ``log`` is from building ``session``, which covers only the theorems that its check theory checks.
+    """
     reported: dict[str, list[tuple[str, int, str, str]]] = {}
     for tid, theory, line, kind, name in _DEPENDENCY_RE.findall(log):
         reported.setdefault(tid, []).append((theory, int(line), kind, name))
@@ -549,13 +594,19 @@ def confirm(plan: dict, theories: Theories, log: str) -> list[str]:
     for thm in plan.get("theorem", []):
         if thm.get("status") != "proved":
             continue
+        if thm["theory"] in theories.built and theories.check_theory(thm["theory"]) != CHECK_THEORIES[session]:
+            continue
         tid = thm["id"]
         found = _parts(theories, thm)
         if tid not in reported or found is None:
             problems.append(f"{tid}: Isabelle reported no dependencies")
             continue
         shown = [(d.theory, *d.lines) for d in (*found[1], *found[2])]
+        reads_c = any(d.theory == C_THEORY and d.kind == "install_C_file" for d in found[2])
         for theory, line, kind, name in reported[tid]:
+            # AutoCorres2 gives some constants that it makes from C code a line in its own source files.
+            if theory == C_THEORY and reads_c and line > theories.source(theory).count("\n"):
+                continue
             if not any(theory == t and first <= line <= last for t, first, last in shown):
                 problems.append(f"{tid}: proofs/statements/ leaves out {kind} {name} ({theory}.thy:{line})")
     return problems
@@ -581,11 +632,13 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--check", action="store_true", help="report out-of-date snapshots without writing them")
     ap.add_argument("--confirm", type=Path, metavar="LOG", help="compare with the dependencies in an Isabelle build log")
+    ap.add_argument("--session", choices=CHECK_THEORIES, default=SESSION, help="the session that the log is from")
     args = ap.parse_args(argv)
     plan = tomllib.loads((ROOT / "project" / "plan.toml").read_text(encoding="utf-8"))
-    theories = Theories(ROOT / "proofs" / "theories")
+    theories = Theories(ROOT / "proofs" / "theories", ROOT / "proofs" / "refinement")
     if args.confirm:
-        problems = theories.errors + confirm(plan, theories, args.confirm.read_text(encoding="utf-8", errors="replace"))
+        log = args.confirm.read_text(encoding="utf-8", errors="replace")
+        problems = theories.errors + confirm(plan, theories, log, args.session)
         for problem in problems:
             print(f"error: {problem}", file=sys.stderr)
         if not problems:

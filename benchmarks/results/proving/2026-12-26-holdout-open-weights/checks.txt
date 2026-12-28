@@ -1,0 +1,6 @@
+0bbc144ac5e3d6d1837499a222518b897ebbf1a7
+ok: 24 held-out lemmas
+
+real	4m45.836s
+user	1m5.452s
+sys	0m5.197s

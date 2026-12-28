@@ -10,11 +10,16 @@ session Agentic_seL4 = HOL +
     Agentic_Core_Invariant
     Agentic_Actions
     Agentic_Preservation
+    Agentic_Selected
     Agentic_Flow_System
+    Agentic_Authority
     Agentic_Flow_Cleanup
     Agentic_Declassification
     Agentic_Flow_View
     Agentic_Flow_Bridge
     Agentic_Confidentiality
+    Agentic_Limits
+    Agentic_Refinement
     Agentic_Export
+    Agentic_Integrity_Policy
     Agentic_Checks

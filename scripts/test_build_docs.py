@@ -174,6 +174,18 @@ class TestSlugAndRepoValidation(unittest.TestCase):
             "checking-monitorh",
         )
 
+    def test_only_literature_records_may_be_left_off_the_site(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in ("reports/2027-01-15-p1-elicit.md", "papers/klein2009-sel4.md", "prompts/new.md"):
+                path = root / "docs" / "literature" / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("# Title\n", encoding="utf-8")
+            self.assertEqual(
+                build_docs.discover_undocumented_markdown(root=root, doc_sources={}),
+                ["docs/literature/prompts/new.md"],
+            )
+
     def test_repository_docs_validate(self) -> None:
         errors = build_docs.validate_docs()
         self.assertEqual(errors, [])
@@ -189,6 +201,17 @@ class TestPrimerVideos(unittest.TestCase):
         for name in names:
             self.assertIn(f'src="../assets/videos/{name}.mp4"', players)
         self.assertIn("Part 1: Why agents need a sandbox</figcaption>", players)
+
+    def test_each_home_page_preview_links_to_a_player(self) -> None:
+        previews = hooks.video_previews()
+        players = hooks.video_players()
+        for vtt in hooks.VIDEO_DIR.glob("*.vtt"):
+            number = vtt.stem.split("-")[0]
+            self.assertIn(f'src="assets/videos/{vtt.stem}.jpg"', previews)
+            self.assertIn(f'href="videos/#part-{number}"', previews)
+            self.assertIn(f'id="part-{number}"', players)
+        home = (build_docs.ROOT / "docs-site" / "index.md").read_text(encoding="utf-8")
+        self.assertEqual(len(hooks.PREVIEWS_MARKER.findall(home)), 1)
 
     def test_the_page_has_one_marker(self) -> None:
         readme = (build_docs.ROOT / "videos" / "README.md").read_text(encoding="utf-8")

@@ -1,4 +1,4 @@
-"""Attacks on the monitor's C core and the tool servers together (issue #41).
+"""Attacks on the monitor's C core and the tool servers together (issue Joe-Heffer/agentic-seL4#41).
 
 test_core.py runs the core without servers, and test_tools.py the servers without the
 core. Here two hostile clients use the real servers through the access that the real core
@@ -32,7 +32,7 @@ READ, WRITE, CALL = (1 << RIGHTS.index(r) for r in ("read", "write", "call"))
 ALL = 2**64 - 1
 SECRET = 1  # a label
 A, B, SERVER = range(3)
-# As in sandbox/system/src/boot.c: name, kind, label, clearance.
+# As in sandbox/system/capdl/sandbox.py: name, kind, label, clearance.
 OBJECTS = (
     ("code-exec", "tool", 0, 0), ("exec0", "buffer", 0, ALL), ("exec1", "buffer", 0, ALL),
     ("file-store", "tool", 0, 0), ("file0", "buffer", 0, ALL), ("file1", "buffer", 0, ALL),
@@ -79,7 +79,7 @@ def tearDownModule():
 
 
 class World:
-    """The system of boot.c with two clients. `violations` lists each time a server read or
+    """The system of the sandbox image with two clients. `violations` lists each time a server read or
     wrote a buffer for a client that did not have it."""
 
     def __init__(self):
@@ -432,8 +432,9 @@ class FuzzTools(unittest.TestCase):
         for source in sorted(tools.TOOLS.glob("*/tool.c")):
             name = source.parent.name
             remote = [tools.REMOTE] if "agentic/link.h" in source.read_text(encoding="utf-8") else []
+            parts = [path for path in (source.with_name("address.c"), source.with_name("message.c")) if path.exists()]
             subprocess.run([CC, *flags, f"-I{tools.TOOLS / 'include'}", f"-I{MONITOR / 'include'}",
-                            SANDBOX / "tests/fuzz_tools.c", source, tools.TOOLS / "common/dispatch.c",
+                            SANDBOX / "tests/fuzz_tools.c", source, *parts, tools.TOOLS / "common/dispatch.c",
                             *remote, "-o", out / f"fuzz-{name}"], check=True)
             running[name] = subprocess.Popen([out / f"fuzz-{name}", "1", str(self.REQUESTS)],
                                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

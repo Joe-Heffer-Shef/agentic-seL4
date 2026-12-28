@@ -1,0 +1,10 @@
+(* The only session that may import Bounded_Deducibility_Security. proofs/library_imports.py fixes
+   this text, and docs/spec/proofs.md has the conditions. *)
+
+session Agentic_seL4_AFP = Agentic_seL4 +
+  description "THM-09 and the run bound of THM-08 as instances of bounded-deducibility security from the Archive of Formal Proofs."
+  options [timeout = 300]
+  sessions
+    Bounded_Deducibility_Security
+  theories
+    Agentic_BD_Security

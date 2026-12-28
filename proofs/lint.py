@@ -9,8 +9,8 @@ the source (https://www.isa-afp.org/submission/):
 * no Isabelle-generated names, such as ``xa``, in an instantiation;
 * attributes only on named lemmas.
 
-Warnings are lemmas that no other text in the theories mentions. A warning does
-not fail the check, because a result may be meant for readers.
+Warnings are lemmas that no other text in the theories mentions, and no README.md beside
+them. A warning does not fail the check, because a result may be meant for readers.
 
 Usage:
     python3 proofs/lint.py
@@ -58,9 +58,9 @@ def lint_text(file: str, raw: str) -> list[str]:
     return [f"{file}:{raw.count(chr(10), 0, pos) + 1}: {message}" for pos, message in sorted(found)]
 
 
-def unused_lemmas(theories: dict[str, str], registered: set[str]) -> list[str]:
-    """Lemmas whose name appears once, in their own declaration."""
-    words: Counter[str] = Counter()
+def unused_lemmas(theories: dict[str, str], registered: set[str], documents: str = "") -> list[str]:
+    """Lemmas whose name appears once, in their own declaration, and not in ``documents``."""
+    words = Counter(_NAME_RE.findall(documents))
     for raw in theories.values():
         words.update(_NAME_RE.findall(mask_source(raw)[0]))
     return [
@@ -77,14 +77,16 @@ def unused_lemmas(theories: dict[str, str], registered: set[str]) -> list[str]:
 def main(root: Path = ROOT) -> int:
     theories = {
         str(path.relative_to(root)): path.read_text(encoding="utf-8")
-        for path in sorted((root / "proofs" / "theories").rglob("*.thy"))
+        for folder in ("theories", "refinement", "afp")
+        for path in sorted((root / "proofs" / folder).rglob("*.thy"))
     }
     with open(root / "project" / "plan.toml", "rb") as f:
         plan = tomllib.load(f)
     registered = {t.get(key, "") for t in plan.get("theorem", []) for key in ("name", "witness")}
 
     errors = [e for file, raw in theories.items() for e in lint_text(file, raw)]
-    warnings = unused_lemmas(theories, registered)
+    documents = "\n".join(p.read_text(encoding="utf-8") for p in sorted((root / "proofs").rglob("README.md")))
+    warnings = unused_lemmas(theories, registered, documents)
     for e in errors:
         print(f"error: {e}", file=sys.stderr)
     for w in warnings:

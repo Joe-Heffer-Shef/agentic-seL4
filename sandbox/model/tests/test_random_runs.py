@@ -37,13 +37,13 @@ WEIGHTS = {"mint": 4, "call": 4, "send": 2, "taint": 0.3, "revoke": 0.7}
 RUNS, STEPS = 1500, 40
 
 
-def system():
+def system(selected_by):
     m = Monitor()
     for pd in PDS:
         m.add_pd(pd)
     m.add_object(Obj("vault", "store", label=LABEL, contents="STORED-SECRET"))
     m.add_object(Obj("notes", "store", contents="notes"))
-    m.add_object(Obj("shm", "buffer", server="helper"))
+    m.add_object(Obj("shm", "buffer", server="helper", selected_by=selected_by))
     m.add_object(Obj("private", "buffer", server="helper", label=LABEL))
     m.add_object(Obj("pipe", "tool", server="helper"))
     m.add_object(Obj("inbox", "tool", server="mail", label=LABEL, response="RETURNED-SECRET"))
@@ -54,7 +54,8 @@ def system():
 class Run:
     def __init__(self, seed):
         self.rng = random.Random(seed)
-        self.m = system()
+        # In half of the runs, badges that random requests reach select a buffer.
+        self.m = system((1, 8) if seed % 2 else None)
         self.known = {pd: {"HELLO"} for pd in PDS}  # what each domain can put in a message
         self.badge = 0
         self.history = []
@@ -108,7 +109,7 @@ class Run:
         except Denied:
             return None
         for pd in callers:
-            self.known[pd].add(m.objects[args[0]].response or "HELLO")
+            self.known[pd].add(m.objects[args[0]].reply() or "HELLO")
         return op
 
     def untainted_knowledge(self):

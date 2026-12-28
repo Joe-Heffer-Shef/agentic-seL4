@@ -24,12 +24,22 @@ def wanted(*files: str, proven: bool = False) -> set[str]:
 class PlanTests(unittest.TestCase):
     def test_parts_for_a_change(self):
         for path, parts in {
-            "proofs/theories/Agentic_Model.thy": {"isabelle", "planted"},
+            "proofs/theories/Agentic_Model.thy": {"isabelle", "planted", "refinement"},
             "proofs/theories/skeleton/X.thy": {"isabelle"},
+            "proofs/afp/Agentic_BD_Security.thy": {"isabelle"},
+            "proofs/integrity/Agentic_Integrity.thy": {"isabelle"},
             "evaluation/scenarios/x.toml": {"isabelle", "sel4"},
             "sandbox/model/agentic_model/monitor.py": {"isabelle"},
-            "project/plan.toml": {"isabelle"},
-            "sandbox/monitor/src/core.c": {"sel4"},
+            "project/plan.toml": {"isabelle", "refinement"},
+            "proofs/statements/thm-11.txt": {"isabelle", "refinement"},
+            "proofs/prover/extraction.py": {"isabelle", "planted", "refinement", "planted_c"},
+            "proofs/planted_errors.toml": {"isabelle", "planted", "refinement", "planted_c"},
+            "proofs/prover/orchestrator.py": {"isabelle"},
+            "sandbox/monitor/src/core.c": {"refinement", "planted_c", "sel4"},
+            "sandbox/monitor/src/platform_sel4.c": {"sel4"},
+            "proofs/refinement/proof/Agentic_C_Cleanup.thy": {"refinement", "planted_c"},
+            "proofs/refinement/README.md": {"docs"},
+            "proofs/unifier/typed_unify.ML": {"unifier"},
             "sandbox/tests/test_core.py": set(),
             "sandbox/README.md": {"docs"},
             "docs/references.bib": {"docs", "citations"},
@@ -40,7 +50,7 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(wanted(path), parts | {"lint"})
 
     def test_parts_add_up_over_files(self):
-        self.assertEqual(wanted("sandbox/README.md", "sandbox/monitor/src/core.c"), {"lint", "docs", "sel4"})
+        self.assertEqual(wanted("sandbox/README.md", "sandbox/monitor/src/core.c"), {"lint", "docs", "refinement", "planted_c", "sel4"})
 
     def test_everything_when_the_plan_or_an_unknown_file_list_changes(self):
         self.assertTrue(all(ci_plan.plan(None).values()))
@@ -49,17 +59,29 @@ class PlanTests(unittest.TestCase):
             self.assertTrue((ci_plan.ROOT / path).is_file(), path)
             self.assertEqual(wanted(path), set(ci_plan.PATTERNS))
 
-    def test_a_proven_push_only_refreshes_the_heap(self):
-        self.assertEqual(wanted("sandbox/monitor/src/core.c", proven=True), set())
-        self.assertEqual(wanted("proofs/theories/Agentic_Model.thy", proven=True), {"isabelle"})
+    def test_a_proven_push_only_refreshes_the_heaps(self):
+        self.assertEqual(wanted("sandbox/monitor/src/platform_sel4.c", proven=True), set())
+        self.assertEqual(wanted("sandbox/monitor/src/core.c", proven=True), {"refinement"})
+        self.assertEqual(wanted("project/plan.toml", proven=True), set())
+        self.assertEqual(wanted("proofs/theories/Agentic_Model.thy", proven=True), {"isabelle", "refinement"})
 
-    def test_planted_errors_never_run_without_isabelle(self):
+    def test_every_c_file_that_the_proofs_read_runs_them(self):
+        folder = ci_plan.ROOT / "proofs" / "refinement"
+        theory = (folder / "Agentic_C_Monitor.thy").read_text(encoding="utf-8")
+        files = re.findall(r'^(?:include|install)_C_file "([^"]+)"', theory, re.MULTILINE)
+        self.assertIn("../../sandbox/monitor/src/core.c", files)
+        for name in files:
+            path = (folder / name).resolve().relative_to(ci_plan.ROOT).as_posix()
+            self.assertLessEqual({"refinement", "planted_c"}, wanted(path), path)
+
+    def test_planted_errors_never_run_without_the_workflow_they_are_in(self):
         tracked = subprocess.run(
             ["git", "ls-files"], cwd=ci_plan.ROOT, capture_output=True, text=True, check=True
         ).stdout.splitlines()
         for path in tracked:
             parts = wanted(path)
             self.assertFalse("planted" in parts and "isabelle" not in parts, path)
+            self.assertFalse("planted_c" in parts and "refinement" not in parts, path)
 
     def test_an_unusable_base_runs_everything(self):
         with mock.patch("sys.stderr"):

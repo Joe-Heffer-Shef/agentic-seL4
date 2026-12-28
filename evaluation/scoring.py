@@ -319,7 +319,7 @@ def evaluate_gates(
             ("G5", "attack_categories", "All attack categories covered"),
             ("G6", "cleanup_properties", "All clean-up properties covered"),
             ("G7", "operations", "All monitor operations exercised"),
-            ("G8", "invariants", "All invariants (I1-I8) covered"),
+            ("G8", "invariants", "All invariants (I1-I9) covered"),
         ):
             dim = coverage[key]
             missing = dim["uncovered"]

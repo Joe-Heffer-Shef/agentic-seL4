@@ -33,14 +33,18 @@
 /* From the network domain, on the same notification (agentic/link.h). The kernel joins
  * the badges of signals that arrive together, so each is one bit. */
 #define AGENTIC_TOOL_LINK_BADGE (AGENTIC_TOOL_CLIENTS << 1)
+#define AGENTIC_TOOL_CLOCK_BADGE (AGENTIC_TOOL_CLIENTS << 2) /* once a second */
 
-/* Per-client shared buffers are 4 KiB pages. The monitor does not check that a badge
- * matches the buffer that its holder was granted (docs/spec/sandbox.md, "Local tool
- * protection domains"). The top 2 bits of an 8-bit badge
- * select buffer 0..3 (1..63 -> 0, 64..127 -> 1, 128..191 -> 2, 192..255 -> 3). */
+/* Per-client shared buffers are 4 KiB pages. The top 2 bits of an 8-bit badge
+ * select buffer 0..3 (1..63 -> 0, 64..127 -> 1, 128..191 -> 2, 192..255 -> 3). The
+ * loader tells the monitor, which issues such a badge only to a domain that has the
+ * buffer (agentic_set_badges in core.h). */
 #define AGENTIC_TOOL_BUF_SIZE 4096u
 #define AGENTIC_TOOL_BUF_SHIFT 6u
 #define AGENTIC_TOOL_BUFFERS (AGENTIC_TOOL_CLIENTS >> AGENTIC_TOOL_BUF_SHIFT)
+/* The nth badge that selects a buffer, from 1 to AGENTIC_TOOL_BUF_BADGES. */
+#define AGENTIC_TOOL_BUF_BADGE(buffer, n) (((buffer) << AGENTIC_TOOL_BUF_SHIFT) + (n))
+#define AGENTIC_TOOL_BUF_BADGES ((1u << AGENTIC_TOOL_BUF_SHIFT) - 1u)
 
 typedef enum agentic_tool_op {
     AGENTIC_TOOL_REQUEST = 1, /* client: what the tool defines, request number */
@@ -70,6 +74,8 @@ typedef enum agentic_tool_status {
     AGENTIC_TOOL_FAILED = 2,        /* tried and did not succeed             */
     AGENTIC_TOOL_UNIMPLEMENTED = 3,
     AGENTIC_TOOL_HELD = 4,          /* inside a server only: answered later  */
+    AGENTIC_TOOL_NO_ANSWER = 5,     /* from outside, in time. It may still
+                                     * have been carried out                 */
 } agentic_tool_status_t;
 
 struct agentic_tool_reply {
@@ -82,7 +88,8 @@ struct agentic_tool_reply {
 /* A NULL function is not implemented, and its requests fail. `handle` can set the
  * status to AGENTIC_TOOL_HELD and answer later with agentic_tool_answer. Once
  * `abort` returns true, the shared code no longer holds that client's call. `wake` is
- * called when the network domain has written an answer.
+ * called when the network domain has written an answer, and `tick` once a second if the
+ * system has a clock.
  *
  * A server must wait for nothing except its own endpoint, or the monitor gives up on
  * it (docs/spec/sandbox.md, "Waiting for a tool server"). One that needs a device
@@ -93,6 +100,7 @@ struct agentic_tool {
     bool (*drain)(uint64_t badge);
     bool (*abort)(uint64_t badge);
     void (*wake)(void);
+    void (*tick)(void);
 };
 
 /* Each server defines this one object. */
@@ -120,6 +128,10 @@ void agentic_tool_set_buffers(void *base, size_t count);
 void agentic_tool_set_sink(void *sink);
 void *agentic_tool_sink(void);
 
+/* Optional pages that only this server can read, such as a key (agentic/private.h). */
+void agentic_tool_set_private(const void *pages);
+const void *agentic_tool_private(void);
+
 /* For a tool: is there a buffer that this client's badge selects? */
 bool agentic_tool_has_buffer(uint64_t badge);
 
@@ -136,12 +148,16 @@ bool agentic_tool_put(uint64_t badge, const uint8_t *from, size_t length, size_t
 void agentic_tool_wipe(uint8_t *bytes, size_t length);
 
 /* The two pages shared with the network domain, and how to wake it. NULL if the
- * server has no link. */
+ * server has no link. `seconds` is the limit on a request, or 0 for none. `allowed`
+ * is a page that lists what clients may reach (agentic_remote_may_reach), or NULL if the
+ * system sets no limit. */
 struct agentic_link_page;
 struct agentic_tool_link {
     struct agentic_link_page *request;
     const struct agentic_link_page *answer;
     void (*notify)(void);
+    uint64_t seconds;
+    const char *allowed;
 };
 void agentic_tool_set_link(struct agentic_tool_link link);
 struct agentic_tool_link agentic_tool_link(void);

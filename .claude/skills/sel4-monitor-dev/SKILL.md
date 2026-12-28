@@ -22,11 +22,13 @@ Read [`sandbox/README.md`](../../../sandbox/README.md) for the layout and [`docs
 | A policy decision | `sandbox/monitor/src/core.c`, after the reference model |
 | A kernel call | `sandbox/monitor/src/platform_sel4.c` |
 | A tool | `sandbox/tools/<name>/tool.c` |
-| What starts, and with which capabilities | `sandbox/system/src/boot.c` |
+| What starts, and with which capabilities | `sandbox/system/capdl/`: `sandbox.py`, `agent.py`, `scenario.py` and `benchmark.py`, one for each image |
 
 ## Rules
 
 * A platform function that fails must leave the capability as it was. If several kernel calls are needed, undo the earlier ones.
+* A kernel call that is new to `platform_sel4.c` or `start.c` needs its rules in `sandbox/tests/fake_kernel.c`, taken from the kernel’s sources.
+* A new rule in `core.c`, `platform_sel4.c` or `start.c` needs a planted error in `sandbox/tests/planted_errors.toml`.
 * A stub returns failure. Replace it only with code that has run in QEMU.
 * Keep `core.c` within the C that the l4v parser accepts; `core.h` lists the main limits.
 * A new file, kernel call or dependency between components needs an entry in `sandbox/architecture.toml`.
@@ -36,9 +38,11 @@ Read [`sandbox/README.md`](../../../sandbox/README.md) for the layout and [`docs
 
 ```sh
 make lint-c                                     # architecture, format and static analysis
-python3 -m unittest discover -s sandbox/tests   # the core and tool dispatch, on the host
+python3 -m unittest discover -s sandbox/tests   # the core, its kernel calls and tool dispatch, on the host
 make sandbox-check                              # build and boot; Docker set-up is in docs/running-sel4.md
+make sandbox-agent                              # the agent's tasks, with recorded answers as the model
 make sandbox-scenarios                          # escape scenarios, compared with the recorded run
+make sandbox-capabilities                       # who holds what, compared with the record; also with SEL4_PLAT=bcm2711
 ```
 
 When behaviour in QEMU changes, update `sandbox/system/check_texts.py`. Break the code once to confirm that the check fails. If `make sandbox-scenarios` differs from the recorded run on purpose, record it again (`evaluation/README.md`) and point out the difference for review.

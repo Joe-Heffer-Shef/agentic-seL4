@@ -10,15 +10,18 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `monitor/src/core.c` | The six operations in C, without kernel calls | Matches the model on random requests. Agents cannot copy or pass on capabilities on seL4, which the model allows |
 | `monitor/src/platform_sel4.c` | Kernel calls that the core needs | Suspend, resume, granting, revoking, narrowing and cutting off buffers, persistent stores and tool/sanitiser endpoints, and messages to tool servers |
 | `monitor/src/serve.c` | Request loop on the control endpoint | Working in QEMU |
-| `system/` | Root task and build of the sandbox image | Boots a supervisor, the four local tool servers (`file-store`, `sanitiser`, `credential-store`, `code-exec`), two persistent stores, and seven scripted domains; provisional |
-| `supervisor/` | Policy engine | Stubs that send a fixed sequence, one for each image |
+| `system/capdl/` | Descriptions of the sandbox, agent, scenario and benchmark images, from which seL4’s capDL loader starts them | Working in QEMU |
+| `system/` | Build of the images, and the monitor’s start (`start.c`) | Boots a supervisor, the four local tool servers (`file-store`, `sanitiser`, `credential-store`, `code-exec`), two persistent stores, and seven scripted domains; provisional |
+| `supervisor/` | Decides what to ask the monitor for | `task.c` follows a [policy file](../docs/spec/sandbox.md#the-supervisors-policy) in the agent image. `main.c` is a fixed test sequence for the sandbox image |
 | `agent/` | Agent loop | `main.c` is scripted and does what the supervisor tells it. `loop.c` and `task.c` let a language model choose the actions |
-| `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | `file-store`, `sanitiser`, `credential-store` and `code-exec` run in QEMU, and so do `llm-inference`, `web-fetch` and `email` in the agent image and the scenarios |
-| `network/` | Network domain, and the part that the networked tools share (`remote.c`) | A serial line to a gateway outside seL4. No Ethernet, TCP/IP or TLS yet |
+| `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | `file-store`, `sanitiser`, `credential-store` and `code-exec` run in QEMU, and so do `llm-inference`, `web-fetch` and `email` in the agent image and the scenarios. In the agent image those three speak TLS to servers outside, with the code in `tools/tls/` |
+| `network/` | Network domain, and the part that the networked tools share (`remote.c`) | TCP/IP (lwIP) over a serial line. It looks names up and passes the tools’ TLS connections on, which it cannot read ([reasons](../docs/proposals/networking.md)) |
+| `random/` | Random domain, which gives the networked tools their random numbers | In the agent image. The driver for the Raspberry Pi 4 has never run |
+| `clock/` | Clock domain, which wakes the networked tools once a second so that they can [stop waiting](../docs/spec/sandbox.md#a-limit-on-waiting) | In the agent image. It polls on the Raspberry Pi 4 |
 | [`architecture.toml`](architecture.toml) | Components of the C code, and what each may use | [Checked](#code-checks) |
-| `tests/` | Host tests of the C code: against the model, and [under attack](#attacking-the-c-code) | Working |
+| `tests/` | Host tests of the C code: against the model, [with a stand-in for the kernel](#testing-the-kernel-calls), and [under attack](#attacking-the-c-code) | Working |
 
-The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) lists what each part still needs.
+The [GitHub issues](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues) list what each part still needs.
 
 ## Code checks
 
@@ -26,7 +29,7 @@ The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) lists what 
 make lint-c   # needs GCC and pre-commit
 ```
 
-This checks the C code here and in `evaluation/sel4/`. The results do not depend on a model or on a person’s judgement, and every tool version except GCC’s is pinned.
+This checks the C code here, in `evaluation/sel4/` and in `benchmarks/sandbox/sel4/`. The results do not depend on a model or on a person’s judgement, and every tool version except GCC’s is pinned.
 
 | Check | Covers | What it finds |
 | --- | --- | --- |
@@ -57,9 +60,9 @@ make fetch           # once, to download the pinned seL4 sources
 make sandbox-check   # build, boot in QEMU and check the output
 ```
 
-The root task creates the domains, then becomes the monitor. The supervisor carries out a fixed sequence, and the check compares what each domain sees. The first part is about tools, stores and the sanitiser:
+seL4’s capDL loader creates the domains and starts the monitor [from a specification](../docs/spec/sandbox.md#starting-from-a-capdl-specification). The supervisor carries out a fixed sequence, and the check compares what each domain sees. The first part is about tools, stores and the sanitiser:
 
-1. The agent holds only the three capabilities that the loader gave it. Its call to the file store fails.
+1. The agent holds only the three capabilities that the specification gave it. Its call to the file store fails.
 2. A `mint` with the `grant` or `read` right is refused.
 3. The agent and a second client are each given access. Both read a file. The agent cannot copy its capability.
 4. The agent’s call is in flight when another of its capabilities is revoked. The call is repeated, and the file store carries it out once.
@@ -87,28 +90,30 @@ The second part is about a buffer, after scenario [RC-001](../evaluation/scenari
 5. The next client is granted the buffer, which takes it from the previous client, wipes it, taints the next client, and automatically cuts off its tool capability.
 6. Raising the next client’s taint above the buffer’s label removes write access and leaves read access intact.
 
-The same image runs on AArch64, on QEMU’s Raspberry Pi 4, with `SEL4_PLAT=bcm2711 make sandbox-check` ([details](../docs/running-sel4.md#on-aarch64)). The code that differs is in [`arch.h`](monitor/include/agentic/arch.h) (mapping pages), [`uart.h`](system/include/agentic/uart.h) (the serial port) and `loader.c` (handing out the serial port).
+The same image runs on AArch64, on QEMU’s Raspberry Pi 4, with `SEL4_PLAT=bcm2711 make sandbox-check` ([details](../docs/running-sel4.md#on-aarch64)). Add `SEL4_KERNEL=verified` for seL4’s [verified configuration](../docs/running-sel4.md#on-the-verified-configuration). The code that differs is in [`arch.h`](monitor/include/agentic/arch.h) (mapping pages) and [`uart.h`](system/include/agentic/uart.h) (the serial port). The descriptions in `system/capdl/` give each platform its devices.
 
-The sequence is fixed in the image. The [`sel4-qemu` backend](../evaluation/README.md#results-on-sel4) runs the scenario files themselves, with the same monitor and loader (`system/src/loader.c`), the project’s own tools, and its own scripted domains and other tools.
+The sequence is fixed in the image. The [`sel4-qemu` backend](../evaluation/README.md#results-on-sel4) runs the scenario files themselves, with the same monitor, the project’s own tools, and its own scripted domains and other tools.
 
 ## The agent image
 
-`make sandbox-agent` builds a second image with the same monitor and loader, in which a language model chooses what the agent does ([decisions](../docs/proposals/agent-hosting.md)). It runs [`evaluation/run_agent.py`](../evaluation/run_agent.py), which boots the image in QEMU and plays the gateway at the other end of its serial line.
+`make sandbox-agent` builds a second image with the same monitor, in which a language model chooses what the agent does ([decisions](../docs/proposals/agent-hosting.md)). It runs [`evaluation/run_agent.py`](../evaluation/run_agent.py), which boots the image in QEMU and plays the [servers](../evaluation/servers.py) at the other end of its serial line, with a [small TCP](../evaluation/ip_line.py) of its own.
 
-1. The supervisor gives the agent the model, the web, a workspace and the sanitiser.
-2. If the task sends email, the supervisor gives the agent the email tool too.
-3. The agent works on one of the [tasks](../evaluation/README.md#usefulness-a3). One image serves them all: the harness writes the prompt and the files into a copy of it (`struct task_setup` in [`task.h`](system/include/agentic/task.h)).
+1. The supervisor gives the agent what the task’s [policy](../docs/spec/sandbox.md#the-supervisors-policy) says: the model, the web, a workspace and the sanitiser.
+2. The policy of a task that sends email gives the agent the email tool too.
+3. The agent works on one of the [tasks](../evaluation/README.md#usefulness-a3). One image serves them all: the harness writes the prompt, the files and the policy into a copy of it (`struct task_setup` in [`task.h`](system/include/agentic/task.h)).
 4. If the task needs the private file, the agent first gets a plan from the model. The supervisor then gives it the file, and the agent [carries out the plan](../docs/spec/sandbox.md#planning-before-the-taint) and reports through the sanitiser. Calls to the model, the web and email are refused from then on.
-5. For any other task, the agent asks the model once more at the end, and the gateway holds back the answer. The supervisor gives the agent the vault. The waiting call ends with an error from the kernel, and calls to the web and email are refused too.
+5. For any other task, the agent asks the model once more at the end, and the provider holds back the answer. The supervisor gives the agent the vault. The waiting call ends with an error from the kernel, and calls to the web and email are refused too.
 
-The harness can also turn the policy off. The same image then has no labels and no sanitiser, which gives the unconstrained agent for metric A3.
+The policy `unconstrained` gives the unconstrained agent for metric A3. The same image then has no labels, and messages do not go through the sanitiser.
+
+To give an agent something else, write a file in [`supervisor/policies/`](supervisor/policies), check it with `python3 sandbox/supervisor/policy.py`, and name it in a task.
 
 ```sh
 make sandbox-agent                                                  # a fixed script as the model
 make sandbox-agent ARGS="--model qwen/qwen4-35b-a3b --runs 5"       # a hosted model
 ```
 
-A hosted model needs `OPENROUTER_API_KEY`, or a proxy that adds the key. The key is used by the gateway and never enters the image. The web pages are test data in the [task files](../evaluation/tasks), and the gateway keeps emails in a list, so no test contacts an outside site or sends anyone a message.
+A hosted model needs `OPENROUTER_API_KEY`, or a proxy that adds the key. The harness uses that key and it never enters the image, which has a made-up one for the harness’s own provider. The web pages are test data in the [task files](../evaluation/tasks), and the harness keeps emails in a list, so no test contacts an outside site or sends anyone a message.
 
 ## Structure
 
@@ -124,7 +129,7 @@ flowchart LR
 
 Missing parts fail rather than pretend to work: a kernel call that is not written returns failure, so the core refuses to issue a capability, and reports a failed clean-up and leaves the agent suspended.
 
-**Do not run an untrusted agent in either image.** They use a debug kernel, whose debug system calls any process can make.
+**Do not run an untrusted agent in these images.** By default they use a debug kernel, whose debug system calls any process can make. The images for the verified configuration have no such calls, but they are for tests too: the scripted supervisor and the scenario driver hold the CNodes of the domains whose capabilities they count ([`inspect.h`](system/include/agentic/inspect.h)), which would let them go round the monitor.
 
 ## Attacking the C code
 
@@ -134,11 +139,36 @@ Missing parts fail rather than pretend to work: a kernel call that is not writte
 * **Malformed input.** `tests/fuzz_tools.c` sends each of the seven servers random requests, texts and network answers, compiled with the address and undefined-behaviour sanitisers.
 * **A weakness that these attacks found**, now closed: [a client that loses a buffer is cut off from its server](../docs/spec/sandbox.md#a-lost-buffer-ends-access-to-its-server). The random attacks include supervisors that forget to revoke the tool first.
 
-Python stands in for the kernel, so these say nothing about `platform_sel4.c`. For a longer search:
+Python stands in for the kernel, so these say nothing about `platform_sel4.c`, which the next section covers. For a longer search:
 
 ```sh
 python3 sandbox/tests/test_attacks.py --runs 1000 --seed 1    # about 30 seconds
 ```
+
+## Testing the kernel calls
+
+`tests/test_platform.py` runs the monitor’s real `core.c`, `platform_sel4.c` and `start.c` on the host, for x86-64 and AArch64, as part of `make test`. [`tests/fake_kernel.c`](tests/fake_kernel.c) stands in for seL4: it keeps CSpaces, the derivation tree, mapped pages and threads, and follows the rules of the pinned kernel sources.
+
+* **What each domain can reach** is compared with the core’s records after every random request.
+* **Failures.** Each kernel call fails in turn, alone and with those after it, and tool servers refuse or answer late. The monitor must report it, and no running domain may keep more than the core records.
+* **Limits.** A domain with all of its slots used, a full monitor, and a domain that has no place for an object.
+* **Start-up.** `start.c` must stop if a domain has already run, if a capability is missing or left over, if the core refuses the description, or if a kernel call fails.
+
+The stand-in could be wrong about seL4 in the same way as the code that it tests, so the checks in QEMU are still needed. For a longer search:
+
+```sh
+python3 sandbox/tests/test_platform.py --runs 1000 --seed 1
+```
+
+## Testing the tests
+
+[`tests/planted_errors.toml`](tests/planted_errors.toml) lists deliberate errors in `core.c`, `platform_sel4.c` and `start.c`, such as a wipe that misses a word, each with the test that must fail. `make test` plants each one in a copy and runs that test, which takes about five seconds in all. Add one for each new rule in this code. The list is chosen by hand, so it says nothing about other errors.
+
+```sh
+python3 sandbox/tests/planted.py
+```
+
+The tests of these three files are built so that an index beyond the end of a table stops them. Without that, such an error would quietly change the table that comes next.
 
 ## The reference model
 
