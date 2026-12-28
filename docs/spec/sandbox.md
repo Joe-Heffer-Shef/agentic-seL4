@@ -76,11 +76,11 @@ The rules do not depend on which tools, buffers and stores the monitor has grant
 
 **What the policy lets an untrusted domain change**, besides itself: the pages that it can write, the endpoints and notifications that it can use, and the threads that wait there. It also counts the notifications of the network and the clock, because an interrupt can arrive while any domain runs. The theorem would rule out every other change to memory or to the kernel’s objects.
 
-**The theorem is applied in Isabelle** to any kernel state that keeps the rules, in [`proofs/integrity/`](../../proofs/integrity/README.md), which imports l4v. While an untrusted domain runs, one entry into the kernel leaves every other party’s memory and capabilities as they were, with the exceptions listed there.
+**The theorem is applied in Isabelle** to any kernel state that keeps the rules, in [`proofs/integrity/`](../../proofs/integrity/README.md), which imports l4v. While an untrusted domain runs, one entry into the kernel leaves every other party’s memory and capabilities as they were, with the exceptions listed there. The rules themselves follow from [plain conditions](../../proofs/integrity/README.md#plain-conditions) on capabilities, threads, page tables and derivations. No kernel entry by an untrusted domain can break them, so they last until the monitor’s next turn.
 
-**What is not shown.** That the running system keeps the rules is tested and not proved:
+**What is not shown.** That start-up and the monitor keep the rules is tested or argued, and not proved:
 
-* The step from the kernel’s state to the authority in the list is a script and not a proof, and the list is from a debug kernel, which no proof covers. On AArch64 its listing code is [corrected](../../sandbox/system/kernel-list.patch) too. The description of the system is the same as for the verified configuration, apart from the console.
+* What the plain conditions ask of the kernel’s state is checked on the kernel’s list by a script and not by a proof, and the list is from a debug kernel, which no proof covers. On AArch64 its listing code is [corrected](../../sandbox/system/kernel-list.patch) too. The description of the system is the same as for the verified configuration, apart from the console.
 * The list is taken at the end of start-up. That each monitor operation keeps the rules is an argument from `platform_sel4.c`.
 * The list does not show which capability was derived from which. A domain counts as controlling the holder of whatever is derived from its capabilities. Domains cannot copy theirs, so nothing should be.
 * The theorem’s other assumptions, such as the kernel’s own invariants after start-up, are not checked.
