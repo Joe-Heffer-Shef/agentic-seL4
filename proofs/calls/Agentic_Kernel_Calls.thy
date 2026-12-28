@@ -15,10 +15,11 @@ unbundle bit_operations_syntax
 section \<open>Calls\<close>
 
 text \<open>
-  One constructor for each kind of kernel call in \<open>platform_sel4.c\<close> and \<open>serve.c\<close>, with the
-  arguments that the C code passes. \<open>Copy\<close> stands for \<open>seL4_CNode_Copy\<close>, and so on. Copy and
+  One constructor for each kind of kernel call in \<open>platform_sel4.c\<close>, \<open>serve.c\<close> and \<open>start.c\<close>, with
+  the arguments that the C code passes. \<open>Copy\<close> stands for \<open>seL4_CNode_Copy\<close>, and so on. Copy and
   Mint have the destination first: a CNode, a slot and a depth. Then come the same three for the
-  source, and the rights.
+  source, and the rights. \<open>ReadRegisters\<close> has the thread, whether to suspend it, and how many
+  registers to read.
 \<close>
 
 type_synonym cptr = "64 word"
@@ -27,6 +28,7 @@ datatype (plugins only: code size) kernel_call =
     Suspend cptr
   | Resume cptr
   | SetPriority cptr cptr "64 word"
+  | ReadRegisters cptr "64 word" "64 word"
   | Copy cptr "64 word" "8 word" cptr "64 word" "8 word" "64 word"
   | Mint cptr "64 word" "8 word" cptr "64 word" "8 word" "64 word" "64 word"
   | Revoke cptr "64 word" "8 word"
@@ -42,7 +44,8 @@ section \<open>What the monitor's own slots are for\<close>
 
 text \<open>
   The start of the system tells the monitor which of its slots holds what. \<open>slot_use\<close> is that
-  plan. A \<open>Spare\<close> slot is empty, or holds the monitor's own copy of a capability to a tool.
+  plan. A \<open>Spare\<close> slot is empty, or holds the monitor's own copy of a capability to a tool. An
+  \<open>Unused\<close> slot is always empty.
 \<close>
 
 datatype (plugins only: code size) slot_use =
@@ -53,6 +56,7 @@ datatype (plugins only: code size) slot_use =
   | Frame
   | AddressSpace
   | Spare
+  | Unused
   | Control
   | Other
 
@@ -69,9 +73,12 @@ fun listed :: "(cptr \<Rightarrow> slot_use) \<Rightarrow> kernel_call \<Rightar
   "listed use (Suspend t) = (use t = Thread)"
 | "listed use (Resume t) = (use t = Thread)"
 | "listed use (SetPriority t a p) = (t = own_thread \<and> a = own_thread)"
+| "listed use (ReadRegisters t suspend n) = (use t = Thread \<and> suspend = 0)"
 | "listed use (Copy root i depth from j d rights) =
-     ((\<exists>first. use root = DomainCNode first depth \<and> for_grants first i)
-      \<and> from = own_cnode \<and> d = 64 \<and> use j = Spare \<and> rights AND grant_right = 0)"
+     (from = own_cnode \<and> d = 64
+      \<and> ((\<exists>first. use root = DomainCNode first depth \<and> for_grants first i)
+           \<and> use j = Spare \<and> rights AND grant_right = 0
+         \<or> root = own_cnode \<and> depth = 64 \<and> use j = Unused))"
 | "listed use (Mint root i depth from j d rights badge) =
      (root = own_cnode \<and> depth = 64 \<and> use i = Spare
       \<and> from = own_cnode \<and> d = 64 \<and> use j = Endpoint \<and> rights AND grant_right = 0
@@ -87,6 +94,11 @@ fun listed :: "(cptr \<Rightarrow> slot_use) \<Rightarrow> kernel_call \<Rightar
 | "listed use (Recv e) = (use e = Control)"
 | "listed use (ReplyRecv e info) = (use e = Control)"
 
+text \<open>
+  The second kind of copy is from a slot that is always empty, so it always fails. \<open>start.c\<close> uses
+  it to see whether the destination is full, since the kernel looks at that first.
+\<close>
+
 section \<open>What a call sends to seL4\<close>
 
 text \<open>
@@ -101,6 +113,7 @@ fun sends :: "kernel_call \<Rightarrow> cptr \<times> 64 word \<times> cptr list
   "sends (Suspend t) = (t, 11, [], [])"
 | "sends (Resume t) = (t, 12, [], [])"
 | "sends (SetPriority t a p) = (t, 6, [a], [p])"
+| "sends (ReadRegisters t suspend n) = (t, 2, [], [suspend, n])"
 | "sends (Copy root i depth from j d rights) = (root, 20, [from], [i, ucast depth, j, ucast d, rights])"
 | "sends (Mint root i depth from j d rights badge) =
      (root, 21, [from], [i, ucast depth, j, ucast d, rights, badge])"

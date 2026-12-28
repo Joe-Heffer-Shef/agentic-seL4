@@ -77,6 +77,7 @@ fun fits :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Rightarrow> det_
 | "fits aag untrusted chans s AddressSpace cap = True"
 | "fits aag untrusted chans s Spare cap =
      (cap = NullCap \<or> (\<exists>ep b R. cap = EndpointCap ep b R \<and> pasObjectAbs aag ep \<in> chans))"
+| "fits aag untrusted chans s Unused cap = (cap = NullCap)"
 | "fits aag untrusted chans s Control cap =
      (\<exists>ep b R. cap = EndpointCap ep b R \<and> pasObjectAbs aag ep \<in> chans \<and> AllowRead \<in> R)"
 | "fits aag untrusted chans s Other cap = True"
@@ -373,6 +374,7 @@ lemma label_of:
   by (auto simp: unat_of_nat_eq AARCH64_A.data_to_nat_def)
 
 lemma kinds:
+  "gen_invocation_type 2 = TCBReadRegisters"
   "gen_invocation_type 6 = TCBSetPriority" "gen_invocation_type 11 = TCBSuspend"
   "gen_invocation_type 12 = TCBResume" "gen_invocation_type 17 = CNodeRevoke"
   "gen_invocation_type 18 = CNodeDelete" "gen_invocation_type 20 = CNodeCopy"
@@ -382,6 +384,8 @@ lemma kinds:
 proof -
   note e = fromEnum_def enum_invocation_label enum_gen_invocation_labels AARCH64_H.enum_arch_invocation_label
     AARCH64_H.arch_invocation_label.distinct
+  show "gen_invocation_type 2 = TCBReadRegisters"
+    using label_of[of "GenInvocationLabel TCBReadRegisters"] by (simp add: e gen_invocation_type_def)
   show "gen_invocation_type 6 = TCBSetPriority"
     using label_of[of "GenInvocationLabel TCBSetPriority"] by (simp add: e gen_invocation_type_def)
   show "gen_invocation_type 11 = TCBSuspend"
@@ -476,12 +480,19 @@ lemma decode_thread:
   "decodes_to (Resume p) (ThreadCap t) slot look st (\<lambda>i. i = InvokeTCB (tcb_invocation.Resume t))"
   "decodes_to (SetPriority p a prio) (ThreadCap t) slot look st
      (\<lambda>i. \<exists>x. i = InvokeTCB (tcb_invocation.ThreadControl t slot None None x None None None))"
-    apply (wpsimp simp: decode_invocation_def decode_tcb_invocation_def kinds)
+  "decodes_to (ReadRegisters p 0 n) (ThreadCap t) slot look st
+     (\<lambda>i. \<exists>m x. i = InvokeTCB (tcb_invocation.ReadRegisters t False m x))"
+     apply (wpsimp simp: decode_invocation_def decode_tcb_invocation_def kinds)
    apply (wpsimp simp: decode_invocation_def decode_tcb_invocation_def kinds)
   apply (intro allI impI)
   apply (rule hoare_weaken_preE_R)
    apply (wpsimp simp: decode_invocation_def decode_tcb_invocation_def decode_set_priority_def check_prio_def kinds
             wp: hoare_drop_imps thread_get_wp')
+   apply auto[1]
+  apply (intro allI impI)
+  apply (rule hoare_weaken_preE_R)
+   apply (wpsimp simp: decode_invocation_def decode_tcb_invocation_def decode_read_registers_def kinds
+            wp: hoare_drop_imps)
   apply auto
   done
 
@@ -572,7 +583,7 @@ lemma decode_copy:
     and src: "caps_of_state st (cn, place bits j) = Some src"
       "src = NullCap \<or> (\<exists>ep b R. src = EndpointCap ep b R)"
     and root: "length g + b = unat depth" "0 < b"
-    and good: "\<And>new. copy_of src (data_to_rights rights) new
+    and good: "\<And>new. src \<noteq> NullCap \<Longrightarrow> copy_of src (data_to_rights rights) new
       \<Longrightarrow> Good (InvokeCNode (InsertCall new (cn, place bits j) (r, place b i)))"
   shows "decodes_to (Copy root i depth from j 64 rights) (CNodeCap r b g) slot look st Good"
     and "decodes_to (Mint root i depth from j 64 rights badge) (CNodeCap r b g) slot look st Good"
@@ -787,6 +798,7 @@ lemma planned:
     and "use p = Frame \<Longrightarrow> \<exists>q R z d m. slot p = Some (ArchObjectCap (AARCH64_A.FrameCap q R z d m))"
     and "use p = Spare \<Longrightarrow> \<exists>sc. slot p = Some sc
           \<and> (sc = NullCap \<or> (\<exists>ep b R. sc = EndpointCap ep b R \<and> pasObjectAbs aag ep \<in> C))"
+    and "use p = Unused \<Longrightarrow> slot p = Some NullCap"
     and "use p = Control \<Longrightarrow> p < 2 ^ bits
           \<and> (\<exists>ep b R. slot p = Some (EndpointCap ep b R) \<and> pasObjectAbs aag ep \<in> C \<and> AllowRead \<in> R)"
   unfolding slot_def by (erule used_slot[OF plan], simp, fastforce)+
@@ -881,6 +893,13 @@ proof -
     then have "caps_of_state st (cn, place bits address) = Some (ThreadCap me)" using call(1) c thread by simp
     from result[unfolded SetPriority, OF decode_thread(3) this] show ?thesis by (auto simp: planned_request_def may_ask_def)
   next
+    case (ReadRegisters t susp n)
+    then have t: "use t = Thread" "susp = 0" "address = t" using call(1) c by simp_all
+    from holds(1)[OF t(1)] obtain x where "caps_of_state st (cn, place bits address) = Some (ThreadCap x)"
+      unfolding t(3) by blast
+    from result[unfolded ReadRegisters t(2), OF decode_thread(4) this] show ?thesis
+      by (auto simp: planned_request_def may_ask_def)
+  next
     case (Signal n)
     then obtain x b R where "caps_of_state st (cn, place bits address) = Some (NotificationCap x b R)"
       using call(1) c by (auto dest!: holds)
@@ -897,7 +916,21 @@ proof -
     from result[unfolded Unmap, OF Arch.decode_page(2)[OF refl] this] show ?thesis by (auto simp: Arch.planned_page)
   next
     case (Copy root j depth here src d rights)
-    have l: "here = own_cnode" "d = 64" "use src = Spare" "rights AND grant_right = 0" "address = root" "\<exists>first. use root = DomainCNode first depth \<and> for_grants first j"
+    have own_slot: "here = own_cnode" "d = 64" "address = root" using call(1) c Copy by auto
+    show ?thesis
+    proof (cases "use src = Unused")
+      case True
+      then have to: "root = own_cnode" "depth = 64" using call(1) Copy by auto
+      have k: "caps_of_state st (cn, place bits address) = Some (own_cspace cn bits)" using own_slot(3) to(1) cnode by simp
+      have False
+      proof (rule result[unfolded Copy own_slot(1,2), OF decode_copy(1)[OF _ own(3,4) holds(7)[OF True]] k[unfolded own_cspace_def]])
+        show "found_at st cn bits own_cnode = (own_cspace cn bits, (cn, place bits own_cnode))"
+          by (simp add: found_at_def cnode)
+      qed (use own(3,4) to(2) in \<open>simp_all add: own_cspace_def\<close>)
+      then show ?thesis ..
+    next
+    case False
+    then have l: "here = own_cnode" "d = 64" "use src = Spare" "rights AND grant_right = 0" "address = root" "\<exists>first. use root = DomainCNode first depth \<and> for_grants first j"
       using call(1) c Copy by auto
     obtain first where to: "use root = DomainCNode first depth" "for_grants first j" using l(6) by blast
     obtain x where k: "caps_of_state st (cn, place bits address) = Some (CNodeCap x (unat depth) [])" "0 < depth"
@@ -917,6 +950,7 @@ proof -
       then show "planned_request aag U C use cn bits (InvokeCNode (InsertCall new (cn, place bits src) (x, place (unat depth) j))) st"
         if "copy_of sc (data_to_rights rights) new" for new
         using that sc(2) no_grant_right[OF l(4)] by (auto simp: planned_request_def copy_of_def)
+    qed
     qed
   next
     case (Mint root j depth here src d rights badge)
@@ -1260,7 +1294,7 @@ proof -
   proof -
     obtain ep b R where k: "e < 2 ^ bits" "caps_of_state st (cn, place bits e) = Some (EndpointCap ep b R)"
         "pasObjectAbs aag ep \<in> chans" "AllowRead \<in> R"
-      using planned(7)[OF plan e(1)] by blast
+      using planned(8)[OF plan e(1)] by blast
     have right: "AllowGrant \<notin> R" by (rule channel_cap_no_grant[OF rules(1) k(2,3)])
     have same: "cur_thread s = cur_thread st" "registers_in (cur_thread st) s = registers_in (cur_thread st) st"
         "\<And>p. p \<noteq> (cur_thread st, tcb_cnode_index 3) \<Longrightarrow> caps_of_state s p = caps_of_state st p"

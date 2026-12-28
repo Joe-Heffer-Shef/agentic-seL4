@@ -2,7 +2,7 @@
 
 ``proofs/afp/`` may use a single theory of one approved AFP entry, and
 ``proofs/integrity/`` may use seL4's own access-control proofs. It also reads the list of
-kernel calls in ``proofs/calls/``, a theory of this project. This rejects any other
+kernel calls and the description of the agent's image in ``proofs/calls/``, theories of this project. This rejects any other
 import, any other session and any theory or option that is not on the lists below.
 ``scripts/isabelle.sh`` fixes the versions. docs/spec/proofs.md has the conditions for
 an import.
@@ -49,10 +49,11 @@ SESSIONS = {
             "Agentic_Integrity": "Access.ArchADT_AC Agentic_seL4.Agentic_Integrity_Policy",
             "Agentic_Monitor_Calls": "Agentic_Integrity ../calls/Agentic_Kernel_Calls",
             "Agentic_Monitor_Plan": "Agentic_Monitor_Calls",
+            "Agentic_Start_Up": "Agentic_Monitor_Plan ../calls/Agentic_Agent_Layout",
         },
         root="session Agentic_seL4_Integrity = Access + description options [timeout = 1800] "
         "sessions Agentic_seL4 directories ../calls theories Agentic_Integrity Agentic_Monitor_Calls "
-        "Agentic_Monitor_Plan",
+        "Agentic_Monitor_Plan Agentic_Start_Up",
     ),
 }
 

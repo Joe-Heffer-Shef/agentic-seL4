@@ -2,6 +2,7 @@ session Agentic_seL4_Platform_C = AutoCorres2_Main +
   description "The monitor's platform_sel4.c and serve.c, parsed and abstracted by AutoCorres2."
   options [timeout = 1200]
   theories
+    Agentic_Agent_Layout
     Agentic_Platform_C
     Agentic_Serve_C
 

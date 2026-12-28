@@ -13,6 +13,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `Agentic_Integrity.thy` | The theorems below, and an example state |
 | `Agentic_Monitor_Calls.thy` | The theorems about [calls on the list](#from-the-c-codes-calls-to-the-kernels-requests) of `proofs/calls/`. It reads that list from `../calls/Agentic_Kernel_Calls.thy` |
 | `Agentic_Monitor_Plan.thy` | The theorems about [the monitor’s slots over a whole run](#the-monitors-slots-over-a-whole-run) |
+| `Agentic_Start_Up.thy` | The theorems about [the slots at the start](#the-monitors-slots-at-the-start). It reads the description of the agent’s image from `../calls/Agentic_Agent_Layout.thy` |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 
 ## What is proved
@@ -37,6 +38,9 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `listed_run_keeps_rules` | They also hold after any run in which untrusted parties and the monitor take turns, if the monitor enters the kernel only for calls on the list and interrupts |
 | `planned_run_keeps_plan` | Over such a run, the monitor’s slots [always hold what start-up planned](#the-monitors-slots-over-a-whole-run), if they do at the start. The rules hold too, and nothing is assumed about the slots in between |
 | `planned_run_follows_plan` | So `follows_plan` and `alone`, which `listed_call_may_do` asks for, hold at each of the monitor’s turns |
+| `described_start_on_plan` | If the kernel’s state at the start is [as the image’s description says](#the-monitors-slots-at-the-start), the slots fit the plan. This holds for every description that passes a check, `layout_fits` |
+| `agent_start_on_plan`, `agent_image_keeps_plan` | The description of the image that runs an agent passes it. So in that image the slots fit the plan from the start, through the calls that `start.c` makes, and over any run after that |
+| `as_described_witness`, `described_start_witness` | The example state is as a small description says, and meets the other conditions of `described_start_on_plan` |
 | `agent_at_work_invs` | The kernel’s own invariants hold in an [example state with an agent](#an-example-with-an-agent) |
 | `agent_at_work_set_apart` | So do the plain conditions, for the agent |
 | `monitor_entry_witness` | The same state meets the conditions on the monitor’s entries for an interrupt, a yield and a reply. It is [not an example of the monitor using a capability](#what-is-not-proved) |
@@ -61,13 +65,14 @@ The theorems about runs take over what this machine says about hardware:
 
 l4v’s integrity theorem needs a policy in which the current party controls nobody else, so it does not cover the monitor. `monitor_entry_keeps_rules` is proved from l4v’s lemmas about single operations instead. It uses one fixed policy, `harmless`, that says the same as the three rules.
 
-`may_do` lists what the monitor may enter the kernel for. This is every kind of call in [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c) and [`serve.c`](../../sandbox/monitor/src/serve.c):
+`may_do` lists what the monitor may enter the kernel for. This is every kind of call in [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c), [`serve.c`](../../sandbox/monitor/src/serve.c) and [`start.c`](../../sandbox/system/src/start.c):
 
 | Call | Condition |
 | --- | --- |
 | Copy or mint a capability | It is to an endpoint or notification that is a channel, without the grant right, and comes from a slot that no untrusted party owns |
 | Delete or revoke a capability | It is to an endpoint or notification, or the slot is empty |
 | Suspend or resume a thread | The thread belongs to an untrusted party |
+| Read the registers of a thread | It does not suspend the thread |
 | Map or unmap a page | The capability to the page is in a slot that no untrusted party owns |
 | Set a priority, signal, or yield | None |
 | Wait for a request | On a channel, with a capability that has no grant right |
@@ -83,7 +88,7 @@ A channel is a trusted party that does not hold the grant right to itself, such 
 | Condition | Meaning | Support |
 | --- | --- | --- |
 | `carries c` | The monitor’s registers and message buffer hold the message `sends c`: the capability’s address, the kind of request and the arguments, in the places where the kernel looks for them | seL4’s own library (libsel4) puts them there. [Compared by running it](#the-message-of-each-call), and not proved |
-| `follows_plan` | The monitor’s CSpace is one CNode with a zero guard. Each slot holds the kind of capability that the plan `slot_use` gives it: a thread of an untrusted party, a CNode, a channel, a page, and so on. A slot for grants in a domain’s CNode is empty, or holds a capability to an endpoint or notification | `test_capdl_description.py` checks the start. That it stays so is [proved](#the-monitors-slots-over-a-whole-run) |
+| `follows_plan` | The monitor’s CSpace is one CNode with a zero guard. Each slot holds the kind of capability that the plan `slot_use` gives it: a thread of an untrusted party, a CNode, a channel, a page, and so on. A slot for grants in a domain’s CNode is empty, or holds a capability to an endpoint or notification | [Proved for the start](#the-monitors-slots-at-the-start), if the loader does what the description says. That it stays so is [proved](#the-monitors-slots-over-a-whole-run) |
 | `alone` | No other thread belongs to the monitor’s party | The monitor has one thread. That it stays so is proved with the slots |
 | `authority aag st ⊆ harmless …` | The three rules | Part of `may_run` |
 
@@ -95,18 +100,40 @@ The monitor’s own calls change its spare slots, the slots for grants in the do
 
 | Condition | Meaning | Support |
 | --- | --- | --- |
-| `slots_planned` | `follows_plan`, for the monitor’s thread instead of the thread that runs | `test_capdl_description.py` |
-| `one_thread` | The monitor’s party has one thread, and so has each domain that gets grants. The monitor’s party is not untrusted, and those domains are | The system’s description creates one thread for each |
-| `only_channels` | The CNodes of a domain that gets grants hold only endpoints without the grant right, and notifications. So neither a CNode nor a thread that the domain could change is within its reach | `test_capdl_description.py` |
-| `apart` | No endpoint or notification that the plan needs was derived from a slot that is spare, belongs to a thread, or belongs to an untrusted party | An argument: the loader makes the monitor’s capabilities from its own |
+| `slots_planned` | `follows_plan`, for the monitor’s thread instead of the thread that runs | [Follows from the description](#the-monitors-slots-at-the-start) |
+| `one_thread` | The monitor’s party has one thread, and so has each domain that gets grants. The monitor’s party is not untrusted, and those domains are | The same |
+| `only_channels` | The CNodes of a domain that gets grants hold only endpoints without the grant right, and notifications. So neither a CNode nor a thread that the domain could change is within its reach | The same |
+| `apart` | No endpoint or notification that the plan needs was derived from a slot that is spare, belongs to a thread, or belongs to an untrusted party | The same. The loader makes every capability from its own |
 
 At each entry of the monitor, three things are still assumed: `carries`, that the thread that runs is the monitor’s, and `no_vcpu_active`.
 
 The theorem allows for untrusted parties and the monitor, and nobody else. In the images that test the sandbox, the supervisor or the scenario’s driver also holds capabilities to other domains’ CNodes or threads, so that it can run its tests. The plan does not allow that, so those images are not covered. In the image that runs an agent, nobody but the monitor has them.
 
+### The monitor’s slots at the start
+
+The capDL loader makes the first state, from a description that lists what every slot holds. `described_start_on_plan` proves that `on_plan` holds in a state that is as described, if the description passes the check `layout_fits`. The check compares the description with the plan, which is what `start.c` tells the monitor about its slots. Both come from [`agent.py`](../../sandbox/system/capdl/agent.py), and [`layout.py`](../layout.py) writes them to [`Agentic_Agent_Layout.thy`](../calls/Agentic_Agent_Layout.thy) for the Raspberry Pi 4. Isabelle proves there that they pass, and CI repeats that. A test fails if the file is out of date.
+
+What is assumed about the start is `as_described`, together with the kernel’s invariants and two of the [plain conditions](#plain-conditions), `no_grant` and `channels_apart`:
+
+| Part | Meaning | Support |
+| --- | --- | --- |
+| `slots_as_described` | Each slot of the monitor’s CNode and of the domains’ CNodes holds what the description says, and is empty otherwise. This covers which object a capability leads to and its rights, but not badges | `make sandbox-capabilities` compares it with the kernel’s list, from a debug kernel. The list shows the rights of the domains’ capabilities, and only the kind of the monitor’s |
+| `parties_as_described` | Each domain is an untrusted party with one thread, and with the CNodes that the description gives it. The monitor, its CNode and the endpoints belong to none of them | The first part is what the description asks for. The rest is how we name the parties |
+| `derived_from_loader` | Every capability that was derived from another was derived from one in the loader’s own CNode | We read the loader’s source at the pinned commit: it copies each of these capabilities from its own. No test covers this |
+
+The state is the one in which the loader has just suspended itself. No domain has run by then, because they all have a lower priority. The monitor has the same priority as the loader, so it may already have made some of `start.c`’s calls. Those change nothing that `as_described` speaks of.
+
+From there on `start.c` needs no theorem of its own, because the calls that it makes are on the list:
+
+* To count the full slots, it copies from slot 0 to each of them. Slot 0 is always empty, so no copy succeeds. The plan calls such a slot `Unused`, and `planned_run_keeps_plan` proves that it stays empty.
+* It reads the program counter of each domain’s thread, without suspending it.
+* It maps the servers’ buffers, with a function that `proofs/calls/` covers.
+
+That `start.c` makes no other calls is a test that compares its text, and not a proof from the C code.
+
 ### The message of each call
 
-`sends` in [`Agentic_Kernel_Calls.thy`](../calls/Agentic_Kernel_Calls.thy) says what each call puts into the message. On 28 December 2026 we compiled libsel4’s own functions at the pinned commit, for the verified configuration. Only the instruction that enters the kernel was replaced, by code that prints what it was given. All 13 kinds of call matched `sends`: the system call, the address, the number of the request, the further capabilities, and the order of the arguments. This ran one example of each, by hand, and CI does not repeat it. The numbers for mapping and unmapping depend on the kernel’s configuration.
+`sends` in [`Agentic_Kernel_Calls.thy`](../calls/Agentic_Kernel_Calls.thy) says what each call puts into the message. On 28 December 2026 we compiled libsel4’s own functions at the pinned commit, for the verified configuration. Only the instruction that enters the kernel was replaced, by code that prints what it was given. All 13 kinds of call that `platform_sel4.c` and `serve.c` make matched `sends`: the system call, the address, the number of the request, the further capabilities, and the order of the arguments. This ran one example of each, by hand, and CI does not repeat it. Reading registers, which only `start.c` does, was compared by reading the source. The numbers for mapping and unmapping depend on the kernel’s configuration.
 
 ## Plain conditions
 
@@ -133,7 +160,8 @@ The state is smaller than the sandbox. It has one agent and no tool servers, not
 ## What is not proved
 
 * **That the sandbox keeps the rules when it starts.** That would need `set_apart` and the kernel’s invariants for the state that start-up leaves. The kernel’s list, which `make sandbox-capabilities` tests on x86-64 and on AArch64, comes from debug kernels, and no proof connects it to that state.
-* **That the monitor’s slots fit the plan when the sandbox starts** (`on_plan`). From there on it is [proved](#the-monitors-slots-over-a-whole-run). The start is tested on the description of each image, except for what was derived from what.
+* **That the loader does what the description says** (`as_described`). The monitor’s slots fit the plan if it does, which is [proved](#the-monitors-slots-at-the-start) for the image that runs an agent. seL4’s loader is a C program without a proof.
+* **That `start.c` makes only calls on the list.** A test compares its text.
 * **That libsel4 puts the arguments into the right registers** (`carries`), for every value. It was [run on examples](#the-message-of-each-call). `proofs/calls/` treats a kernel call as one step and does not look inside it.
 * **The two proofs meet only in the list.** They share the definition `listed`, but run in separate Isabelle sessions, because they need different versions of some libraries. No single theorem says that the C code keeps the rules.
 * **An example in which the monitor runs and uses a capability.** In the example state the agent runs and the monitor waits. It meets the plan (`on_plan_witness`), but no theorem shows a state in which the monitor’s registers also hold a call (`carries`).

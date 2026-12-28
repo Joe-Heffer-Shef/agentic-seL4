@@ -155,6 +155,12 @@ class IntegrityTests(SessionTests, unittest.TestCase):
             "imports Agentic_Monitor_Calls Main",
             "may import only",
         ),
+        (
+            "Agentic_Start_Up.thy",
+            '"../calls/Agentic_Agent_Layout"',
+            '"../calls/Agentic_Platform_C"',
+            "may import only",
+        ),
     )
 
 

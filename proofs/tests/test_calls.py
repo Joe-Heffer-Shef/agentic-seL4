@@ -54,6 +54,16 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(read, make_calls)
         self.assertEqual(len(read), 2)
 
+    def test_start_up_makes_only_two_kinds_of_call_itself(self):
+        """The list has both of them. No proof covers start.c, so its calls are compared as text."""
+        source = (ROOT / "sandbox/system/src/start.c").read_text(encoding="utf-8")
+        calls = {" ".join(call.split()) for call in re.findall(r"\bseL4_\w+\([^;]*\);", source)}
+        self.assertEqual(calls, {
+            "seL4_CNode_Copy(seL4_CapInitThreadCNode, slot, seL4_WordBits, seL4_CapInitThreadCNode, "
+            "seL4_CapNull, seL4_WordBits, seL4_NoRights);",
+            "seL4_TCB_ReadRegisters(d->thread, false, 0, 1, &regs);",
+        })
+
     def test_the_slots_of_the_monitors_own_thread_and_cnode(self):
         """own_thread and own_cnode are the numbers in the header that the proofs read."""
         header = (ROOT / "sandbox/tests/kernel/sel4/sel4.h").read_text(encoding="utf-8")
