@@ -285,6 +285,40 @@ The sandbox image has no policy. Its supervisor is a test of the monitor, with a
 | `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state. For an endpoint cut-off, delete the holder’s `call` and `send` slots only (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) and copy any remaining `call` or `write` rights from the intermediate. For a buffer or store, remap with the union of live rights or unmap if empty |
 | `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. Refused if the badge [selects a buffer](#a-badge-needs-its-buffer) that the holder does not have. | `seL4_CNode_Mint` on the sanitiser’s endpoint (and `seL4_CNode_Copy` from the monitor’s intermediate copy). The sanitiser copies text once from the client’s shared buffer (preventing time-of-check to time-of-use changes), enforces a printable ASCII allow-list, rejects known secret patterns, caps messages per badge (closed on `drain` or `abort`), and forwards approved output to a dedicated sink page. Its [limits](#local-tool-protection-domains) are listed below |
 
+### How many capabilities a domain can be given
+
+The monitor on seL4 can issue 64 capabilities to one domain, counted from the start of the system. Revoking one does not free its place, because its number is never used again. After that, every `grant`, `mint` and `declassify` for the domain is refused with `AGENTIC_NO_SPACE`, although a grant has by then taken the buffer from its last client, and a mint or declassify has used up its badge. The [theorems about whole runs](../../proofs/refinement/README.md#a-step-of-the-monitor) that need a run to fit the limits, THM-11 and THM-17, do not cover a run that goes further. THM-16, that every domain stays within its taint, still does.
+
+**The limit stays as it is, because the agent image cannot reach it.** This was decided on 28 December 2026 from these counts:
+
+| What issues capabilities | Most that one domain is given |
+| --- | --- |
+| The agent image, with any policy file in the repository | 11 |
+| The agent image, with any policy that fits in its table | 48, since the table has 48 steps, each is carried out at most once, and each issues at most one capability |
+| Any of the 38 scenarios, on the reference model | 5 |
+
+Only the supervisor can ask for a capability, so an agent cannot use up its own places. A test in [`test_policy.py`](../../sandbox/tests/test_policy.py) fails if the table ever has more steps than a domain has places.
+
+**A supervisor that keeps one agent domain for many tasks would reach it.** No such supervisor exists. These are calculations for the policy `public.toml`, which issues 8 capabilities before the first prompt:
+
+| What the supervisor would do | Slots last for | Badges last for |
+| --- | --- | --- |
+| Issue everything again for each task | 8 tasks | 63 tasks |
+| Issue everything once, then one more file for each task | 56 tasks after the start | No limit, as a file needs no badge |
+| Issue everything once, then a new sanitiser capability after every 8 messages, which is all that one badge allows | 456 messages | 504 messages |
+
+A badge is not used again either. An endpoint has 255, but only 63 of them select any one buffer, so a client with one buffer at a server runs out after 63.
+
+**Such a system should give each task a new domain, rather than reuse the numbers.** The monitor has no operation for this yet. The reasons are:
+
+* A taint never decreases, so a domain that has read private data has lost the model and the web for good. It needs a replacement after one task, long before it runs out of capabilities. A new domain would start with no taint and with all of its places.
+* If numbers were reused, a late request to revoke or narrow could change a newer capability. The proofs would also need a new relation between the C code and the model, which numbers every capability afresh.
+* Reuse of slots alone would not help much where each renewal needs a badge, as the last row of the table shows.
+* A higher limit has the same end, and makes each domain’s CNode and the monitor’s tables larger.
+* A limit in the model would let the proofs cover a run that reaches it. The agent would still get nothing more, and the confidentiality proofs would have to be redone.
+
+The monitor could also look for a free place before it takes a buffer or uses a badge, so that this refusal changes nothing. That is left out while the refusal cannot happen. It would let a buffer’s last client see whether the next holder has places left, so it needs a check for leaks first.
+
 ### Rights on seL4
 
 The model’s rights do not all map safely to seL4’s. The platform layer refuses what it cannot give, and the monitor returns `AGENTIC_KERNEL_ERROR`.
@@ -403,7 +437,7 @@ Each local tool runs in its own protection domain, selects per-client shared buf
 
 These tools have known limits:
 
-* **`credential-store` does not meet the `tight` condition.** Its clearance is `LABEL_CREDENTIALS` and its label is empty, because a client is tainted by its buffer and then has to call the server. Tainted and untainted clients can therefore share it. The server must not let a reply depend on another client: it returns the number of held calls through the labelled buffer, and one client cannot end another’s held call.
+* **`credential-store` does not meet the `tight` condition**, so the [confidentiality theorems do not cover the sandbox image](proofs.md#limits-of-the-confidentiality-theorem). Its clearance is `LABEL_CREDENTIALS` and its label is empty, because a client is tainted by its buffer and then has to call the server. Tainted and untainted clients can therefore share it. The server must not let a reply depend on another client: it returns the number of held calls through the labelled buffer, and one client cannot end another’s held call. Labelling the endpoint `LABEL_CREDENTIALS` as well would meet the condition, but would taint a client as soon as it could call the server. This has not been tried.
 * **The sanitiser’s filter can be avoided on purpose.** It checks each message alone, so a secret that is encoded, or split over two messages, passes. A one-byte code is not checked against the text rules. The quota limits this to 8 messages of at most 256 bytes for each badge, and a new badge has a new quota.
 
 ### Networked tools

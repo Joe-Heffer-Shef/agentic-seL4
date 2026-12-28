@@ -210,7 +210,7 @@ A person has to check these definitions, because Isabelle cannot:
 | `c_state` | The C memory and the platform’s state, what each domain has been told or has read, what each tool has acted on, and what each tool held at the start. `core.c` holds none of the last three, so no request changes them |
 | `asks` | Which request of the model a request in the C code stands for. It turns numbers into names, as `names` does, but does not look at the state |
 | `c_step` | The supervisor asks for something, and the C code ends in one of its outcomes. If no request in the C code stands for it, such as a badge above 255, the supervisor cannot ask for it and nothing happens |
-| `c_limits` | At most 64 slots for each domain and badges up to 255. `np` and `no` are the domains and objects that are known to exist |
+| `c_limits` | At most 64 slots for each domain and badges up to 255. `np` and `no` are the domains and objects that are known to exist. The specification says [why 64 is enough](../../docs/spec/sandbox.md#how-many-capabilities-a-domain-can-be-given) |
 | `c_taint`, `c_held`, `c_runs` | The taint comes from the monitor’s table. What a domain holds and whether it runs come from the platform’s state, and not from the monitor’s record of it |
 
 `c_held` covers the slots that the monitor has filled. It leaves out capabilities that a domain starts with, and mappings of buffers. `within_taint` [covers the mappings](#when-a-platform-call-fails).
@@ -313,7 +313,7 @@ These assumptions are not part of any definition. The [main theorems](#the-main-
 | `c_monitor_confined` (`THM-16`) | Every run, whatever is asked for and whichever platform calls fail | No domain that can run holds `write` or `call` on an object that its taint rules out |
 | `c_monitor_confidentiality` (`THM-17`) | Two runs as in `THM-11`, with different secret data. They look the same to an observer at the start, and the sanitisers release the same | They look the same to the observer at the end |
 
-An observer at level L sees every domain whose taint is within L, with its capabilities and what it has been told, and every object whose label is within L, with its contents and messages (`c_low`). `THM-17` has one more condition, about the table: no object other than a sanitiser admits a label that it does not carry, and every buffer of a tool’s server carries at least the label of the tool (`tight_config`).
+An observer at level L sees every domain whose taint is within L, with its capabilities and what it has been told, and every object whose label is within L, with its contents and messages (`c_low`). `THM-17` has one more condition, about the table: no object other than a sanitiser admits a label that it does not carry, and every buffer of a tool’s server carries at least the label of the tool (`tight_config`). A host test checks that the agent image’s table meets it. [The sandbox image’s does not](../../docs/spec/proofs.md#limits-of-the-confidentiality-theorem).
 
 All three assume, as part of `c_run`:
 

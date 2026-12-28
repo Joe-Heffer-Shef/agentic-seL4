@@ -155,6 +155,13 @@ class Refusals(unittest.TestCase):
         self.refused("needs a `title`", head="")
         self.refused("more than 48 steps", *[step("taint", labels=[])] * 45)
 
+    def test_no_policy_can_use_all_the_slots_of_a_domain(self):
+        """The proofs about whole runs need this. Each step runs once and issues one capability at most
+        (docs/spec/sandbox.md, "How many capabilities a domain can be given")."""
+        core = (ROOT / "sandbox/monitor/include/agentic/core.h").read_text()
+        slots = int(re.search(r"AGENTIC_MAX_SLOTS (\d+)u", core).group(1))
+        self.assertLessEqual(policy.STEPS, slots)
+
     def test_too_many_endpoints(self):
         self.refused("more than 8 endpoints", *[mint("model", "model-buffer")] * 8)
 
