@@ -1,11 +1,16 @@
 (*
- * The kernel calls of the monitor, and which of them it may make.
+ * The kernel calls of the monitor, which of them it may make, and what each sends to seL4.
+ *
+ * Two proofs use this theory. proofs/calls/ shows from the C code that every call is on the list.
+ * proofs/integrity/ shows what seL4 makes of the calls on it. They use different libraries, so
+ * this theory uses neither.
  *)
 
 theory Agentic_Kernel_Calls
-  imports
-    AutoCorres2_Main.AutoCorres_Main
+  imports "HOL-Library.Word"
 begin
+
+unbundle bit_operations_syntax
 
 section \<open>Calls\<close>
 
@@ -81,5 +86,37 @@ fun listed :: "(cptr \<Rightarrow> slot_use) \<Rightarrow> kernel_call \<Rightar
 | "listed use Yield = True"
 | "listed use (Recv e) = (use e = Control)"
 | "listed use (ReplyRecv e info) = (use e = Control)"
+
+section \<open>What a call sends to seL4\<close>
+
+text \<open>
+  \<open>sends c\<close> is the message that seL4's own functions (libsel4) make of the call \<open>c\<close>: the address
+  of the capability that it uses, a number for the kind of request, the addresses of further
+  capabilities, and the other arguments. seL4 numbers the kinds in \<open>invocation.h\<close>, which its build
+  generates. These are the numbers for the verified configuration on AArch64. A wait has no
+  message. The message of an answer has no part in what is proved, and is left out.
+\<close>
+
+fun sends :: "kernel_call \<Rightarrow> cptr \<times> 64 word \<times> cptr list \<times> 64 word list" where
+  "sends (Suspend t) = (t, 11, [], [])"
+| "sends (Resume t) = (t, 12, [], [])"
+| "sends (SetPriority t a p) = (t, 6, [a], [p])"
+| "sends (Copy root i depth from j d rights) = (root, 20, [from], [i, ucast depth, j, ucast d, rights])"
+| "sends (Mint root i depth from j d rights badge) =
+     (root, 21, [from], [i, ucast depth, j, ucast d, rights, badge])"
+| "sends (Revoke root i depth) = (root, 17, [], [i, ucast depth])"
+| "sends (Delete root i depth) = (root, 18, [], [i, ucast depth])"
+| "sends (Map frame space vaddr rights attributes) = (frame, 40, [space], [vaddr, rights, attributes])"
+| "sends (Unmap frame) = (frame, 41, [], [])"
+| "sends (Signal n) = (n, 0, [], [])"
+| "sends Yield = (0, 0, [], [])"
+| "sends (Recv e) = (e, 0, [], [])"
+| "sends (ReplyRecv e info) = (e, 0, [], [])"
+
+text \<open>The word that says what a message holds: its kind, and the number of capabilities and arguments.\<close>
+
+definition message_word :: "64 word \<Rightarrow> cptr list \<Rightarrow> 64 word list \<Rightarrow> 64 word" where
+  "message_word kind caps args =
+     push_bit 12 kind OR push_bit 7 (of_nat (length caps)) OR of_nat (length args)"
 
 end

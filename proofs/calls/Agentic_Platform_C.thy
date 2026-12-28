@@ -4,7 +4,7 @@
  *)
 
 theory Agentic_Platform_C
-  imports Agentic_Kernel_Calls
+  imports Agentic_Kernel_Calls AutoCorres2_Main.AutoCorres_Main
 begin
 
 include_C_file "../refinement/c-include/stdbool.h" for "platform_sel4.c"

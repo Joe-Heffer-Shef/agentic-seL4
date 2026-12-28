@@ -2,7 +2,7 @@
 
 The proof that the monitor’s C code makes only the kernel calls on a [stated list](#the-list), whatever it is asked and whichever calls fail. It covers the two C files of the monitor that make kernel calls, [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c) and [`serve.c`](../../sandbox/monitor/src/serve.c). The [refinement proofs](../refinement/README.md) are about `core.c`, which makes none.
 
-[`proofs/integrity/`](../integrity/README.md#the-monitors-own-calls) proves that the monitor’s calls keep the rules of seL4’s integrity theorem, if they are of certain kinds. This session shows from the code that they are, up to [two steps that are not proved](#what-is-not-proved).
+[`proofs/integrity/`](../integrity/README.md#the-monitors-own-calls) proves that the monitor’s calls keep the rules of seL4’s integrity theorem, if they are of certain kinds. It also proves that every call on the list is of those kinds, [under stated conditions](../integrity/README.md#from-the-c-codes-calls-to-the-kernels-requests).
 
 ```sh
 mkdir -p workspace/.isabelle && chmod 0777 workspace/.isabelle
@@ -13,7 +13,7 @@ This uses the same tools and cache as the [refinement proofs](../refinement/READ
 
 | File | Contents |
 | --- | --- |
-| `Agentic_Kernel_Calls.thy` | The kinds of call, the plan for the monitor’s slots, and the list (`listed`) |
+| `Agentic_Kernel_Calls.thy` | The kinds of call, the plan for the monitor’s slots, the list (`listed`), and the message that each call sends to seL4 (`sends`). `proofs/integrity/` uses this theory too, so it imports no library |
 | `Agentic_Platform_C.thy`, `Agentic_Serve_C.thy` | Read the two C files with AutoCorres2, and say what a kernel call does |
 | `proof/Agentic_Platform_Calls.thy` | The proof for `platform_sel4.c` |
 | `proof/Agentic_Serve_Calls.thy` | The proof for `serve.c` |
@@ -59,7 +59,7 @@ The theorems assume little about seL4. A kernel call is added to a record and re
 
 ## What is not proved
 
-* **That a listed call is one that [`may_do`](../integrity/README.md#the-monitors-own-calls) allows.** The list names slots and arguments. `may_do` is about what the kernel makes of them. We compared the two by hand. A proof would need seL4’s functions that put the arguments into registers, how the kernel decodes them, and that the monitor’s CSpace holds what the plan says at every call. That includes spare slots, whose contents the monitor’s own calls change.
+* **That the conditions for using the list hold at every call.** [`listed_call_may_do`](../integrity/README.md#from-the-c-codes-calls-to-the-kernels-requests) proves that the kernel takes a call on the list as one that keeps the rules. It assumes that seL4’s own functions put the arguments into the right registers, and that the monitor’s CSpace holds what the plan says. That includes spare slots, whose contents the monitor’s own calls change.
 * **The calls that `start.c` makes itself**, before the first request. It looks at its own slots with copies that cannot succeed, and reads the registers of domains.
 * **That the C code means the same to the compiler.** AutoCorres2 and its C parser are trusted, as in the refinement proofs. The file `sandbox/tests/kernel/sel4/sel4.h` stands in for seL4’s own header, which the parser cannot read. We compared the functions and types that the proofs use with the pinned release by hand. The code for x86-64 in `arch.h` is not covered.
 * **That the monitor makes the right call.** The list allows, for example, suspending the wrong domain. [Host tests](../../sandbox/README.md#testing-the-kernel-calls) check what each request achieves.

@@ -136,6 +136,19 @@ class IntegrityTests(SessionTests, unittest.TestCase):
             "  show ?thesis sorry",
             "'sorry' is not allowed",
         ),
+        ("ROOT", '"../calls"', '"../refinement"', "differs"),
+        (
+            "Agentic_Monitor_Calls.thy",
+            '"../calls/Agentic_Kernel_Calls"',
+            '"../calls/Agentic_Platform_C"',
+            "may import only",
+        ),
+        (
+            "Agentic_Monitor_Calls.thy",
+            "    with answer 3 show ?thesis by simp",
+            "    show ?thesis sorry",
+            "'sorry' is not allowed",
+        ),
     )
 
 

@@ -5,5 +5,8 @@ session Agentic_seL4_Integrity = Access +
   options [timeout = 1800]
   sessions
     Agentic_seL4
+  directories
+    "../calls"
   theories
     Agentic_Integrity
+    Agentic_Monitor_Calls

@@ -11,6 +11,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | File | Purpose |
 | --- | --- |
 | `Agentic_Integrity.thy` | The theorems below, and an example state |
+| `Agentic_Monitor_Calls.thy` | The theorems about [calls on the list](#from-the-c-codes-calls-to-the-kernels-requests) of `proofs/calls/`. It reads that list from `../calls/Agentic_Kernel_Calls.thy` |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 
 ## What is proved
@@ -30,6 +31,9 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `run_capabilities_unchanged` | Over such a run, a CNode of another party keeps every capability, with the same exception for replies |
 | `monitor_entry_keeps_rules` | One kernel entry by the monitor also leaves the rules in force for every untrusted party, if the monitor asks only for [what it may do](#the-monitors-own-calls) |
 | `system_run_keeps_rules` | The rules hold after any run in which untrusted parties and the monitor take turns, in any order, if each of the monitor’s entries meets those conditions |
+| `listed_call_may_do` | Every call on the [list](../calls/README.md#the-list) that `proofs/calls/` proves for the C code is one that `may_do` allows, under [these conditions](#from-the-c-codes-calls-to-the-kernels-requests) |
+| `listed_call_keeps_rules` | So the rules still hold after any call on the list |
+| `listed_run_keeps_rules` | They also hold after any run in which untrusted parties and the monitor take turns, if the monitor enters the kernel only for calls on the list and interrupts |
 | `agent_at_work_invs` | The kernel’s own invariants hold in an [example state with an agent](#an-example-with-an-agent) |
 | `agent_at_work_set_apart` | So do the plain conditions, for the agent |
 | `monitor_entry_witness` | The same state meets the conditions on the monitor’s entries for an interrupt, a yield and a reply. It is [not an example of the monitor using a capability](#what-is-not-proved) |
@@ -66,7 +70,24 @@ l4v’s integrity theorem needs a policy in which the current party controls nob
 | Reply | The reply capability has no grant right |
 | Interrupt, at any time | None. It may also cut a revocation short |
 
-A channel is a trusted party that does not hold the grant right to itself, such as an endpoint. Three more conditions apply to every entry. The rules and the kernel’s invariants hold before it (`may_run`), the addresses that the monitor uses lead to capabilities (`finds_capabilities`), and no virtual processor is active (`no_vcpu_active`). The theorem is about the monitor as the kernel sees it. [`proofs/calls/`](../calls/README.md) proves that the C code makes only the calls on a list that matches this one. **No proof connects the two lists**, or shows that `finds_capabilities` holds.
+A channel is a trusted party that does not hold the grant right to itself, such as an endpoint. Three more conditions apply to every entry. The rules and the kernel’s invariants hold before it (`may_run`), the addresses that the monitor uses lead to capabilities (`finds_capabilities`), and no virtual processor is active (`no_vcpu_active`). The theorem is about the monitor as the kernel sees it. The next section connects it to the C code.
+
+## From the C code’s calls to the kernel’s requests
+
+[`proofs/calls/`](../calls/README.md) proves that the C code makes only the calls on a list, `listed`. The list names slots and C arguments. `listed_call_may_do` proves that each of these calls is one that `may_do` allows. It follows the call through l4v’s model of the kernel: reading the message from the registers and the message buffer, finding each capability in the monitor’s CSpace, and decoding the request. This also shows that `finds_capabilities` holds. The conditions are:
+
+| Condition | Meaning | Support |
+| --- | --- | --- |
+| `carries c` | The monitor’s registers and message buffer hold the message `sends c`: the capability’s address, the kind of request and the arguments, in the places where the kernel looks for them | seL4’s own library (libsel4) puts them there. [Compared by running it](#the-message-of-each-call), and not proved |
+| `follows_plan` | The monitor’s CSpace is one CNode with a zero guard. Each slot holds the kind of capability that the plan `slot_use` gives it: a thread of an untrusted party, a CNode, a channel, a page, and so on. A slot for grants in a domain’s CNode is empty, or holds a capability to an endpoint or notification | `test_capdl_description.py` checks the start. That it stays so is an argument |
+| `alone` | No other thread belongs to the monitor’s party | The monitor has one thread |
+| `authority aag st ⊆ harmless …` | The three rules | Part of `may_run` |
+
+The conditions are about the state at the moment of the call. `listed_run_keeps_rules` asks for them at every entry of the monitor in a run.
+
+### The message of each call
+
+`sends` in [`Agentic_Kernel_Calls.thy`](../calls/Agentic_Kernel_Calls.thy) says what each call puts into the message. On 28 December 2026 we compiled libsel4’s own functions at the pinned commit, for the verified configuration. Only the instruction that enters the kernel was replaced, by code that prints what it was given. All 13 kinds of call matched `sends`: the system call, the address, the number of the request, the further capabilities, and the order of the arguments. This ran one example of each, by hand, and CI does not repeat it. The numbers for mapping and unmapping depend on the kernel’s configuration.
 
 ## Plain conditions
 
@@ -93,8 +114,10 @@ The state is smaller than the sandbox. It has one agent and no tool servers, not
 ## What is not proved
 
 * **That the sandbox keeps the rules when it starts.** That would need `set_apart` and the kernel’s invariants for the state that start-up leaves. The kernel’s list, which `make sandbox-capabilities` tests on x86-64 and on AArch64, comes from debug kernels, and no proof connects it to that state.
-* **That each call of the monitor’s C code is one that `may_do` allows.** The theorem takes this as a condition. Which calls the C code makes, and with which arguments, is [proved](../calls/README.md#what-is-proved). That the kernel turns them into what `may_do` allows is [not](../calls/README.md#what-is-not-proved): nothing connects those arguments, or the slots that they name, to l4v’s model of the kernel.
-* **An example in which the monitor runs and uses a capability.** In the example state the agent runs and the monitor waits. So no theorem shows that the conditions on copying, deleting, suspending and mapping can hold in a state with the kernel’s invariants.
+* **That the monitor’s slots always hold what the plan says** (`follows_plan`). The theorems take this as a condition at each call. The monitor’s own calls change its spare slots and the slots for grants. A domain cannot change the monitor’s slots (`run_capabilities_unchanged`), but nothing here says what it does with the slots of its own CNode. The sandbox gives no domain a capability to its CNode.
+* **That libsel4 puts the arguments into the right registers** (`carries`), for every value. It was [run on examples](#the-message-of-each-call). `proofs/calls/` treats a kernel call as one step and does not look inside it.
+* **The two proofs meet only in the list.** They share the definition `listed`, but run in separate Isabelle sessions, because they need different versions of some libraries. No single theorem says that the C code keeps the rules.
+* **An example in which the monitor runs and uses a capability.** In the example state the agent runs and the monitor waits. So no theorem shows that the conditions on copying, deleting, suspending and mapping, or `follows_plan`, can hold in a state with the kernel’s invariants.
 * **What the monitor changes.** The theorems about the monitor say that the rules still hold. They do not bound which memory and capabilities its calls change, so `run_memory_unchanged` and `run_capabilities_unchanged` still stop at the monitor’s next turn.
 * **That secrets stay secret.** Integrity is about changes, not about reading.
 * **Anything below seL4’s abstract specification.** seL4’s refinement proofs connect that to the C code, and this session does not build them.
