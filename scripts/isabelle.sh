@@ -157,6 +157,7 @@ cmd_afp() {
 # AutoCorres2 writes generated files beside its sources, so the build uses a copy.
 # Its path must not change between runs: Isabelle rebuilds a session whose
 # directory has moved, even if a cache holds its heap.
+# AFP_PATCH, if set, is a patch in this repository that the copy needs.
 # shellcheck disable=SC2016 # expanded by the inner shell
 COPY_AFP='set -eu
 isabelle="$1" repo="$2" afp="$3" copy="$4" planted="${5:-}"
@@ -165,6 +166,7 @@ trap "rm -rf \"$copy\"" EXIT
 mkdir -p "$copy"
 cp -r "$afp"/. "$copy"
 chmod -R u+w "$copy"
+[ -z "${AFP_PATCH:-}" ] || patch -d "$copy" -p2 --fuzz=0 <"$repo/$AFP_PATCH"
 for root in "$copy"/*/ROOT; do basename "$(dirname "$root")"; done >"$copy/ROOTS"
 '
 # shellcheck disable=SC2016
@@ -207,7 +209,8 @@ run_with_autocorres() {
             mkdir -p "$ISABELLE_CACHE_DIR"
             docker_args+=(-v "$ISABELLE_CACHE_DIR:/home/isabelle/.isabelle")
         fi
-        docker run -e AFTER_BUILD="$LIST_DEPENDENCIES" -e SESSION="${ISABELLE_SESSION}_Refinement" \
+        docker run -e AFP_PATCH="${AFP_PATCH:-}" -e AFTER_BUILD="$LIST_DEPENDENCIES" \
+            -e SESSION="${ISABELLE_SESSION}_Refinement" \
             "${docker_args[@]}" "$image" -c "$script" \
             _ /home/isabelle/Isabelle/bin/isabelle /work /afp /tmp/afp /planted
     fi
@@ -242,6 +245,7 @@ cmd_typed_unifier() {
     docker build -t "$image" "$ROOT/proofs/unifier"
     # Heaps from the ordinary Isabelle must not stand in for a check.
     ISABELLE_IMAGE="$image"
+    AFP_PATCH=proofs/unifier/autocorres.patch
     [ -z "$ISABELLE_CACHE_DIR" ] || ISABELLE_CACHE_DIR="$ISABELLE_CACHE_DIR/typed-unifier"
     for part in "$@"; do
         "cmd_$part"

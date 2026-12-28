@@ -436,6 +436,8 @@ The kernel of `Isabelle2025-2` has bugs through which `False` can be proved with
 
 The fixes for the last two are one commit in Isabelle’s development version, applied unchanged ([`soundness.patch`](../../proofs/unifier/soundness.patch)). `Isabelle2026` does not have them either, so moving to that release would not be enough. The author of the fixes says that the bugs are hard to trigger, and that users need not patch their release. We do, because AI agents write many of our proofs, and a search for proofs can come across what a person would not.
 
+AutoCorres2 needs a small change to work with the fixed unifier. The AFP’s development version has it, and we apply it to the copy that this check uses ([`autocorres.patch`](../../proofs/unifier/autocorres.patch)).
+
 * The copy tests itself while it is built ([`soundness_test.ML`](../../proofs/unifier/soundness_test.ML)). Three ways to use the renaming bug and one circular assignment all succeed in the unchanged release, and all fail in the copy. The type check is tested on an ill-typed result made by hand, and not on the published example.
 * The patched unifier is used everywhere, but its results are type-checked only where the kernel takes them, because the kernel certifies what is built from the others.
 * It covers these bugs only. Isabelle is still trusted for everything else.
