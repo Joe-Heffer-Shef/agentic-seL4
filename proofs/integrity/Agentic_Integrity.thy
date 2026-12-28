@@ -1352,164 +1352,986 @@ qed
 
 section \<open>The conditions can hold\<close>
 
-text \<open>The state in which l4v starts the kernel, before there is any thread but the idle one,
-  meets all of them for a party that has nothing yet.\<close>
+text \<open>
+  The theorems above would say nothing about our system if no state with an agent met their
+  conditions. This section builds such a state and proves that it meets all of them, the kernel's
+  own invariants included. In it an agent runs, with a page of memory of its own, and can call a
+  monitor that waits for requests and controls the agent's thread.
+
+  A third CNode, \<open>start_cnode\<close>, stands for what start-up leaves behind. It holds the capabilities
+  that the kernel's invariants ask for and that neither the agent nor the monitor needs, such as
+  those to the agent's page tables. Everything else is as in \<open>init_A_st\<close>, the state in which l4v
+  starts the kernel, which has only the idle thread. The state is made by hand. No proof connects
+  it to the one that start-up leaves in the sandbox.
+\<close>
 
 context Arch begin
 
-definition nothing_yet :: "bool PAS" where
-  "nothing_yet = \<lparr>pasObjectAbs = \<lambda>_. False, pasASIDAbs = \<lambda>_. False, pasIRQAbs = \<lambda>_. False,
-     pasPolicy = {}, pasSubject = True, pasMayActivate = True, pasMayEditReadyQueues = True,
-     pasMaySendIrqs = True, pasDomainAbs = \<lambda>_. UNIV\<rparr>"
+subsection \<open>A state with an agent and a monitor\<close>
 
-lemma init_caps: "caps_of_state (init_A_st :: det_state) slot = Some cap \<Longrightarrow> cap = NullCap"
-  by (simp add: caps_of_state_init_A_st_Null split: if_split_asm)
+definition agent_thread :: obj_ref where "agent_thread = pptr_base + 0x800"
+definition monitor_thread :: obj_ref where "monitor_thread = pptr_base + 0x1000"
+definition endpoint :: obj_ref where "endpoint = pptr_base + 0x20"
+definition agent_cnode :: obj_ref where "agent_cnode = pptr_base + 0x80"
+definition monitor_cnode :: obj_ref where "monitor_cnode = pptr_base + 0x100"
+definition start_cnode :: obj_ref where "start_cnode = pptr_base + 0x200"
+definition agent_table :: obj_ref where "agent_table = pptr_base + 0x4000"
+definition agent_root :: obj_ref where "agent_root = pptr_base + 0x6000"
+definition agent_page :: obj_ref where "agent_page = pptr_base + 0x40000000"
+definition pool :: obj_ref where "pool = pptr_base + 0xA000"
 
-lemma init_authority: "authority nothing_yet init_A_st = {}"
+lemmas places = agent_thread_def monitor_thread_def endpoint_def agent_cnode_def monitor_cnode_def
+  start_cnode_def agent_table_def agent_root_def agent_page_def pool_def pptr_base_num
+
+text \<open>The agent's address space has number 1. Its page is 1 GB, so that two page tables are enough.\<close>
+
+definition root_cap :: cap where
+  "root_cap = ArchObjectCap (PageTableCap agent_root VSRootPT_T (Some (1, 0)))"
+definition table_cap :: cap where
+  "table_cap = ArchObjectCap (PageTableCap agent_table NormalPT_T (Some (1, 0)))"
+definition page_cap :: cap where
+  "page_cap = ArchObjectCap (FrameCap agent_page vm_read_write ARMHugePage False (Some (1, 0)))"
+definition pool_cap :: cap where
+  "pool_cap = ArchObjectCap (ASIDPoolCap pool 0)"
+
+definition agent_caps :: cnode_contents where
+  "agent_caps = (empty_cnode 2)([False, False] \<mapsto> EndpointCap endpoint 7
+    {AllowWrite, AllowGrantReply})"
+definition monitor_caps :: cnode_contents where
+  "monitor_caps = (empty_cnode 2)([False, False] \<mapsto> EndpointCap endpoint 0 {AllowRead}, [False, True]
+    \<mapsto> ThreadCap agent_thread)"
+definition start_caps :: cnode_contents where
+  "start_caps = (empty_cnode 3)(
+     [False, False, False] \<mapsto> CNodeCap start_cnode 3 [], [False, False, True] \<mapsto> ThreadCap
+         monitor_thread,
+     [False, True, False] \<mapsto> root_cap, [False, True, True] \<mapsto> table_cap,
+     [True, False, False] \<mapsto> page_cap, [True, False, True] \<mapsto> pool_cap)"
+
+definition agent_tcb :: tcb where
+  "agent_tcb = default_tcb 0\<lparr>tcb_ctable := CNodeCap agent_cnode 2 [], tcb_vtable := root_cap,
+     tcb_reply := ReplyCap agent_thread True {AllowGrant, AllowWrite}, tcb_state := Running\<rparr>"
+definition monitor_tcb :: tcb where
+  "monitor_tcb = default_tcb 0\<lparr>tcb_ctable := CNodeCap monitor_cnode 2 [],
+     tcb_reply := ReplyCap monitor_thread True {AllowGrant, AllowWrite},
+     tcb_state := BlockedOnReceive endpoint \<lparr>receiver_can_grant = False\<rparr>\<rparr>"
+
+definition root_table :: pt where
+  "root_table = VSRootPT ((\<lambda>_. InvalidPTE)(0 := PageTablePTE (ppn_from_pptr agent_table)))"
+definition second_table :: pt where
+  "second_table = NormalPT ((\<lambda>_. InvalidPTE)(0 := PagePTE (addrFromPPtr agent_page) False {}
+    vm_read_write))"
+definition pool_entries :: asid_pool where
+  "pool_entries = [1 \<mapsto> ASIDPoolVSpace agent_root]"
+
+definition objects :: kheap where
+  "objects = [agent_thread \<mapsto> TCB agent_tcb, monitor_thread \<mapsto> TCB monitor_tcb,
+     endpoint \<mapsto> kernel_object.Endpoint (RecvEP [monitor_thread]),
+     agent_cnode \<mapsto> CNode 2 agent_caps, monitor_cnode \<mapsto> CNode 2 monitor_caps,
+     start_cnode \<mapsto> CNode 3 start_caps,
+     agent_root \<mapsto> ArchObj (PageTable root_table), agent_table \<mapsto> ArchObj (PageTable second_table),
+     agent_page \<mapsto> ArchObj (DataPage False ARMHugePage), pool \<mapsto> ArchObj (ASIDPool pool_entries)]"
+
+definition agent_at_work :: det_state where
+  "agent_at_work = init_A_st\<lparr>kheap := init_kheap ++ objects, cur_thread := agent_thread,
+     is_original_cap := (\<lambda>slot. slot = (agent_thread, tcb_cnode_index 2) \<or> slot
+         = (monitor_thread, tcb_cnode_index 2)),
+     arch_state := init_arch_state\<lparr>arm_asid_table := [0 \<mapsto> pool]\<rparr>\<rparr>"
+
+subsection \<open>Its objects and capabilities\<close>
+
+lemma cnode_caps:
+  assumes "kheap s p = Some (CNode n c)" "well_formed_cnode_n n c"
+  shows "caps_of_state s (p, i) = c i"
+  using assms by (cases "c i") (auto simp: caps_of_state_cte_wp_at cte_wp_at_cases)
+
+lemma thread_caps:
+  assumes "kheap s p = Some (TCB t)"
+  shows "caps_of_state s (p, i) = tcb_cnode_map t i"
+  using assms by (cases "tcb_cnode_map t i") (auto simp: caps_of_state_cte_wp_at cte_wp_at_cases2)
+
+lemma other_caps:
+  assumes "kheap s p = Some ko" "\<And>n c. ko \<noteq> CNode n c" "\<And>t. ko \<noteq> TCB t"
+  shows "caps_of_state s (p, i) = None"
+  using assms by (auto simp: caps_of_state_cte_wp_at cte_wp_at_cases)
+
+lemma places_differ:
+  "distinct [agent_thread, monitor_thread, endpoint, agent_cnode, monitor_cnode, start_cnode,
+     agent_root, agent_table, agent_page, pool]"
+  by (simp add: places)
+
+lemma places_differ_rev:
+  "distinct [pool, agent_page, agent_table, agent_root, start_cnode, monitor_cnode, agent_cnode,
+     endpoint, monitor_thread, agent_thread]"
+  by (simp add: places)
+
+lemmas places_neq [simp] = places_differ[simplified] places_differ_rev[simplified]
+
+lemma objects_cases:
+  assumes "objects p = Some ko"
+  obtains "p = agent_thread" "ko = TCB agent_tcb"
+  | "p = monitor_thread" "ko = TCB monitor_tcb"
+  | "p = endpoint" "ko = kernel_object.Endpoint (RecvEP [monitor_thread])"
+  | "p = agent_cnode" "ko = CNode 2 agent_caps"
+  | "p = monitor_cnode" "ko = CNode 2 monitor_caps"
+  | "p = start_cnode" "ko = CNode 3 start_caps"
+  | "p = agent_root" "ko = ArchObj (PageTable root_table)"
+  | "p = agent_table" "ko = ArchObj (PageTable second_table)"
+  | "p = agent_page" "ko = ArchObj (DataPage False ARMHugePage)"
+  | "p = pool" "ko = ArchObj (ASIDPool pool_entries)"
+  using assms unfolding objects_def by (simp split: if_split_asm)
+
+lemma sizes:
+  "obj_bits (TCB t) = 11" "obj_bits (kernel_object.Endpoint e) = 4"
+  "obj_bits (ArchObj (PageTable root_table)) = 12"
+    "obj_bits (ArchObj (PageTable second_table)) = 12"
+  "obj_bits (ArchObj (DataPage False ARMHugePage)) = 30" "obj_bits (ArchObj (ASIDPool p)) = 12"
+  "obj_bits (CNode 2 agent_caps) = 7" "obj_bits (CNode 2 monitor_caps) = 7"
+    "obj_bits (CNode 3 start_caps) = 8"
+  by (simp_all add: bit_simps cte_level_bits_def root_table_def second_table_def
+        well_formed_cnode_n_def agent_caps_def monitor_caps_def start_caps_def
+            Kernel_Config.config_ARM_PA_SIZE_BITS_40_def)
+
+lemma well_formed_caps:
+  "well_formed_cnode_n 2 agent_caps" "well_formed_cnode_n 2 monitor_caps"
+    "well_formed_cnode_n 3 start_caps"
+  by (auto simp: well_formed_cnode_n_def agent_caps_def monitor_caps_def start_caps_def split:
+    if_split_asm)
+
+lemma objects_place:
+  assumes "objects p = Some ko"
+  shows "is_aligned p (obj_bits ko)" "{p .. p + 2 ^ obj_bits ko - 1} \<subseteq> kernel_window_range"
 proof -
-  have asids: "arm_asid_table (arch_state (init_A_st :: det_state)) = Map.empty"
-    by (simp add: init_A_st_def init_arch_state_def)
-  have vrefs: "state_vrefs (init_A_st :: det_state) = (\<lambda>_. {})"
-    by (rule ext) (auto simp: state_vrefs_def vs_lookup_table_def pool_for_asid_def asids
-                        in_omonad obind_def split: option.splits if_splits)
-  have hyp: "state_hyp_refs_of (init_A_st :: det_state) = (\<lambda>_. {})"
-    by (rule ext) (auto simp: state_hyp_refs_of_def init_A_st_def state_defs hyp_refs_of_def
-                        global_pt_obj_def split: option.splits)
-  have ts: "thread_st_auth (init_A_st :: det_state) = (\<lambda>_. {})"
-    by (rule ext) (auto simp: thread_st_auth_def tcb_states_of_state_def get_tcb_def init_A_st_def
-                        state_defs split: option.splits)
-  have ntfn: "thread_bound_ntfns (init_A_st :: det_state) = (\<lambda>_. None)"
-    by (rule ext) (auto simp: thread_bound_ntfns_def get_tcb_def init_A_st_def state_defs
-                        split: option.splits)
-  have cdt: "cdt (init_A_st :: det_state) = Map.empty"
-    by (simp add: init_A_st_def init_cdt_def)
-  have "state_objs_to_policy init_A_st = {}"
-    unfolding state_objs_to_policy_def vrefs hyp ts ntfn cdt
-    by (auto elim!: state_bits_to_policy.cases dest!: init_caps)
-  moreover have "state_asids_to_policy nothing_yet init_A_st = {}"
-    unfolding state_asids_to_policy_arch_def vrefs asids
-    by (auto elim!: state_asids_to_policy_aux.cases dest!: init_caps)
-  moreover have "state_irqs_to_policy nothing_yet (init_A_st :: det_state) = {}"
-    by (auto elim!: state_irqs_to_policy_aux.cases dest!: init_caps)
-  ultimately show ?thesis by (simp add: authority_def auth_graph_map_def)
+  show "is_aligned p (obj_bits ko)"
+    using assms by (cases rule: objects_cases; simp only: sizes; simp add: places is_aligned_def)
+  show "{p .. p + 2 ^ obj_bits ko - 1} \<subseteq> kernel_window_range"
+    using assms
+    by (cases rule: objects_cases; simp only: sizes; simp add: places kernel_window_range_def
+      pptrTop_def
+          atLeastAtMost_subseteq_atLeastLessThan_iff)
 qed
 
-theorem may_enter_witness: "may_enter nothing_yet event.Interrupt init_A_st"
+lemma init_place:
+  assumes "init_kheap p = Some ko"
+  shows "p \<notin> kernel_window_range" "{p .. p + 2 ^ obj_bits ko - 1} \<subseteq> kernel_elf_window_range"
 proof -
-  have "state_keeps_rules nothing_yet init_A_st"
-    by (simp add: state_keeps_rules_iff init_authority)
-  moreover have "domain_sep_inv True (init_A_st :: det_state) (init_A_st :: det_state)"
-    by (auto simp: domain_sep_inv_def cte_wp_at_caps_of_state dest: init_caps)
-  moreover have "valid_cur_hyp (init_A_st :: det_state)"
-    by (simp add: valid_cur_hyp_def valid_cur_vcpu_def active_cur_vcpu_of_def init_A_st_def
-                  init_arch_state_def pred_tcb_at_def obj_at_def state_defs)
-  moreover have "ct_idle (init_A_st :: det_state)" by (rule ct_idle_init_A_st)
-  moreover from this have "\<not> ct_active (init_A_st :: det_state)"
-    by (auto simp: ct_in_state_def pred_tcb_at_def obj_at_def)
+  show r: "{p .. p + 2 ^ obj_bits ko - 1} \<subseteq> kernel_elf_window_range"
+    using init_kheap_obj_addrs_kernel_elf_window[OF assms] by (simp add: kernel_elf_window_init_st)
+  have "p \<in> {p .. p + 2 ^ obj_bits ko - 1}"
+    using init_kheap_aligned[OF assms] by (simp add: is_aligned_no_overflow)
+  then show "p \<notin> kernel_window_range" using r kernel_window_range_elf_window_range_disjoint by blast
+qed
+
+lemma place_in_window: "objects p = Some ko \<Longrightarrow> p \<in> kernel_window_range"
+  using objects_place[of p ko] is_aligned_no_overflow[of p "obj_bits ko"] by auto
+
+lemma init_objects_None: "init_kheap p = Some ko \<Longrightarrow> objects p = None"
+  using init_place(1) place_in_window by (cases "objects p") auto
+
+lemma heap_cases:
+  assumes "kheap agent_at_work p = Some ko"
+  obtains (old) "init_kheap p = Some ko" "objects p = None" | (new) "objects p = Some ko"
+  using assms by (auto simp: agent_at_work_def map_add_def split: option.splits)
+
+lemma old_object: "init_kheap p = Some ko \<Longrightarrow> kheap agent_at_work p = Some ko"
+  by (simp add: agent_at_work_def map_add_def init_objects_None)
+
+lemma new_objects [simp]:
+  "kheap agent_at_work agent_thread = Some (TCB agent_tcb)"
+  "kheap agent_at_work monitor_thread = Some (TCB monitor_tcb)"
+  "kheap agent_at_work endpoint = Some (kernel_object.Endpoint (RecvEP [monitor_thread]))"
+  "kheap agent_at_work agent_cnode = Some (CNode 2 agent_caps)"
+  "kheap agent_at_work monitor_cnode = Some (CNode 2 monitor_caps)"
+  "kheap agent_at_work start_cnode = Some (CNode 3 start_caps)"
+  "kheap agent_at_work agent_root = Some (ArchObj (PageTable root_table))"
+  "kheap agent_at_work agent_table = Some (ArchObj (PageTable second_table))"
+  "kheap agent_at_work agent_page = Some (ArchObj (DataPage False ARMHugePage))"
+  "kheap agent_at_work pool = Some (ArchObj (ASIDPool pool_entries))"
+  by (simp_all add: agent_at_work_def objects_def map_add_def)
+
+lemma state_simps [simp]:
+  "cdt agent_at_work = Map.empty" "cur_thread agent_at_work = agent_thread"
+  "idle_thread agent_at_work = idle_thread_ptr" "scheduler_action agent_at_work = resume_cur_thread"
+  "machine_state agent_at_work = init_machine_state"
+    "interrupt_states agent_at_work = (\<lambda>_. irq_state.IRQInactive)"
+  "interrupt_irq_node agent_at_work = interrupt_irq_node (init_A_st :: det_state)"
+  "arch_state agent_at_work = init_arch_state\<lparr>arm_asid_table := [0 \<mapsto> pool]\<rparr>"
+  "cdt_list agent_at_work = (\<lambda>_. [])" "ready_queues agent_at_work = (\<lambda>_ _. [])"
+  "cur_domain agent_at_work = 0"
+  "is_original_cap agent_at_work slot \<longleftrightarrow>
+     slot = (agent_thread, tcb_cnode_index 2) \<or> slot = (monitor_thread, tcb_cnode_index 2)"
+  by (simp_all add: agent_at_work_def init_A_st_simps init_cdt_def const_def)
+
+lemma old_caps:
+  assumes "init_kheap p = Some ko" "caps_of_state agent_at_work (p, i) = Some cap"
+  shows "cap = NullCap"
+proof -
+  have k: "kheap agent_at_work p = kheap (init_A_st :: det_state) p"
+    using old_object[OF assms(1)] assms(1) by (simp add: kheap_init_A_st)
+  have "caps_of_state (init_A_st :: det_state) (p, i) = Some cap"
+    using assms(2) by (simp add: caps_of_state_cte_wp_at cte_wp_at_cases k)
+  then show ?thesis by (simp add: caps_of_state_init_A_st_Null split: if_split_asm)
+qed
+
+text \<open>These are all the capabilities in the state.\<close>
+
+lemma every_cap:
+  assumes "caps_of_state agent_at_work slot = Some cap"
+  shows "cap = NullCap \<or> (fst slot, snd slot, cap) \<in> {
+    (agent_thread, tcb_cnode_index 0, CNodeCap agent_cnode 2 []),
+      (agent_thread, tcb_cnode_index 1, root_cap),
+    (agent_thread, tcb_cnode_index 2, ReplyCap agent_thread True {AllowGrant, AllowWrite}),
+    (monitor_thread, tcb_cnode_index 0, CNodeCap monitor_cnode 2 []),
+    (monitor_thread, tcb_cnode_index 2, ReplyCap monitor_thread True {AllowGrant, AllowWrite}),
+    (agent_cnode, [False, False], EndpointCap endpoint 7 {AllowWrite, AllowGrantReply}),
+    (monitor_cnode, [False, False], EndpointCap endpoint 0 {AllowRead}),
+      (monitor_cnode, [False, True], ThreadCap agent_thread),
+    (start_cnode, [False, False, False], CNodeCap start_cnode 3 []),
+    (start_cnode, [False, False, True], ThreadCap monitor_thread),
+    (start_cnode, [False, True, False], root_cap), (start_cnode, [False, True, True], table_cap),
+    (start_cnode, [True, False, False], page_cap), (start_cnode, [True, False, True], pool_cap)}"
+proof (cases slot)
+  case (Pair p i)
+  with assms have cap: "caps_of_state agent_at_work (p, i) = Some cap" by simp
+  then obtain ko where ko: "kheap agent_at_work p = Some ko"
+    by (auto simp: caps_of_state_cte_wp_at cte_wp_at_cases split: if_split_asm)
+  then show ?thesis
+  proof (cases rule: heap_cases)
+    case old
+    then show ?thesis using old_caps[OF old(1) cap] by simp
+  next
+    case new
+    then show ?thesis
+      using cap Pair
+      by (cases rule: objects_cases)
+         (auto simp: cnode_caps[OF _ well_formed_caps(1)] cnode_caps[OF _ well_formed_caps(2)]
+                     cnode_caps[OF _ well_formed_caps(3)] thread_caps other_caps
+                     agent_tcb_def monitor_tcb_def default_tcb_def tcb_cnode_map_def
+                     agent_caps_def monitor_caps_def start_caps_def empty_cnode_def split:
+                         if_split_asm)
+  qed
+qed
+
+lemmas tables_of_caps =
+  cnode_caps[OF new_objects(4) well_formed_caps(1)]
+      cnode_caps[OF new_objects(5) well_formed_caps(2)]
+  cnode_caps[OF new_objects(6) well_formed_caps(3)] thread_caps[OF new_objects(1)]
+      thread_caps[OF new_objects(2)]
+
+lemma has_caps:
+  "caps_of_state agent_at_work (agent_thread, tcb_cnode_index 0) = Some (CNodeCap agent_cnode 2 [])"
+  "caps_of_state agent_at_work (agent_thread, tcb_cnode_index 2) = Some
+    (ReplyCap agent_thread True {AllowGrant, AllowWrite})"
+  "caps_of_state agent_at_work (monitor_thread, tcb_cnode_index 0) = Some
+    (CNodeCap monitor_cnode 2 [])"
+  "caps_of_state agent_at_work (monitor_thread, tcb_cnode_index 2) = Some
+    (ReplyCap monitor_thread True {AllowGrant, AllowWrite})"
+  "caps_of_state agent_at_work (agent_cnode, [False, False]) = Some
+    (EndpointCap endpoint 7 {AllowWrite, AllowGrantReply})"
+  "caps_of_state agent_at_work (monitor_cnode, [False, True]) = Some (ThreadCap agent_thread)"
+  "caps_of_state agent_at_work (start_cnode, [False, False, False]) = Some
+    (CNodeCap start_cnode 3 [])"
+  "caps_of_state agent_at_work (start_cnode, [False, False, True]) = Some
+    (ThreadCap monitor_thread)"
+  "caps_of_state agent_at_work (start_cnode, [False, True, False]) = Some root_cap"
+  "caps_of_state agent_at_work (start_cnode, [False, True, True]) = Some table_cap"
+  "caps_of_state agent_at_work (start_cnode, [True, False, False]) = Some page_cap"
+  "caps_of_state agent_at_work (start_cnode, [True, False, True]) = Some pool_cap"
+  by (simp_all add: tables_of_caps agent_tcb_def monitor_tcb_def tcb_cnode_map_def
+        agent_caps_def monitor_caps_def start_caps_def)
+
+lemmas cap_defs = root_cap_def table_cap_def page_cap_def pool_cap_def
+
+subsection \<open>Address translation\<close>
+
+lemma tables:
+  "pts_of agent_at_work agent_root = Some root_table"
+    "pts_of agent_at_work agent_table = Some second_table"
+  "asid_pools_of agent_at_work pool = Some pool_entries"
+  by (simp_all add: opt_map_def)
+
+lemma table_places:
+  "is_aligned agent_root (pt_bits VSRootPT_T)" "is_aligned agent_table (pt_bits NormalPT_T)"
+  "ptrFromPAddr (paddr_from_ppn (ppn_from_pptr agent_table)) = agent_table"
+  "ptrFromPAddr (addrFromPPtr agent_page) = agent_page"
+proof -
+  show root: "is_aligned agent_root (pt_bits VSRootPT_T)" and table:
+      "is_aligned agent_table (pt_bits NormalPT_T)"
+    by (simp_all add: places is_aligned_def bit_simps Kernel_Config.config_ARM_PA_SIZE_BITS_40_def)
+  show "ptrFromPAddr (paddr_from_ppn (ppn_from_pptr agent_table)) = agent_table"
+    by (rule ptrFromPAddr_addr_from_ppn) (simp_all add: places is_aligned_def bit_simps pptrTop_def)
+qed simp
+
+lemma asid_one: "asid_high_bits_of asid = 0 \<Longrightarrow> asid_low_bits_of asid = 1 \<Longrightarrow> asid = 1"
+  unfolding asid_high_bits_of_def asid_low_bits_of_def asid_low_bits_def by word_bitwise simp
+
+lemma levels: "max_pt_level = 3" "max_page_level = 2" "(3 :: vm_level) - 1 = 2"
+  by (simp_all add: max_pt_level_def2 max_page_level_def
+    Kernel_Config.config_ARM_PA_SIZE_BITS_40_def)
+
+lemma below_top: "max_pt_level - 1 = (2 :: vm_level)"
+  by (simp add: levels)
+
+lemma root_entry:
+  "ptes_of agent_at_work VSRootPT_T (pt_slot_offset max_pt_level agent_root vref) =
+     Some (if ucast (pt_index max_pt_level vref) = (0 :: vs_index) then PageTablePTE
+         (ppn_from_pptr agent_table) else InvalidPTE)"
+  using table_places(1) table_base_pt_slot_offset[of agent_root max_pt_level vref]
+    pt_slot_offset_offset[of agent_root max_pt_level vref]
+  by (simp add: ptes_of_Some tables is_aligned_pt_slot_offset_pte root_table_def)
+
+lemma second_entry:
+  "ptes_of agent_at_work NormalPT_T (pt_slot_offset 2 agent_table vref) =
+     Some (if ucast (pt_index 2 vref) = (0 :: pt_index) then PagePTE (addrFromPPtr agent_page) False
+         {} vm_read_write
+           else InvalidPTE)"
+  using table_places(2) table_base_pt_slot_offset[of agent_table 2 vref]
+    pt_slot_offset_offset[of agent_table 2 vref]
+  by (simp add: ptes_of_Some tables is_aligned_pt_slot_offset_pte second_table_def level_type_def
+    levels)
+
+lemma second_walk:
+  "pt_walk 2 lowest agent_table vref (ptes_of agent_at_work) = Some (2, agent_table)"
+  using second_entry[of vref] by (subst pt_walk.simps) (simp add: in_omonad level_type_def levels)
+
+text \<open>Only the agent's address space exists, and it has two page tables.\<close>
+
+lemma every_lookup:
+  assumes "vs_lookup_table lowest asid vref agent_at_work = Some (level, p)"
+  shows "asid_high_bits_of asid = 0 \<and> level = asid_pool_level \<and> p = pool
+     \<or> asid = 1 \<and> level = max_pt_level \<and> p = agent_root
+     \<or> asid = 1 \<and> level = 2 \<and> p = agent_table \<and> ucast (pt_index max_pt_level vref)
+         = (0 :: vs_index)"
+proof -
+  have pool_at: "pool_for_asid asid agent_at_work
+      = (if asid_high_bits_of asid = 0 then Some pool else None)"
+    by (simp add: pool_for_asid_def)
+  have root_at: "vspace_for_pool pool asid (asid_pools_of agent_at_work)
+      = (if asid_low_bits_of asid = 1 then Some agent_root else None)"
+    by (simp add: vspace_for_pool_def entry_for_pool_def tables pool_entries_def obind_def)
+  have walk: "pt_walk max_pt_level lowest agent_root vref (ptes_of agent_at_work) =
+      (if lowest < max_pt_level \<and> ucast (pt_index max_pt_level vref) = (0 :: vs_index)
+       then Some (2, agent_table) else Some (max_pt_level, agent_root))"
+    using root_entry[of vref]
+    by (subst pt_walk.simps) (simp add: in_omonad obind_def pptr_from_pte_def pte_base_addr_def
+      table_places second_walk below_top)
+  from assms show ?thesis
+    by (auto simp: vs_lookup_table_def in_omonad pool_at root_at walk asid_one split: if_split_asm)
+qed
+
+lemma index_zero:
+  "ucast (x && mask 9 :: obj_ref) = (0 :: vs_index) \<Longrightarrow> x && mask 9 = 0"
+  "ucast (x && mask 9 :: obj_ref) = (0 :: pt_index) \<Longrightarrow> x && mask 9 = 0"
+proof -
+  have len: "LENGTH(vs_index_len) = 9"
+    by (simp add: vs_index_bits_def Kernel_Config.config_ARM_PA_SIZE_BITS_40_def)
+  have "\<not> (x && mask 9) !! n" if "ucast (x && mask 9 :: obj_ref) = (0 :: vs_index)" for n
+    using arg_cong[OF that, of "\<lambda>w. w !! n"] len by (auto simp: nth_ucast word_size)
+  then show "ucast (x && mask 9 :: obj_ref) = (0 :: vs_index) \<Longrightarrow> x && mask 9 = 0"
+      by (simp add: word_eq_iff)
+  have "\<not> (x && mask 9) !! n" if "ucast (x && mask 9 :: obj_ref) = (0 :: pt_index)" for n
+    using arg_cong[OF that, of "\<lambda>w. w !! n"] by (auto simp: nth_ucast word_size)
+  then show "ucast (x && mask 9 :: obj_ref) = (0 :: pt_index) \<Longrightarrow> x && mask 9 = 0"
+      by (simp add: word_eq_iff)
+qed
+
+lemma low_addresses:
+  assumes "vref \<in> user_region" "ucast (pt_index max_pt_level vref) = (0 :: vs_index)"
+  shows "vref_for_level vref max_pt_level = 0"
+    and "ucast (pt_index 2 vref) = (0 :: pt_index) \<Longrightarrow> vref_for_level vref 2 = 0"
+proof -
+  have bits: "pt_bits_left max_pt_level = 39" "pt_bits_left 2 = 30"
+      "ptTranslationBits VSRootPT_T = 9"
+      "ptTranslationBits NormalPT_T = 9" "level_type 2 = NormalPT_T" "ipa_size = 44"
+    by (simp_all add: pt_bits_left_def bit_simps levels asid_pool_level_def level_type_def
+      ipa_size_def
+          Kernel_Config.config_ARM_PA_SIZE_BITS_40_def)
+  have top: "vref \<le> mask 44" using assms(1) by (simp add: user_region_def canonical_user_def bits)
+  have i: "(vref >> 39) && mask 9 = 0" using assms(2) by (intro index_zero(1))
+      (simp add: pt_index_def bits)
+  show "vref_for_level vref max_pt_level = 0"
+    using top i unfolding vref_for_level_def bits by (simp add: mask_def) (word_bitwise, simp)
+  assume "ucast (pt_index 2 vref) = (0 :: pt_index)"
+  then have "(vref >> 30) && mask 9 = 0" by (intro index_zero(2)) (simp add: pt_index_def bits)
+  then show "vref_for_level vref 2 = 0"
+    using top i unfolding vref_for_level_def bits by (simp add: mask_def) (word_bitwise, simp)
+qed
+
+subsection \<open>The kernel's invariants hold in it\<close>
+
+lemma kinds:
+  "tcb_at agent_thread agent_at_work" "tcb_at monitor_thread agent_at_work"
+    "ep_at endpoint agent_at_work"
+  "cap_table_at 2 agent_cnode agent_at_work" "cap_table_at 2 monitor_cnode agent_at_work"
+  "cap_table_at 3 start_cnode agent_at_work"
+  "vspace_pt_at agent_root agent_at_work" "normal_pt_at agent_table agent_at_work"
+  "typ_at (AArch (AUserData ARMHugePage)) agent_page agent_at_work"
+    "asid_pool_at pool agent_at_work"
+  by (simp_all add: obj_at_def is_tcb is_ep is_cap_table well_formed_caps root_table_def
+    second_table_def)
+
+lemma aligned_places:
+  "is_aligned agent_thread 11" "is_aligned monitor_thread 11" "is_aligned endpoint 4"
+    "is_aligned agent_cnode 7"
+  "is_aligned monitor_cnode 7" "is_aligned start_cnode 8" "is_aligned agent_root 12"
+    "is_aligned agent_table 12"
+  "is_aligned agent_page 30" "is_aligned pool 12"
+  by (simp_all add: places is_aligned_def)
+
+lemma every_cap_valid:
+  assumes "caps_of_state agent_at_work slot = Some cap"
+  shows "agent_at_work \<turnstile> cap"
+  using every_cap[OF assms]
+  by (auto simp: valid_cap_def cap_aligned_def aligned_places kinds cap_defs word_bits_def
+    cte_level_bits_def
+          bit_simps valid_arch_cap_def wellformed_mapdata_def user_region_def valid_vm_rights_def
+              vm_read_write_def
+          vmsz_aligned_def Kernel_Config.config_ARM_PA_SIZE_BITS_40_def)
+
+lemma threads_valid:
+  "valid_tcb agent_thread agent_tcb agent_at_work"
+    "valid_tcb monitor_thread monitor_tcb agent_at_work"
+proof -
+  note caps = every_cap_valid[OF has_caps(1)] every_cap_valid[OF has_caps(2)]
+      every_cap_valid[OF has_caps(3)]
+    every_cap_valid[OF has_caps(4)] every_cap_valid[OF has_caps(9)]
+  have "is_valid_vtable_root root_cap" by (simp add: is_valid_vtable_root_def root_cap_def)
+  with caps show "valid_tcb agent_thread agent_tcb agent_at_work"
+      "valid_tcb monitor_thread monitor_tcb agent_at_work"
+    by (simp_all add: valid_tcb_def ran_tcb_cap_cases agent_tcb_def monitor_tcb_def default_tcb_def
+      valid_tcb_state_def
+          valid_ipc_buffer_cap_def valid_bound_ntfn_def valid_arch_tcb_def default_arch_tcb_def
+              kinds word_bits_def
+          is_master_reply_cap_def)
+qed
+
+lemma valid_objs: "valid_objs agent_at_work"
+  unfolding valid_objs_def
+proof (intro ballI, clarsimp)
+  fix p ko assume h: "kheap agent_at_work p = Some ko"
+  then show "valid_obj p ko agent_at_work"
+  proof (cases rule: heap_cases)
+    case old
+    then show ?thesis
+      by (auto simp: init_kheap_defs global_pt_obj_def valid_obj_def valid_cs_def valid_cs_size_def
+        wf_empty_bits
+            word_bits_def cte_level_bits_def valid_tcb_def ran_tcb_cap_cases valid_tcb_state_def
+                valid_arch_tcb_def
+            valid_ipc_buffer_cap_def wellformed_pte_def valid_pt_range_def valid_bound_ntfn_def
+                split: if_split_asm)
+  next
+    case new
+    have cs: "valid_cs n c agent_at_work" if "kheap agent_at_work p = Some (CNode n c)"
+        "well_formed_cnode_n n c" "n < 10" for n c
+      using that every_cap_valid[of "(p, _)"] cnode_caps[OF that(1,2)]
+      by (auto simp: valid_cs_def valid_cs_size_def ran_def word_bits_def cte_level_bits_def)
+    from new show ?thesis
+    proof (cases rule: objects_cases)
+      case 7
+      then show ?thesis
+        by (auto simp: valid_obj_def root_table_def wellformed_pte_def valid_pt_range_def
+          invalid_mapping_slots_def)
+    next
+      case 8
+      then show ?thesis
+        by (auto simp: valid_obj_def second_table_def wellformed_pte_def valid_pt_range_def
+          valid_vm_rights_def vm_read_write_def)
+    qed (use h threads_valid well_formed_caps in \<open>simp_all add: valid_obj_def cs valid_ep_def
+        kinds\<close>)
+  qed
+qed
+
+lemma sorted_wrt_either: "sorted_wrt R xs \<Longrightarrow> x \<in> set xs \<Longrightarrow> y \<in> set xs \<Longrightarrow> x = y \<or> R x y \<or> R y x"
+  by (induction xs) auto
+
+lemma in_order:
+  "sorted_wrt (\<lambda>(p, n) (q, m). p + 2 ^ n - 1 < q)
+     [(endpoint, 4), (agent_cnode, 7), (monitor_cnode, 7), (start_cnode, 8), (agent_thread, 11),
+      (monitor_thread, 11), (agent_table, 12), (agent_root, 12), (pool, 12),
+        (agent_page, 30 :: nat)]"
+  by (simp add: places)
+
+lemma object_in_order:
+  assumes "objects p = Some ko"
+  shows "(p, obj_bits ko) \<in> set
+     [(endpoint, 4), (agent_cnode, 7), (monitor_cnode, 7), (start_cnode, 8), (agent_thread, 11),
+      (monitor_thread, 11), (agent_table, 12), (agent_root, 12), (pool, 12),
+        (agent_page, 30 :: nat)]"
+  using assms by (cases rule: objects_cases; simp only: sizes; simp)
+
+lemma apart: "pspace_aligned agent_at_work" "pspace_distinct agent_at_work"
+proof -
+  show "pspace_aligned agent_at_work"
+    unfolding pspace_aligned_def
+  proof
+    fix p assume "p \<in> dom (kheap agent_at_work)"
+    then obtain ko where ko: "kheap agent_at_work p = Some ko" by blast
+    then have "is_aligned p (obj_bits ko)"
+      by (cases rule: heap_cases) (auto dest: init_kheap_aligned objects_place)
+    then show "is_aligned p (obj_bits (the (kheap agent_at_work p)))" by (simp add: ko)
+  qed
+  have new_new: "{p .. p + 2 ^ obj_bits ko - 1} \<inter> {q .. q + 2 ^ obj_bits ko' - 1} = {}"
+    if "objects p = Some ko" "objects q = Some ko'" "p \<noteq> q" for p q ko ko'
+  proof -
+    have order: "p + 2 ^ obj_bits ko - 1 < q \<or> q + 2 ^ obj_bits ko' - 1 < p"
+      using sorted_wrt_either[OF in_order object_in_order[OF that(1)] object_in_order[OF that(2)]]
+          that(3) by simp
+    then show ?thesis by (auto dest: order_trans)
+  qed
+  have old_new: "{p .. p + 2 ^ obj_bits ko - 1} \<inter> {q .. q + 2 ^ obj_bits ko' - 1} = {}"
+    if "init_kheap p = Some ko" "objects q = Some ko'" for p q ko ko'
+    using init_place(2)[OF that(1)] objects_place(2)[OF that(2)]
+        kernel_window_range_elf_window_range_disjoint by blast
+  have old_old: "{p .. p + 2 ^ obj_bits ko - 1} \<inter> {q .. q + 2 ^ obj_bits ko' - 1} = {}"
+    if "init_kheap p = Some ko" "init_kheap q = Some ko'" "p \<noteq> q" for p q ko ko'
+    using pspace_distinct_init_A that unfolding pspace_distinct_def
+        by (simp add: kheap_init_A_st add_diff_eq)
+  have new_old: "{q .. q + 2 ^ obj_bits ko' - 1} \<inter> {p .. p + 2 ^ obj_bits ko - 1} = {}"
+    if "init_kheap p = Some ko" "objects q = Some ko'" for p q ko ko'
+    using old_new[OF that] by blast
+  show "pspace_distinct agent_at_work"
+    unfolding pspace_distinct_def
+  proof (intro allI impI, elim conjE)
+    fix p q ko ko' assume "kheap agent_at_work p = Some ko" "kheap agent_at_work q = Some ko'"
+        "p \<noteq> q"
+    then show "{p .. p + (2 ^ obj_bits ko - 1)} \<inter> {q .. q + (2 ^ obj_bits ko' - 1)} = {}"
+      by (elim heap_cases) (simp_all only: add_diff_eq new_new old_new new_old old_old
+        not_False_eq_True)
+  qed
+qed
+
+lemma reached:
+  assumes "caps_of_state agent_at_work slot = Some cap" "cap \<noteq> NullCap" "p \<in> zobj_refs cap"
+  shows "ex_nonz_cap_to p agent_at_work"
+  using assms unfolding ex_nonz_cap_to_def by (cases slot) (auto simp: cte_wp_at_caps_of_state)
+
+lemma live_have_caps: "if_live_then_nonz_cap agent_at_work"
+proof -
+  have "ex_nonz_cap_to agent_thread agent_at_work" "ex_nonz_cap_to monitor_thread agent_at_work"
+    "ex_nonz_cap_to endpoint agent_at_work"
+    using reached[OF has_caps(6)] reached[OF has_caps(8)] reached[OF has_caps(5)] by simp_all
+  then show ?thesis
+    unfolding if_live_then_nonz_cap_def obj_at_def
+    by (auto elim!: heap_cases objects_cases)
+       (auto simp: init_kheap_defs global_pt_obj_def live_def hyp_live_def arch_live_def
+         arch_tcb_live_def split: if_split_asm)
+qed
+
+lemma refs:
+  "sym_refs (state_refs_of agent_at_work)" "sym_refs (state_hyp_refs_of agent_at_work)"
+proof -
+  have "state_refs_of agent_at_work = (\<lambda>_. {})(endpoint := {(monitor_thread, EPRecv)},
+      monitor_thread := {(endpoint, TCBBlockedRecv)})"
+    by (rule ext)
+       (auto simp: state_refs_of_def init_kheap_defs global_pt_obj_def agent_tcb_def monitor_tcb_def
+         default_tcb_def
+         elim!: heap_cases objects_cases split: option.split if_split_asm)
+  then show "sym_refs (state_refs_of agent_at_work)" by (auto simp: sym_refs_def)
+  have "state_hyp_refs_of agent_at_work = (\<lambda>_. {})"
+    by (rule ext)
+       (auto simp: state_hyp_refs_of_def init_kheap_defs global_pt_obj_def agent_tcb_def
+         monitor_tcb_def default_tcb_def
+         default_arch_tcb_def elim!: heap_cases objects_cases split: option.split if_split_asm)
+  then show "sym_refs (state_hyp_refs_of agent_at_work)" by (simp add: sym_refs_def)
+qed
+
+lemma pspace: "valid_pspace agent_at_work"
+  using valid_objs apart live_have_caps refs
+  by (auto simp: valid_pspace_def zombies_final_def cte_wp_at_caps_of_state is_zombie_def cap_defs
+    dest!: every_cap)
+
+lemma plain_caps:
+  assumes "caps_of_state agent_at_work slot = Some cap"
+  shows "\<not> is_untyped_cap cap" "cap \<noteq> IRQControlCap" "cap \<noteq> DomainCap" "cap_irqs cap = {}"
+    "untyped_range cap = {}" "cap \<noteq> ArchObjectCap (PageTableCap r t None)"
+    "is_pt_cap cap \<Longrightarrow> vs_cap_ref cap \<noteq> None"
+  using every_cap[OF assms] by (cases slot; auto simp: cap_defs cap_irqs_def cap_irq_opt_def)+
+
+lemma every_reply:
+  assumes "caps_of_state agent_at_work slot = Some (ReplyCap u m R)"
+  shows "m \<and> slot = (u, tcb_cnode_index 2) \<and> u \<in> {agent_thread, monitor_thread}"
+  using every_cap[OF assms] by (cases slot; auto simp: cap_defs)
+
+lemma derivations: "valid_mdb agent_at_work"
+proof -
+  have "untyped_mdb Map.empty (caps_of_state agent_at_work)"
+      "untyped_inc Map.empty (caps_of_state agent_at_work)"
+    "ut_revocable (is_original_cap agent_at_work) (caps_of_state agent_at_work)"
+    "irq_revocable (is_original_cap agent_at_work) (caps_of_state agent_at_work)"
+    unfolding untyped_mdb_def untyped_inc_def ut_revocable_def irq_revocable_def
+        using plain_caps(1,2) by blast+
+  moreover have "reply_master_revocable (is_original_cap agent_at_work)
+      (caps_of_state agent_at_work)"
+    unfolding reply_master_revocable_def is_master_reply_cap_def
+        by (auto split: cap.splits dest!: every_reply)
+  moreover have "reply_mdb Map.empty (caps_of_state agent_at_work)"
+    unfolding reply_mdb_def reply_caps_mdb_def reply_masters_mdb_def by (auto dest!: every_reply)
   ultimately show ?thesis
-    using invs_A valid_list_init_A_st valid_sched_init_A_st
-    by (simp add: may_enter_def nothing_yet_def irq_map_wellformed_aux_def
-                  tcb_domain_map_wellformed_aux_def guarded_pas_domain_def schact_is_rct_def
-                  init_A_st_simps)
+    by (simp add: valid_mdb_def mdb_cte_at_def no_mloop_def descendants_inc_def valid_arch_mdb_def)
 qed
 
-text \<open>The conditions for repeated entries hold there too, for the same party.\<close>
+lemma originals: "valid_ioc agent_at_work"
+  by (auto simp: valid_ioc_def cte_wp_at_caps_of_state has_caps)
 
-theorem may_run_witness:
-  "may_run nothing_yet {True} init_A_st \<and> enters nothing_yet True event.Interrupt init_A_st"
+lemma idle: "valid_idle agent_at_work" "only_idle agent_at_work"
 proof -
-  have same: "running nothing_yet True = nothing_yet" by (simp add: running_def nothing_yet_def)
-  have idle: "ct_idle (init_A_st :: det_state)" by (rule ct_idle_init_A_st)
-  then have "\<not> ct_running (init_A_st :: det_state)"
-    by (auto simp: ct_in_state_def pred_tcb_at_def obj_at_def)
-  moreover have "pasDomainAbs nothing_yet d = UNIV" "pasMayActivate nothing_yet"
-    "pasMayEditReadyQueues nothing_yet" "pasMaySendIrqs nothing_yet" for d
-    by (simp_all add: nothing_yet_def)
-  ultimately show ?thesis
-    using idle may_enter_witness unfolding may_run_def may_enter_def enters_def by (simp add: same)
+  have i: "init_kheap idle_thread_ptr = Some (TCB init_idle_tcb)"
+    by (simp add: init_kheap_defs ptr_defs kernel_elf_base_num)
+  show "valid_idle agent_at_work"
+    by (simp add: valid_idle_def pred_tcb_at_def obj_at_def old_object[OF i] init_idle_tcb_def
+      valid_arch_idle_def)
+  show "only_idle agent_at_work"
+    by (auto simp: only_idle_def pred_tcb_at_def obj_at_def agent_tcb_def monitor_tcb_def
+      init_kheap_defs global_pt_obj_def
+          elim!: heap_cases objects_cases split: if_split_asm)
 qed
 
-text \<open>A run can start there.\<close>
+lemma slots_reached: "if_unsafe_then_cap agent_at_work"
+proof -
+  have "ex_cte_cap_wp_to (appropriate_cte_cap cap) (p, i) agent_at_work"
+    if "caps_of_state agent_at_work (r, j) = Some c" "appropriate_cte_cap cap c"
+      "(p, i) \<in> cte_refs c (interrupt_irq_node agent_at_work)" for r j c p i cap
+    using that unfolding ex_cte_cap_wp_to_def by (auto simp: cte_wp_at_caps_of_state)
+  note by_cap = this[OF has_caps(1)] this[OF has_caps(3)] this[OF has_caps(6)] this[OF has_caps(7)]
+      this[OF has_caps(8)]
+  show ?thesis
+    unfolding if_unsafe_then_cap_def
+    by (auto dest!: every_cap intro: by_cap simp: tcb_cap_cases_def appropriate_cte_cap_def
+      cap_defs)
+qed
 
-theorem may_go_on_witness: "may_go_on nothing_yet {True} ((tc, init_A_st), IdleMode, None)"
-  using may_run_witness by (simp add: ct_idle_init_A_st)
+lemma replies: "valid_reply_caps agent_at_work" "valid_reply_masters agent_at_work"
+  by (auto simp: valid_reply_caps_def unique_reply_caps_def has_reply_cap_def is_reply_cap_to_def
+    cte_wp_at_caps_of_state
+        valid_reply_masters_def is_master_reply_cap_to_def cap_defs dest!: every_cap)
 
-subsection \<open>An agent, a monitor and an endpoint between them\<close>
+lemma cap_range_window:
+  assumes "caps_of_state agent_at_work slot = Some cap"
+  shows "cap_range cap \<subseteq> kernel_window_range"
+  using every_cap[OF assms] place_in_window[of agent_thread] place_in_window[of monitor_thread]
+    place_in_window[of endpoint] place_in_window[of agent_cnode] place_in_window[of monitor_cnode]
+    place_in_window[of start_cnode] place_in_window[of agent_root] place_in_window[of agent_table]
+    place_in_window[of agent_page] place_in_window[of pool]
+  by (auto simp: cap_defs cap_range_def objects_def)
 
-text \<open>The agent can call the monitor, which waits for requests and controls the agent's thread.
-  The state is only about who holds what: that the kernel's invariants hold in it is not shown.\<close>
+lemma global_refs_same: "global_refs agent_at_work = global_refs (init_A_st :: det_state)"
+  by (simp add: global_refs_def init_A_st_simps)
+
+lemma globals: "valid_global_refs agent_at_work"
+proof -
+  have "global_refs agent_at_work \<inter> kernel_window_range = {}"
+    unfolding global_refs_same global_refs_init_A_st using init_place(1) by blast
+  then show ?thesis using cap_range_window unfolding valid_global_refs_def valid_refs_def
+      cte_wp_at_caps_of_state by blast
+qed
+
+lemma arch: "valid_arch_state agent_at_work"
+proof -
+  have g: "kheap agent_at_work arm_global_pt_ptr = Some (ArchObj global_pt_obj)"
+    by (rule old_object[OF init_kheap_global_pt])
+  show ?thesis
+    using valid_uses_init_A_st
+    by (auto simp: valid_arch_state_def valid_asid_table_def init_arch_state_def tables
+      asid_entry_def pool_entries_def
+          asid_low_bits_of_def in_omonad obind_def vmid_inv_def is_inv_def valid_vmid_table_def
+              cur_vcpu_def valid_global_arch_objs_def
+          valid_global_tables_def obj_at_def g global_pt_obj_def empty_pt_def valid_numlistregs_def
+              word_bits_def opt_map_def)
+qed
+
+lemma fpu: "valid_cur_fpu agent_at_work"
+  by (auto simp: valid_cur_fpu_def is_tcb_cur_fpu_def obj_at_def init_arch_state_def agent_tcb_def
+    monitor_tcb_def
+        default_tcb_def default_arch_tcb_def init_kheap_defs global_pt_obj_def
+        elim!: heap_cases objects_cases split: if_split_asm)
+
+lemma irqs: "valid_irq_node agent_at_work" "valid_irq_handlers agent_at_work"
+    "valid_irq_states agent_at_work"
+proof -
+  have "invs (init_A_st :: det_state)" by (rule invs_A)
+  then have "valid_irq_node (init_A_st :: det_state)" by (simp add: invs_def valid_state_def)
+  then show "valid_irq_node agent_at_work"
+    unfolding valid_irq_node_def obj_at_def by (auto simp: kheap_init_A_st dest: old_object)
+  show "valid_irq_handlers agent_at_work"
+    by (auto simp: valid_irq_handlers_def ran_def cap_irqs_def cap_irq_opt_def cap_defs dest!:
+      every_cap)
+  show "valid_irq_states agent_at_work"
+    by (simp add: valid_irq_states_def init_machine_state_def valid_irq_masks_def
+      init_irq_masks_def)
+qed
+
+lemma machine: "valid_machine_state agent_at_work"
+  by (simp add: valid_machine_state_def init_machine_state_def init_underlying_memory_def)
+
+lemma vspace: "valid_vspace_objs agent_at_work"
+proof -
+  have "valid_vspace_obj level ao agent_at_work"
+    if "vs_lookup_table lowest asid vref agent_at_work = Some (level, p)"
+        "vspace_objs_of agent_at_work p = Some ao"
+    for lowest asid vref level p ao
+    using every_lookup[OF that(1)] that(2)
+    by (auto simp: in_omonad vspace_obj_of_def pool_entries_def kinds root_table_def
+      second_table_def table_places
+          levels data_at_def vmsize_of_level_def level_type_def)
+  then show ?thesis unfolding valid_vspace_objs_def by blast
+qed
+
+lemma lookups_have_caps: "valid_vs_lookup agent_at_work"
+  unfolding valid_vs_lookup_def
+proof (intro allI impI)
+  fix lowest level asid vref p
+  assume l: "vs_lookup_target lowest asid vref agent_at_work = Some (level, p)" and u:
+      "vref \<in> user_region"
+  from l obtain a q where "vs_lookup_table lowest asid vref agent_at_work = Some (a, q)"
+    by (auto simp: vs_lookup_target_def vs_lookup_slot_def in_omonad)
+  with l have q: "vs_lookup_table lowest asid vref agent_at_work = Some (level, q)"
+      and t: "if level = asid_pool_level then vspace_for_pool q asid (asid_pools_of agent_at_work)
+          = Some p
+        else pte_refs_of (level_type level) (pt_slot_offset level q vref) agent_at_work = Some p"
+    by (cases "a = asid_pool_level"; auto simp: vs_lookup_target_def vs_lookup_slot_def in_omonad)+
+  have two: "(2 :: vm_level) \<noteq> asid_pool_level" "level_type (2 :: vm_level) = NormalPT_T"
+    by (simp_all add: asid_pool_level_def levels level_type_def)
+  from every_lookup[OF q] show "asid \<noteq> 0 \<and> (\<exists>p' cap. caps_of_state agent_at_work p' = Some cap
+      \<and> obj_refs cap = {p} \<and> vs_cap_ref cap = Some (asid, vref_for_level vref level))"
+  proof (elim disjE conjE)
+    assume a: "asid_high_bits_of asid = 0" "level = asid_pool_level" "q = pool"
+    then have "asid = 1" "p = agent_root" using t
+      by (auto simp: vspace_for_pool_def entry_for_pool_def in_omonad tables pool_entries_def
+        asid_one split: if_split_asm)
+    then show ?thesis using has_caps(9) u a(2)
+        by (fastforce simp: root_cap_def vref_for_level_asid_pool user_region_def)
+  next
+    assume a: "asid = 1" "level = max_pt_level" "q = agent_root"
+    then have "p = agent_table" "ucast (pt_index max_pt_level vref) = (0 :: vs_index)" using t
+        root_entry[of vref]
+      by (auto simp: in_omonad pptr_from_pte_def pte_base_addr_def table_places split: if_split_asm)
+    then show ?thesis using has_caps(10) low_addresses(1)[OF u] a by (fastforce simp: table_cap_def)
+  next
+    assume a: "asid = 1" "level = 2" "q = agent_table"
+        "ucast (pt_index max_pt_level vref) = (0 :: vs_index)"
+    then have "p = agent_page" "ucast (pt_index 2 vref) = (0 :: pt_index)" using t
+        second_entry[of vref] two
+      by (auto simp: in_omonad pptr_from_pte_def pte_base_addr_def table_places split: if_split_asm)
+    then show ?thesis using has_caps(11) low_addresses(2)[OF u a(4)] a
+        by (fastforce simp: page_cap_def)
+  qed
+qed
+
+lemma arch_caps: "valid_arch_caps agent_at_work"
+proof -
+  have "valid_asid_pool_caps agent_at_work"
+    using has_caps(12) by (fastforce simp: valid_asid_pool_caps_def pool_cap_def split:
+        if_split_asm)
+  moreover have "valid_table_caps agent_at_work" "unique_table_caps agent_at_work"
+    unfolding valid_table_caps_def unique_table_caps_def using plain_caps(6,7) by blast+
+  moreover have "unique_table_refs agent_at_work"
+  proof -
+    have "table_cap_ref cap = (if obj_refs cap = {agent_root} \<or> obj_refs cap = {agent_table}
+        then Some (1, 0)
+        else if obj_refs cap = {pool} then Some (0, 0) else None)"
+      if "caps_of_state agent_at_work slot = Some cap" for slot cap
+      using every_cap[OF that]
+      by (simp only: insert_iff empty_iff prod.inject; elim disjE conjE; simp add: cap_defs
+        table_cap_ref_def)
+    then show ?thesis unfolding unique_table_refs_def by metis
+  qed
+  ultimately show ?thesis using lookups_have_caps by (simp add: valid_arch_caps_def)
+qed
+
+lemma windows: "pspace_in_kernel_window agent_at_work" "cap_refs_in_kernel_window agent_at_work"
+proof -
+  have w: "kernel_window agent_at_work = kernel_window_range"
+      "kernel_elf_window agent_at_work = kernel_elf_window_range"
+    using kernel_window_init_st kernel_elf_window_init_st by (simp_all add: init_A_st_simps)
+  show "pspace_in_kernel_window agent_at_work"
+    unfolding pspace_in_kernel_window_def w global_refs_same global_refs_init_A_st
+  proof (intro conjI allI impI)
+    show "{p .. p + 2 ^ obj_bits ko - 1} \<subseteq> kernel_window_range
+        \<or> {p .. p + 2 ^ obj_bits ko - 1} \<subseteq> kernel_elf_window_range"
+      if "kheap agent_at_work p = Some ko" for p ko
+      using that init_place(2) objects_place(2) by (cases rule: heap_cases) blast+
+    show "dom init_kheap \<subseteq> kernel_elf_window_range"
+      using dom_init_kheap_kernel_elf_window by (simp add: kernel_elf_window_init_st)
+    show "dom (kheap agent_at_work) \<inter> kernel_elf_window_range \<subseteq> dom init_kheap"
+    proof
+      fix p assume p: "p \<in> dom (kheap agent_at_work) \<inter> kernel_elf_window_range"
+      then obtain ko where "kheap agent_at_work p = Some ko" by blast
+      then show "p \<in> dom init_kheap"
+      proof (cases rule: heap_cases)
+        case new
+        then show ?thesis using place_in_window p kernel_window_range_elf_window_range_disjoint
+            by blast
+      qed blast
+    qed
+  qed
+  show "cap_refs_in_kernel_window agent_at_work"
+    using cap_range_window w(1)
+    unfolding cap_refs_in_kernel_window_def valid_refs_def cte_wp_at_caps_of_state
+        not_kernel_window_def by blast
+qed
+
+lemma devices: "pspace_respects_device_region agent_at_work"
+    "cap_refs_respects_device_region agent_at_work"
+proof -
+  have none: "device_mem agent_at_work = Map.empty"
+    by (rule ext)
+       (auto simp: device_mem_def in_device_frame_def obj_at_def a_type_def init_kheap_defs
+         global_pt_obj_def
+         root_table_def second_table_def elim!: heap_cases objects_cases split: if_split_asm)
+  show "pspace_respects_device_region agent_at_work"
+    by (simp add: pspace_respects_device_region_def none init_machine_state_def)
+  show "cap_refs_respects_device_region agent_at_work"
+    by (auto simp: cap_refs_respects_device_region_def cte_wp_at_caps_of_state
+      cap_range_respects_device_region_def
+          init_machine_state_def cap_defs dest!: every_cap)
+qed
+
+theorem agent_at_work_invs: "invs agent_at_work"
+  using pspace derivations originals idle slots_reached replies globals arch fpu irqs machine vspace
+      arch_caps
+    windows devices kinds(1)
+  by (simp add: invs_def valid_state_def cur_tcb_def valid_global_objs_def valid_kernel_mappings_def
+        equal_kernel_mappings_def valid_asid_map_def valid_global_vspace_mappings_def
+            init_arch_state_def)
+
+lemma agent_at_work_sched: "valid_list agent_at_work" "valid_sched agent_at_work"
+proof -
+  show "valid_list agent_at_work" by (simp add: valid_list_2_def)
+  have i: "kheap agent_at_work idle_thread_ptr = Some (TCB init_idle_tcb)"
+    by (rule old_object) (simp add: init_kheap_defs ptr_defs kernel_elf_base_num)
+  show "valid_sched agent_at_work"
+    by (auto simp: valid_sched_def valid_queues_2_def ct_not_in_q_def valid_sched_action_def
+      weak_valid_sched_action_def
+          ct_in_cur_domain_2_def not_queued_def is_activatable_def valid_blocked_def
+              valid_idle_etcb_def etcb_at'_def
+          etcbs_of'_def pred_tcb_at_def obj_at_def st_tcb_at_kh_def obj_at_kh_def i
+              init_idle_tcb_def etcb_of_def
+          agent_tcb_def monitor_tcb_def default_tcb_def default_domain_def in_cur_domain_def
+          dest!: init_kheap_TCB elim!: heap_cases objects_cases split: option.splits
+              kernel_object.splits)
+qed
+
+subsection \<open>The integrity conditions hold in it\<close>
+
+text \<open>
+  The agent is untrusted. Its thread, its CNode, its page tables and every byte of its page belong
+  to it, and so does its address space.
+\<close>
 
 datatype example_party = Agent | Monitor | Channel | Nobody
 
-definition agent_and_monitor :: det_state where
-  "agent_and_monitor = init_A_st\<lparr>kheap := [
-     0x1000 \<mapsto> TCB (default_tcb 0\<lparr>tcb_ctable := CNodeCap 0x2000 1 [], tcb_state := Running,
-       tcb_reply := ReplyCap 0x1000 True {AllowGrant, AllowWrite}\<rparr>),
-     0x2000 \<mapsto> CNode 1 [[False] \<mapsto> EndpointCap 0x3000 7 {AllowWrite, AllowGrantReply}, [True] \<mapsto> NullCap],
-     0x3000 \<mapsto> kernel_object.Endpoint (RecvEP [0x4000]),
-     0x4000 \<mapsto> TCB (default_tcb 0\<lparr>tcb_ctable := CNodeCap 0x5000 1 [],
-       tcb_state := BlockedOnReceive 0x3000 \<lparr>receiver_can_grant = False\<rparr>,
-       tcb_reply := ReplyCap 0x4000 True {AllowGrant, AllowWrite}\<rparr>),
-     0x5000 \<mapsto> CNode 1 [[False] \<mapsto> EndpointCap 0x3000 0 {AllowRead}, [True] \<mapsto> ThreadCap 0x1000]]\<rparr>"
+definition belongs_to :: "obj_ref \<Rightarrow> example_party" where
+  "belongs_to p =
+    (if p \<in> {agent_thread, agent_cnode, agent_root, agent_table} \<union> ptr_range agent_page 30
+      then Agent
+     else if p \<in> {monitor_thread, monitor_cnode} then Monitor
+     else if p = endpoint then Channel else Nobody)"
 
-definition agent_runs :: "example_party PAS" where
-  "agent_runs = \<lparr>pasObjectAbs = (\<lambda>_. Nobody)(0x1000 := Agent, 0x2000 := Agent, 0x3000 := Channel,
-       0x4000 := Monitor, 0x5000 := Monitor),
-     pasASIDAbs = \<lambda>_. Nobody, pasIRQAbs = \<lambda>_. Nobody, pasPolicy = {}, pasSubject = Agent,
-     pasMayActivate = True, pasMayEditReadyQueues = True, pasMaySendIrqs = True,
-     pasDomainAbs = \<lambda>_. UNIV\<rparr>"
+definition example :: "example_party PAS" where
+  "example = \<lparr>pasObjectAbs = belongs_to, pasASIDAbs = \<lambda>asid. if asid = 1 then Agent else Nobody,
+     pasIRQAbs = \<lambda>_. Nobody, pasPolicy = {}, pasSubject = Agent, pasMayActivate = True,
+     pasMayEditReadyQueues = True, pasMaySendIrqs = True, pasDomainAbs = \<lambda>_. UNIV\<rparr>"
 
-lemma example_caps:
-  "caps_of_state agent_and_monitor (p, i) = Some cap \<Longrightarrow>
-     cap = NullCap
-   \<or> p = 0x1000 \<and> cap \<in> {CNodeCap 0x2000 1 [], ReplyCap 0x1000 True {AllowGrant, AllowWrite}}
-   \<or> p = 0x2000 \<and> cap = EndpointCap 0x3000 7 {AllowWrite, AllowGrantReply}
-   \<or> p = 0x4000 \<and> cap \<in> {CNodeCap 0x5000 1 [], ReplyCap 0x4000 True {AllowGrant, AllowWrite}}
-   \<or> p = 0x5000 \<and> cap \<in> {EndpointCap 0x3000 0 {AllowRead}, ThreadCap 0x1000}"
-  by (auto simp: caps_of_state_cte_wp_at cte_wp_at_cases agent_and_monitor_def default_tcb_def
-                 tcb_cap_cases_def
-           split: if_splits)
+lemma example_simps [simp]:
+  "pasObjectAbs example = belongs_to" "pasASIDAbs example asid
+    = (if asid = 1 then Agent else Nobody)"
+  "pasIRQAbs example irq = Nobody" "pasSubject example = Agent" "pasMayActivate example"
+  "pasMayEditReadyQueues example" "pasMaySendIrqs example" "pasDomainAbs example d = UNIV"
+  "running example Agent = example"
+  by (simp_all add: example_def running_def)
 
-theorem agent_and_monitor_set_apart: "set_apart agent_runs agent_and_monitor"
+lemma who [simp]:
+  "belongs_to agent_thread = Agent" "belongs_to agent_cnode = Agent" "belongs_to agent_root = Agent"
+  "belongs_to agent_table = Agent" "belongs_to agent_page = Agent"
+    "belongs_to monitor_thread = Monitor"
+  "belongs_to monitor_cnode = Monitor" "belongs_to endpoint = Channel"
+    "belongs_to start_cnode = Nobody"
+  "belongs_to pool = Nobody"
+  by (simp_all add: belongs_to_def ptr_range_def places)
+
+lemma old_belongs: "init_kheap p = Some ko \<Longrightarrow> belongs_to p = Nobody"
 proof -
-  have asids: "arm_asid_table (arch_state agent_and_monitor) = Map.empty"
-    by (simp add: agent_and_monitor_def init_A_st_def init_arch_state_def)
-  have cdt: "cdt agent_and_monitor = Map.empty"
-    by (simp add: agent_and_monitor_def init_A_st_def init_cdt_def)
-  have "no_grant agent_and_monitor"
+  assume o: "init_kheap p = Some ko"
+  have "ptr_range agent_page 30 \<subseteq> kernel_window_range"
+    using objects_place(2)[of agent_page "ArchObj (DataPage False ARMHugePage)", unfolded sizes]
+    by (simp add: objects_def ptr_range_def)
+  moreover have "{agent_thread, agent_cnode, agent_root, agent_table, monitor_thread, monitor_cnode,
+      endpoint}
+      \<subseteq> kernel_window_range"
+    by (simp add: place_in_window objects_def)
+  ultimately show "belongs_to p = Nobody" using init_place(1)[OF o] unfolding belongs_to_def by auto
+qed
+
+theorem agent_at_work_set_apart: "set_apart example agent_at_work"
+proof -
+  have "no_grant agent_at_work"
     unfolding no_grant_def
-    by (auto dest!: example_caps) (auto simp: agent_and_monitor_def split: if_splits)
-  moreover have "channels_apart agent_runs agent_and_monitor"
-    by (auto simp: channels_apart_def agent_runs_def agent_and_monitor_def obj_at_def is_ep_def
-                   is_ntfn_def split: if_splits)
-  moreover have "own_caps agent_runs agent_and_monitor"
-    unfolding own_caps_def
-    by (auto dest!: example_caps simp: agent_runs_def split: if_splits)
-  moreover have "own_derived agent_runs agent_and_monitor" by (simp add: own_derived_def cdt)
-  moreover have "own_tables agent_runs agent_and_monitor"
-    by (auto simp: own_tables_def asids agent_and_monitor_def default_tcb_def default_arch_tcb_def
-             split: if_splits)
+    by (auto dest!: every_cap simp: cap_defs)
+       (auto simp: agent_tcb_def monitor_tcb_def init_idle_tcb_def dest!: init_kheap_TCB elim!:
+         heap_cases objects_cases)
+  moreover have "channels_apart example agent_at_work"
+  proof -
+    have "p = endpoint" if "ep_at p agent_at_work \<or> ntfn_at p agent_at_work" for p
+      using that by (auto simp: obj_at_def is_ep_def is_ntfn_def init_kheap_defs global_pt_obj_def
+        elim!: heap_cases objects_cases split: if_split_asm)
+    moreover have "belongs_to t \<noteq> Channel" if "kheap agent_at_work t = Some (TCB tcb)" for t tcb
+      using that by (auto dest: old_belongs elim!: heap_cases objects_cases)
+    ultimately show ?thesis unfolding channels_apart_def by fastforce
+  qed
+  moreover have "own_caps example agent_at_work"
+    unfolding own_caps_def by (auto dest!: every_cap simp: cap_defs)
+  moreover have "own_derived example agent_at_work" by (simp add: own_derived_def)
+  moreover have "own_tables example agent_at_work"
+    unfolding own_tables_def
+    by (auto dest: old_belongs elim!: heap_cases objects_cases simp: root_table_def second_table_def
+      table_places
+          agent_tcb_def default_tcb_def default_arch_tcb_def pool_entries_def split: if_split_asm)
   ultimately show ?thesis by (simp add: set_apart_def)
 qed
 
+lemma agent_running: "ct_running agent_at_work"
+  by (simp add: ct_in_state_def pred_tcb_at_def obj_at_def agent_tcb_def)
+
+text \<open>So the agent may enter the kernel with any event, and a run can start there.\<close>
+
+theorem may_run_witness: "may_run example {Agent} agent_at_work"
+proof -
+  have "state_keeps_rules example agent_at_work"
+    by (rule set_apart_keeps_rules[OF agent_at_work_invs agent_at_work_set_apart])
+  moreover have "irq_map_wellformed example agent_at_work"
+  proof -
+    have "global_refs (init_A_st :: det_state) = dom init_kheap" by (rule global_refs_init_A_st)
+    then have "interrupt_irq_node (init_A_st :: det_state) irq \<in> dom init_kheap" for irq
+      unfolding global_refs_def by blast
+    then show ?thesis by (simp add: irq_map_wellformed_aux_def) (metis domD old_belongs)
+  qed
+  moreover have "valid_cur_hyp agent_at_work"
+    by (simp add: valid_cur_hyp_def valid_cur_vcpu_def active_cur_vcpu_of_def init_arch_state_def
+          pred_tcb_at_def obj_at_def agent_tcb_def default_tcb_def default_arch_tcb_def)
+  moreover have "domain_sep_inv True agent_at_work agent_at_work"
+    by (auto simp: domain_sep_inv_def cte_wp_at_caps_of_state cap_defs dest!: every_cap)
+  ultimately show ?thesis
+    using agent_at_work_invs agent_at_work_sched agent_running
+    by (simp add: may_run_def schact_is_rct_def tcb_domain_map_wellformed_aux_def)
+qed
+
+theorem may_enter_witness: "may_enter example ev agent_at_work"
+  using may_run_may_enter[OF may_run_witness, of Agent ev] agent_running by (simp add: enters_def)
+
+theorem may_go_on_witness: "may_go_on example {Agent} ((tc, agent_at_work), UserMode, None)"
+  using may_run_witness agent_running by simp
+
 text \<open>The agent really can reach the monitor there.\<close>
 
-lemma agent_can_call: "(Agent, Types.Call, Channel) \<in> authority agent_runs agent_and_monitor"
+lemma agent_can_call: "(Agent, Types.Call, Channel) \<in> authority example agent_at_work"
 proof -
-  have "caps_of_state agent_and_monitor (0x2000, [False])
-      = Some (EndpointCap 0x3000 7 {AllowWrite, AllowGrantReply})"
-    by (auto simp: caps_of_state_cte_wp_at cte_wp_at_cases agent_and_monitor_def
-                   well_formed_cnode_n_def length_Suc_conv ex_bool_eq)
-  then have "(0x2000, Types.Call, 0x3000) \<in> state_objs_to_policy agent_and_monitor"
-    unfolding state_objs_to_policy_def
-    by (rule sbta_caps[where ptr="(0x2000, [False])", simplified])
+  have "(agent_cnode, Types.Call, endpoint) \<in> state_objs_to_policy agent_at_work"
+    using has_caps(5) unfolding state_objs_to_policy_def
+    by (rule sbta_caps[where ptr="(agent_cnode, [False, False])", simplified])
        (auto simp: cap_auth_conferred_def cap_rights_to_auth_def)
-  then have "(pasObjectAbs agent_runs 0x2000, Types.Call, pasObjectAbs agent_runs 0x3000)
-      \<in> authority agent_runs agent_and_monitor"
-    unfolding authority_def auth_graph_map_def by blast
-  moreover have "pasObjectAbs agent_runs 0x2000 = Agent" "pasObjectAbs agent_runs 0x3000 = Channel"
-    by (simp_all add: agent_runs_def)
-  ultimately show ?thesis by simp
+  then have "(belongs_to agent_cnode, Types.Call, belongs_to endpoint) \<in> authority example
+      agent_at_work"
+    unfolding authority_def auth_graph_map_def by force
+  then show ?thesis by simp
 qed
 
 end

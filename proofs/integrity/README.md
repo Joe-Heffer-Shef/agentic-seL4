@@ -28,8 +28,9 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `run_keeps_rules` | The rules also hold after a [whole run](#a-whole-run) of untrusted parties: any number of kernel entries, interrupts, and steps of their programs |
 | `run_memory_unchanged` | Over such a run, memory of another party stays the same if no untrusted party had the right to write to it at the start, and it was no thread’s message buffer |
 | `run_capabilities_unchanged` | Over such a run, a CNode of another party keeps every capability, with the same exception for replies |
-| `may_enter_witness`, `may_run_witness`, `may_go_on_witness` | The conditions can hold: the kernel’s initial state in l4v meets them, for a party that has nothing yet |
-| `agent_and_monitor_set_apart` | The plain conditions also hold in a state with an agent that can call a monitor (`agent_can_call`). That the kernel’s invariants hold in this state is not shown |
+| `agent_at_work_invs` | The kernel’s own invariants hold in an [example state with an agent](#an-example-with-an-agent) |
+| `agent_at_work_set_apart` | So do the plain conditions, for the agent |
+| `may_enter_witness`, `may_run_witness`, `may_go_on_witness` | So the conditions of all these theorems can hold together: the example meets them, for any system call, fault or interrupt |
 
 `kernel_entry_integrity` holds for every state that satisfies `may_enter`: the kernel’s own invariants, the three rules, and that nobody controls the scheduler’s domains. `may_run` is the same for a set of untrusted parties. It adds that any party may run in any scheduler domain, because the sandbox uses only one.
 
@@ -57,12 +58,21 @@ The theorems about runs take over what this machine says about hardware:
 | `own_derived` | Nobody else holds a capability derived from one of its own, except a reply | Not in the kernel’s list. The domains cannot copy capabilities, so nothing should be |
 | `own_tables` | Its page tables lead only to its own page tables, and its address-space numbers to its own address spaces. It has no virtual processor | `make sandbox-capabilities` for the tables. The rest is not in the list, and the system’s description creates no virtual processor |
 
+## An example with an agent
+
+`agent_at_work` is one kernel state, written out object by object, in which an agent runs and the monitor waits for its request. It shows that no condition rules out an agent, so the theorems say something about systems that have one. It adds these to the kernel’s initial state in l4v:
+
+* An agent that is running. It holds a badged capability to call the monitor (`agent_can_call`), and nothing else in its CNode. Its address space has two page tables and one page that it can read and write.
+* A monitor that waits on the endpoint. It holds the right to receive there, and a capability to the agent’s thread.
+* A CNode that nobody can use, with the capabilities that start-up leaves behind.
+
+The state is smaller than the sandbox. It has one agent and no tool servers, notifications or devices. The monitor has no address space of its own, and no capability is derived from another. We chose it by hand, and nothing connects it to the state that start-up really leaves.
+
 ## What is not proved
 
 * **That the sandbox keeps the rules when it starts.** That would need `set_apart` and the kernel’s invariants for the state that start-up leaves. The kernel’s list, which `make sandbox-capabilities` tests on x86-64 and on AArch64, comes from debug kernels, and no proof connects it to that state.
 * **That the monitor’s own kernel calls keep the rules.** `kernel_entry_keeps_rules` is about the untrusted parties. The monitor controls them, so l4v’s theorem has no policy for it. It copies, mints and deletes capabilities, and stops and resumes threads.
 * **A run in which the monitor takes a turn.** The monitor’s own steps and kernel calls end the run. The next run needs the conditions again.
-* **A state with an agent in it that meets every condition.** The example with an agent does not cover the kernel’s invariants, and the one that does has no thread but the idle one.
 * **That secrets stay secret.** Integrity is about changes, not about reading.
 * **Anything below seL4’s abstract specification.** seL4’s refinement proofs connect that to the C code, and this session does not build them.
 
