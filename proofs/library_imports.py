@@ -48,9 +48,11 @@ SESSIONS = {
         theories={
             "Agentic_Integrity": "Access.ArchADT_AC Agentic_seL4.Agentic_Integrity_Policy",
             "Agentic_Monitor_Calls": "Agentic_Integrity ../calls/Agentic_Kernel_Calls",
+            "Agentic_Monitor_Plan": "Agentic_Monitor_Calls",
         },
         root="session Agentic_seL4_Integrity = Access + description options [timeout = 1800] "
-        "sessions Agentic_seL4 directories ../calls theories Agentic_Integrity Agentic_Monitor_Calls",
+        "sessions Agentic_seL4 directories ../calls theories Agentic_Integrity Agentic_Monitor_Calls "
+        "Agentic_Monitor_Plan",
     ),
 }
 

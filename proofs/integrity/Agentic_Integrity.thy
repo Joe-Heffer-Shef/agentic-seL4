@@ -2653,9 +2653,13 @@ definition pool_cap :: cap where
 definition agent_caps :: cnode_contents where
   "agent_caps = (empty_cnode 2)([False, False] \<mapsto> EndpointCap endpoint 7
     {AllowWrite, AllowGrantReply})"
+definition monitor_table :: cap where
+  "monitor_table = CNodeCap monitor_cnode 3 (replicate 61 False)"
 definition monitor_caps :: cnode_contents where
-  "monitor_caps = (empty_cnode 2)([False, False] \<mapsto> EndpointCap endpoint 0 {AllowRead}, [False, True]
-    \<mapsto> ThreadCap agent_thread)"
+  "monitor_caps = (empty_cnode 3)(
+     [False, False, False] \<mapsto> EndpointCap endpoint 0 {AllowRead},
+     [False, False, True] \<mapsto> ThreadCap monitor_thread, [False, True, False] \<mapsto> monitor_table,
+     [False, True, True] \<mapsto> ThreadCap agent_thread, [True, False, False] \<mapsto> CNodeCap agent_cnode 2 [])"
 definition start_caps :: cnode_contents where
   "start_caps = (empty_cnode 3)(
      [False, False, False] \<mapsto> CNodeCap start_cnode 3 [], [False, False, True] \<mapsto> ThreadCap
@@ -2667,7 +2671,7 @@ definition agent_tcb :: tcb where
   "agent_tcb = default_tcb 0\<lparr>tcb_ctable := CNodeCap agent_cnode 2 [], tcb_vtable := root_cap,
      tcb_reply := ReplyCap agent_thread True {AllowGrant, AllowWrite}, tcb_state := Running\<rparr>"
 definition monitor_tcb :: tcb where
-  "monitor_tcb = default_tcb 0\<lparr>tcb_ctable := CNodeCap monitor_cnode 2 [],
+  "monitor_tcb = default_tcb 0\<lparr>tcb_ctable := monitor_table,
      tcb_reply := ReplyCap monitor_thread True {AllowGrant, AllowWrite},
      tcb_state := BlockedOnReceive endpoint \<lparr>receiver_can_grant = False\<rparr>\<rparr>"
 
@@ -2682,7 +2686,7 @@ definition pool_entries :: asid_pool where
 definition objects :: kheap where
   "objects = [agent_thread \<mapsto> TCB agent_tcb, monitor_thread \<mapsto> TCB monitor_tcb,
      endpoint \<mapsto> kernel_object.Endpoint (RecvEP [monitor_thread]),
-     agent_cnode \<mapsto> CNode 2 agent_caps, monitor_cnode \<mapsto> CNode 2 monitor_caps,
+     agent_cnode \<mapsto> CNode 2 agent_caps, monitor_cnode \<mapsto> CNode 3 monitor_caps,
      start_cnode \<mapsto> CNode 3 start_caps,
      agent_root \<mapsto> ArchObj (PageTable root_table), agent_table \<mapsto> ArchObj (PageTable second_table),
      agent_page \<mapsto> ArchObj (DataPage False ARMHugePage), pool \<mapsto> ArchObj (ASIDPool pool_entries)]"
@@ -2728,7 +2732,7 @@ lemma objects_cases:
   | "p = monitor_thread" "ko = TCB monitor_tcb"
   | "p = endpoint" "ko = kernel_object.Endpoint (RecvEP [monitor_thread])"
   | "p = agent_cnode" "ko = CNode 2 agent_caps"
-  | "p = monitor_cnode" "ko = CNode 2 monitor_caps"
+  | "p = monitor_cnode" "ko = CNode 3 monitor_caps"
   | "p = start_cnode" "ko = CNode 3 start_caps"
   | "p = agent_root" "ko = ArchObj (PageTable root_table)"
   | "p = agent_table" "ko = ArchObj (PageTable second_table)"
@@ -2741,14 +2745,14 @@ lemma sizes:
   "obj_bits (ArchObj (PageTable root_table)) = 12"
     "obj_bits (ArchObj (PageTable second_table)) = 12"
   "obj_bits (ArchObj (DataPage False ARMHugePage)) = 30" "obj_bits (ArchObj (ASIDPool p)) = 12"
-  "obj_bits (CNode 2 agent_caps) = 7" "obj_bits (CNode 2 monitor_caps) = 7"
+  "obj_bits (CNode 2 agent_caps) = 7" "obj_bits (CNode 3 monitor_caps) = 8"
     "obj_bits (CNode 3 start_caps) = 8"
   by (simp_all add: bit_simps cte_level_bits_def root_table_def second_table_def
         well_formed_cnode_n_def agent_caps_def monitor_caps_def start_caps_def
             Kernel_Config.config_ARM_PA_SIZE_BITS_40_def)
 
 lemma well_formed_caps:
-  "well_formed_cnode_n 2 agent_caps" "well_formed_cnode_n 2 monitor_caps"
+  "well_formed_cnode_n 2 agent_caps" "well_formed_cnode_n 3 monitor_caps"
     "well_formed_cnode_n 3 start_caps"
   by (auto simp: well_formed_cnode_n_def agent_caps_def monitor_caps_def start_caps_def split:
     if_split_asm)
@@ -2796,7 +2800,7 @@ lemma new_objects [simp]:
   "kheap agent_at_work monitor_thread = Some (TCB monitor_tcb)"
   "kheap agent_at_work endpoint = Some (kernel_object.Endpoint (RecvEP [monitor_thread]))"
   "kheap agent_at_work agent_cnode = Some (CNode 2 agent_caps)"
-  "kheap agent_at_work monitor_cnode = Some (CNode 2 monitor_caps)"
+  "kheap agent_at_work monitor_cnode = Some (CNode 3 monitor_caps)"
   "kheap agent_at_work start_cnode = Some (CNode 3 start_caps)"
   "kheap agent_at_work agent_root = Some (ArchObj (PageTable root_table))"
   "kheap agent_at_work agent_table = Some (ArchObj (PageTable second_table))"
@@ -2836,11 +2840,14 @@ lemma every_cap:
     (agent_thread, tcb_cnode_index 0, CNodeCap agent_cnode 2 []),
       (agent_thread, tcb_cnode_index 1, root_cap),
     (agent_thread, tcb_cnode_index 2, ReplyCap agent_thread True {AllowGrant, AllowWrite}),
-    (monitor_thread, tcb_cnode_index 0, CNodeCap monitor_cnode 2 []),
+    (monitor_thread, tcb_cnode_index 0, monitor_table),
     (monitor_thread, tcb_cnode_index 2, ReplyCap monitor_thread True {AllowGrant, AllowWrite}),
     (agent_cnode, [False, False], EndpointCap endpoint 7 {AllowWrite, AllowGrantReply}),
-    (monitor_cnode, [False, False], EndpointCap endpoint 0 {AllowRead}),
-      (monitor_cnode, [False, True], ThreadCap agent_thread),
+    (monitor_cnode, [False, False, False], EndpointCap endpoint 0 {AllowRead}),
+    (monitor_cnode, [False, False, True], ThreadCap monitor_thread),
+    (monitor_cnode, [False, True, False], monitor_table),
+    (monitor_cnode, [False, True, True], ThreadCap agent_thread),
+    (monitor_cnode, [True, False, False], CNodeCap agent_cnode 2 []),
     (start_cnode, [False, False, False], CNodeCap start_cnode 3 []),
     (start_cnode, [False, False, True], ThreadCap monitor_thread),
     (start_cnode, [False, True, False], root_cap), (start_cnode, [False, True, True], table_cap),
@@ -2877,13 +2884,12 @@ lemma has_caps:
   "caps_of_state agent_at_work (agent_thread, tcb_cnode_index 0) = Some (CNodeCap agent_cnode 2 [])"
   "caps_of_state agent_at_work (agent_thread, tcb_cnode_index 2) = Some
     (ReplyCap agent_thread True {AllowGrant, AllowWrite})"
-  "caps_of_state agent_at_work (monitor_thread, tcb_cnode_index 0) = Some
-    (CNodeCap monitor_cnode 2 [])"
+  "caps_of_state agent_at_work (monitor_thread, tcb_cnode_index 0) = Some monitor_table"
   "caps_of_state agent_at_work (monitor_thread, tcb_cnode_index 2) = Some
     (ReplyCap monitor_thread True {AllowGrant, AllowWrite})"
   "caps_of_state agent_at_work (agent_cnode, [False, False]) = Some
     (EndpointCap endpoint 7 {AllowWrite, AllowGrantReply})"
-  "caps_of_state agent_at_work (monitor_cnode, [False, True]) = Some (ThreadCap agent_thread)"
+  "caps_of_state agent_at_work (monitor_cnode, [False, True, True]) = Some (ThreadCap agent_thread)"
   "caps_of_state agent_at_work (start_cnode, [False, False, False]) = Some
     (CNodeCap start_cnode 3 [])"
   "caps_of_state agent_at_work (start_cnode, [False, False, True]) = Some
@@ -2895,7 +2901,7 @@ lemma has_caps:
   by (simp_all add: tables_of_caps agent_tcb_def monitor_tcb_def tcb_cnode_map_def
         agent_caps_def monitor_caps_def start_caps_def)
 
-lemmas cap_defs = root_cap_def table_cap_def page_cap_def pool_cap_def
+lemmas cap_defs = root_cap_def table_cap_def page_cap_def pool_cap_def monitor_table_def
 
 subsection \<open>Address translation\<close>
 
@@ -3017,7 +3023,7 @@ subsection \<open>The kernel's invariants hold in it\<close>
 lemma kinds:
   "tcb_at agent_thread agent_at_work" "tcb_at monitor_thread agent_at_work"
     "ep_at endpoint agent_at_work"
-  "cap_table_at 2 agent_cnode agent_at_work" "cap_table_at 2 monitor_cnode agent_at_work"
+  "cap_table_at 2 agent_cnode agent_at_work" "cap_table_at 3 monitor_cnode agent_at_work"
   "cap_table_at 3 start_cnode agent_at_work"
   "vspace_pt_at agent_root agent_at_work" "normal_pt_at agent_table agent_at_work"
   "typ_at (AArch (AUserData ARMHugePage)) agent_page agent_at_work"
@@ -3028,7 +3034,7 @@ lemma kinds:
 lemma aligned_places:
   "is_aligned agent_thread 11" "is_aligned monitor_thread 11" "is_aligned endpoint 4"
     "is_aligned agent_cnode 7"
-  "is_aligned monitor_cnode 7" "is_aligned start_cnode 8" "is_aligned agent_root 12"
+  "is_aligned monitor_cnode 8" "is_aligned start_cnode 8" "is_aligned agent_root 12"
     "is_aligned agent_table 12"
   "is_aligned agent_page 30" "is_aligned pool 12"
   by (simp_all add: places is_aligned_def)
@@ -3101,7 +3107,7 @@ lemma sorted_wrt_either: "sorted_wrt R xs \<Longrightarrow> x \<in> set xs \<Lon
 
 lemma in_order:
   "sorted_wrt (\<lambda>(p, n) (q, m). p + 2 ^ n - 1 < q)
-     [(endpoint, 4), (agent_cnode, 7), (monitor_cnode, 7), (start_cnode, 8), (agent_thread, 11),
+     [(endpoint, 4), (agent_cnode, 7), (monitor_cnode, 8), (start_cnode, 8), (agent_thread, 11),
       (monitor_thread, 11), (agent_table, 12), (agent_root, 12), (pool, 12),
         (agent_page, 30 :: nat)]"
   by (simp add: places)
@@ -3109,7 +3115,7 @@ lemma in_order:
 lemma object_in_order:
   assumes "objects p = Some ko"
   shows "(p, obj_bits ko) \<in> set
-     [(endpoint, 4), (agent_cnode, 7), (monitor_cnode, 7), (start_cnode, 8), (agent_thread, 11),
+     [(endpoint, 4), (agent_cnode, 7), (monitor_cnode, 8), (start_cnode, 8), (agent_thread, 11),
       (monitor_thread, 11), (agent_table, 12), (agent_root, 12), (pool, 12),
         (agent_page, 30 :: nat)]"
   using assms by (cases rule: objects_cases; simp only: sizes; simp)

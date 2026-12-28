@@ -85,13 +85,16 @@ definition slot_fits :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Righ
   "slot_fits aag untrusted chans cn bits s p u \<longleftrightarrow> p < 2 ^ bits
      \<and> (\<exists>cap. caps_of_state s (cn, place bits p) = Some cap \<and> fits aag untrusted chans s u cap)"
 
-definition follows_plan :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Rightarrow> (cptr \<Rightarrow> slot_use) \<Rightarrow> obj_ref \<Rightarrow> nat \<Rightarrow> det_state \<Rightarrow> bool" where
-  "follows_plan aag untrusted chans use cn bits s \<longleftrightarrow>
+definition slots_planned :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Rightarrow> (cptr \<Rightarrow> slot_use) \<Rightarrow> obj_ref \<Rightarrow> nat \<Rightarrow> obj_ref \<Rightarrow> det_state \<Rightarrow> bool" where
+  "slots_planned aag untrusted chans use cn bits thread s \<longleftrightarrow>
      0 < bits \<and> bits < 64 \<and> pasObjectAbs aag cn \<notin> untrusted
-   \<and> caps_of_state s (cur_thread s, tcb_cnode_index 0) = Some (own_cspace cn bits)
+   \<and> caps_of_state s (thread, tcb_cnode_index 0) = Some (own_cspace cn bits)
    \<and> (\<exists>t. caps_of_state s (cn, place bits own_thread) = Some (ThreadCap t)) \<and> own_thread < 2 ^ bits
    \<and> caps_of_state s (cn, place bits own_cnode) = Some (own_cspace cn bits) \<and> own_cnode < 2 ^ bits
    \<and> (\<forall>p. use p \<noteq> Other \<longrightarrow> slot_fits aag untrusted chans cn bits s p (use p))"
+
+abbreviation follows_plan :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Rightarrow> (cptr \<Rightarrow> slot_use) \<Rightarrow> obj_ref \<Rightarrow> nat \<Rightarrow> det_state \<Rightarrow> bool" where
+  "follows_plan aag untrusted chans use cn bits s \<equiv> slots_planned aag untrusted chans use cn bits (cur_thread s) s"
 
 section \<open>Reading the message\<close>
 
@@ -529,9 +532,10 @@ lemma insert_request:
   assumes own: "0 < bits" "bits < 64"
     and src: "caps_of_state st (cn, place bits j) = Some src"
     and new: "src \<noteq> NullCap \<Longrightarrow> derive_cap (cn, place bits j) (change src) = (returnOk (change src) :: (cap, det_ext) se_monad)"
-    and good: "\<And>dest. src \<noteq> NullCap \<Longrightarrow> Good (InvokeCNode (InsertCall (change src) (cn, place bits j) dest))"
+    and root: "length g + b = unat (d :: machine_word)" "0 < b"
+    and good: "src \<noteq> NullCap \<Longrightarrow> Good (InvokeCNode (InsertCall (change src) (cn, place bits j) (r, place b i)))"
   shows "\<lbrace>\<lambda>s. s = st\<rbrace>
-    doE dest \<leftarrow> lookup_slot_for_cnode_op False root i d;
+    doE dest \<leftarrow> lookup_slot_for_cnode_op False (CNodeCap r b g) (to_bl i) (unat d);
         _ \<leftarrow> ensure_empty dest;
         slot \<leftarrow> lookup_slot_for_cnode_op True (own_cspace cn bits) (to_bl j) 64;
         c \<leftarrow> liftE (get_cap slot);
@@ -545,8 +549,11 @@ proof -
       \<lbrace>\<lambda>sl s. s = st \<and> sl = (cn, place bits j)\<rbrace>, -"
     using cnode_op_slot[of "replicate (64 - bits) False" bits 64 "\<lambda>sl s. s = st \<and> sl = (cn, place bits j)" cn j True] own
     by (simp add: own_cspace_def)
+  have to: "\<lbrace>\<lambda>s. s = st\<rbrace> lookup_slot_for_cnode_op False (CNodeCap r b g) (to_bl i) (unat d)
+      \<lbrace>\<lambda>sl s. s = st \<and> sl = (r, place b i)\<rbrace>, -"
+    using cnode_op_slot[OF root, of "\<lambda>sl s. s = st \<and> sl = (r, place b i)" r i False] by simp
   show ?thesis
-    apply (rule bindE_wp_fwd_R[where Q'="\<lambda>_ s. s = st"], wpsimp)
+    apply (rule bindE_wp_fwd_R, rule to, rule known_R, simp only:)
     apply (rule bindE_wp_fwd_R[where Q'="\<lambda>_ s. s = st"], wpsimp)
     apply (rule bindE_wp_fwd_R, rule c, rule known_R, simp only:)
     apply (rule bindE_wp_fwd_R[where Q'="\<lambda>c s. s = st \<and> c = src"])
@@ -564,8 +571,9 @@ lemma decode_copy:
   assumes look: "look from = (own_cspace cn bits, own)" and bits: "0 < bits" "bits < 64"
     and src: "caps_of_state st (cn, place bits j) = Some src"
       "src = NullCap \<or> (\<exists>ep b R. src = EndpointCap ep b R)"
-    and good: "\<And>new dest. copy_of src (data_to_rights rights) new
-      \<Longrightarrow> Good (InvokeCNode (InsertCall new (cn, place bits j) dest))"
+    and root: "length g + b = unat depth" "0 < b"
+    and good: "\<And>new. copy_of src (data_to_rights rights) new
+      \<Longrightarrow> Good (InvokeCNode (InsertCall new (cn, place bits j) (r, place b i)))"
   shows "decodes_to (Copy root i depth from j 64 rights) (CNodeCap r b g) slot look st Good"
     and "decodes_to (Mint root i depth from j 64 rights badge) (CNodeCap r b g) slot look st Good"
 proof -
@@ -584,7 +592,8 @@ proof -
       "copy_of src (data_to_rights rights) (update_cap_data False badge (mask_cap (data_to_rights rights) src))"
     if "src \<noteq> NullCap" for x
     using src(2) that by (elim disjE exE; simp add: masked badged same copies)+
-  note req = insert_request[OF bits src(1), where Good=Good]
+  have d: "length g + b = unat (ucast depth :: machine_word)" using root(1) by (simp add: unat_ucast_up_simp)
+  note req = insert_request[OF bits src(1) _ d root(2), where Good=Good]
   show "decodes_to (Copy root i depth from j 64 rights) (CNodeCap r b g) slot look st Good"
     apply (intro allI impI)
     apply (elim conjE disjE; simp add: decode_simps look)
@@ -765,7 +774,7 @@ lemma decoded:
 lemma used_slot:
   assumes "follows_plan aag U C use cn bits st" "use p = u" "u \<noteq> Other"
   obtains cap where "p < 2 ^ bits" "caps_of_state st (cn, place bits p) = Some cap" "fits aag U C st u cap"
-  using assms unfolding follows_plan_def slot_fits_def by metis
+  using assms unfolding slots_planned_def slot_fits_def by metis
 
 lemma planned:
   assumes plan: "follows_plan aag U C use cn bits st"
@@ -782,22 +791,53 @@ lemma planned:
           \<and> (\<exists>ep b R. slot p = Some (EndpointCap ep b R) \<and> pasObjectAbs aag ep \<in> C \<and> AllowRead \<in> R)"
   unfolding slot_def by (erule used_slot[OF plan], simp, fastforce)+
 
+text \<open>
+  The slots that the monitor's requests fill and empty are its spare ones, and those for grants in
+  a domain's CNode. \<open>planned_request\<close> is \<open>may_ask\<close> with the slots that the plan names.
+\<close>
+
+definition changing_slot :: "(cptr \<Rightarrow> slot_use) \<Rightarrow> obj_ref \<Rightarrow> nat \<Rightarrow> det_state \<Rightarrow> cslot_ptr \<Rightarrow> bool" where
+  "changing_slot use cn bits s slot \<longleftrightarrow>
+     (\<exists>p. use p = Spare \<and> slot = (cn, place bits p))
+   \<or> (\<exists>p first depth x i. use p = DomainCNode first depth
+        \<and> caps_of_state s (cn, place bits p) = Some (CNodeCap x (unat depth) [])
+        \<and> for_grants first i \<and> slot = (x, place (unat depth) i))"
+
+fun given_cap :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> cap \<Rightarrow> bool" where
+  "given_cap aag chans NullCap = True"
+| "given_cap aag chans (EndpointCap ep _ R) = (AllowGrant \<notin> R \<and> pasObjectAbs aag ep \<in> chans)"
+| "given_cap aag chans _ = False"
+
+definition planned_request :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Rightarrow> (cptr \<Rightarrow> slot_use) \<Rightarrow> obj_ref \<Rightarrow> nat
+    \<Rightarrow> invocation \<Rightarrow> det_state \<Rightarrow> bool" where
+  "planned_request aag U C use cn bits i s = (case i of
+     InvokeCNode (InsertCall cap src dest) \<Rightarrow> fst src = cn \<and> given_cap aag C cap \<and> changing_slot use cn bits s dest
+   | InvokeCNode (DeleteCall slot) \<Rightarrow> changing_slot use cn bits s slot \<and> cte_wp_at channel_cap slot s
+   | InvokeCNode (RevokeCall slot) \<Rightarrow> changing_slot use cn bits s slot \<and> cte_wp_at channel_cap slot s
+   | InvokeArchObject (AARCH64_A.InvokePage p) \<Rightarrow> (\<forall>slot. Arch.frame_slot p = Some slot \<longrightarrow> fst slot = cn)
+   | _ \<Rightarrow> may_ask aag U C i s)"
+
 context Arch begin
 
-lemma page_allowed:
-  assumes "frame_slot j = Some (cn, x)" "pasObjectAbs aag cn \<notin> U"
-  shows "may_ask aag U C (InvokeArchObject (AARCH64_A.InvokePage j)) st"
-  using assms by (simp add: may_ask_def)
+lemma planned_page:
+  "planned_request aag U C use cn bits (InvokeArchObject (InvokePage p)) s
+     = (\<forall>slot. frame_slot p = Some slot \<longrightarrow> fst slot = cn)"
+  by (simp add: planned_request_def)
+
+lemma planned_request_allowed:
+  "planned_request aag U C use cn bits i s \<Longrightarrow> pasObjectAbs aag cn \<notin> U \<Longrightarrow> may_ask aag U C i s"
+  by (auto simp: planned_request_def may_ask_def elim!: given_cap.elims(2) split: invocation.splits cnode_invocation.splits
+      arch_invocation.splits)
 
 end
 
-lemma listed_request_allowed:
+lemma listed_request_planned:
   assumes plan: "follows_plan aag U C use cn bits st"
     and call: "listed use c" "carries c st" "has_message c" "c \<noteq> Yield" "tcb_at (cur_thread st) st"
-  shows "finds_capabilities st" and "asks st i \<Longrightarrow> may_ask aag U C i st"
+  shows "finds_capabilities st" and "asks st i \<Longrightarrow> planned_request aag U C use cn bits i st"
 proof -
   obtain address kind caps args where c: "sends c = (address, kind, caps, args)" by (cases "sends c") auto
-  note p = plan[unfolded follows_plan_def]
+  note p = plan[unfolded slots_planned_def]
   have own: "caps_of_state st (cur_thread st, tcb_cnode_index 0) = Some (own_cspace cn bits)" "tcb_at (cur_thread st) st" "0 < bits" "bits < 64"
     and cn: "pasObjectAbs aag cn \<notin> U" using p call(5) by blast+
   have cnode: "own_cnode < 2 ^ bits" "caps_of_state st (cn, place bits own_cnode) = Some (own_cspace cn bits)"
@@ -825,57 +865,63 @@ proof -
       using that(1) disj unfolding c fst_conv snd_conv by blast
     from decoded[OF this dec[unfolded that(2) option.sel]] show ?thesis .
   qed
-  show "may_ask aag U C i st"
+  show "planned_request aag U C use cn bits i st"
   proof (cases c)
     case (Suspend t)
     then obtain x where "caps_of_state st (cn, place bits address) = Some (ThreadCap x)" "pasObjectAbs aag x \<in> U"
       using call(1) c by (auto dest!: holds)
-    with result[unfolded Suspend, OF decode_thread(1)] show ?thesis by (auto simp: may_ask_def)
+    with result[unfolded Suspend, OF decode_thread(1)] show ?thesis by (auto simp: planned_request_def may_ask_def)
   next
     case (Resume t)
     then obtain x where "caps_of_state st (cn, place bits address) = Some (ThreadCap x)" "pasObjectAbs aag x \<in> U"
       using call(1) c by (auto dest!: holds)
-    with result[unfolded Resume, OF decode_thread(2)] show ?thesis by (auto simp: may_ask_def)
+    with result[unfolded Resume, OF decode_thread(2)] show ?thesis by (auto simp: planned_request_def may_ask_def)
   next
     case (SetPriority t a prio)
     then have "caps_of_state st (cn, place bits address) = Some (ThreadCap me)" using call(1) c thread by simp
-    from result[unfolded SetPriority, OF decode_thread(3) this] show ?thesis by (auto simp: may_ask_def)
+    from result[unfolded SetPriority, OF decode_thread(3) this] show ?thesis by (auto simp: planned_request_def may_ask_def)
   next
     case (Signal n)
     then obtain x b R where "caps_of_state st (cn, place bits address) = Some (NotificationCap x b R)"
       using call(1) c by (auto dest!: holds)
-    from result[unfolded Signal, OF decode_notification this] show ?thesis by (auto simp: may_ask_def)
+    from result[unfolded Signal, OF decode_notification this] show ?thesis by (auto simp: planned_request_def may_ask_def)
   next
     case (Map f a v r at)
     then obtain q R z d m where k: "caps_of_state st (cn, place bits address) = Some (ArchObjectCap (AARCH64_A.FrameCap q R z d m))"
       using call(1) c by (auto dest!: holds)
-    from result[unfolded Map, OF Arch.decode_page(1)[OF refl] this] cn show ?thesis by (auto intro: Arch.page_allowed)
+    from result[unfolded Map, OF Arch.decode_page(1)[OF refl] this] show ?thesis by (auto simp: Arch.planned_page)
   next
     case (Unmap f)
     then obtain q R z d m where k: "caps_of_state st (cn, place bits address) = Some (ArchObjectCap (AARCH64_A.FrameCap q R z d m))"
       using call(1) c by (auto dest!: holds)
-    from result[unfolded Unmap, OF Arch.decode_page(2)[OF refl] this] cn show ?thesis by (auto intro: Arch.page_allowed)
+    from result[unfolded Unmap, OF Arch.decode_page(2)[OF refl] this] show ?thesis by (auto simp: Arch.planned_page)
   next
     case (Copy root j depth here src d rights)
-    have l: "here = own_cnode" "d = 64" "use src = Spare" "rights AND grant_right = 0" "address = root" "\<exists>first. use root = DomainCNode first depth"
+    have l: "here = own_cnode" "d = 64" "use src = Spare" "rights AND grant_right = 0" "address = root" "\<exists>first. use root = DomainCNode first depth \<and> for_grants first j"
       using call(1) c Copy by auto
-    from l(6) obtain x where k: "caps_of_state st (cn, place bits address) = Some (CNodeCap x (unat depth) [])"
-      using l(5) by (auto dest!: holds)
+    obtain first where to: "use root = DomainCNode first depth" "for_grants first j" using l(6) by blast
+    obtain x where k: "caps_of_state st (cn, place bits address) = Some (CNodeCap x (unat depth) [])" "0 < depth"
+      using holds(2)[OF to(1)] unfolding l(5) by blast
     obtain sc where sc: "caps_of_state st (cn, place bits src) = Some sc"
         "sc = NullCap \<or> (\<exists>ep b R. sc = EndpointCap ep b R \<and> pasObjectAbs aag ep \<in> C)"
       using l(3) by (auto dest!: holds)
     show ?thesis
-    proof (rule result[unfolded Copy l(1,2), OF decode_copy(1)[OF _ own(3,4) sc(1)] k])
+    proof (rule result[unfolded Copy l(1,2), OF decode_copy(1)[OF _ own(3,4) sc(1)] k(1)])
       show "found_at st cn bits own_cnode = (own_cspace cn bits, (cn, place bits own_cnode))"
         by (simp add: found_at_def cnode)
       show "sc = NullCap \<or> (\<exists>ep b R. sc = EndpointCap ep b R)" using sc(2) by blast
-      show "may_ask aag U C (InvokeCNode (InsertCall new (cn, place bits src) dest)) st"
-        if "copy_of sc (data_to_rights rights) new" for new dest
-        using that sc(2) cn no_grant_right[OF l(4)] by (auto simp: may_ask_def copy_of_def)
+      show "length ([] :: bool list) + unat depth = unat depth" "0 < unat depth"
+        using k(2) by (simp_all add: word_gt_0 unat_gt_0)
+      have "changing_slot use cn bits st (x, place (unat depth) j)"
+        unfolding changing_slot_def using to k(1) l(5) by blast
+      then show "planned_request aag U C use cn bits (InvokeCNode (InsertCall new (cn, place bits src) (x, place (unat depth) j))) st"
+        if "copy_of sc (data_to_rights rights) new" for new
+        using that sc(2) no_grant_right[OF l(4)] by (auto simp: planned_request_def copy_of_def)
     qed
   next
     case (Mint root j depth here src d rights badge)
     have l: "here = own_cnode" "d = 64" "use src = Endpoint" "rights AND grant_right = 0" "address = own_cnode"
+        "depth = 64" "use j = Spare"
       using call(1) c Mint by auto
     have k: "caps_of_state st (cn, place bits address) = Some (own_cspace cn bits)" using l(5) cnode by simp
     obtain ep b R where sc: "caps_of_state st (cn, place bits src) = Some (EndpointCap ep b R)" "pasObjectAbs aag ep \<in> C"
@@ -884,17 +930,18 @@ proof -
     proof (rule result[unfolded Mint l(1,2), OF decode_copy(2)[OF _ own(3,4) sc(1)] k[unfolded own_cspace_def]])
       show "found_at st cn bits own_cnode = (own_cspace cn bits, (cn, place bits own_cnode))"
         by (simp add: found_at_def cnode)
-      show "may_ask aag U C (InvokeCNode (InsertCall new (cn, place bits src) dest)) st"
-        if "copy_of (EndpointCap ep b R) (data_to_rights rights) new" for new dest
-        using that sc(2) cn no_grant_right[OF l(4)] by (auto simp: may_ask_def copy_of_def)
+      show "length (replicate (64 - bits) False) + bits = unat depth" "0 < bits" using own(3,4) l(6) by simp_all
+      show "planned_request aag U C use cn bits (InvokeCNode (InsertCall new (cn, place bits src) (cn, place bits j))) st"
+        if "copy_of (EndpointCap ep b R) (data_to_rights rights) new" for new
+        using that sc(2) no_grant_right[OF l(4)] l(7) by (auto simp: planned_request_def copy_of_def changing_slot_def)
     qed simp
   next
     case (Revoke root j depth)
     have l: "depth = 64" "use j = Spare" "address = own_cnode" using call(1) c Revoke by auto
     have k: "caps_of_state st (cn, place bits address) = Some (own_cspace cn bits)" using l(3) cnode by simp
     from l(2) have "cte_wp_at channel_cap (cn, place bits j) st" by (auto dest!: holds simp: cte_wp_at_caps_of_state)
-    with result[unfolded Revoke l(1), OF decode_cnode_one(1) k[unfolded own_cspace_def]] own(3,4)
-    show ?thesis by (simp add: may_ask_def)
+    with result[unfolded Revoke l(1), OF decode_cnode_one(1) k[unfolded own_cspace_def]] own(3,4) l(2)
+    show ?thesis by (auto simp: planned_request_def changing_slot_def)
   next
     case (Delete root j depth)
     show ?thesis
@@ -903,7 +950,7 @@ proof -
       have k: "caps_of_state st (cn, place bits address) = Some (own_cspace cn bits)" using True Delete c cnode by simp
       from True have "cte_wp_at channel_cap (cn, place bits j) st" by (auto dest!: holds simp: cte_wp_at_caps_of_state)
       with True result[unfolded Delete, OF decode_cnode_one(2) k[unfolded own_cspace_def]] own(3,4)
-      show ?thesis by (simp add: may_ask_def)
+      show ?thesis by (auto simp: planned_request_def changing_slot_def)
     next
       case False
       then obtain first where l: "use root = DomainCNode first depth" "for_grants first j" "address = root"
@@ -913,9 +960,22 @@ proof -
         using holds(2)[OF l(1)] by blast
       have "i = InvokeCNode (DeleteCall (x, place (unat depth) j))"
         by (rule result[unfolded Delete, OF decode_cnode_one(2) k(1)]) (use k(2) in \<open>simp_all add: word_gt_0 unat_gt_0\<close>)
-      then show ?thesis using k(3) by (simp add: may_ask_def)
+      moreover have "changing_slot use cn bits st (x, place (unat depth) j)"
+        unfolding changing_slot_def using l k(1) by blast
+      ultimately show ?thesis using k(3) by (simp add: planned_request_def)
     qed
   qed (use call(3,4) in \<open>simp_all add: has_message_def\<close>)
+qed
+
+lemma listed_request_allowed:
+  assumes plan: "follows_plan aag U C use cn bits st"
+    and call: "listed use c" "carries c st" "has_message c" "c \<noteq> Yield" "tcb_at (cur_thread st) st"
+  shows "finds_capabilities st" and "asks st i \<Longrightarrow> may_ask aag U C i st"
+proof -
+  show "finds_capabilities st" by (rule listed_request_planned(1)[OF assms])
+  have "pasObjectAbs aag cn \<notin> U" using plan unfolding slots_planned_def by blast
+  then show "asks st i \<Longrightarrow> may_ask aag U C i st"
+    using Arch.planned_request_allowed[OF listed_request_planned(2)[OF assms]] by blast
 qed
 
 section \<open>Waiting for a request and answering it\<close>
@@ -1186,7 +1246,7 @@ theorem listed_call_may_do:
   shows "may_do aag untrusted chans (call_event c) st"
 proof -
   have thread: "tcb_at (cur_thread st) st" using invs_cur[OF kernel(1)] unfolding cur_tcb_def .
-  note p = plan[unfolded follows_plan_def]
+  note p = plan[unfolded slots_planned_def]
   have own: "caps_of_state st (cur_thread st, tcb_cnode_index 0) = Some (own_cspace cn bits)" "0 < bits" "bits < 64"
     using p by blast+
   have answer: "may_answer st" by (rule answer_allowed[OF rules kernel])

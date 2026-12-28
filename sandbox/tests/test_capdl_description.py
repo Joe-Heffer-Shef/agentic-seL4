@@ -206,8 +206,8 @@ class NobodyCanPassCapabilitiesOn(unittest.TestCase):
 
 
 class WhatTheProofsAssume(unittest.TestCase):
-    """What the description decides of the conditions in proofs/refinement (set_up_establishes_state_rel)
-    and proofs/calls (told)."""
+    """What the description decides of the conditions in proofs/refinement (set_up_establishes_state_rel),
+    proofs/calls (told) and proofs/integrity (on_plan)."""
 
     def systems(self):
         for image in (sandbox, agent, scenario, benchmark):
@@ -265,6 +265,16 @@ class WhatTheProofsAssume(unittest.TestCase):
                 self.assertEqual(window.vspace, system.vspaces[window.domain])
             first, count = system.grant_slots
             self.assertFalse(set(range(first, first + count)) & slots.keys())
+
+    def test_who_gets_grants_holds_only_channels(self):
+        """`only_channels` in proofs/integrity: a reply or a request then changes no other slot of its CNode."""
+        for system in self.systems():
+            takers = [domain for domain, cnode in zip(system.domains, system.cnodes) if cnode != 0]
+            self.assertTrue(takers)
+            for domain in takers:
+                for cap in domain.cspace.slots.values():
+                    self.assertIn(cap.to.kind, ("endpoint", "notification"), domain.name)
+                    self.assertNotIn("G", cap.rights)
 
 
 def not_tight(system: System, labels: bool = True) -> list[int]:
