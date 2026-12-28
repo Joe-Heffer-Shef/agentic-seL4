@@ -313,7 +313,7 @@ These assumptions are not part of any definition. The [main theorems](#the-main-
 | `c_monitor_confined` (`THM-16`) | Every run, whatever is asked for and whichever platform calls fail | No domain that can run holds `write` or `call` on an object that its taint rules out |
 | `c_monitor_confidentiality` (`THM-17`) | Two runs as in `THM-11`, with different secret data. They look the same to an observer at the start, and the sanitisers release the same | They look the same to the observer at the end |
 
-An observer at level L sees every domain whose taint is within L, with its capabilities and what it has been told, and every object whose label is within L, with its contents and messages (`c_low`). `THM-17` has one more condition, about the table: no object other than a sanitiser admits a label that it does not carry, and every buffer of a tool’s server carries at least the label of the tool (`tight_config`).
+An observer at level L sees every domain whose taint is within L, with its capabilities and what it has been told, and every object whose label is within L, with its contents and messages (`c_low`). `THM-17` has one more condition, about the table: no object other than a sanitiser admits a label that it does not carry, and every buffer of a tool’s server carries at least the label of the tool (`tight_config`). A host test checks that the agent image’s table meets it. [The sandbox image’s does not](../../docs/spec/proofs.md#limits-of-the-confidentiality-theorem).
 
 All three assume, as part of `c_run`:
 

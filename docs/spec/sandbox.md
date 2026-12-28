@@ -403,7 +403,7 @@ Each local tool runs in its own protection domain, selects per-client shared buf
 
 These tools have known limits:
 
-* **`credential-store` does not meet the `tight` condition.** Its clearance is `LABEL_CREDENTIALS` and its label is empty, because a client is tainted by its buffer and then has to call the server. Tainted and untainted clients can therefore share it. The server must not let a reply depend on another client: it returns the number of held calls through the labelled buffer, and one client cannot end another’s held call.
+* **`credential-store` does not meet the `tight` condition**, so the [confidentiality theorems do not cover the sandbox image](proofs.md#limits-of-the-confidentiality-theorem). Its clearance is `LABEL_CREDENTIALS` and its label is empty, because a client is tainted by its buffer and then has to call the server. Tainted and untainted clients can therefore share it. The server must not let a reply depend on another client: it returns the number of held calls through the labelled buffer, and one client cannot end another’s held call. Labelling the endpoint `LABEL_CREDENTIALS` as well would meet the condition, but would taint a client as soon as it could call the server. This has not been tried.
 * **The sanitiser’s filter can be avoided on purpose.** It checks each message alone, so a secret that is encoded, or split over two messages, passes. A one-byte code is not checked against the text rules. The quota limits this to 8 messages of at most 256 bytes for each badge, and a new badge has a new quota.
 
 ### Networked tools
