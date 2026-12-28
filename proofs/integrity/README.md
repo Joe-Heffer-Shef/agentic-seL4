@@ -24,10 +24,26 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `capabilities_unchanged` | Every capability in another party’s CNode stays the same. The one exception is a reply capability that answers the untrusted party, which may disappear |
 | `set_apart_keeps_rules` | The three rules follow from [plain conditions](#plain-conditions) on capabilities, threads, page tables and derivations, together with the kernel’s own invariants |
 | `kernel_entry_keeps_rules` | One entry by any untrusted party leaves a state in which the rules still hold for every untrusted party, and in which the next of them may enter. So untrusted programs cannot break the rules through the kernel, whatever they ask of it |
-| `may_enter_witness`, `may_run_witness` | The conditions can hold: the kernel’s initial state in l4v meets them, for a party that has nothing yet |
+| `program_step_integrity` | What a program does between kernel entries changes only what that policy allows |
+| `run_keeps_rules` | The rules also hold after a [whole run](#a-whole-run) of untrusted parties: any number of kernel entries, interrupts, and steps of their programs |
+| `run_memory_unchanged` | Over such a run, memory of another party stays the same if no untrusted party had the right to write to it at the start, and it was no thread’s message buffer |
+| `run_capabilities_unchanged` | Over such a run, a CNode of another party keeps every capability, with the same exception for replies |
+| `may_enter_witness`, `may_run_witness`, `may_go_on_witness` | The conditions can hold: the kernel’s initial state in l4v meets them, for a party that has nothing yet |
 | `agent_and_monitor_set_apart` | The plain conditions also hold in a state with an agent that can call a monitor (`agent_can_call`). That the kernel’s invariants hold in this state is not shown |
 
 `kernel_entry_integrity` holds for every state that satisfies `may_enter`: the kernel’s own invariants, the three rules, and that nobody controls the scheduler’s domains. `may_run` is the same for a set of untrusted parties. It adds that any party may run in any scheduler domain, because the sandbox uses only one.
+
+## A whole run
+
+`untrusted_step` is one step of the machine that l4v defines on top of the kernel’s specification (`ADT_A`). The machine enters the kernel, lets the current program compute, or waits for an interrupt. A run is any number of these steps. It stops when a party outside `untrusted` gets the processor, so it covers what happens between two turns of the monitor. An interrupt may arrive at any step.
+
+A program’s step can be anything. It may set its registers to any values, and write any values to the pages that its page tables make writable. No assumption is made about the program, which can be a different one at every step.
+
+The theorems about runs take over what this machine says about hardware:
+
+* Programs reach memory only through the page tables in the kernel’s state. An address translation that the processor still has cached, but that the tables no longer hold, does not exist in the machine.
+* Devices do not write to memory by themselves (no DMA).
+* Only ordinary memory is compared, not the registers of devices.
 
 ## Plain conditions
 
@@ -45,7 +61,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 
 * **That the sandbox keeps the rules when it starts.** That would need `set_apart` and the kernel’s invariants for the state that start-up leaves. The kernel’s list, which `make sandbox-capabilities` tests on x86-64 and on AArch64, comes from debug kernels, and no proof connects it to that state.
 * **That the monitor’s own kernel calls keep the rules.** `kernel_entry_keeps_rules` is about the untrusted parties. The monitor controls them, so l4v’s theorem has no policy for it. It copies, mints and deletes capabilities, and stops and resumes threads.
-* **A run of many steps.** Entries by untrusted parties can follow one another, but between them a program also changes its registers and the pages that its page tables let it write. That is not stated here.
+* **A run in which the monitor takes a turn.** The monitor’s own steps and kernel calls end the run. The next run needs the conditions again.
 * **A state with an agent in it that meets every condition.** The example with an agent does not cover the kernel’s invariants, and the one that does has no thread but the idle one.
 * **That secrets stay secret.** Integrity is about changes, not about reading.
 * **Anything below seL4’s abstract specification.** seL4’s refinement proofs connect that to the C code, and this session does not build them.

@@ -793,6 +793,37 @@ lemma entry_keeps_kernel_invariants:
   apply (auto simp: schact_is_rct_def active_from_running)
   done
 
+lemma refined_may_run:
+  assumes st: "may_run aag untrusted st" and u: "u \<in> untrusted"
+    and refined: "pas_refined (for_state (running aag u) st) s"
+    and kernel: "einvs s" "valid_cur_hyp s" "schact_is_rct s" "ct_running s \<or> ct_idle s"
+    and sep: "domain_sep_inv (pasMaySendIrqs aag) s s"
+  shows "may_run aag untrusted s"
+proof -
+  note st' = st[unfolded may_run_def]
+  from refined have after: "authority aag s \<subseteq> state_policy (running aag u) st"
+      "irq_map_wellformed aag s" "tcb_domain_map_wellformed aag s"
+    unfolding pas_refined_def asids_for_state irqs_for_state
+    using authority_running[of aag u s, unfolded authority_def]
+    by (auto simp: authority_def irq_map_wellformed_aux_def tcb_domain_map_wellformed_aux_def)
+  have rules: "state_keeps_rules (running aag v) s" if "v \<in> untrusted" for v
+    using rules_carry_over[of "running aag u" st v s] st' u that after(1)
+    by (simp add: running_def authority_running[unfolded running_def])
+  show ?thesis using rules after kernel sep st' unfolding may_run_def by blast
+qed
+
+lemma may_run_refined:
+  "may_run aag untrusted s \<Longrightarrow> u \<in> untrusted \<Longrightarrow> pas_refined (for_state (running aag u) s) s"
+  unfolding may_run_def
+  by (rule state_policy_refined) (auto simp: irq_map_wellformed_aux_def tcb_domain_map_wellformed_aux_def)
+
+lemma entry_refined:
+  assumes "u \<in> untrusted" "may_run aag untrusted st" "enters aag u ev st" "(r, s) \<in> fst (call_kernel ev st)"
+  shows "pas_refined (for_state (running aag u) st) s"
+  by (rule use_valid[OF assms(4) call_kernel_pas_refined[where st'=st]])
+     (use may_run_may_enter[OF assms(2,1,3)] may_run_refined[OF assms(2,1)] assms(2)[unfolded may_run_def] in
+       \<open>auto simp: may_enter_def guarded_pas_domain_def\<close>)
+
 theorem kernel_entry_keeps_rules:
   assumes "u \<in> untrusted"
     and st: "may_run aag untrusted st" "enters aag u ev st" and step: "(r, s) \<in> fst (call_kernel ev st)"
@@ -800,28 +831,523 @@ theorem kernel_entry_keeps_rules:
 proof -
   let ?a = "for_state (running aag u) st"
   note st' = st(1)[unfolded may_run_def]
-  have enter: "may_enter (running aag u) ev st" using may_run_may_enter[OF st(1) assms(1) st(2)] .
-  have refined: "pas_refined ?a st"
-    using enter unfolding may_enter_def by (blast intro: state_policy_refined)
   have "pas_refined ?a s"
-    by (rule use_valid[OF step call_kernel_pas_refined[where aag="?a" and st'=st]])
-       (use enter refined st' in \<open>auto simp: may_enter_def guarded_pas_domain_def\<close>)
-  then have after: "authority aag s \<subseteq> state_policy (running aag u) st"
-      "irq_map_wellformed aag s" "tcb_domain_map_wellformed aag s"
-    unfolding pas_refined_def asids_for_state irqs_for_state
-    using authority_running[of aag u s, unfolded authority_def]
-    by (auto simp: authority_def irq_map_wellformed_aux_def tcb_domain_map_wellformed_aux_def)
-  have rules: "state_keeps_rules (running aag v) s" if "v \<in> untrusted" for v
-    using rules_carry_over[of "running aag u" st v s] st' assms(1) that after(1)
-    by (simp add: running_def authority_running[unfolded running_def])
-  have "domain_sep_inv (pasMaySendIrqs aag) st s"
+    by (rule entry_refined[OF assms])
+  moreover have "domain_sep_inv (pasMaySendIrqs aag) st s"
     by (rule use_valid[OF step call_kernel_domain_sep_inv])
        (use st' st(2) in \<open>auto simp: enters_def active_from_running\<close>)
-  then have sep: "domain_sep_inv (pasMaySendIrqs aag) s s"
+  then have "domain_sep_inv (pasMaySendIrqs aag) s s"
     unfolding domain_sep_inv_def by blast
-  have "einvs s \<and> valid_cur_hyp s \<and> schact_is_rct s \<and> (ct_running s \<or> ct_idle s)"
+  moreover have "einvs s \<and> valid_cur_hyp s \<and> schact_is_rct s \<and> (ct_running s \<or> ct_idle s)"
     by (rule use_valid[OF step entry_keeps_kernel_invariants]) (use st' st(2) in \<open>auto simp: enters_def\<close>)
-  then show ?thesis using rules after sep st' unfolding may_run_def by blast
+  ultimately show ?thesis using refined_may_run[OF st(1) assms(1)] by blast
+qed
+
+section \<open>A whole run between two turns of the monitor\<close>
+
+text \<open>
+  Between kernel entries a program computes. It changes its registers, and the memory that its
+  page tables let it write. l4v has a machine that takes such steps, enters the kernel and idles
+  (\<open>ADT_A\<close>), and the run below is a run of that machine. Its state holds the registers, the
+  kernel's state, the mode, and the event with which a program enters the kernel.
+
+  A step of \<open>untrusted_step\<close> may do anything that some program could do (\<open>uop\<close>), as long as an
+  untrusted party runs or the machine idles. So a run ends at the latest when another party, such
+  as the monitor, gets the processor. Interrupts can arrive at any step.
+\<close>
+
+definition untrusted_step :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> (det_state global_state \<times> det_state global_state) set" where
+  "untrusted_step aag untrusted = {(((tc, s), m, e), g'). \<exists>uop. (((tc, s), m, e), g') \<in> Step (ADT_A uop) ()
+     \<and> (\<exists>u \<in> untrusted. ct_running s \<longrightarrow> pasObjectAbs aag (cur_thread s) = u)}"
+
+text \<open>\<open>may_go_on\<close> is \<open>may_run\<close> for a state of the machine: the mode and the event fit the thread
+  that runs.\<close>
+
+fun may_go_on :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> det_state global_state \<Rightarrow> bool" where
+  "may_go_on aag untrusted ((tc, s), m, e) \<longleftrightarrow> may_run aag untrusted s \<and>
+     (case m of UserMode \<Rightarrow> ct_running s \<and> e = None
+              | IdleMode \<Rightarrow> ct_idle s \<and> e = None
+              | KernelMode \<Rightarrow> \<exists>ev. e = Some ev \<and> (ev \<noteq> event.Interrupt \<longrightarrow> ct_running s))"
+
+subsection \<open>Steps outside the kernel\<close>
+
+abbreviation save_registers :: "user_context \<Rightarrow> obj_ref \<Rightarrow> (det_state, unit) nondet_monad" where
+  "save_registers tc t \<equiv> thread_set (\<lambda>tcb. tcb\<lparr>tcb_arch := arch_tcb_context_set tc (tcb_arch tcb)\<rparr>) t"
+
+definition only_machine :: "det_state \<Rightarrow> det_state \<Rightarrow> bool" where
+  "only_machine st s \<longleftrightarrow> (\<exists>m. s = st\<lparr>machine_state := m\<rparr>)"
+
+lemma only_machine_refl: "only_machine st st"
+  unfolding only_machine_def by (rule exI[of _ "machine_state st"]) simp
+
+lemma dmo_only_machine: "do_machine_op f \<lbrace>only_machine st\<rbrace>"
+  unfolding do_machine_op_def only_machine_def by wpsimp auto
+
+lemma program_only_machine: "do_user_op uop tc \<lbrace>only_machine st\<rbrace>"
+  unfolding do_user_op_def by (wpsimp wp: dmo_only_machine)
+
+lemma irq_only_machine: "check_active_irq \<lbrace>only_machine st\<rbrace>"
+  unfolding check_active_irq_def by (wpsimp wp: dmo_only_machine)
+
+lemma machine_may_run:
+  assumes "may_run aag untrusted st" "only_machine st s" "invs s"
+  shows "may_run aag untrusted s"
+proof -
+  obtain m where s: "s = st\<lparr>machine_state := m\<rparr>" using assms(2) unfolding only_machine_def by blast
+  have auth: "authority (running aag u) s = authority (running aag u) st" for u
+    by (simp add: s authority_def state_objs_to_policy_def)
+  have "valid_list s \<and> valid_sched s \<and> valid_cur_hyp s \<and> (ct_running s \<or> ct_idle s)"
+    using assms(1) unfolding may_run_def s
+    by (simp add: AARCH64.valid_cur_hyp_def AARCH64.valid_cur_vcpu_def AARCH64.active_cur_vcpu_of_def
+                  ct_in_state_def)
+  moreover have "schact_is_rct s" using assms(1) by (simp add: may_run_def s schact_is_rct_def)
+  moreover have "domain_sep_inv (pasMaySendIrqs aag) s s"
+    using assms(1) by (simp add: may_run_def s domain_sep_inv_def)
+  ultimately show ?thesis
+    using assms(1,3) unfolding may_run_def state_keeps_rules_iff auth by (simp add: s)
+qed
+
+lemma program_may_run:
+  assumes "may_run aag untrusted st" "ct_running st" "(r, s) \<in> fst (do_user_op uop tc st)"
+  shows "may_run aag untrusted s \<and> ct_running s"
+proof -
+  have "only_machine st s"
+    by (rule use_valid[OF assms(3) program_only_machine]) (rule only_machine_refl)
+  moreover have "invs s \<and> ct_running s"
+    using use_valid[OF assms(3) do_user_op_invs] assms(1,2) by (simp add: may_run_def)
+  ultimately show ?thesis using machine_may_run[OF assms(1)] by blast
+qed
+
+lemma irq_may_run:
+  assumes "may_run aag untrusted st" "(r, s) \<in> fst (check_active_irq st)"
+  shows "may_run aag untrusted s \<and> (ct_running s = ct_running st) \<and> (ct_idle s = ct_idle st)
+    \<and> underlying_memory (machine_state s) = underlying_memory (machine_state st)"
+proof -
+  have only: "only_machine st s"
+    by (rule use_valid[OF assms(2) irq_only_machine]) (rule only_machine_refl)
+  have "check_active_irq \<lbrace>invs :: det_state \<Rightarrow> bool\<rbrace>"
+    unfolding check_active_irq_def by (wpsimp wp: getActiveIRQ_wp)
+  from use_valid[OF assms(2) this] have "invs s" using assms(1) by (simp add: may_run_def)
+  moreover have "check_active_irq \<lbrace>\<lambda>s :: det_state. underlying_memory (machine_state s) = m\<rbrace>" for m
+    unfolding check_active_irq_def by (wpsimp wp: getActiveIRQ_wp simp: irq_state_independent_A_def)
+  from use_valid[OF assms(2) this refl]
+  have "underlying_memory (machine_state s) = underlying_memory (machine_state st)" .
+  moreover have "ct_running s = ct_running st" "ct_idle s = ct_idle st"
+    using only by (auto simp: only_machine_def ct_in_state_def)
+  ultimately show ?thesis using machine_may_run[OF assms(1) only] by blast
+qed
+
+subsection \<open>Entering the kernel\<close>
+
+lemma registers_saved:
+  assumes "(r, s) \<in> fst (save_registers tc t st)"
+  shows "\<exists>tcb. kheap st t = Some (TCB tcb)
+    \<and> s = st\<lparr>kheap := (kheap st)(t \<mapsto> TCB (tcb\<lparr>tcb_arch := arch_tcb_context_set tc (tcb_arch tcb)\<rparr>))\<rparr>"
+  using assms
+  by (auto simp: thread_set_def set_object_def get_object_def in_monad gets_the_def get_tcb_def
+           split: option.splits kernel_object.splits)
+
+lemma save_registers_vcpu:
+  "save_registers tc t \<lbrace>\<lambda>s. valid_cur_hyp s\<rbrace>"
+  unfolding AARCH64.valid_cur_hyp_def
+  by (rule AARCH64.valid_cur_vcpu_lift_weak)
+     (wpsimp wp: thread_set_wp simp: pred_tcb_at_def obj_at_def in_cur_domain_def etcb_at_def etcbs_of'_def etcb_of_def get_tcb_def
+        split: option.splits kernel_object.splits)+
+
+lemma save_registers_hyp: "save_registers tc t \<lbrace>\<lambda>s. P (state_hyp_refs_of s)\<rbrace>"
+proof (rule validI)
+  fix st r s assume P: "P (state_hyp_refs_of st)" and step: "(r, s) \<in> fst (save_registers tc t st)"
+  from registers_saved[OF step] have "state_hyp_refs_of s = state_hyp_refs_of st"
+    by (auto intro!: ext split: if_splits simp: AARCH64.state_hyp_refs_of_def AARCH64.tcb_hyp_refs_def AARCH64_A.arch_tcb_context_set_def)
+  with P show "P (state_hyp_refs_of s)" by simp
+qed
+
+lemma save_registers_refined: "save_registers tc t \<lbrace>pas_refined aag\<rbrace>"
+proof -
+  have caps: "save_registers tc t \<lbrace>\<lambda>s. P (caps_of_state s)\<rbrace>" for P
+    by (rule thread_set_caps_of_state_trivial) (simp add: ran_tcb_cap_cases)
+  have ts: "save_registers tc t \<lbrace>\<lambda>s. P (thread_st_auth s)\<rbrace>" for P
+    by (rule thread_set_thread_st_auth_trivT) simp
+  have ntfns: "save_registers tc t \<lbrace>\<lambda>s. P (thread_bound_ntfns s)\<rbrace>" for P
+    by (rule thread_set_thread_bound_ntfns_trivT) simp
+  show ?thesis
+    unfolding pas_refined_def state_objs_to_policy_def
+    by (wpsimp wp: tcb_domain_map_wellformed_lift_strong thread_set_edomains
+        | wps caps ts ntfns thread_set_state_vrefs save_registers_hyp)+
+qed
+
+lemma saved_may_run:
+  assumes "may_run aag untrusted st" "u \<in> untrusted" and step: "(r, s) \<in> fst (save_registers tc (cur_thread st) st)"
+  shows "may_run aag untrusted s \<and> cur_thread s = cur_thread st \<and> ct_running s = ct_running st"
+proof -
+  note st' = assms(1)[unfolded may_run_def]
+  obtain tcb where s: "kheap st (cur_thread st) = Some (TCB tcb)"
+      "s = st\<lparr>kheap := (kheap st)(cur_thread st \<mapsto> TCB (tcb\<lparr>tcb_arch := arch_tcb_context_set tc (tcb_arch tcb)\<rparr>))\<rparr>"
+    using registers_saved[OF step] by blast
+  have ct: "ct_running s = ct_running st" "ct_idle s = ct_idle st"
+    using s by (auto simp: ct_in_state_def pred_tcb_at_def obj_at_def)
+  have "invs s"
+    by (rule use_valid[OF step thread_set_invs_trivial]) (use st' in \<open>auto simp: ran_tcb_cap_cases\<close>)
+  moreover have "valid_sched s"
+    by (rule use_valid[OF step thread_set_not_state_valid_sched]) (use st' in auto)
+  moreover have "valid_list s" "schact_is_rct s" using st' by (simp_all add: s(2) schact_is_rct_def)
+  moreover have "valid_cur_hyp s" by (rule use_valid[OF step save_registers_vcpu]) (use st' in blast)
+  moreover have "domain_sep_inv (pasMaySendIrqs aag) st s"
+    by (rule use_valid[OF step thread_set_domain_sep_inv_triv]) (use st' in \<open>auto simp: ran_tcb_cap_cases\<close>)
+  then have "domain_sep_inv (pasMaySendIrqs aag) s s" unfolding domain_sep_inv_def by blast
+  moreover have "pas_refined (for_state (running aag u) st) s"
+    by (rule use_valid[OF step save_registers_refined may_run_refined[OF assms(1,2)]])
+  ultimately show ?thesis
+    using refined_may_run[OF assms(1,2)] st' ct by (simp add: s(2))
+qed
+
+lemma entry_split:
+  assumes "(tc', s') \<in> fst (kernel_entry ev tc s)"
+  shows "\<exists>r s1 r1. (r1, s1) \<in> fst (save_registers tc (cur_thread s) s) \<and> (r, s') \<in> fst (call_kernel ev s1)"
+  using assms by (fastforce simp: kernel_entry_def in_monad thread_get_def)
+
+subsection \<open>One step\<close>
+
+text \<open>Every step is one of three kinds. It saves the registers and enters the kernel, or a program
+  computes, or the machine looks for an interrupt.\<close>
+
+lemma step_cases [consumes 2, case_names enter compute interrupt]:
+  assumes "(((tc, s), m, e), ((tc', s'), m', e')) \<in> untrusted_step aag untrusted"
+    and "may_go_on aag untrusted ((tc, s), m, e)"
+  obtains
+    (enter) u ev s1 r r1 where "u \<in> untrusted" "(r1, s1) \<in> fst (save_registers tc (cur_thread s) s)"
+      "(r, s') \<in> fst (call_kernel ev s1)" "may_run aag untrusted s1" "enters aag u ev s1" "e' = None"
+      "m' = (if ct_running s' then UserMode else IdleMode)"
+  | (compute) u uop r where "u \<in> untrusted" "pasObjectAbs aag (cur_thread s) = u" "ct_running s"
+      "(r, s') \<in> fst (do_user_op uop tc s)" "m' = UserMode \<and> e' = None \<or> m' = KernelMode \<and> (\<exists>ev. e' = Some ev)"
+  | (interrupt) r where "(r, s') \<in> fst (check_active_irq s)"
+      "m' = IdleMode \<and> e' = None \<and> ct_idle s \<or> m' = KernelMode \<and> e' = Some event.Interrupt"
+proof -
+  obtain u uop where u: "u \<in> untrusted" "ct_running s \<longrightarrow> pasObjectAbs aag (cur_thread s) = u"
+    and step: "(((tc, s), m, e), ((tc', s'), m', e')) \<in> Step (ADT_A uop) ()"
+    using assms(1) by (auto simp: untrusted_step_def)
+  have ok: "may_run aag untrusted s" using assms(2) by simp
+  show ?thesis
+  proof (cases m)
+    case KernelMode
+    then obtain ev where ev: "e = Some ev" "ev \<noteq> event.Interrupt \<longrightarrow> ct_running s"
+      using assms(2) by auto
+    with KernelMode step have k: "(tc', s') \<in> fst (kernel_entry ev tc s)" "e' = None"
+        "m' = (if ct_running s' then UserMode else IdleMode)"
+      by (auto simp: ADT_A_def global_automaton_def kernel_call_A_def)
+    from entry_split[OF k(1)] obtain r s1 r1 where s1: "(r1, s1) \<in> fst (save_registers tc (cur_thread s) s)"
+        "(r, s') \<in> fst (call_kernel ev s1)" by blast
+    have "may_run aag untrusted s1" "enters aag u ev s1"
+      using saved_may_run[OF ok u(1) s1(1)] ev(2) u(2) by (simp_all add: enters_def)
+    then show ?thesis using enter[OF u(1) s1] k(2,3) by blast
+  next
+    case UserMode
+    then have run: "ct_running s" "e = None" using assms(2) by auto
+    with UserMode step consider
+        r where "(r, s') \<in> fst (do_user_op uop tc s)" "m' = UserMode \<and> e' = None \<or> m' = KernelMode \<and> (\<exists>ev. e' = Some ev)"
+      | r where "(r, s') \<in> fst (check_active_irq s)" "m' = KernelMode \<and> e' = Some event.Interrupt"
+      by (auto simp: ADT_A_def global_automaton_def do_user_op_A_def monad_to_transition_def
+                     check_active_irq_A_def)
+    then show ?thesis using compute[OF u(1)] interrupt u(2) run(1) by cases blast+
+  next
+    case IdleMode
+    then have "ct_idle s" "e = None" using assms(2) by auto
+    with IdleMode step show ?thesis
+      by (auto simp: ADT_A_def global_automaton_def check_active_irq_A_def intro: interrupt)
+  qed
+qed
+
+lemma step_goes_on:
+  assumes "(g, g') \<in> untrusted_step aag untrusted" "may_go_on aag untrusted g"
+  shows "may_go_on aag untrusted g'"
+proof -
+  obtain tc s m e tc' s' m' e' where g: "g = ((tc, s), m, e)" "g' = ((tc', s'), m', e')"
+    by (metis prod.exhaust)
+  have ok: "may_run aag untrusted s" using assms(2) g by simp
+  from assms[unfolded g] show ?thesis
+  proof (cases rule: step_cases)
+    case (enter u ev s1 r r1)
+    have "may_run aag untrusted s'" by (rule kernel_entry_keeps_rules[OF enter(1,4,5,3)])
+    moreover from this have "ct_running s' \<or> ct_idle s'" by (simp add: may_run_def)
+    ultimately show ?thesis using enter(6,7) by (auto simp: g)
+  next
+    case (compute u uop r)
+    then show ?thesis using program_may_run[OF ok compute(3,4)] by (auto simp: g)
+  next
+    case (interrupt r)
+    then show ?thesis using irq_may_run[OF ok interrupt(1)] by (auto simp: g)
+  qed
+qed
+
+theorem run_keeps_rules:
+  assumes "(g, g') \<in> (untrusted_step aag untrusted)\<^sup>*" "may_go_on aag untrusted g"
+  shows "may_go_on aag untrusted g'"
+  using assms by (induction rule: rtrancl_induct) (blast intro: step_goes_on)+
+
+subsection \<open>Memory over a run\<close>
+
+text \<open>Memory is out of reach if it belongs to someone else, no untrusted party has the right to
+  write to it, and it is no thread's message buffer.\<close>
+
+definition out_of_reach :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> det_state \<Rightarrow> obj_ref \<Rightarrow> bool" where
+  "out_of_reach aag untrusted s p \<longleftrightarrow> pasObjectAbs aag p \<notin> untrusted
+     \<and> (\<forall>u \<in> untrusted. (u, Types.Write, pasObjectAbs aag p) \<notin> authority aag s)
+     \<and> (\<forall>t. p \<notin> auth_ipc_buffers s t)"
+
+lemma buffer_authority:
+  assumes "p \<in> auth_ipc_buffers s t" "valid_objs s"
+  shows "(pasObjectAbs aag t, Types.Write, pasObjectAbs aag p) \<in> authority aag s"
+proof -
+  obtain acap where cap: "caps_of_state s (t, tcb_cnode_index 4) = Some (ArchObjectCap acap)"
+      "Types.Write \<in> arch_cap_auth_conferred acap" "p \<in> obj_refs_ac (ArchObjectCap acap)"
+    using auth_ipc_buffers_member[OF assms] by auto
+  have "(t, Types.Write, p) \<in> state_objs_to_policy s"
+    unfolding state_objs_to_policy_def
+    by (rule sbta_caps[where ptr="(t, tcb_cnode_index 4)" and cap="ArchObjectCap acap", unfolded fst_conv])
+       (use cap in \<open>simp_all add: cap_auth_conferred_def\<close>)
+  then show ?thesis unfolding authority_def auth_graph_map_def by blast
+qed
+
+lemma tcb_step:
+  assumes "integrity_obj_atomic aag activate subjects l ko (Some (TCB tcb'))" "l \<notin> subjects"
+  shows "\<exists>tcb. ko = Some (TCB tcb) \<and> tcb_ipcframe tcb = tcb_ipcframe tcb' \<and> tcb_ipc_buffer tcb = tcb_ipc_buffer tcb'"
+  using assms by (cases rule: integrity_obj_atomic.cases) auto
+
+lemma tcb_kept:
+  assumes "integrity_obj aag activate subjects l ko ko'" "l \<notin> subjects" "ko' = Some (TCB tcb')"
+  shows "\<exists>tcb. ko = Some (TCB tcb) \<and> tcb_ipcframe tcb = tcb_ipcframe tcb' \<and> tcb_ipc_buffer tcb = tcb_ipc_buffer tcb'"
+  using assms(1)[unfolded integrity_obj_def] assms(3)
+proof (induction arbitrary: tcb' rule: rtranclp_induct)
+  case (step y z)
+  from tcb_step[OF step(2)[unfolded step(4)] assms(2)] obtain tcb where
+    "y = Some (TCB tcb)" "tcb_ipcframe tcb = tcb_ipcframe tcb'" "tcb_ipc_buffer tcb = tcb_ipc_buffer tcb'" by blast
+  with step(3)[of tcb] show ?case by auto
+qed simp
+
+lemma same_buffers:
+  assumes "kheap s t = Some (TCB tcb)" "kheap s' t = Some (TCB tcb')"
+    and "tcb_ipcframe tcb = tcb_ipcframe tcb'" "tcb_ipc_buffer tcb = tcb_ipc_buffer tcb'"
+  shows "auth_ipc_buffers s t = auth_ipc_buffers s' t"
+  unfolding AARCH64.auth_ipc_buffers_def get_tcb_def assms(1,2) option.case kernel_object.case assms(3,4)
+  by (rule refl)
+
+lemma buffers_kept:
+  assumes "integrity aag X st s" "\<not> is_subject aag t"
+  shows "auth_ipc_buffers s t \<subseteq> auth_ipc_buffers st t"
+proof
+  fix p assume p: "p \<in> auth_ipc_buffers s t"
+  then obtain tcb' where t: "kheap s t = Some (TCB tcb')"
+    by (auto simp: AARCH64.auth_ipc_buffers_def get_tcb_def split: option.splits kernel_object.splits)
+  have "integrity_obj aag (pasMayActivate aag) {pasSubject aag} (pasObjectAbs aag t) (kheap st t) (kheap s t)"
+    using assms(1)[unfolded integrity_subjects_def] by blast
+  from tcb_kept[OF this _ t] assms(2) obtain tcb where same: "kheap st t = Some (TCB tcb)"
+      "tcb_ipcframe tcb = tcb_ipcframe tcb'" "tcb_ipc_buffer tcb = tcb_ipc_buffer tcb'" by auto
+  from p show "p \<in> auth_ipc_buffers st t" using same_buffers[OF same(1) t same(2,3)] by simp
+qed
+
+lemma no_new_write:
+  assumes "authority aag s \<subseteq> state_policy (running aag u) st" "u \<in> untrusted"
+    and "out_of_reach aag untrusted st p" "v \<in> untrusted"
+  shows "(v, Types.Write, pasObjectAbs aag p) \<notin> authority aag s"
+  using assms state_policy_adds_no_write[of v "pasObjectAbs aag p" "running aag u" st]
+  by (auto simp: out_of_reach_def authority_running)
+
+lemma refined_authority:
+  "pas_refined (for_state (running aag u) st) s \<Longrightarrow> authority aag s \<subseteq> state_policy (running aag u) st"
+  unfolding pas_refined_def asids_for_state irqs_for_state
+  using authority_running[of aag u s, unfolded authority_def] by (auto simp: authority_def)
+
+lemma entry_out_of_reach:
+  assumes "u \<in> untrusted" "may_run aag untrusted st" "enters aag u ev st" "(r, s) \<in> fst (call_kernel ev st)"
+    and p: "out_of_reach aag untrusted st p"
+  shows "out_of_reach aag untrusted s p
+    \<and> underlying_memory (machine_state s) p = underlying_memory (machine_state st) p"
+proof -
+  have enter: "may_enter (running aag u) ev st" using may_run_may_enter[OF assms(2,1,3)] .
+  have int: "integrity (for_state (running aag u) st) {} st s"
+    using use_valid[OF assms(4) kernel_entry_integrity] enter by blast
+  note no_write = no_new_write[OF refined_authority[OF entry_refined[OF assms(1-4)]] assms(1) p]
+  have objs: "valid_objs s"
+    using kernel_entry_keeps_rules[OF assms(1-4)] by (simp add: may_run_def invs_def valid_state_def valid_pspace_def)
+  have "p \<notin> auth_ipc_buffers s t" for t
+  proof (cases "pasObjectAbs aag t \<in> untrusted")
+    case True
+    then show ?thesis using buffer_authority[OF _ objs, of p t aag] no_write by blast
+  next
+    case False
+    then show ?thesis using buffers_kept[OF int, of t] p assms(1) by (auto simp: out_of_reach_def)
+  qed
+  moreover have "underlying_memory (machine_state s) p = underlying_memory (machine_state st) p"
+    by (rule memory_unchanged[OF int]) (use p assms(1) in \<open>auto simp: out_of_reach_def authority_running\<close>)
+  ultimately show ?thesis using no_write p unfolding out_of_reach_def by blast
+qed
+
+lemma saved_out_of_reach:
+  assumes "may_run aag untrusted st" "u \<in> untrusted" "(r, s) \<in> fst (save_registers tc t st)"
+    and p: "out_of_reach aag untrusted st p"
+  shows "out_of_reach aag untrusted s p \<and> machine_state s = machine_state st"
+proof -
+  have "pas_refined (for_state (running aag u) st) s"
+    by (rule use_valid[OF assms(3) save_registers_refined may_run_refined[OF assms(1,2)]])
+  note no_write = no_new_write[OF refined_authority[OF this] assms(2) p]
+  obtain tcb where s: "kheap st t = Some (TCB tcb)"
+      "s = st\<lparr>kheap := (kheap st)(t \<mapsto> TCB (tcb\<lparr>tcb_arch := arch_tcb_context_set tc (tcb_arch tcb)\<rparr>))\<rparr>"
+    using registers_saved[OF assms(3)] by blast
+  have "auth_ipc_buffers s x = auth_ipc_buffers st x" for x
+  proof (cases "x = t")
+    case True
+    have "kheap s t = Some (TCB (tcb\<lparr>tcb_arch := arch_tcb_context_set tc (tcb_arch tcb)\<rparr>))"
+      by (simp add: s(2))
+    from same_buffers[OF this s(1)] show ?thesis using True by simp
+  qed (simp add: s(2) AARCH64.auth_ipc_buffers_def get_tcb_def)
+  then show ?thesis using no_write p s(2) by (simp add: out_of_reach_def)
+qed
+
+lemma machine_out_of_reach:
+  assumes "only_machine st s" "out_of_reach aag untrusted st p"
+  shows "out_of_reach aag untrusted s p"
+proof -
+  obtain m where s: "s = st\<lparr>machine_state := m\<rparr>" using assms(1) unfolding only_machine_def by blast
+  have "authority aag s = authority aag st" by (simp add: s authority_def state_objs_to_policy_def)
+  then show ?thesis using assms(2) by (simp add: out_of_reach_def s)
+qed
+
+theorem program_step_integrity:
+  assumes "may_run aag untrusted st" "u \<in> untrusted" "pasObjectAbs aag (cur_thread st) = u"
+    and "(r, s) \<in> fst (do_user_op uop tc st)"
+  shows "integrity (for_state (running aag u) st) X st s"
+  by (rule use_valid[OF assms(4) do_user_op_respects])
+     (use assms(1,3) may_run_refined[OF assms(1,2)] in \<open>auto simp: may_run_def\<close>)
+
+lemma step_out_of_reach:
+  assumes "(g, g') \<in> untrusted_step aag untrusted" "may_go_on aag untrusted g"
+    and p: "out_of_reach aag untrusted (snd (fst g)) p"
+  shows "out_of_reach aag untrusted (snd (fst g')) p \<and>
+    underlying_memory (machine_state (snd (fst g'))) p = underlying_memory (machine_state (snd (fst g))) p"
+proof -
+  obtain tc s m e tc' s' m' e' where g: "g = ((tc, s), m, e)" "g' = ((tc', s'), m', e')"
+    by (metis prod.exhaust)
+  have ok: "may_run aag untrusted s" and p': "out_of_reach aag untrusted s p" using assms(2) p g by simp_all
+  from assms(1,2)[unfolded g] show ?thesis
+  proof (cases rule: step_cases)
+    case (enter u ev s1 r r1)
+    note saved = saved_out_of_reach[OF ok enter(1,2) p']
+    show ?thesis using entry_out_of_reach[OF enter(1,4,5,3)] saved by (simp add: g)
+  next
+    case (compute u uop r)
+    have "only_machine s s'"
+      by (rule use_valid[OF compute(4) program_only_machine]) (rule only_machine_refl)
+    moreover have "underlying_memory (machine_state s') p = underlying_memory (machine_state s) p"
+      by (rule memory_unchanged[OF program_step_integrity[OF ok compute(1,2,4)]])
+         (use p' compute(1) in \<open>auto simp: out_of_reach_def authority_running\<close>)
+    ultimately show ?thesis using machine_out_of_reach p' by (simp add: g)
+  next
+    case (interrupt r)
+    have "only_machine s s'"
+      by (rule use_valid[OF interrupt(1) irq_only_machine]) (rule only_machine_refl)
+    then show ?thesis using machine_out_of_reach p' irq_may_run[OF ok interrupt(1)] by (simp add: g)
+  qed
+qed
+
+theorem run_memory_unchanged:
+  assumes "(((tc, s), m, e), ((tc', s'), m', e')) \<in> (untrusted_step aag untrusted)\<^sup>*"
+    and "may_go_on aag untrusted ((tc, s), m, e)" "out_of_reach aag untrusted s p"
+  shows "underlying_memory (machine_state s') p = underlying_memory (machine_state s) p"
+proof -
+  have "may_go_on aag untrusted g' \<and> out_of_reach aag untrusted (snd (fst g')) p \<and>
+      underlying_memory (machine_state (snd (fst g'))) p = underlying_memory (machine_state s) p"
+    if "(((tc, s), m, e), g') \<in> (untrusted_step aag untrusted)\<^sup>*" for g'
+    using that
+  proof (induction rule: rtrancl_induct)
+    case (step y z)
+    then show ?case using step_goes_on[OF step(2)] step_out_of_reach[OF step(2)] by simp
+  qed (use assms(2,3) in simp)
+  from this[OF assms(1)] show ?thesis by simp
+qed
+
+subsection \<open>Capabilities over a run\<close>
+
+definition still_holds :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> cap \<Rightarrow> nat \<Rightarrow> cslot_ptr \<Rightarrow> det_state \<Rightarrow> bool" where
+  "still_holds aag untrusted cap n slot s \<longleftrightarrow> (\<exists>c. kheap s (fst slot) = Some (CNode n c) \<and>
+     (c (snd slot) = Some cap \<or> (\<exists>caller R. cap = ReplyCap caller False R
+        \<and> pasObjectAbs aag caller \<in> untrusted \<and> c (snd slot) = Some NullCap)))"
+
+lemma entry_still_holds:
+  assumes "u \<in> untrusted" "integrity (for_state (running aag u) st) X st s"
+    and "still_holds aag untrusted cap n slot st" "pasObjectAbs aag (fst slot) \<notin> untrusted"
+  shows "still_holds aag untrusted cap n slot s"
+proof -
+  obtain c where c: "kheap st (fst slot) = Some (CNode n c)"
+      "c (snd slot) = Some cap \<or> (\<exists>caller R. cap = ReplyCap caller False R
+        \<and> pasObjectAbs aag caller \<in> untrusted \<and> c (snd slot) = Some NullCap)"
+    using assms(3) unfolding still_holds_def by blast
+  have other: "\<not> is_subject (running aag u) (fst slot)" using assms(1,4) by auto
+  from c(2) show ?thesis
+  proof
+    assume "c (snd slot) = Some cap"
+    from capabilities_unchanged[OF assms(2) c(1) other this] assms(1) show ?thesis
+      unfolding still_holds_def by auto
+  next
+    assume "\<exists>caller R. cap = ReplyCap caller False R \<and> pasObjectAbs aag caller \<in> untrusted
+      \<and> c (snd slot) = Some NullCap"
+    then show ?thesis
+      using capabilities_unchanged[OF assms(2) c(1) other, of "snd slot" NullCap]
+      unfolding still_holds_def by auto
+  qed
+qed
+
+lemma step_still_holds:
+  assumes "(g, g') \<in> untrusted_step aag untrusted" "may_go_on aag untrusted g"
+    and "still_holds aag untrusted cap n slot (snd (fst g))" "pasObjectAbs aag (fst slot) \<notin> untrusted"
+  shows "still_holds aag untrusted cap n slot (snd (fst g'))"
+proof -
+  obtain tc s m e tc' s' m' e' where g: "g = ((tc, s), m, e)" "g' = ((tc', s'), m', e')"
+    by (metis prod.exhaust)
+  have holds: "still_holds aag untrusted cap n slot s" using assms(3) g by simp
+  have machine: ?thesis if "only_machine s s'"
+  proof -
+    have "kheap s' = kheap s" using that by (auto simp: only_machine_def)
+    then show ?thesis using holds by (simp add: g still_holds_def)
+  qed
+  from assms(1,2)[unfolded g] show ?thesis
+  proof (cases rule: step_cases)
+    case (enter u ev s1 r r1)
+    from registers_saved[OF enter(2)] have "still_holds aag untrusted cap n slot s1"
+      using holds by (auto simp: still_holds_def)
+    moreover have "integrity (for_state (running aag u) s1) {} s1 s'"
+      using use_valid[OF enter(3) kernel_entry_integrity] may_run_may_enter[OF enter(4,1,5)] by blast
+    ultimately show ?thesis using entry_still_holds[OF enter(1)] assms(4) by (simp add: g)
+  next
+    case (compute u uop r)
+    show ?thesis
+      by (rule machine, rule use_valid[OF compute(4) program_only_machine]) (rule only_machine_refl)
+  next
+    case (interrupt r)
+    show ?thesis
+      by (rule machine, rule use_valid[OF interrupt(1) irq_only_machine]) (rule only_machine_refl)
+  qed
+qed
+
+theorem run_capabilities_unchanged:
+  assumes "(((tc, s), m, e), ((tc', s'), m', e')) \<in> (untrusted_step aag untrusted)\<^sup>*"
+    and "may_go_on aag untrusted ((tc, s), m, e)"
+    and "kheap s p = Some (CNode n c)" "pasObjectAbs aag p \<notin> untrusted" "c slot = Some cap"
+  shows "\<exists>c'. kheap s' p = Some (CNode n c') \<and>
+    (c' slot = Some cap
+     \<or> (\<exists>caller R. cap = ReplyCap caller False R \<and> pasObjectAbs aag caller \<in> untrusted
+          \<and> c' slot = Some NullCap))"
+proof -
+  have "may_go_on aag untrusted g' \<and> still_holds aag untrusted cap n (p, slot) (snd (fst g'))"
+    if "(((tc, s), m, e), g') \<in> (untrusted_step aag untrusted)\<^sup>*" for g'
+    using that
+  proof (induction rule: rtrancl_induct)
+    case base
+    show ?case using assms(2,3,5) by (simp add: still_holds_def)
+  next
+    case (step y z)
+    then show ?case using step_goes_on[OF step(2)] step_still_holds[OF step(2)] assms(4) by simp
+  qed
+  from this[OF assms(1)] show ?thesis by (simp add: still_holds_def)
 qed
 
 section \<open>The conditions can hold\<close>
@@ -902,6 +1428,11 @@ proof -
   ultimately show ?thesis
     using idle may_enter_witness unfolding may_run_def may_enter_def enters_def by (simp add: same)
 qed
+
+text \<open>A run can start there.\<close>
+
+theorem may_go_on_witness: "may_go_on nothing_yet {True} ((tc, init_A_st), IdleMode, None)"
+  using may_run_witness by (simp add: ct_idle_init_A_st)
 
 subsection \<open>An agent, a monitor and an endpoint between them\<close>
 

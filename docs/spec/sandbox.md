@@ -76,7 +76,7 @@ The rules do not depend on which tools, buffers and stores the monitor has grant
 
 **What the policy lets an untrusted domain change**, besides itself: the pages that it can write, the endpoints and notifications that it can use, and the threads that wait there. It also counts the notifications of the network and the clock, because an interrupt can arrive while any domain runs. The theorem would rule out every other change to memory or to the kernel’s objects.
 
-**The theorem is applied in Isabelle** to any kernel state that keeps the rules, in [`proofs/integrity/`](../../proofs/integrity/README.md), which imports l4v. While an untrusted domain runs, one entry into the kernel leaves every other party’s memory and capabilities as they were, with the exceptions listed there. The rules themselves follow from [plain conditions](../../proofs/integrity/README.md#plain-conditions) on capabilities, threads, page tables and derivations. No kernel entry by an untrusted domain can break them, so they last until the monitor’s next turn.
+**The theorem is applied in Isabelle** to any kernel state that keeps the rules, in [`proofs/integrity/`](../../proofs/integrity/README.md), which imports l4v. While an untrusted domain runs, one entry into the kernel leaves every other party’s memory and capabilities as they were, with the exceptions listed there. The rules themselves follow from [plain conditions](../../proofs/integrity/README.md#plain-conditions) on capabilities, threads, page tables and derivations. Untrusted domains cannot break them, whatever they ask of the kernel and whatever their programs do in between, so they last until the monitor’s next turn. Over that [whole run](../../proofs/integrity/README.md#a-whole-run), memory that none of these domains can write to and that is no message buffer stays the same, and so do the other parties’ capabilities, except for replies to these domains.
 
 **What is not shown.** That start-up and the monitor keep the rules is tested or argued, and not proved:
 
@@ -122,7 +122,7 @@ Performance figures need the kernel option `KernelArmExportPMUUser`, which gives
 A proof about the kernel helps only if the system on top meets its conditions. For the reference design ([evidence](../literature/reports/2026-12-27-p3-automated-review.md)):
 
 * **Functional correctness applies.** Every kernel call does what seL4’s specification says, whatever capabilities exist.
-* **The integrity theorem is not used yet.** It could cover untrusted domains between monitor requests. The sandbox holds nothing that rules it out, and a [suitable policy](#conditions-of-sel4s-integrity-theorem) exists for each untrusted domain. The theorem has not been applied to the system in Isabelle.
+* **The integrity theorem covers untrusted domains between monitor requests**, in any state that meets its [conditions](#conditions-of-sel4s-integrity-theorem). That is proved in Isabelle. That start-up and the monitor leave such a state is tested or argued, and not proved.
 * **The confidentiality theorem does not apply.** It needs one fixed policy in which no domain controls another. Confidentiality rests on this project’s [own theorems](proofs.md).
 
 ### Moving to an MCS kernel
