@@ -1852,8 +1852,9 @@ text \<open>
   \<open>may_ask\<close> lists the calls that the monitor may make, as the kernel sees them after it has looked
   up the capabilities. It may copy or mint a capability that no untrusted party holds, if it leads
   to a channel and has no grant right. It may delete and revoke capabilities to endpoints and
-  notifications, suspend and resume untrusted threads, set a priority, signal, and map and unmap
-  a page with a capability that no untrusted party holds.
+  notifications, suspend and resume untrusted threads, read the registers of a thread without
+  suspending it, set a priority, signal, and map and unmap a page with a capability that no
+  untrusted party holds.
 \<close>
 
 fun may_give :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> cap \<Rightarrow> bool" where
@@ -1871,6 +1872,7 @@ definition may_ask :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Righta
    | InvokeTCB (tcb_invocation.Suspend t) \<Rightarrow> pasObjectAbs aag t \<in> untrusted
    | InvokeTCB (tcb_invocation.Resume t) \<Rightarrow> pasObjectAbs aag t \<in> untrusted
    | InvokeTCB (tcb_invocation.ThreadControl t slot None None prio None None None) \<Rightarrow> True
+   | InvokeTCB (tcb_invocation.ReadRegisters t suspend n arch) \<Rightarrow> \<not> suspend
    | InvokeNotification ntfn badge \<Rightarrow> True
    | InvokeArchObject (AARCH64_A.InvokePage p) \<Rightarrow>
        (\<forall>slot. Arch.frame_slot p = Some slot \<longrightarrow> pasObjectAbs aag (fst slot) \<notin> untrusted)
@@ -1947,6 +1949,10 @@ next
     then show ?thesis unfolding InvokeTCB may_ask_def
       by (cases ep; cases mcp; cases cr; cases vr; cases buf)
          (wpsimp simp: option_update_thread_def)+
+  next
+    case (ReadRegisters t susp n arch)
+    show ?thesis unfolding InvokeTCB ReadRegisters may_ask_def
+      by (cases susp) (rule refused, simp, wpsimp)
   qed (rule refused, simp add: InvokeTCB may_ask_def)+
 next
   case (InvokeCNode j)

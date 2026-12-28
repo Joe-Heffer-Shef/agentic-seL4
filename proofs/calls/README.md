@@ -14,6 +14,8 @@ This uses the same tools and cache as the [refinement proofs](../refinement/READ
 | File | Contents |
 | --- | --- |
 | `Agentic_Kernel_Calls.thy` | The kinds of call, the plan for the monitor’s slots, the list (`listed`), and the message that each call sends to seL4 (`sends`). `proofs/integrity/` uses this theory too, so it imports no library |
+| `Agentic_Layout.thy` | What a description of an image says about each slot, and the check that it fits the plan (`layout_fits`). `proofs/integrity/` proves [what follows from it](../integrity/README.md#the-monitors-slots-at-the-start) |
+| `Agentic_Agent_Layout.thy` | The description of the image that runs an agent, and the proof that it passes. [`layout.py`](../layout.py) writes this file |
 | `Agentic_Platform_C.thy`, `Agentic_Serve_C.thy` | Read the two C files with AutoCorres2, and say what a kernel call does |
 | `proof/Agentic_Platform_Calls.thy` | The proof for `platform_sel4.c` |
 | `proof/Agentic_Serve_Calls.thy` | The proof for `serve.c` |
@@ -29,6 +31,8 @@ The monitor names each capability by the number of a slot in its own CSpace. The
 | Suspend or resume | The slot holds the thread of a domain |
 | Set a priority | The monitor’s own |
 | Copy | From a spare slot of the monitor to one of the slots for grants in a domain’s CNode, without the grant right |
+| Copy, to see whether a slot is full | From a slot that is always empty to one of the monitor’s own, so it never succeeds. Only `start.c` does this |
+| Read registers | The slot holds the thread of a domain, and the call does not suspend it. Only `start.c` does this |
 | Mint | From an endpoint to a spare slot of the monitor, without the grant right, and with a badge from 1 to 255 |
 | Revoke | A spare slot of the monitor |
 | Delete | A spare slot of the monitor, or a slot for grants in a domain’s CNode |
@@ -53,14 +57,14 @@ The theorems assume little about seL4. A kernel call is added to a record and re
 
 ## What is tested, and not proved
 
-* **What the start tells the monitor fits a plan.** The theorem asks this of each call to the set-up functions in [`serve.h`](../../sandbox/monitor/include/agentic/serve.h) (`told`). `test_capdl_description.py` checks it for the description of every image: each number that `start.c` passes on names a slot with a capability of the right kind, and the spare slots start empty. The proofs do not cover `start.c`.
+* **What the start tells the monitor fits a plan.** The theorem asks this of each call to the set-up functions in [`serve.h`](../../sandbox/monitor/include/agentic/serve.h) (`told`). `test_capdl_description.py` checks it for the description of every image: each number that `start.c` passes on names a slot with a capability of the right kind, and the spare slots start empty. The proofs do not cover `start.c`. For the image that runs an agent, Isabelle also checks that these numbers fit the description (`agent_layout_fits`).
+* **The calls that `start.c` makes itself are on the list.** It looks at its own slots with copies that cannot succeed, and reads the registers of domains. `proofs/tests/test_calls.py` compares the text of these calls.
 * **The proofs cover every function.** `proofs/tests/test_calls.py` compares the requests in the theorem with the functions in `platform.h` and `serve.h`, and checks that no other C file of the monitor makes kernel calls.
 * **The proofs notice a wrong call.** `make check-planted-calls` plants seven errors in the C code, such as a copy with the grant right or a call on the wrong slot, and requires a named lemma to fail for each. CI runs it with the proofs.
 
 ## What is not proved
 
-* **That the conditions for using the list hold at every call.** [`listed_call_may_do`](../integrity/README.md#from-the-c-codes-calls-to-the-kernels-requests) proves that the kernel takes a call on the list as one that keeps the rules. It assumes that seL4’s own functions put the arguments into the right registers, and that the monitor’s CSpace holds what the plan says. The second is [proved for whole runs](../integrity/README.md#the-monitors-slots-over-a-whole-run), if it holds at the start.
-* **The calls that `start.c` makes itself**, before the first request. It looks at its own slots with copies that cannot succeed, and reads the registers of domains.
+* **That the conditions for using the list hold at every call.** [`listed_call_may_do`](../integrity/README.md#from-the-c-codes-calls-to-the-kernels-requests) proves that the kernel takes a call on the list as one that keeps the rules. It assumes that seL4’s own functions put the arguments into the right registers, and that the monitor’s CSpace holds what the plan says. The second is [proved for whole runs](../integrity/README.md#the-monitors-slots-over-a-whole-run), if the loader starts the system [as described](../integrity/README.md#the-monitors-slots-at-the-start).
 * **That the C code means the same to the compiler.** AutoCorres2 and its C parser are trusted, as in the refinement proofs. The file `sandbox/tests/kernel/sel4/sel4.h` stands in for seL4’s own header, which the parser cannot read. We compared the functions and types that the proofs use with the pinned release by hand. The code for x86-64 in `arch.h` is not covered.
 * **That the monitor makes the right call.** The list allows, for example, suspending the wrong domain. [Host tests](../../sandbox/README.md#testing-the-kernel-calls) check what each request achieves.
 * **The turns of `serve.c` never end**, so its theorem is about any number of them, and that they are the turns of `agentic_serve` is shown by `serve_is_a_loop`. It also assumes that the stack has room for the function’s variables.

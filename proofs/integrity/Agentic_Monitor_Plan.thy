@@ -1463,6 +1463,16 @@ text \<open>
   with their own.
 \<close>
 
+lemma place_inj:
+  assumes "p < 2 ^ bits" "q < 2 ^ bits" "bits < 64" "place bits p = place bits q"
+  shows "p = q"
+proof -
+  have "to_bl p = replicate (64 - bits) False @ place bits p" if "p < 2 ^ bits" for p :: machine_word
+    using address_split[OF that assms(3)] append_take_drop_id[of "64 - bits" "to_bl p"] by (simp add: place_def)
+  then have "to_bl p = to_bl q" using assms by metis
+  then show ?thesis by (rule word_bl.Rep_eqD)
+qed
+
 lemma plan_preserved:
   assumes plan: "on_plan aag U use cn bits mt st" and inv: "invs st"
     and C: "channels aag U st \<subseteq> channels aag U s"
@@ -1578,6 +1588,25 @@ proof -
       from channel[OF cap(2) this own] obtain c where c: "caps_of_state s (cn, place bits p) = Some c" "c = cap \<or> given_cap aag ?C c" by blast
       from c(2) have "fits aag U ?C' s Spare c" using cap(3) C Spare by (cases c) auto
       then show ?thesis unfolding Spare using c(1) by (intro exI[of _ c] conjI)
+    next
+      case Unused
+      then have empty: "cap = NullCap" using cap(3) by simp
+      have "(cn, place bits p) \<notin> M"
+      proof
+        assume "(cn, place bits p) \<in> M"
+        from M[OF this] consider p' where "use p' = Spare" "place bits p = place bits p'"
+          | "cn \<in> domain_cnodes use cn bits st"
+          unfolding changing_slot_def domain_cnodes_def by blast
+        then show False
+        proof cases
+          case 1
+          then have "p' < 2 ^ bits" using fits[of p'] by simp
+          from place_inj[OF cap(1) this bits(2) 1(2)] show False using 1(1) Unused by simp
+        qed (use domains cn in blast)
+      qed
+      then have "caps_of_state s (cn, place bits p) = Some NullCap"
+        using own[of "place bits p"] cap(2) unfolding may_become_def empty by (auto simp: frame_cap_def)
+      then show ?thesis unfolding Unused by simp
     qed (use used in simp)
     then show ?thesis unfolding slot_fits_def using cap(1) by blast
   qed

@@ -11,3 +11,4 @@ session Agentic_seL4_Integrity = Access +
     Agentic_Integrity
     Agentic_Monitor_Calls
     Agentic_Monitor_Plan
+    Agentic_Start_Up
