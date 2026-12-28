@@ -1872,7 +1872,7 @@ definition may_ask :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Righta
    | InvokeTCB (tcb_invocation.Suspend t) \<Rightarrow> pasObjectAbs aag t \<in> untrusted
    | InvokeTCB (tcb_invocation.Resume t) \<Rightarrow> pasObjectAbs aag t \<in> untrusted
    | InvokeTCB (tcb_invocation.ThreadControl t slot None None prio None None None) \<Rightarrow> True
-   | InvokeTCB (tcb_invocation.ReadRegisters t suspend n arch) \<Rightarrow> \<not> suspend
+   | InvokeTCB (tcb_invocation.ReadRegisters t sus n arch) \<Rightarrow> \<not> sus
    | InvokeNotification ntfn badge \<Rightarrow> True
    | InvokeArchObject (AARCH64_A.InvokePage p) \<Rightarrow>
        (\<forall>slot. Arch.frame_slot p = Some slot \<longrightarrow> pasObjectAbs aag (fst slot) \<notin> untrusted)

@@ -917,16 +917,16 @@ proof -
   next
     case (Copy root j depth here src d rights)
     have own_slot: "here = own_cnode" "d = 64" "address = root" using call(1) c Copy by auto
-    have look: "found_at st cn bits own_cnode = (own_cspace cn bits, (cn, place bits own_cnode))"
-      by (simp add: found_at_def cnode)
     show ?thesis
     proof (cases "use src = Unused")
       case True
       then have to: "root = own_cnode" "depth = 64" using call(1) Copy by auto
       have k: "caps_of_state st (cn, place bits address) = Some (own_cspace cn bits)" using own_slot(3) to(1) cnode by simp
       have False
-        by (rule result[unfolded Copy own_slot(1,2), OF decode_copy(1)[OF look own(3,4) holds(7)[OF True]] k[unfolded own_cspace_def]])
-           (use own(3,4) to(2) in simp_all)
+      proof (rule result[unfolded Copy own_slot(1,2), OF decode_copy(1)[OF _ own(3,4) holds(7)[OF True]] k[unfolded own_cspace_def]])
+        show "found_at st cn bits own_cnode = (own_cspace cn bits, (cn, place bits own_cnode))"
+          by (simp add: found_at_def cnode)
+      qed (use own(3,4) to(2) in \<open>simp_all add: own_cspace_def\<close>)
       then show ?thesis ..
     next
     case False

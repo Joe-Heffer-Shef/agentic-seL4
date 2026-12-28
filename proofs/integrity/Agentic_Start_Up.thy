@@ -110,10 +110,9 @@ proof -
       using assms(3,4) e(2) unfolding Arch.channels_apart_def by blast
   qed
   moreover have "(?c, Types.Grant, ?c) \<notin> state_asids_to_policy aag s"
-    unfolding AARCH64.state_asids_to_policy_arch_def
-    by (rule notI, erule AARCH64.state_asids_to_policy_aux.cases) simp_all
+    by (auto dest!: Arch.asids_auth)
   moreover have "(?c, Types.Grant, ?c) \<notin> state_irqs_to_policy aag s"
-    by (rule notI, erule state_irqs_to_policy_aux.cases) simp_all
+    by (auto dest!: Arch.irqs_auth)
   ultimately show ?thesis using assms(5) by (simp add: channels_def authority_def)
 qed
 
@@ -129,9 +128,14 @@ qed
 
 lemma described_slot:
   assumes "slots_as_described l place_of cn bits held s" "p < 2 ^ bits"
-  obtains c where "caps_of_state s (cn, place bits p) = Some c"
-    "map_of held (unat p) = None \<Longrightarrow> c = NullCap" "\<And>h. map_of held (unat p) = Some h \<Longrightarrow> is_cap l place_of h c"
-  using assms unfolding slots_as_described_def by (fastforce split: option.splits)
+  shows "\<exists>c. caps_of_state s (cn, place bits p) = Some c \<and> (map_of held (unat p) = None \<longrightarrow> c = NullCap)
+    \<and> (\<forall>h. map_of held (unat p) = Some h \<longrightarrow> is_cap l place_of h c)"
+proof -
+  from assms obtain c where "caps_of_state s (cn, place bits p) = Some c"
+      "case map_of held (unat p) of None \<Rightarrow> c = NullCap | Some h \<Rightarrow> is_cap l place_of h c"
+    unfolding slots_as_described_def by blast
+  then show ?thesis by (cases "map_of held (unat p)") auto
+qed
 
 text \<open>What a domain that gets grants holds.\<close>
 
@@ -143,9 +147,9 @@ lemma described_channel:
 proof -
   have "length i = bits" using held(1) c unfolding slots_as_described_def by blast
   then obtain p where p: "p < 2 ^ bits" "i = place bits p" using place_onto held(2) by blast
-  obtain c' where c': "caps_of_state s (cn, place bits p) = Some c'"
-      "map_of held (unat p) = None \<Longrightarrow> c' = NullCap" "\<And>h. map_of held (unat p) = Some h \<Longrightarrow> is_cap l place_of h c'"
-    by (rule described_slot[OF held(1) p(1)]) blast
+  from described_slot[OF held(1) p(1)] obtain c' where "caps_of_state s (cn, place bits p) = Some c'
+      \<and> (map_of held (unat p) = None \<longrightarrow> c' = NullCap) \<and> (\<forall>h. map_of held (unat p) = Some h \<longrightarrow> is_cap l place_of h c')" ..
+  note c' = this[THEN conjunct1] this[THEN conjunct2, THEN conjunct1, rule_format] this[THEN conjunct2, THEN conjunct2, rule_format]
   have same: "c' = c" using c c'(1) p(2) by simp
   show ?thesis
   proof (cases "map_of held (unat p)")
@@ -155,7 +159,10 @@ proof -
     case (Some h)
     have "is_channel h" using held(3) map_of_SomeD[OF Some] by auto
     moreover have grant: "AllowGrant \<in> right_of ` A \<longleftrightarrow> access.Grant \<in> A" for A
-      by (auto simp: image_iff elim: right_of.elims) (metis right_of.simps(3))
+    proof -
+      have "right_of a = AllowGrant \<longleftrightarrow> a = access.Grant" for a by (cases a) simp_all
+      then show ?thesis unfolding image_iff by metis
+    qed
     ultimately show ?thesis using c'(3)[OF Some] same by (cases h rule: is_channel.cases) (auto simp: grant)
   qed
 qed
@@ -197,7 +204,7 @@ proof -
       \<and> (\<forall>h. map_of (monitor_holds l) (unat p) = Some h \<longrightarrow> is_cap l place_of h c)" if "?use p \<noteq> Other" for p
   proof -
     note f = layout_fits_slot[OF fits that]
-    show ?thesis by (rule described_slot[OF own small[OF f(1)]]) (use small[OF f(1)] f(2) in blast)
+    from described_slot[OF own small[OF f(1)]] show ?thesis by (elim ex_forward) (simp add: small[OF f(1)] f(2))
   qed
   have node: "\<exists>k R. k < length (cnodes l) \<and> size_bits (cnodes l ! k) = unat depth \<and> 0 < unat depth \<and> unat depth < 64
       \<and> gets_grants l (owner (cnodes l ! k))
@@ -210,14 +217,17 @@ proof -
   proof -
     have "\<forall>(_, h) \<in> set (holds (cnodes l ! k)). is_channel h"
       using k(1,2) nth_mem unfolding gets_grants_def by blast
-    from described_channel[OF nodes[OF k(1)] k(3) this c] show ?thesis using endpoint c by blast
+    from described_channel[OF nodes[OF k(1)] k(3) this c] show ?thesis using c by (elim disjE exE conjE) (simp_all add: endpoint)
   qed
   have fit: "slot_fits aag U ?C ?cn ?bits s p (?use p)" if u: "?use p \<noteq> Other" for p
   proof -
-    obtain c where c: "p < 2 ^ ?bits" "caps_of_state s (?cn, place ?bits p) = Some c" "suits l (?use p) (map_of (monitor_holds l) (unat p))"
+    from used[OF u] obtain c where all: "p < 2 ^ ?bits \<and> caps_of_state s (?cn, place ?bits p) = Some c
+        \<and> suits l (?use p) (map_of (monitor_holds l) (unat p)) \<and> (map_of (monitor_holds l) (unat p) = None \<longrightarrow> c = NullCap)
+        \<and> (\<forall>h. map_of (monitor_holds l) (unat p) = Some h \<longrightarrow> is_cap l place_of h c)" ..
+    have c: "p < 2 ^ ?bits" "caps_of_state s (?cn, place ?bits p) = Some c" "suits l (?use p) (map_of (monitor_holds l) (unat p))"
         "map_of (monitor_holds l) (unat p) = None \<Longrightarrow> c = NullCap"
         "\<And>h. map_of (monitor_holds l) (unat p) = Some h \<Longrightarrow> is_cap l place_of h c"
-      using used[OF u] by blast
+      using all by simp_all
     have "fits aag U ?C s (?use p) c"
     proof (cases "?use p")
       case (DomainCNode first depth)
@@ -229,7 +239,7 @@ proof -
         have "length (place (unat depth) i) = unat depth" using k(4) by (simp add: place_length)
         then obtain q where q: "q < 2 ^ unat depth" "place (unat depth) i = place (unat depth) q" using place_onto k(4) by blast
         obtain c' where c': "caps_of_state s (place_of (CNode_number k), place (unat depth) i) = Some c'"
-          by (rule described_slot[OF nodes[OF k(1), unfolded k(2)] q(1)]) (use q(2) in simp)
+          using described_slot[OF nodes[OF k(1), unfolded k(2)] q(1)] unfolding q(2) by blast
         from channels[OF k(1,5) _ c'] k(2,4) show ?thesis using c' by (auto simp: cte_wp_at_caps_of_state)
       qed
       then show ?thesis using k(3,4,6) unfolding DomainCNode by (simp add: word_less_nat_alt word_le_nat_alt)
@@ -243,19 +253,27 @@ proof -
       case Control
       then show ?thesis using c(2,3,5) endpoint
         by (auto simp: suits_def image_iff split: option.splits prod.splits thing.splits intro!: bexI[of _ access.Receive])
+    next
+      case Frame
+      then obtain n R sz dev m where "c = ArchObjectCap (AARCH64_A.FrameCap (place_of (Page_number n)) R sz dev m)"
+        using c(3,5) by (auto simp: suits_def split: option.splits prod.splits thing.splits)
+      then show ?thesis unfolding Frame by (simp, blast)
     qed (use c(3-5) in \<open>auto simp: suits_def split: option.splits prod.splits thing.splits\<close>)
     then show ?thesis unfolding slot_fits_def using c(1,2) by blast
   qed
   have own_slots: "\<exists>t. caps_of_state s (?cn, place ?bits own_thread) = Some (ThreadCap t)"
       "caps_of_state s (?cn, place ?bits own_cnode) = Some (own_cspace ?cn ?bits)"
   proof -
-    obtain a b where held: "map_of (monitor_holds l) (unat own_thread) = Some (The_Monitor, a)"
+    have "map_option fst (map_of (monitor_holds l) (unat own_thread)) = Some The_Monitor"
+        "map_option fst (map_of (monitor_holds l) (unat own_cnode)) = Some Its_CNode"
+      using fits unfolding layout_fits_def by blast+
+    then obtain a b where held: "map_of (monitor_holds l) (unat own_thread) = Some (The_Monitor, a)"
         "map_of (monitor_holds l) (unat own_cnode) = Some (Its_CNode, b)"
-      using fits unfolding layout_fits_def by (metis map_option_eq_Some prod.collapse)
+      by (cases "map_of (monitor_holds l) (unat own_thread)"; cases "map_of (monitor_holds l) (unat own_cnode)") auto
     show "\<exists>t. caps_of_state s (?cn, place ?bits own_thread) = Some (ThreadCap t)"
-      by (rule described_slot[OF own thread_slot]) (use held(1) in fastforce)
+      using described_slot[OF own thread_slot] by (elim exE) (simp add: held)
     show "caps_of_state s (?cn, place ?bits own_cnode) = Some (own_cspace ?cn ?bits)"
-      by (rule described_slot[OF own bits(3)]) (use held(2) in fastforce)
+      using described_slot[OF own bits(3)] by (elim exE) (simp add: held)
   qed
   have planned: "slots_planned aag U ?C ?use ?cn ?bits ?mt s"
     unfolding slots_planned_def using bits trusted(2) mt(2) own_slots thread_slot fit by blast
@@ -332,8 +350,6 @@ qed
 
 section \<open>The conditions can hold\<close>
 
-context Arch begin
-
 text \<open>
   A state can be as described and meet the other conditions. \<open>agent_at_work\<close> has a smaller
   description than the agent's image, with one domain.
@@ -350,6 +366,8 @@ definition example_plan :: "(nat \<times> slot_use) list" where
 
 lemma example_layout_fits: "layout_fits example_layout example_plan"
   by code_simp
+
+context Arch begin
 
 fun example_place :: "thing \<Rightarrow> obj_ref" where
   "example_place The_Monitor = monitor_thread"
@@ -392,11 +410,25 @@ proof -
   qed (use length in blast)
   have endpoints: "belongs_to p \<noteq> Agent" if "ep_at p agent_at_work" for p
     using that agent_at_work_set_apart unfolding set_apart_def channels_apart_def by auto
+  have agent_table: "q = agent_cnode"
+    if q: "belongs_to q = Agent" "\<not> tcb_at q agent_at_work" "caps_of_state agent_at_work (q, i) = Some c" for q i c
+  proof -
+    obtain ko where "kheap agent_at_work q = Some ko"
+      using q(3) by (auto simp: caps_of_state_cte_wp_at cte_wp_at_cases split: if_split_asm)
+    then show ?thesis
+    proof (cases rule: heap_cases)
+      case old
+      then show ?thesis using q(1) old_belongs by auto
+    next
+      case new
+      then show ?thesis using q kinds(1) by (cases rule: objects_cases) (auto simp: other_caps)
+    qed
+  qed
   have parties: "parties_as_described example {Agent} example_layout example_place agent_at_work"
     unfolding parties_as_described_def Let_def
-    using endpoints by (auto simp: example_layout_def dest!: every_thread every_cap)
+    using endpoints agent_table kinds(1) by (auto simp: example_layout_def dest: every_thread)
   have threads: "tcb_at monitor_thread agent_at_work" "\<not> tcb_at start_cnode agent_at_work"
-    using kinds by (auto dest!: every_thread)
+    using kinds(2,6) by (auto simp: obj_at_def is_tcb is_cap_table)
   have loader: "derived_from_loader example {Agent} monitor_cnode start_cnode agent_at_work"
     unfolding derived_from_loader_def using threads(2) places_differ by auto
   have "caps_of_state agent_at_work (monitor_thread, tcb_cnode_index 0) = Some (own_cspace monitor_cnode 3)"
