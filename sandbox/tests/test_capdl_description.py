@@ -21,7 +21,7 @@ import servers  # noqa: E402
 import scenario  # noqa: E402
 import write_spec  # noqa: E402
 from c_constants import Constants  # noqa: E402
-from system import PAGE, READ, Cap, Interrupt, Object, Ports, Setup, System  # noqa: E402
+from system import CALL, PAGE, READ, RECEIVE, WORD_BITS, Cap, Interrupt, Object, Ports, Setup, System  # noqa: E402
 
 KINDS = {"frame": 1, "endpoint": 4, "notification": 6, "vspace": 9, "cnode": 10, "thread": 12}
 SUFFIXES = {"endpoint": "ep"}
@@ -206,7 +206,8 @@ class NobodyCanPassCapabilitiesOn(unittest.TestCase):
 
 
 class WhatTheProofsAssume(unittest.TestCase):
-    """The conditions of set_up_establishes_state_rel (proofs/refinement) that the description decides."""
+    """What the description decides of the conditions in proofs/refinement (set_up_establishes_state_rel)
+    and proofs/calls (told)."""
 
     def systems(self):
         for image in (sandbox, agent, scenario, benchmark):
@@ -237,6 +238,33 @@ class WhatTheProofsAssume(unittest.TestCase):
             for described in system.objects:
                 self.assertIn(described.kind, kinds)
                 self.assertIn(described.server, {None, *range(len(system.domains))})
+
+    def test_the_monitor_is_told_what_each_of_its_slots_holds(self):
+        """start.c passes these numbers on, and `told` in proofs/calls has one condition for each."""
+        for system in self.systems():
+            c, own, slots = system.c, system.monitor.cspace, system.monitor.cspace.slots
+            self.assertIs(slots[c.seL4_CapInitThreadTCB].to, system.monitor.thread)
+            self.assertIs(slots[c.seL4_CapInitThreadCNode].to, own)
+            self.assertEqual(slots[c.seL4_CapInitThreadCNode].guard_bits, WORD_BITS - own.bits)
+            self.assertEqual(slots[system.control_slot], Cap(system.control, RECEIVE))
+            for domain, thread, vspace, cnode in zip(system.domains, system.threads, system.vspaces, system.cnodes):
+                self.assertIs(slots[thread].to, domain.thread)
+                self.assertIs(slots[vspace].to, domain.vspace)
+                if cnode != 0:
+                    self.assertEqual(slots[cnode], Cap(domain.cspace))
+                    self.assertLess(c.SLOT_GRANT(0) + 2 * c.AGENTIC_MAX_SLOTS, 1 << domain.cspace.bits)
+            for described in system.objects:
+                if described.endpoint != 0:
+                    self.assertEqual((slots[described.endpoint].to.kind, slots[described.endpoint].rights), ("endpoint", CALL))
+                    self.assertIsNot(slots[described.endpoint].to, system.control)
+                    self.assertEqual(slots[described.signal].to.kind, "notification")
+                for page in (described.box, described.view):
+                    self.assertTrue(page == 0 or page in system.monitor.pages)
+            for window in system.windows:
+                self.assertEqual(slots[window.frame].to.kind, "frame")
+                self.assertEqual(window.vspace, system.vspaces[window.domain])
+            first, count = system.grant_slots
+            self.assertFalse(set(range(first, first + count)) & slots.keys())
 
 
 class WhatTheMonitorIsTold(unittest.TestCase):

@@ -90,6 +90,7 @@ tcb = true
 [component.monitor-serve]
 files = ["sandbox/monitor/src/serve.c"]
 uses = ["monitor-platform"]
+system = ["stddef.h"]
 kernel = ["seL4_GetMR", "seL4_SetMR", "seL4_MessageInfo_*", "seL4_Recv", "seL4_ReplyRecv"]
 tcb = true
 
@@ -417,6 +418,14 @@ test = true
 
 [component.host-kernel.limits] # seL4_CNode_Mint has eight
 parameters = 8
+
+# Stands in for seL4 under serve.c, for test_serve.py.
+[component.host-messages]
+files = ["sandbox/tests/fake_messages.c"]
+uses = ["monitor-platform"]
+system = ["stdint.h", "stdio.h", "stdlib.h", "string.h"]
+kernel = ["seL4_*"]
+test = true
 
 [component.host-tests]
 files = [

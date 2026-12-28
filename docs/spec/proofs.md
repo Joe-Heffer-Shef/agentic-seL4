@@ -21,6 +21,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Confidentiality.thy` proves confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and that revocation is not a covert channel (`THM-10`, `THM-13`, `THM-14`). See [End-to-end confidentiality](#end-to-end-confidentiality-thm-09) and [Revocation as a covert channel](#revocation-as-a-covert-channel-thm-10-thm-13-thm-14).
 * `Agentic_Integrity_Policy.thy` is about seL4’s own integrity theorem, and stands apart from the others. It proves that a policy the theorem accepts exists if what the parties hold keeps three rules. See [sandbox.md](sandbox.md#conditions-of-sel4s-integrity-theorem). [`proofs/integrity/`](../../proofs/integrity/README.md) applies the theorem itself.
 * `Agentic_Refinement.thy` says what an implementation has to show and what follows from it. [`proofs/refinement/`](../../proofs/refinement/README.md) applies it to the C monitor (`THM-11`, `THM-16`, `THM-17`). See [Refinement](#refinement-microkit-and-upstream-l4v-c6-c7).
+* [`proofs/calls/`](../../proofs/calls/README.md) proves which kernel calls the rest of the monitor’s C code makes. No registered theorem depends on it.
 * `Agentic_Export.thy` exports `Agentic_Semantics.thy` as Standard ML, so that it can be run. See [Scenario cross-check](#scenario-cross-check).
 
 ```mermaid
@@ -59,6 +60,7 @@ flowchart LR
     Decl --> BD
     L4V["seL4 l4v<br/>(post-split)"] --> Int["proofs/integrity/<br/>(seL4's integrity theorem)"]
     Pol --> Int
+    Calls["proofs/calls/<br/>(the monitor's kernel calls<br/>are on a list)"] -. "compared by hand" .-> Int
     L4V -. "planned: C7" .-> Refine
 ```
 
@@ -286,7 +288,7 @@ Premise search downloads and reads AFP sources without running them, and this po
 
 ### The C refinement proofs
 
-The [C refinement proofs](#refinement-microkit-and-upstream-l4v-c6-c7) import [AutoCorres2](https://isa-afp.org/entries/AutoCorres2.html), [Simpl](https://isa-afp.org/entries/Simpl.html) and [Word_Lib](https://isa-afp.org/entries/Word_Lib.html). Joe Heffer approved these three entries on 26 December 2026, for the sessions in `proofs/refinement/` only and at the release pinned in [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile). A new release, or use in another session, needs a new approval. The approval accepts that part of the review below is not done. The other conditions above still apply: `THM-11` cannot be marked `proved` until the audit and the statement snapshot cover these sessions. The archive is pinned by release and SHA-256. The review so far:
+The [C refinement proofs](#refinement-microkit-and-upstream-l4v-c6-c7) import [AutoCorres2](https://isa-afp.org/entries/AutoCorres2.html), [Simpl](https://isa-afp.org/entries/Simpl.html) and [Word_Lib](https://isa-afp.org/entries/Word_Lib.html). Joe Heffer approved these three entries on 26 December 2026, for the sessions in `proofs/refinement/` only and at the release pinned in [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile). A new release, or use in another session, needs a new approval. Their use in [`proofs/calls/`](../../proofs/calls/README.md) still needs one. The approval accepts that part of the review below is not done. The other conditions above still apply: `THM-11` cannot be marked `proved` until the audit and the statement snapshot cover these sessions. The archive is pinned by release and SHA-256. The review so far:
 
 * **Axioms**: AutoCorres2 has axioms about inline assembly, and `core.c` has none. Simpl declares one constant without defining it, `NoBody`, and assumes nothing about it.
 * **Oracles**: Isabelle’s `Thm_Deps.all_oracles` reports none for the 362 theorems in the six theories in `proof/`, checked by hand on 26 December 2026. It reports `skip_proof` for two equations that Isabelle’s Quickcheck generates for C structures (`full_exhaustive_agentic_cap_C` and `full_exhaustive_agentic_reply_C`), which none of those theorems depends on. CI does not repeat this check. AutoCorres2 can skip proofs in ML when `skip_umm_proofs` or `quick_and_dirty` is set, and the build sets neither. Two functions (`export_prop` in `utils.ML` and `strip_all_fix` in `Polish.thy`) skip a proof whatever the settings. Each keeps only the proposition of the result and discards the theorem. `Apply_Trace.thy` also declares an oracle, `count_cheat`, for its tracing command. A proof that relied on any of these would show in `all_oracles`.
@@ -420,6 +422,8 @@ The theories in `proofs/refinement/` follow the rules above, except where AutoCo
 * **Snapshots**: AutoCorres2 generates the definitions of the C functions, so a snapshot cannot show them. It shows the commands that read [`core.c`](../../sandbox/monitor/src/core.c) and its headers instead. A change to the C code also changes what these theorems say, and it appears only in the diff of the C code.
 * **`sorry`**: none is allowed. There is no skeleton for these proofs.
 
+The theories in `proofs/calls/` follow the same rules, for `Agentic_Platform_C.thy` and `Agentic_Serve_C.thy`, which read [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c) and [`serve.c`](../../sandbox/monitor/src/serve.c). The reviewed `setup` there says which kernel calls are recorded. `Agentic_Call_Checks.thy` runs the check on oracles. Their theorems are not registered, so there is no snapshot, and no proof that each hypothesis is needed.
+
 AutoCorres2 itself contains ML and is trusted, as Isabelle is. The proofs that it generates go through Isabelle’s kernel. Its translation of C into Isabelle does not, so it is trusted too.
 
 ### The unifier bug in Isabelle2025-2
@@ -467,6 +471,7 @@ A hypothesis can still be hidden in a definition, or in a conclusion such as `P 
 
 * Errors in the Python reference model are run by `make test`. Errors in the theories need Isabelle and run in `.github/workflows/isabelle.yml`, on pull requests that change a file they depend on (`planted` in `scripts/ci_plan.py`) and every night.
 * The C proofs have a list too, `[[c]]`, with errors in [`core.c`](../../sandbox/monitor/src/core.c), in the description of seL4 around it and in the definitions that `THM-11`, `THM-16` and `THM-17` rest on. `make check-planted-c` requires a named lemma in `proofs/refinement/` to fail for each. An error in the C code is slow to check, because AutoCorres2 has to read the code again. CI runs these in `.github/workflows/refinement.yml` (`planted_c` in `scripts/ci_plan.py`) and every night.
+* `[[calls]]` has errors in the C code that makes the [kernel calls](../../proofs/calls/README.md). `make check-planted-calls` runs them, and so does CI with the proofs in `proofs/calls/` (`.github/workflows/calls.yml`).
 * The host tests have [another list of errors in the C code](../../sandbox/README.md#testing-the-tests), which they must catch without Isabelle.
 * Another kind, `[[audit]]`, holds errors that Isabelle accepts, such as ML that turns off proof checking. `make test` requires the audit to reject each. The Isabelle run requires Isabelle to accept each, which shows that the audit is what catches it.
 * A caught error shows that a proof depends on the definition. It does not show that the theorem became false, since a proof can fail for a statement that is still true.

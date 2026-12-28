@@ -127,18 +127,18 @@ caught_by = "test_platform.py:test_random_requests"
 id = "send_slot_not_offset"
 description = "The capability to send goes into the slot for calls"
 file = "monitor/src/platform_sel4.c"
-find = "&& seL4_CNode_Copy(c->cnode, c->first + AGENTIC_MAX_SLOTS + slot, c->bits,"
-replace = "&& seL4_CNode_Copy(c->cnode, c->first + slot, c->bits,"
+find = "&& seL4_CNode_Copy(c.cnode, c.first + AGENTIC_MAX_SLOTS + slot, c.bits,"
+replace = "&& seL4_CNode_Copy(c.cnode, c.first + slot, c.bits,"
 caught_by = "test_platform.py:test_random_requests"
 
 [[error]]
 id = "cut_off_keeps_send"
 description = "Cutting a domain off from a tool leaves its capability to send"
 file = "monitor/src/platform_sel4.c"
-find = '''        if (seL4_CNode_Delete(c->cnode, c->first + slot, c->bits) != seL4_NoError
-            || seL4_CNode_Delete(c->cnode, c->first + AGENTIC_MAX_SLOTS + slot, c->bits)
+find = '''        if (seL4_CNode_Delete(c.cnode, c.first + slot, c.bits) != seL4_NoError
+            || seL4_CNode_Delete(c.cnode, c.first + AGENTIC_MAX_SLOTS + slot, c.bits)
                    != seL4_NoError) {'''
-replace = "        if (seL4_CNode_Delete(c->cnode, c->first + slot, c->bits) != seL4_NoError) {"
+replace = "        if (seL4_CNode_Delete(c.cnode, c.first + slot, c.bits) != seL4_NoError) {"
 caught_by = "test_platform.py:test_random_requests"
 
 [[error]]
@@ -177,15 +177,15 @@ caught_by = "test_platform.py:test_an_installation_that_cannot_be_undone"
 id = "late_answer_accepted"
 description = "Messages have no number of their own, so an old answer counts for a new one"
 file = "monitor/src/platform_sel4.c"
-find = "    e->number++;"
-replace = "    e->number = 1;"
+find = "    endpoints[object].number++;"
+replace = "    endpoints[object].number = 1;"
 caught_by = "test_platform.py:test_a_late_answer_is_not_taken_for_the_next"
 
 [[error]]
 id = "refusal_accepted"
 description = "A server that refuses to clean up counts as having done it"
 file = "monitor/src/platform_sel4.c"
-find = "return answered && e->box->ok != 0;"
+find = "return answered && e.box->ok != 0;"
 replace = "return answered;"
 caught_by = "test_platform.py:test_a_refusal_is_a_failure"
 

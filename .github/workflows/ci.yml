@@ -39,6 +39,7 @@ jobs:
       planted: ${{ steps.plan.outputs.planted }}
       refinement: ${{ steps.plan.outputs.refinement }}
       planted_c: ${{ steps.plan.outputs.planted_c }}
+      calls: ${{ steps.plan.outputs.calls }}
       unifier: ${{ steps.plan.outputs.unifier }}
       sel4: ${{ steps.plan.outputs.sel4 }}
       docs: ${{ steps.plan.outputs.docs }}
@@ -79,6 +80,12 @@ jobs:
     with:
       planted: ${{ needs.plan.outputs.planted_c == 'true' }}
 
+  calls:
+    name: Kernel calls
+    needs: plan
+    if: needs.plan.outputs.calls == 'true'
+    uses: ./.github/workflows/calls.yml
+
   unifier:
     name: Unifier
     needs: plan
@@ -106,7 +113,7 @@ jobs:
 
   ci-ok:
     name: ci-ok
-    needs: [plan, lint, isabelle, refinement, unifier, sel4, docs, citations]
+    needs: [plan, lint, isabelle, refinement, calls, unifier, sel4, docs, citations]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

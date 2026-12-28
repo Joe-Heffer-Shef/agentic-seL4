@@ -23,9 +23,10 @@ import re
 
 from prover.extraction import mask_source
 
-CHECK_THEORIES = frozenset({"Agentic_Checks", "Agentic_C_Checks"})
-# The one theory that may read C code.
+CHECK_THEORIES = frozenset({"Agentic_Checks", "Agentic_C_Checks", "Agentic_Call_Checks"})
+# The theory that reads core.c, and all those that may read C code.
 C_THEORY = "Agentic_C_Monitor"
+C_THEORIES = frozenset({C_THEORY, "Agentic_Platform_C", "Agentic_Serve_C"})
 
 # ALLOWED and OTHER_COMMANDS are together every command of Main in this version.
 # When it changes, list the commands again, and check each new one before allowing it:
@@ -78,7 +79,7 @@ OTHER_COMMANDS = frozenset(
     """.split()
 )
 # The commands that AutoCorres2 and what it uses add to those of Main (found as above, in the
-# session Agentic_seL4_C_Base). Those that read C code are allowed only in C_THEORY, which
+# session Agentic_seL4_C_Base). Those that read C code are allowed only in C_THEORIES, which
 # is written for them. Of the others, only "method" is allowed: it combines existing methods.
 C_COMMANDS = frozenset(
     "autocorres declare_prototype include_C_file init-autocorres install_C_file new_C_include_dir".split()
@@ -121,6 +122,7 @@ REVIEWED_ML = {
 C_SETUP = "Cached_Theory_Simproc.init_thy"
 REVIEWED_C_SETUP = {
     "aa9e1c9a541a60b40001080232dd5ad893fd9f738a9103a93482ae1f37e6ea52": "which C functions change the platform's state",
+    "c670efd39b13d97558eed749c75df360f2a3998d71db89c9623b65cac63e767d": "which kernel calls are recorded",
 }
 # The last block may only call check_statement on named facts.
 _CALLS_RE = re.compile(rf'\s*(?:check_statement\s+"[A-Z]+-\d+"(?:\s+(?:{_FACTS}|\[\])){{3}};?\s*)+')
@@ -141,7 +143,7 @@ def _without_reviewed_ml(clean: str, mask: str, theory: str, c_proofs: bool) -> 
         if m.group(1) == "ML":
             reviewed = theory in CHECK_THEORIES and (ml_digest(body) in REVIEWED_ML or _CALLS_RE.fullmatch(body))
         else:
-            reviewed = c_proofs and (body == C_SETUP or (theory == C_THEORY and ml_digest(body) in REVIEWED_C_SETUP))
+            reviewed = c_proofs and (body == C_SETUP or (theory in C_THEORIES and ml_digest(body) in REVIEWED_C_SETUP))
         if reviewed:
             blank = re.sub(r"[^\n]", " ", clean[m.start() : end])
             clean = clean[: m.start()] + blank + clean[end:]
@@ -152,7 +154,7 @@ def _without_reviewed_ml(clean: str, mask: str, theory: str, c_proofs: bool) -> 
 def ml_errors(theory: str, raw: str, *, c_proofs: bool = False) -> list[tuple[int, str]]:
     """The line and description of everything in a theory that could run ML.
 
-    ``c_proofs`` is for theories in ``proofs/refinement/``, which build on AutoCorres2.
+    ``c_proofs`` is for theories in ``proofs/refinement/`` and ``proofs/calls/``, which build on AutoCorres2.
     """
     clean, mask = mask_source(raw)
     found: list[tuple[int, str]] = []
@@ -163,7 +165,7 @@ def ml_errors(theory: str, raw: str, *, c_proofs: bool = False) -> list[tuple[in
     clean, mask = _without_reviewed_ml(clean, mask, theory, c_proofs)
     rejected = OTHER_COMMANDS
     if c_proofs:
-        rejected |= OTHER_C_COMMANDS if theory == C_THEORY else OTHER_C_COMMANDS | C_COMMANDS
+        rejected |= OTHER_C_COMMANDS if theory in C_THEORIES else OTHER_C_COMMANDS | C_COMMANDS
     for m in _NAME_RE.finditer(mask):
         name = m.group()
         if name in rejected:

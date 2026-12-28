@@ -1065,3 +1065,69 @@ find = '''    and "outbound R"
   shows'''
 replace = '''    and "outbound R" and "x \<noteq> p"
   shows'''
+
+# ---------------------------------------------------------------------------
+# The C code that makes the kernel calls, in sandbox/monitor/src/, for the proofs in proofs/calls/
+# ---------------------------------------------------------------------------
+
+[[calls]]
+id = "calls_pass_grant"
+description = "The monitor gives a holder the grant right to a tool"
+file = "platform_sel4.c"
+find = "seL4_CapRights_new(1, 0, 0, 1)"
+replace = "seL4_CapRights_new(1, 1, 0, 1)"
+caught_by = "rights"
+
+[[calls]]
+id = "calls_unknown_domain"
+description = "A domain number is not checked, so a slot number comes from outside the table"
+file = "platform_sel4.c"
+find = "return known_pd(pd) && tcbs[pd] != seL4_CapNull && seL4_TCB_Suspend"
+replace = "return tcbs[pd] != seL4_CapNull && seL4_TCB_Suspend"
+caught_by = "suspend_calls"
+
+[[calls]]
+id = "calls_empty_thread"
+description = "The monitor resumes a thread that it was never told of"
+file = "platform_sel4.c"
+find = "known_pd(pd) && tcbs[pd] != seL4_CapNull && !never_resume[pd]"
+replace = "known_pd(pd) && !never_resume[pd]"
+caught_by = "resume_calls"
+
+[[calls]]
+id = "calls_copy_elsewhere"
+description = "A capability goes to a slot of the holder's CNode that is not for grants"
+file = "platform_sel4.c"
+find = "&& seL4_CNode_Copy(c.cnode, c.first + AGENTIC_MAX_SLOTS + slot"
+replace = "&& seL4_CNode_Copy(c.cnode, c.first + 3u * AGENTIC_MAX_SLOTS + slot"
+caught_by = "copy_calls"
+
+[[calls]]
+id = "calls_revoke_original"
+description = "The monitor revokes its own capability to a tool, and not the copy"
+file = "platform_sel4.c"
+find = '''
+    seL4_CPtr middle = intermediates[holder][slot];
+
+    if (seL4_CNode_Revoke('''
+replace = '''
+    seL4_CPtr middle = endpoints[0].cptr;
+
+    if (seL4_CNode_Revoke('''
+caught_by = "revoke_endpoint_safe"
+
+[[calls]]
+id = "calls_signal_endpoint"
+description = "The monitor signals the tool's endpoint, and not its notification"
+file = "platform_sel4.c"
+find = "seL4_Signal(e.signal)"
+replace = "seL4_Signal(e.cptr)"
+caught_by = "ask_server_safe"
+
+[[calls]]
+id = "calls_answer_with_capability"
+description = "The answer to a request passes a capability"
+file = "serve.c"
+find = "seL4_MessageInfo_new(0, 0, 0, 2)"
+replace = "seL4_MessageInfo_new(0, 0, 1, 2)"
+caught_by = "answer_calls"

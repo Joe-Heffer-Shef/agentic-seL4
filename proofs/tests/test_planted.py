@@ -64,6 +64,7 @@ class PlantedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             planted.prepare(Path(tmp) / "out", data)
             planted.prepare_c(Path(tmp) / "c", data)
+            planted.prepare_calls(Path(tmp) / "calls", data)
 
     def test_prepare_changes_only_the_planted_copy(self):
         self.assertEqual((self.dir / "baseline" / "T.thy").read_text(encoding="utf-8"), THEORY)
@@ -243,6 +244,9 @@ class PlantedTests(unittest.TestCase):
             "planted_c": {"proofs/planted.py", "proofs/audit.py", "proofs/ml_guard.py", "proofs/planted_errors.toml"}
             | {"proofs/prover/extraction.py", "scripts/isabelle.sh", "sandbox/monitor/src/core.c"}
             | {p.relative_to(planted.ROOT).as_posix() for p in planted.REFINEMENT.rglob("*.thy")},
+            "calls": {"proofs/planted.py", "proofs/audit.py", "proofs/ml_guard.py", "proofs/planted_errors.toml"}
+            | {"proofs/prover/extraction.py", "scripts/isabelle.sh", "sandbox/monitor/src/serve.c"}
+            | {p.relative_to(planted.ROOT).as_posix() for p in planted.CALLS.rglob("*.thy")},
         }
         for part, paths in needs.items():
             for path in sorted(paths):
@@ -306,6 +310,48 @@ class CTests(unittest.TestCase):
     def test_unknown_files_are_rejected(self):
         with self.assertRaisesRegex(planted.PlantError, "no file"):
             self.prepare(self.CODE | {"file": "platform_sel4.c"})
+
+
+class CallsTests(unittest.TestCase):
+    """Errors in the C code that makes the kernel calls."""
+
+    ENTRY = {
+        "id": "grant", "description": "", "file": "platform_sel4.c", "caught_by": "rights",
+        "find": "seL4_CapRights_new(1, 0, 0, 1)", "replace": "seL4_CapRights_new(1, 1, 0, 1)",
+    }  # fmt: skip
+
+    def prepare(self, *entries: dict) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out = Path(tmp.name) / "out"
+        planted.prepare_calls(out, {"calls": list(entries)})
+        return out
+
+    def test_only_the_planted_copy_has_the_error(self):
+        out = self.prepare(self.ENTRY)
+        self.assertEqual((out / "ROOTS").read_text(encoding="utf-8").split(), ["grant", planted.BASELINE])
+        original = (planted.MONITOR_C / "src" / "platform_sel4.c").read_text(encoding="utf-8")
+        for name, changed in {"grant": True, planted.BASELINE: False}.items():
+            source = (out / name / "sandbox" / "monitor" / "src" / "platform_sel4.c").read_text(encoding="utf-8")
+            self.assertEqual(source != original, changed)
+
+    def test_a_session_finds_every_file_that_it_reads_in_its_copy(self):
+        out = self.prepare(self.ENTRY, self.ENTRY | {"id": "serve", "file": "serve.c", "caught_by": "answer_calls",
+                                                     "find": "MAX_ARGS 4u", "replace": "MAX_ARGS 5u"})
+        for theory in out.rglob("*.thy"):
+            text = theory.read_text(encoding="utf-8")
+            self.assertNotIn("Agentic_seL4_Platform_C.", text)
+            for path in re.findall(r'_C_(?:file|include_dir) "([^"]+)"', text):
+                self.assertFalse(path.startswith(".."), path)
+                self.assertTrue((theory.parent / path).exists(), path)
+        listed = (out / "serve" / "ROOT").read_text(encoding="utf-8").split("  theories\n")[1].split()
+        self.assertEqual(listed, ["Agentic_Serve_Calls"])
+
+    def test_unknown_files_and_lemmas_are_rejected(self):
+        with self.assertRaisesRegex(planted.PlantError, "no file"):
+            self.prepare(self.ENTRY | {"file": "other.c"})
+        with self.assertRaisesRegex(planted.PlantError, "no theory"):
+            self.prepare(self.ENTRY | {"caught_by": "nothing"})
 
 
 if __name__ == "__main__":

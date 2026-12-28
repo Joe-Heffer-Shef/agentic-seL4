@@ -103,6 +103,28 @@ PATTERNS: dict[str, list[str]] = {
         ".github/workflows/refinement.yml",
         "!**/*.md",
     ],
+    # The C code that makes the kernel calls, and what those proofs build on. With errors
+    # planted in it.
+    "calls": [
+        "proofs/calls/**",
+        "proofs/refinement/Dockerfile",
+        "proofs/refinement/c-include/**",
+        "proofs/audit.py",
+        "proofs/ml_guard.py",
+        "proofs/planted.py",
+        "proofs/planted_errors.toml",
+        "proofs/prover/extraction.py",
+        "sandbox/monitor/src/platform_sel4.c",
+        "sandbox/monitor/src/serve.c",
+        "sandbox/monitor/include/agentic/*.h",
+        "sandbox/tools/include/agentic/tool.h",
+        "sandbox/tests/kernel/sel4/sel4.h",
+        "proofs/docker/Dockerfile",
+        "scripts/isabelle.sh",
+        "scripts/fetch-proof-sources.sh",
+        ".github/workflows/calls.yml",
+        "!**/*.md",
+    ],
     # Checks the proofs again, slowly, so a change to the proofs waits for the nightly run.
     "unifier": [
         "proofs/unifier/**",

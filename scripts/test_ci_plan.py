@@ -32,11 +32,13 @@ class PlanTests(unittest.TestCase):
             "sandbox/model/agentic_model/monitor.py": {"isabelle"},
             "project/plan.toml": {"isabelle", "refinement"},
             "proofs/statements/thm-11.txt": {"isabelle", "refinement"},
-            "proofs/prover/extraction.py": {"isabelle", "planted", "refinement", "planted_c"},
-            "proofs/planted_errors.toml": {"isabelle", "planted", "refinement", "planted_c"},
+            "proofs/prover/extraction.py": {"isabelle", "planted", "refinement", "planted_c", "calls"},
+            "proofs/planted_errors.toml": {"isabelle", "planted", "refinement", "planted_c", "calls"},
             "proofs/prover/orchestrator.py": {"isabelle"},
             "sandbox/monitor/src/core.c": {"refinement", "planted_c", "sel4"},
-            "sandbox/monitor/src/platform_sel4.c": {"sel4"},
+            "sandbox/monitor/src/platform_sel4.c": {"calls", "sel4"},
+            "sandbox/tests/kernel/sel4/sel4.h": {"calls"},
+            "proofs/calls/proof/Agentic_Serve_Calls.thy": {"calls"},
             "proofs/refinement/proof/Agentic_C_Cleanup.thy": {"refinement", "planted_c"},
             "proofs/refinement/README.md": {"docs"},
             "proofs/unifier/typed_unify.ML": {"unifier"},
@@ -66,13 +68,17 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(wanted("proofs/theories/Agentic_Model.thy", proven=True), {"isabelle", "refinement"})
 
     def test_every_c_file_that_the_proofs_read_runs_them(self):
-        folder = ci_plan.ROOT / "proofs" / "refinement"
-        theory = (folder / "Agentic_C_Monitor.thy").read_text(encoding="utf-8")
-        files = re.findall(r'^(?:include|install)_C_file "([^"]+)"', theory, re.MULTILINE)
-        self.assertIn("../../sandbox/monitor/src/core.c", files)
-        for name in files:
-            path = (folder / name).resolve().relative_to(ci_plan.ROOT).as_posix()
-            self.assertLessEqual({"refinement", "planted_c"}, wanted(path), path)
+        for theory, code, parts in (
+            ("refinement/Agentic_C_Monitor.thy", "core.c", {"refinement", "planted_c"}),
+            ("calls/Agentic_Platform_C.thy", "platform_sel4.c", {"calls"}),
+            ("calls/Agentic_Serve_C.thy", "serve.c", {"calls"}),
+        ):
+            path = ci_plan.ROOT / "proofs" / theory
+            files = re.findall(r'^(?:include|install)_C_file "([^"]+)"', path.read_text(encoding="utf-8"), re.MULTILINE)
+            self.assertIn(f"../../sandbox/monitor/src/{code}", files)
+            for name in files:
+                read = (path.parent / name).resolve().relative_to(ci_plan.ROOT).as_posix()
+                self.assertLessEqual(parts, wanted(read), read)
 
     def test_planted_errors_never_run_without_the_workflow_they_are_in(self):
         tracked = subprocess.run(

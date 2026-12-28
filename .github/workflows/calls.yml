@@ -1,0 +1,49 @@
+name: Kernel call proofs
+
+# Called by ci.yml when scripts/ci_plan.py says so: when platform_sel4.c, serve.c, a header
+# they include or the proofs in proofs/calls/ change.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Build Agentic_seL4_Kernel_Calls (AutoCorres2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # AutoCorres2, as refinement.yml saved it. Restored only: the sessions built here
+      # take two minutes. Without it, AutoCorres2 is built first.
+      - name: Restore AutoCorres2
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            workspace/.isabelle
+            workspace/proof-sources
+          key: isabelle2025-2-refinement-v2-
+          restore-keys: isabelle2025-2-refinement-v2-
+
+      # The container's user is not the runner's, and has to write to what was restored.
+      - name: Prepare cache directory permissions
+        run: |
+          mkdir -p workspace/.isabelle
+          chmod -R a+rwX workspace/.isabelle
+
+      - name: Build the sessions
+        env:
+          ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
+        run: scripts/isabelle.sh calls
+
+      - name: Plant errors in the C code and check that a proof fails
+        env:
+          ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
+        run: scripts/isabelle.sh planted-calls

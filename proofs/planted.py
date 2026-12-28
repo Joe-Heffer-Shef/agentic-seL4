@@ -11,15 +11,17 @@ Usage:
     planted.py judge DIR LOG       check the build log of those sessions
     planted.py prepare-c DIR       as prepare, for errors in the C code and the proofs about it
     planted.py judge-c DIR LOG     as judge, for those
+    planted.py prepare-calls DIR   as prepare, for errors in the C code that makes the kernel calls
+    planted.py judge-calls DIR LOG as judge, for those
 
-The last four take ``--shard I/N`` to handle only the I-th of N parts of the
+The commands that prepare and judge take ``--shard I/N`` to handle only the I-th of N parts of the
 errors. Each part has its own unchanged baseline.
 
 Theories that an error cannot affect are checked once, in sessions named
 ``Planted_base_N`` that the other sessions build on.
 
 ``scripts/isabelle.sh planted`` runs ``prepare``, the build and ``judge``, and
-``scripts/isabelle.sh planted-c`` does the same for the C code.
+``scripts/isabelle.sh planted-c`` and ``planted-calls`` do the same for the C code.
 """
 
 from __future__ import annotations
@@ -48,6 +50,8 @@ THEORIES = ROOT / "proofs" / "theories"
 MONITOR = Path("sandbox/model/agentic_model/monitor.py")
 SESSION = "Agentic_seL4"
 REFINEMENT = ROOT / "proofs" / "refinement"
+CALLS = ROOT / "proofs" / "calls"
+SANDBOX = ROOT / "sandbox"
 MONITOR_C = ROOT / "sandbox" / "monitor"
 C_CHECK_THEORY = "Agentic_C_Checks"
 BASELINE = "baseline"
@@ -68,7 +72,7 @@ class PlantError(ValueError):
 
 def load(register: Path = REGISTER) -> dict:
     data = tomllib.loads(register.read_text(encoding="utf-8"))
-    ids = [e["id"] for kind in ("theory", "audit", "model", "c") for e in data.get(kind, [])]
+    ids = [e["id"] for kind in ("theory", "audit", "model", "c", "calls") for e in data.get(kind, [])]
     if repeated := {i for i in ids if ids.count(i) > 1}:
         raise PlantError(f"repeated id: {', '.join(sorted(repeated))}")
     for entry_id in ids:
@@ -261,7 +265,9 @@ def prepare(directory: Path, data: dict, theories: Path = THEORIES) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _write_c_session(target: Path, sources: dict[str, str], listed: list[str], parent: str) -> None:
+def _write_c_session(
+    target: Path, sources: dict[str, str], listed: list[str], parent: str, imports: str = "  sessions\n    Agentic_seL4\n"
+) -> None:
     target.mkdir(parents=True, exist_ok=True)
     for theory, source in sources.items():
         if theory == C_CHECK_THEORY:
@@ -272,7 +278,7 @@ def _write_c_session(target: Path, sources: dict[str, str], listed: list[str], p
         (target / f"{theory}.thy").write_text(source, encoding="utf-8")
     (target / "ROOT").write_text(
         f"session Planted_{target.name} = {parent} +\n  options [timeout = {C_SESSION_TIMEOUT_S}]\n"
-        f"  sessions\n    Agentic_seL4\n  theories\n" + "".join(f"    {t}\n" for t in listed),
+        f"{imports}  theories\n" + "".join(f"    {t}\n" for t in listed),
         encoding="utf-8",
     )
 
@@ -347,6 +353,48 @@ def prepare_c(directory: Path, data: dict, refinement: Path = REFINEMENT, monito
         _write_c_session(target, {t: changed.get(t, everything[t]) for t in sorted(checked)}, listed, "AutoCorres2_Main")
     shutil.rmtree(flat)
     (directory / "ROOTS").write_text("\n".join([*shallow, *deep]) + "\n", encoding="utf-8")
+
+
+def prepare_calls(directory: Path, data: dict, calls: Path = CALLS, sandbox: Path = SANDBOX) -> None:
+    """Write the sessions for errors in the C code that makes the kernel calls.
+
+    Each reads one C file, with the error in it, and checks the theories up to the lemma
+    that must fail. The baseline does the same for the unchanged files.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    flat = directory / "sources"
+    flat.mkdir()
+    for path in calls.rglob("*.thy"):
+        source = re.sub(r"\bAgentic_seL4_Platform_C\.(?=Agentic_)", "", path.read_text(encoding="utf-8"))
+        source = source.replace('"../../sandbox/', '"sandbox/').replace('"../refinement/', '"refinement/')
+        (flat / path.name).write_text(source, encoding="utf-8")
+
+    sessions: dict[str, tuple[dict | None, list[str]]] = {}
+    for entry in data.get("calls", []):
+        if (last := theory_of(entry["caught_by"], flat)) is None:
+            raise PlantError(f"{entry['id']}: no theory, or more than one, has a lemma {entry['caught_by']}")
+        sessions[entry["id"]] = (entry, [last])
+    sessions[BASELINE] = (None, sorted({last for _, listed in sessions.values() for last in listed}))
+    for name, (entry, listed) in sessions.items():
+        target = directory / name
+        shutil.copytree(calls / "c-include", target / "c-include")
+        shutil.copytree(calls.parent / "refinement" / "c-include", target / "refinement" / "c-include")
+        for part in ("monitor/src", "monitor/include", "tools/include", "tests/kernel"):
+            shutil.copytree(sandbox / part, target / "sandbox" / part)
+        for file, edits in edits_by_file(entry).items() if entry else ():
+            path = target / "sandbox" / "monitor" / "src" / file
+            if not path.is_file():
+                raise PlantError(f"{name}: no file {file} in sandbox/monitor/src/")
+            path.write_text(plant(path.read_text(encoding="utf-8"), entry, edits), encoding="utf-8")
+        needed = frozenset().union(*(_theory_imports(t, flat) for t in listed))
+        sources = {t: (flat / f"{t}.thy").read_text(encoding="utf-8") for t in sorted(needed)}
+        _write_c_session(target, sources, listed, "AutoCorres2_Main", imports="")
+    shutil.rmtree(flat)
+    (directory / "ROOTS").write_text("\n".join(sessions) + "\n", encoding="utf-8")
+
+
+def judge_calls(directory: Path, log: str, data: dict) -> list[str]:
+    return judge(directory, log, {"theory": data.get("calls", [])})
 
 
 def judge_c(directory: Path, log: str, data: dict) -> list[str]:
@@ -520,19 +568,26 @@ def main(argv: list[str] | None = None) -> int:
     p_judge_c = sub.add_parser("judge-c")
     p_judge_c.add_argument("directory", type=Path)
     p_judge_c.add_argument("log", type=Path)
-    for parser in (p_prepare, p_judge, p_prepare_c, p_judge_c):
+    p_prepare_calls = sub.add_parser("prepare-calls")
+    p_prepare_calls.add_argument("directory", type=Path)
+    p_judge_calls = sub.add_parser("judge-calls")
+    p_judge_calls.add_argument("directory", type=Path)
+    p_judge_calls.add_argument("log", type=Path)
+    for parser in (p_prepare, p_judge, p_prepare_c, p_judge_c, p_prepare_calls, p_judge_calls):
         parser.add_argument("--shard", metavar="I/N", help="handle only this part of the errors")
     args = ap.parse_args(argv)
     try:
         data = load()
         if getattr(args, "shard", None):
-            data = shard(data, args.shard, ("c",) if args.command.endswith("-c") else ("theory", "audit"))
+            kinds = {"c": ("c",), "calls": ("calls",)}.get(args.command.partition("-")[2], ("theory", "audit"))
+            data = shard(data, args.shard, kinds)
         if args.command.startswith("prepare"):
-            (prepare_c if args.command == "prepare-c" else prepare)(args.directory, data)
+            {"prepare-c": prepare_c, "prepare-calls": prepare_calls}.get(args.command, prepare)(args.directory, data)
             return 0
         if args.command.startswith("judge"):
             log = args.log.read_text(encoding="utf-8", errors="replace")
-            problems = (judge_c if args.command == "judge-c" else judge)(args.directory, log, data)
+            judged_by = {"judge-c": judge_c, "judge-calls": judge_calls}.get(args.command, judge)
+            problems = judged_by(args.directory, log, data)
         elif args.command == "audit":
             problems = check_audit(data)
         else:

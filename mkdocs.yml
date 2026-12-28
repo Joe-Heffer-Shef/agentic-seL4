@@ -131,6 +131,7 @@ nav:
       - Bounded-deducibility security: proofs/afp/index.md
       - seL4’s integrity theorem: proofs/integrity/index.md
       - Refinement to C: proofs/refinement/index.md
+      - The monitor’s kernel calls: proofs/calls/index.md
       - HPC workflows: hpc/index.md
       - Stanage HPC: hpc/stanage/index.md
   - Project:

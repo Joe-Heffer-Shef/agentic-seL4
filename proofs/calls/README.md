@@ -1,0 +1,66 @@
+# The monitor’s kernel calls
+
+The proof that the monitor’s C code makes only the kernel calls on a [stated list](#the-list), whatever it is asked and whichever calls fail. It covers the two C files of the monitor that make kernel calls, [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c) and [`serve.c`](../../sandbox/monitor/src/serve.c). The [refinement proofs](../refinement/README.md) are about `core.c`, which makes none.
+
+[`proofs/integrity/`](../integrity/README.md#the-monitors-own-calls) proves that the monitor’s calls keep the rules of seL4’s integrity theorem, if they are of certain kinds. This session shows from the code that they are, up to [two steps that are not proved](#what-is-not-proved).
+
+```sh
+mkdir -p workspace/.isabelle && chmod 0777 workspace/.isabelle
+ISABELLE_CACHE_DIR=$PWD/workspace/.isabelle make check-calls
+```
+
+This uses the same tools and cache as the [refinement proofs](../refinement/README.md#checking-the-proofs). With AutoCorres2 in the cache it takes about two minutes.
+
+| File | Contents |
+| --- | --- |
+| `Agentic_Kernel_Calls.thy` | The kinds of call, the plan for the monitor’s slots, and the list (`listed`) |
+| `Agentic_Platform_C.thy`, `Agentic_Serve_C.thy` | Read the two C files with AutoCorres2, and say what a kernel call does |
+| `proof/Agentic_Platform_Calls.thy` | The proof for `platform_sel4.c` |
+| `proof/Agentic_Serve_Calls.thy` | The proof for `serve.c` |
+| `proof/Agentic_Call_Checks.thy` | Checks that the results depend on no oracle, and so on no `sorry` |
+| `c-include/` | Small versions of two headers that the C parser cannot read |
+
+## The list
+
+The monitor names each capability by the number of a slot in its own CSpace. The start of the system tells it which slot holds what. `slot_use` is that plan, and `listed use c` says whether the plan `use` allows the call `c`:
+
+| Call | Condition |
+| --- | --- |
+| Suspend or resume | The slot holds the thread of a domain |
+| Set a priority | The monitor’s own |
+| Copy | From a spare slot of the monitor to one of the slots for grants in a domain’s CNode, without the grant right |
+| Mint | From an endpoint to a spare slot of the monitor, without the grant right, and with a badge from 1 to 255 |
+| Revoke | A spare slot of the monitor |
+| Delete | A spare slot of the monitor, or a slot for grants in a domain’s CNode |
+| Map or unmap | The slot holds a page that the monitor may map, and the address space is a domain’s |
+| Signal | The slot holds a notification |
+| Yield | None |
+| Wait, or answer and wait | On the control endpoint |
+
+A spare slot is empty, or holds the monitor’s own copy of a capability to a tool.
+
+## What is proved
+
+| Theorem | Meaning |
+| --- | --- |
+| `platform_makes_listed_calls` | After any number of requests from the core, in any order and with any arguments, every kernel call that `platform_sel4.c` has made is on the list. The start may also tell it about more slots at any time, if that fits the plan |
+| `platform_always_answers` | Each of these requests ends, and none reaches undefined behaviour in C, such as an access outside a table |
+| `platform_witness`, `blank_fits` | The conditions can hold together. The empty tables that C starts with fit every plan, and from there the monitor can be told of a thread and suspend it |
+| `serve_makes_listed_calls`, `serve_calls_are_listed` | After any number of requests, `serve.c` itself has waited once on the control endpoint and then answered there once for each request. No answer passes a capability |
+| `serve_always_answers` | Each turn of its loop ends, without undefined behaviour, if `agentic_dispatch` does |
+
+The theorems assume little about seL4. A kernel call is added to a record and returns any result, so failures are covered. When a call lets other programs run (signal, yield, wait), and between two requests, all of the monitor’s ordinary memory may change. The tables with the slot numbers may not. They are C variables whose address the code never takes, so C has no pointer that could change them. No other program can write to the monitor’s memory for them.
+
+## What is tested, and not proved
+
+* **What the start tells the monitor fits a plan.** The theorem asks this of each call to the set-up functions in [`serve.h`](../../sandbox/monitor/include/agentic/serve.h) (`told`). `test_capdl_description.py` checks it for the description of every image: each number that `start.c` passes on names a slot with a capability of the right kind, and the spare slots start empty. The proofs do not cover `start.c`.
+* **The proofs cover every function.** `proofs/tests/test_calls.py` compares the requests in the theorem with the functions in `platform.h` and `serve.h`, and checks that no other C file of the monitor makes kernel calls.
+* **The proofs notice a wrong call.** `make check-planted-calls` plants seven errors in the C code, such as a copy with the grant right or a call on the wrong slot, and requires a named lemma to fail for each. CI runs it with the proofs.
+
+## What is not proved
+
+* **That a listed call is one that [`may_do`](../integrity/README.md#the-monitors-own-calls) allows.** The list names slots and arguments. `may_do` is about what the kernel makes of them. We compared the two by hand. A proof would need seL4’s functions that put the arguments into registers, how the kernel decodes them, and that the monitor’s CSpace holds what the plan says at every call. That includes spare slots, whose contents the monitor’s own calls change.
+* **The calls that `start.c` makes itself**, before the first request. It looks at its own slots with copies that cannot succeed, and reads the registers of domains.
+* **That the C code means the same to the compiler.** AutoCorres2 and its C parser are trusted, as in the refinement proofs. The file `sandbox/tests/kernel/sel4/sel4.h` stands in for seL4’s own header, which the parser cannot read. We compared the functions and types that the proofs use with the pinned release by hand. The code for x86-64 in `arch.h` is not covered.
+* **That the monitor makes the right call.** The list allows, for example, suspending the wrong domain. [Host tests](../../sandbox/README.md#testing-the-kernel-calls) check what each request achieves.
+* **The turns of `serve.c` never end**, so its theorem is about any number of them, and that they are the turns of `agentic_serve` is shown by `serve_is_a_loop`. It also assumes that the stack has room for the function’s variables.
