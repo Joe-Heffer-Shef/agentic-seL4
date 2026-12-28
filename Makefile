@@ -137,7 +137,7 @@ check-afp:
 check-refinement:
 	@scripts/isabelle.sh refinement
 
-# Check the proofs in an Isabelle whose kernel checks its unifier's results (proofs/unifier/Dockerfile).
+# Check the proofs in an Isabelle with soundness fixes, whose kernel checks its unifier's results (proofs/unifier/Dockerfile).
 check-unifier:
 	@scripts/isabelle.sh typed-unifier build afp refinement
 
