@@ -318,6 +318,10 @@ The model gives each tool its own server program. A server with several tools is
 
 ### Limits of the confidentiality theorem
 
+* **It covers only an image whose table is [`tight`](#configuration-condition).** This applies to `THM-17` too. The test `WhatConfidentialityAssumes` ([`test_capdl_description.py`](../../sandbox/tests/test_capdl_description.py)) reads each image’s table:
+  * **The agent image** meets the condition, with and without labels.
+  * **The sandbox image** does not, so neither theorem covers it. The only cause is `credential-store`, whose endpoint admits `LABEL_CREDENTIALS` and has no label ([known limits](sandbox.md#local-tool-protection-domains)).
+  * **The scenario image** takes its labels from each scenario, and some break the condition. A tool without a clearance, as in BEN-007, admits every label.
 * **A trusted server is not proved to deserve it.** What a tool holds from the start counts as visible at the tool’s label. `credential-store` holds secrets, and its endpoint has no label, so the theorem does not say that it keeps them. That needs a contract for the server’s own code. The same goes for the sanitiser.
 * **The schedule and the supervisor’s requests are the same in both runs.** Timing channels, and a supervisor that reacts to secret data, are not covered.
 * **Every request completes.** A tool server that has seen a secret can choose not to answer the monitor’s clean-up request. The client then stays suspended, which others may notice, so each request that waits for a server can give away at most one bit. This is a covert channel next to timing.

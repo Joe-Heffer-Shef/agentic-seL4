@@ -267,6 +267,64 @@ class WhatTheProofsAssume(unittest.TestCase):
             self.assertFalse(set(range(first, first + count)) & slots.keys())
 
 
+def not_tight(system: System, labels: bool = True) -> list[int]:
+    """The objects that break tight_config (Agentic_Flow_System.thy), read from the table as
+    c_config reads it: an object admits only what its label has, and the buffers of a tool's
+    server have at least the tool's label. Without `labels`, start.c drops every label."""
+
+    def bits(expression: str) -> int:
+        if expression == agent.EVERYTHING:
+            return scenario.EVERYTHING
+        return int(expression) if expression.isdigit() else getattr(system.c, expression)
+
+    label = [bits(o.label) if labels else 0 for o in system.objects]
+    wrong = []
+    for number, described in enumerate(system.objects):
+        # A sanitiser admits everything, and memory never admits more than its label (`admits`
+        # in core.c), so these two meet the first part whatever the table says.
+        if described.kind != "AGENTIC_KIND_TOOL":
+            continue
+        clearance = bits(described.clearance)
+        buffers = [label[n] for n, o in enumerate(system.objects)
+                   if o.kind == "AGENTIC_KIND_BUFFER" and described.server is not None
+                   and o.server == described.server]
+        # A clearance of all 64 bits means no limit, which no label covers.
+        if (clearance == scenario.EVERYTHING or clearance & ~label[number]
+                or any(label[number] & ~buffer for buffer in buffers)):
+            wrong.append(number)
+    return wrong
+
+
+class WhatConfidentialityAssumes(unittest.TestCase):
+    """THM-17 covers only an image whose table meets tight_config."""
+
+    def test_the_agent_image_is_covered(self):
+        for platform in ("pc99", "bcm2711"):
+            for labels in (True, False):  # the unconstrained agent has none
+                with self.subTest(platform, labels=labels):
+                    self.assertEqual(not_tight(agent.describe(platform, prints=True), labels), [])
+
+    def test_only_the_credential_store_keeps_the_sandbox_image_out(self):
+        # A known limit (docs/spec/proofs.md). If this list changes, change the text there.
+        for platform in ("pc99", "bcm2711"):
+            system = sandbox.describe(platform, prints=True)
+            self.assertEqual(not_tight(system), [system.c.OBJECT_CREDENTIAL_STORE])
+
+    def test_a_table_that_breaks_the_condition_is_noticed(self):
+        def after(number: str, **changes: str) -> list[int]:
+            system = agent.describe("pc99", prints=True)
+            described = system.objects[getattr(system.c, number)]
+            for name, value in changes.items():
+                setattr(described, name, value)
+            return not_tight(system)
+
+        email = agent.describe("pc99", prints=True).c.TASK_EMAIL
+        self.assertEqual(after("TASK_EMAIL", clearance="LABEL_CREDENTIALS"), [email])
+        self.assertEqual(after("TASK_EMAIL", label="AGENTIC_LABEL_ALL", clearance="AGENTIC_LABEL_ALL"), [email])
+        self.assertEqual(after("TASK_EMAIL", label="LABEL_CREDENTIALS"), [email])  # its buffer has no label
+        self.assertEqual(after("TASK_EMAIL_BUFFER", label="LABEL_CREDENTIALS"), [])
+
+
 class WhatTheMonitorIsTold(unittest.TestCase):
     def test_every_number_is_checked_by_the_compiler(self):
         system = sandbox.describe("pc99", prints=True)
