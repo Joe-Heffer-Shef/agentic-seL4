@@ -43,8 +43,9 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `prover/` | Snippet checker, premise search, proof orchestrator, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses, session membership, statements, hypotheses and provenance | Working |
 | `ml_guard.py` | The part of the audit that rejects ML in theories, apart from reviewed blocks | Working |
+| `layout.py` | Writes the description of the agent’s image, and the plan for the monitor’s slots, as an Isabelle theory (`calls/Agentic_Agent_Layout.thy`), or checks that the theory is up to date | Working |
 | `lint.py` | Style check: the source-level rules of the AFP, and warnings about unused lemmas | Working |
-| `tests/` | Unit tests for `audit.py`, `ml_guard.py`, `lint.py`, `crosscheck_scenarios.py`, `planted.py` and `prover/` | Working |
+| `tests/` | Unit tests for `audit.py`, `ml_guard.py`, `layout.py`, `lint.py`, `crosscheck_scenarios.py`, `planted.py` and `prover/` | Working |
 
 ## Checking proofs
 

@@ -233,7 +233,7 @@ class PlantedTests(unittest.TestCase):
             if getattr(m, "__file__", None)
             and Path(m.__file__).resolve().is_relative_to(planted.ROOT / "proofs")
             and "tests" not in Path(m.__file__).parts
-        } - {"proofs/lint.py"}  # loaded by its own tests; lint.yml runs it, not the Isabelle jobs
+        } - {"proofs/lint.py", "proofs/layout.py"}  # loaded by their own tests, and not run by the Isabelle jobs
         self.assertIn("proofs/prover/extraction.py", used)
         theories = {p.relative_to(planted.ROOT).as_posix() for p in planted.THEORIES.glob("*.thy")}
         needs = {
