@@ -1,9 +1,9 @@
-name: Proofs with a checked unifier
+name: Proofs with a patched kernel
 
 # Called by ci.yml: nightly, and when the check itself changes. Isabelle2025-2 can accept a
-# false theorem because of a bug in its unifier. This builds the proofs in an Isabelle that
-# stops if the bug is met (proofs/unifier). Nothing is cached but the sources, so every
-# proof is checked, and each build includes HOL.
+# false theorem because of bugs in its kernel. This builds the proofs in an Isabelle with later
+# fixes, which also stops if its unifier gives an ill-typed result (proofs/unifier). Nothing is
+# cached but the sources, so every proof is checked, and each build includes HOL.
 on:
   workflow_call:
   workflow_dispatch:
