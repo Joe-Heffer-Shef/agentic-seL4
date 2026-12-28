@@ -47,7 +47,7 @@ When commits or pull requests are assisted by Gemini Neon in Google Antigravity:
 * Merge `main` into your branch before the final checks, not after them, so that they run once.
 * Run `make test`.
 * Leave the full `make check-planted` to CI. While working, build only the shard that holds the entries you changed (`scripts/isabelle.sh planted I/N`).
-* If `project/plan.toml`, `sandbox/model/`, `evaluation/scenarios/` or `proofs/` changed, run `make progress` and commit `docs/project/progress.md`. Never edit that file by hand.
+* If `project/plan.toml`, `sandbox/model/`, `evaluation/scenarios/` or `proofs/` changed, run `make progress` and commit what it writes: `docs/project/progress.md`, `docs/project/badges/` and the figures at the top of `README.md`. Never edit these by hand.
 * Tick the tasks you finished in the GitHub issue.
 
 ## Merging
