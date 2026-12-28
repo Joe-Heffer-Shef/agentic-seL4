@@ -1,5 +1,9 @@
 /*
  * Kernel calls for the monitor core.
+ *
+ * The proofs in proofs/calls/ cover this file: whatever the core asks for, it makes
+ * only calls on a stated list. For them, no function here takes the address of one of the tables
+ * below, so that no write through a pointer can change them, and each checks its arguments.
  */
 
 #include <stddef.h>
@@ -112,7 +116,8 @@ void agentic_plat_set_cspace(agentic_pd_id_t pd, seL4_CPtr cnode, seL4_Uint8 bit
 void agentic_plat_add_slot(seL4_CPtr slot)
 {
     if (free_count < MAX_FREE_SLOTS) {
-        free_slots[free_count++] = slot;
+        free_slots[free_count] = slot;
+        free_count++;
     }
 }
 
@@ -124,14 +129,30 @@ void agentic_plat_set_endpoint(agentic_object_id_t object, seL4_CPtr endpoint, s
     }
 }
 
+/* Does the core have a table entry for this? It never asks about any other. */
+static bool known_pd(agentic_pd_id_t pd)
+{
+    return pd < AGENTIC_MAX_PDS;
+}
+
+static bool known_object(agentic_object_id_t object)
+{
+    return object < AGENTIC_MAX_OBJECTS;
+}
+
+static bool known_slot(agentic_pd_id_t holder, uint32_t slot)
+{
+    return known_pd(holder) && slot <= AGENTIC_MAX_SLOTS;
+}
+
 bool agentic_plat_suspend(agentic_pd_id_t pd)
 {
-    return tcbs[pd] != seL4_CapNull && seL4_TCB_Suspend(tcbs[pd]) == seL4_NoError;
+    return known_pd(pd) && tcbs[pd] != seL4_CapNull && seL4_TCB_Suspend(tcbs[pd]) == seL4_NoError;
 }
 
 bool agentic_plat_resume(agentic_pd_id_t pd)
 {
-    return tcbs[pd] != seL4_CapNull && !never_resume[pd]
+    return known_pd(pd) && tcbs[pd] != seL4_CapNull && !never_resume[pd]
            && seL4_TCB_Resume(tcbs[pd]) == seL4_NoError;
 }
 
@@ -144,19 +165,21 @@ static seL4_CapRights_t call_rights(void)
 }
 
 /* Fill the holder's slots for these rights. On failure the first may be filled. */
-static bool copy_endpoint_slots(const struct cspace *c, seL4_CPtr middle, uint32_t slot,
+static bool copy_endpoint_slots(agentic_pd_id_t holder, seL4_CPtr middle, uint32_t slot,
                                 uint32_t rights)
 {
+    const struct cspace c = cspaces[holder];
+
     /* Separate slots stop seL4_Call on a narrowed write-only capability from
      * delivering the request and leaving the caller inactive. */
     if ((rights & AGENTIC_RIGHT_CALL) != 0
-        && seL4_CNode_Copy(c->cnode, c->first + slot, c->bits, seL4_CapInitThreadCNode, middle,
+        && seL4_CNode_Copy(c.cnode, c.first + slot, c.bits, seL4_CapInitThreadCNode, middle,
                            seL4_WordBits, call_rights())
                != seL4_NoError) {
         return false;
     }
     if ((rights & AGENTIC_RIGHT_WRITE) != 0
-        && seL4_CNode_Copy(c->cnode, c->first + AGENTIC_MAX_SLOTS + slot, c->bits,
+        && seL4_CNode_Copy(c.cnode, c.first + AGENTIC_MAX_SLOTS + slot, c.bits,
                            seL4_CapInitThreadCNode, middle, seL4_WordBits, seL4_CanWrite)
                != seL4_NoError) {
         return false;
@@ -167,12 +190,11 @@ static bool copy_endpoint_slots(const struct cspace *c, seL4_CPtr middle, uint32
 static bool install_endpoint(agentic_pd_id_t holder, uint32_t slot, seL4_CPtr endpoint,
                              uint32_t rights, uint32_t badge)
 {
-    const struct cspace *c = &cspaces[holder];
     seL4_CPtr middle;
 
     /* seL4's read right would let the holder receive other clients' messages. */
     if ((rights & AGENTIC_RIGHT_READ) != 0 || badge == 0 || badge >= AGENTIC_TOOL_CLIENTS
-        || c->cnode == seL4_CapNull || free_count == 0) {
+        || cspaces[holder].cnode == seL4_CapNull || free_count == 0) {
         return false;
     }
     middle = free_slots[free_count - 1u];
@@ -181,7 +203,7 @@ static bool install_endpoint(agentic_pd_id_t holder, uint32_t slot, seL4_CPtr en
         != seL4_NoError) {
         return false;
     }
-    if (!copy_endpoint_slots(c, middle, slot, rights)) {
+    if (!copy_endpoint_slots(holder, middle, slot, rights)) {
         bool undone =
             seL4_CNode_Revoke(seL4_CapInitThreadCNode, middle, seL4_WordBits) == seL4_NoError;
 
@@ -206,11 +228,10 @@ static uint32_t store_union(agentic_pd_id_t holder, agentic_object_id_t object,
     uint32_t rights = 0;
 
     for (uint32_t s = 1; s <= AGENTIC_MAX_SLOTS; s++) {
-        const struct store_slot *st = &store_slots[holder][s];
-        if (!st->live || st->object != object) {
-            continue;
+        const struct store_slot st = store_slots[holder][s];
+        if (st.live && st.object == object) {
+            rights |= (s == replace_slot) ? replace_rights : st.rights;
         }
-        rights |= (s == replace_slot) ? replace_rights : st->rights;
     }
     return rights;
 }
@@ -280,7 +301,7 @@ static bool revoke_store(agentic_pd_id_t holder, uint32_t slot)
 bool agentic_plat_install(agentic_pd_id_t holder, uint32_t slot, agentic_object_id_t object,
                           uint32_t rights, uint32_t badge)
 {
-    if ((rights & AGENTIC_RIGHT_GRANT) != 0) {
+    if (!known_slot(holder, slot) || !known_object(object) || (rights & AGENTIC_RIGHT_GRANT) != 0) {
         return false;
     }
     if (endpoints[object].cptr != seL4_CapNull) {
@@ -318,14 +339,16 @@ static bool revoke_endpoint(agentic_pd_id_t holder, uint32_t slot)
  * A store updates its mapping here and is never wiped. */
 bool agentic_plat_revoke(agentic_pd_id_t holder, uint32_t slot)
 {
-    bool found = buffer_slots[holder][slot];
-
+    if (!known_slot(holder, slot)) {
+        return false;
+    }
     if (intermediates[holder][slot] != seL4_CapNull) {
         return revoke_endpoint(holder, slot);
     }
     if (store_slots[holder][slot].live) {
         return revoke_store(holder, slot);
     }
+    bool found = buffer_slots[holder][slot];
     buffer_slots[holder][slot] = false;
     return found;
 }
@@ -338,10 +361,10 @@ bool agentic_plat_revoke(agentic_pd_id_t holder, uint32_t slot)
 static bool replace_endpoint(agentic_pd_id_t holder, uint32_t slot, uint32_t rights,
                              bool revoke_descendants)
 {
-    const struct cspace *c = &cspaces[holder];
+    const struct cspace c = cspaces[holder];
     seL4_CPtr middle = intermediates[holder][slot];
 
-    if ((rights & (AGENTIC_RIGHT_READ | AGENTIC_RIGHT_GRANT)) != 0 || c->cnode == seL4_CapNull) {
+    if ((rights & (AGENTIC_RIGHT_READ | AGENTIC_RIGHT_GRANT)) != 0 || c.cnode == seL4_CapNull) {
         return false;
     }
     if (revoke_descendants) {
@@ -349,8 +372,8 @@ static bool replace_endpoint(agentic_pd_id_t holder, uint32_t slot, uint32_t rig
             return false;
         }
     } else {
-        if (seL4_CNode_Delete(c->cnode, c->first + slot, c->bits) != seL4_NoError
-            || seL4_CNode_Delete(c->cnode, c->first + AGENTIC_MAX_SLOTS + slot, c->bits)
+        if (seL4_CNode_Delete(c.cnode, c.first + slot, c.bits) != seL4_NoError
+            || seL4_CNode_Delete(c.cnode, c.first + AGENTIC_MAX_SLOTS + slot, c.bits)
                    != seL4_NoError) {
             return false;
         }
@@ -358,12 +381,15 @@ static bool replace_endpoint(agentic_pd_id_t holder, uint32_t slot, uint32_t rig
     if (rights == 0) {
         return true;
     }
-    return copy_endpoint_slots(c, middle, slot, rights);
+    return copy_endpoint_slots(holder, middle, slot, rights);
 }
 
 static bool replace_rights(agentic_pd_id_t holder, uint32_t slot, uint32_t rights,
                            bool revoke_descendants)
 {
+    if (!known_slot(holder, slot)) {
+        return false;
+    }
     if (intermediates[holder][slot] != seL4_CapNull) {
         return replace_endpoint(holder, slot, rights, revoke_descendants);
     }
@@ -389,27 +415,34 @@ bool agentic_plat_cut_off(agentic_pd_id_t holder, uint32_t slot, uint32_t rights
  * is cacheable, as the monitor's own is, so that a wipe is seen everywhere. */
 bool agentic_plat_map(agentic_pd_id_t pd, agentic_object_id_t object, uint32_t rights)
 {
-    const struct mapping *m = &mappings[object][pd];
     bool write = (rights & AGENTIC_RIGHT_WRITE) != 0;
 
-    if (m->frame == seL4_CapNull || (rights & AGENTIC_RIGHT_READ) == 0) {
+    if (!known_pd(pd) || !known_object(object)) {
         return false;
     }
-    return agentic_arch_map(m->frame, m->vspace, m->vaddr, write ? seL4_ReadWrite : seL4_CanRead)
+    const struct mapping m = mappings[object][pd];
+    if (m.frame == seL4_CapNull || (rights & AGENTIC_RIGHT_READ) == 0) {
+        return false;
+    }
+    return agentic_arch_map(m.frame, m.vspace, m.vaddr, write ? seL4_ReadWrite : seL4_CanRead)
            == seL4_NoError;
 }
 
 bool agentic_plat_unmap(agentic_pd_id_t pd, agentic_object_id_t object)
 {
+    if (!known_pd(pd) || !known_object(object)) {
+        return false;
+    }
     seL4_CPtr frame = mappings[object][pd].frame;
-
     return frame != seL4_CapNull && agentic_arch_unmap(frame) == seL4_NoError;
 }
 
 bool agentic_plat_wipe(agentic_object_id_t object)
 {
+    if (!known_object(object)) {
+        return false;
+    }
     volatile seL4_Word *view = views[object];
-
     if (view == NULL) {
         return false;
     }
@@ -435,26 +468,24 @@ static bool set_own_priority(seL4_Word priority)
  * `revoke` has already removed what the kernel held. */
 bool agentic_plat_ask_server(agentic_object_id_t object, uint32_t badge, bool drain, bool abort)
 {
-    struct endpoint *e = &endpoints[object];
-    bool answered;
-
-    if (e->cptr == seL4_CapNull) {
+    if (!known_object(object) || endpoints[object].cptr == seL4_CapNull) {
         return false;
     }
-    e->number++;
-    e->box->steps = (drain ? AGENTIC_TOOL_DRAIN : 0) | (abort ? AGENTIC_TOOL_ABORT : 0);
-    e->box->badge = badge;
-    e->box->number = e->number;
+    endpoints[object].number++;
+    const struct endpoint e = endpoints[object];
+    e.box->steps = (drain ? AGENTIC_TOOL_DRAIN : 0) | (abort ? AGENTIC_TOOL_ABORT : 0);
+    e.box->badge = badge;
+    e.box->number = e.number;
     if (!set_own_priority(AGENTIC_PRIORITY_TOOL)) {
         return false;
     }
-    seL4_Signal(e->signal);
-    answered = e->box->answered == e->number;
+    seL4_Signal(e.signal);
+    bool answered = e.box->answered == e.number;
     for (uint32_t turn = 0; turn < MAX_TURNS && !answered; turn++) {
         seL4_Yield();
-        answered = e->box->answered == e->number;
+        answered = e.box->answered == e.number;
     }
     /* Below the top priority, nothing that core.c assumes holds. */
     ZF_LOGF_IF(!set_own_priority(AGENTIC_PRIORITY_MONITOR), "cannot restore the priority");
-    return answered && e->box->ok != 0;
+    return answered && e.box->ok != 0;
 }

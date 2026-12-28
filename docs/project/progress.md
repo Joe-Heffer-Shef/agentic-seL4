@@ -30,7 +30,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including tools with many other grants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 5773 non-blank lines in 56 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 5811 non-blank lines in 56 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -53,7 +53,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
 | V1 | Lemmas and theorems proved against those planned | 17/17 proved (0 stated) | All planned theorems proved in Isabelle/HOL |
-| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 62 theory file(s) | 0 |
+| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 68 theory file(s) | 0 |
 | V3 | Axioms added | 0 (target: 0) | 0 |
 | V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 13/13 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
 | V5 | Proof check time in continuous integration | 24s cold Docker wall-clock (11s Agentic_seL4 session, Isabelle2025-2) (2026-12-20) | Tracked; kept practical for CI |
@@ -207,8 +207,8 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/monitor/include/agentic/platform.h` | 46 |
 | `sandbox/monitor/include/agentic/serve.h` | 39 |
 | `sandbox/monitor/src/core.c` | 687 |
-| `sandbox/monitor/src/platform_sel4.c` | 404 |
-| `sandbox/monitor/src/serve.c` | 25 |
+| `sandbox/monitor/src/platform_sel4.c` | 435 |
+| `sandbox/monitor/src/serve.c` | 32 |
 | `sandbox/network/src/remote.c` | 144 |
 | `sandbox/random/src/random.c` | 48 |
 | `sandbox/random/src/test_seed.h` | 40 |

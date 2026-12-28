@@ -134,6 +134,15 @@ class MlGuardTests(unittest.TestCase):
         self.assertTrue(ml_guard.ml_errors("Other", raw, c_proofs=True))
         self.assertTrue(ml_guard.ml_errors(monitor, raw.replace("val deps", "val _ = evil () val deps"), c_proofs=True))
 
+    def test_the_proofs_about_kernel_calls_run_only_reviewed_ml(self):
+        for name, ml in (("Agentic_Platform_C", "val deps"), ("proof/Agentic_Call_Checks", "val checked")):
+            with self.subTest(name):
+                raw = (PROOFS / "calls" / f"{name}.thy").read_text(encoding="utf-8")
+                theory = Path(name).name
+                self.assertEqual(ml_guard.ml_errors(theory, raw, c_proofs=True), [])
+                self.assertTrue(ml_guard.ml_errors("Other", raw, c_proofs=True))
+                self.assertTrue(ml_guard.ml_errors(theory, raw.replace(ml, f"val _ = evil () {ml}"), c_proofs=True))
+
     def test_both_check_theories_run_the_same_ml(self):
         def blocks(path: Path) -> list[str]:
             raw = path.read_text(encoding="utf-8")

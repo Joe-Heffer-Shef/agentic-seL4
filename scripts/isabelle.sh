@@ -26,6 +26,8 @@ Commands:
   afp         Check THM-09 and the run bound of THM-08 against the AFP's definition (proofs/afp)
   refinement  Check the C refinement proofs in proofs/refinement. The first run also
               builds AutoCorres2; set ISABELLE_CACHE_DIR to keep it
+  calls       Check which kernel calls the monitor's C code makes (proofs/calls). Builds on
+              AutoCorres2 too, with the same cache
   integrity   Check proofs/integrity against seL4's own proofs (l4v). The first run also
               checks l4v's invariants and access control, which takes up to an hour
               and 16 GB of memory. Its results are always kept
@@ -39,6 +41,8 @@ Commands:
               fails. With I/N, only the I-th of N parts of the errors.
   planted-c [I/N]
               The same for errors in the monitor's C code and the proofs about it
+  planted-calls
+              The same for errors in the C code that makes the kernel calls
   help        Show this help message
 
 Environment:
@@ -173,6 +177,8 @@ for root in "$copy"/*/ROOT; do basename "$(dirname "$root")"; done >"$copy/ROOTS
 REFINEMENT_RUN="$COPY_AFP"'"$isabelle" build -b -v -o quick_and_dirty=false -d "$copy" \
     -d "$repo/proofs/theories" -D "$repo/proofs/refinement"
 /bin/bash -c "$AFTER_BUILD" _ "$isabelle" "$SESSION" "$copy" "$repo/proofs/theories" "$repo/proofs/refinement"'
+# shellcheck disable=SC2016
+CALLS_RUN="$COPY_AFP"'"$isabelle" build -b -v -o quick_and_dirty=false -d "$copy" -D "$repo/proofs/calls"'
 # A planted session in the cache would not be built again, and so not appear in the log.
 # shellcheck disable=SC2016
 PLANTED_C_RUN="$COPY_AFP"'heaps="$("$isabelle" getenv -b ISABELLE_HEAPS)"
@@ -181,6 +187,12 @@ find "$heaps" -name "Planted_*" -delete 2>/dev/null || true
     -d "$repo/proofs/refinement" Agentic_seL4_C_Base
 "$isabelle" build -j 2 -o threads=1 -o quick_and_dirty=false -d "$copy" -d "$repo/proofs/theories" \
     -d "$repo/proofs/refinement" -D "$planted" || true
+find "$heaps" -name "Planted_*" -delete 2>/dev/null || true'
+# shellcheck disable=SC2016
+PLANTED_CALLS_RUN="$COPY_AFP"'heaps="$("$isabelle" getenv -b ISABELLE_HEAPS)"
+find "$heaps" -name "Planted_*" -delete 2>/dev/null || true
+"$isabelle" build -b -o quick_and_dirty=false -d "$copy" AutoCorres2_Main
+"$isabelle" build -j 2 -o threads=1 -o quick_and_dirty=false -d "$copy" -D "$planted" || true
 find "$heaps" -name "Planted_*" -delete 2>/dev/null || true'
 
 # Usage: run_with_autocorres SCRIPT [PLANTED]
@@ -226,6 +238,13 @@ cmd_refinement() {
     trap "rm -f '$log'" EXIT
     run_with_autocorres "$REFINEMENT_RUN" | tee "$log" | grep -v '^statement-check: '
     python3 "$ROOT/proofs/statements.py" --confirm "$log" --session "${ISABELLE_SESSION}_Refinement"
+}
+
+cmd_calls() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for calls: $*"
+    fi
+    run_with_autocorres "$CALLS_RUN"
 }
 
 # Isabelle2025-2 has soundness bugs in its kernel. This rules out the ones that are known to us
@@ -343,28 +362,38 @@ cmd_planted() {
     fi
 }
 
+# Usage: judge_planted_code KIND SCRIPT [--shard I/N]
 # The same for errors in the C code and in the proofs about it. Each session here may need
 # four gigabytes of memory, so fewer run at once.
-cmd_planted_c() {
-    if [ "$#" -gt 1 ]; then
-        die "unexpected argument(s) for planted-c: $*"
-    fi
-    local dir shard=()
-    if [ "$#" -eq 1 ]; then
-        shard=(--shard "$1")
-    fi
+judge_planted_code() {
+    local kind="$1" script="$2" dir
+    shift 2
     dir="$(mktemp -d)"
     # shellcheck disable=SC2064 # expand now: dir is local
     trap "rm -rf '$dir'" EXIT
-    python3 "$ROOT/proofs/planted.py" prepare-c "$dir/theories" ${shard[@]+"${shard[@]}"}
+    python3 "$ROOT/proofs/planted.py" "prepare-$kind" "$dir/theories" "$@"
     chmod -R a+rX "$dir"
     printf 'isabelle: building the planted errors in the C code and its proofs\n'
-    run_with_autocorres "$PLANTED_C_RUN" "$dir/theories" >"$dir/build.log" 2>&1 || true
-    if ! python3 "$ROOT/proofs/planted.py" judge-c "$dir/theories" "$dir/build.log" ${shard[@]+"${shard[@]}"}; then
+    run_with_autocorres "$script" "$dir/theories" >"$dir/build.log" 2>&1 || true
+    if ! python3 "$ROOT/proofs/planted.py" "judge-$kind" "$dir/theories" "$dir/build.log" "$@"; then
         printf '\nLast lines of the build log:\n' >&2
         tail -n 40 "$dir/build.log" >&2
         return 1
     fi
+}
+
+cmd_planted_c() {
+    if [ "$#" -gt 1 ]; then
+        die "unexpected argument(s) for planted-c: $*"
+    fi
+    judge_planted_code c "$PLANTED_C_RUN" ${1:+--shard "$1"}
+}
+
+cmd_planted_calls() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for planted-calls: $*"
+    fi
+    judge_planted_code calls "$PLANTED_CALLS_RUN"
 }
 
 # Runs in the container, or on the host with ISABELLE_NATIVE=1.
@@ -449,6 +478,9 @@ main() {
         typed-unifier)
             cmd_typed_unifier "$@"
             ;;
+        calls)
+            cmd_calls "$@"
+            ;;
         integrity)
             cmd_integrity "$@"
             ;;
@@ -457,6 +489,9 @@ main() {
             ;;
         planted-c)
             cmd_planted_c "$@"
+            ;;
+        planted-calls)
+            cmd_planted_calls "$@"
             ;;
         help | -h | --help)
             usage

@@ -65,7 +65,7 @@ CI runs this on every pull request that changes `core.c`, a header it includes, 
 
 ## What the proof assumes about the platform
 
-The proof assumes that each function in `platform.h` does what `Agentic_C_Plat.thy` says. Those functions make the kernel calls and talk to tool servers, so they need a separate argument based on the seL4 proofs. The main assumptions are:
+The proof assumes that each function in `platform.h` does what `Agentic_C_Plat.thy` says. Those functions make the kernel calls and talk to tool servers, so they need a separate argument based on the seL4 proofs. [`proofs/calls/`](../calls/README.md) proves which kinds of call they make, but not that the calls have the effect described here. The main assumptions are:
 
 * **Capabilities.** The theory records the object, rights and badge that the kernel holds for each slot, and the state relation requires them to match the monitor’s own table.
 * **Failure.** A failed call may leave less access than before, as `platform.h` allows, but never more. A failed `suspend` changes nothing. In one case the platform code meets this only by stopping the domain: if giving a tool capability fails and cannot be undone, the capability stays, and `platform_sel4.c` suspends its holder and refuses to resume it. The theory does not show that, and still counts the domain as running without the capability. [One result](#when-a-platform-call-fails) also needs `suspend` never to fail (`plat_can_stop`).

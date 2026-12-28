@@ -28,11 +28,12 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/Agentic_Integrity_Policy.thy` | Three rules about who holds what are enough for a policy that seL4’s integrity theorem accepts. Not a registered theorem | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Checks.thy` | Restates each proved theorem, shows that each hypothesis is needed, and checks that none depends on an oracle | Checked by `Isabelle2025-2` |
 | `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py`, `make check-proofs` and `make check-refinement` |
-| `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`, `make check-planted-c`) | Working |
+| `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`, `make check-planted-c`, `make check-planted-calls`) | Working |
 | [`theories/skeleton/`](theories/skeleton/README.md) | Theorems that are stated before they are proved | Empty at present |
 | [`afp/`](afp/README.md) | `THM-09` and the run bound of `THM-08` as instances of the AFP’s bounded-deducibility security | Working; the only session that imports it |
 | [`integrity/`](integrity/README.md) | seL4’s own integrity theorem, applied to the policy in `Agentic_Integrity_Policy.thy` | Working; the only session that imports l4v; not run by CI |
 | [`refinement/`](refinement/README.md) | Proofs about the monitor’s C code, abstracted by AutoCorres2 (`THM-11`, `THM-16`, `THM-17`), with checks like those of `Agentic_Checks.thy` | Proved from [stated assumptions](refinement/README.md#the-main-theorems) |
+| [`calls/`](calls/README.md) | Which kernel calls the monitor’s C code makes, from the code as AutoCorres2 reads it. Not a registered theorem | Proved for any requests; [what is only tested](calls/README.md#what-is-tested-and-not-proved) |
 | `unifier/` | Isabelle with later soundness fixes to its kernel, and a type check on what the kernel takes from the unifier ([why](../docs/spec/proofs.md#soundness-bugs-in-isabelle2025-2)) | Working; CI checks the proofs with it each night |
 | `crosscheck_scenarios.py`, `crosscheck_generate.py` | Comparison of the exported semantics with [`sandbox/model`](../sandbox/model), and its random scenarios | Working |
 | `crosscheck_cases/`, `crosscheck_planted.toml` | Extra edge-case scenarios, and deliberate errors that the comparison must catch | Working |
@@ -60,13 +61,15 @@ make statements                     # rewrite statements/ after an intended chan
 make check-skeleton                 # check the proof skeleton, where sorry is allowed
 make check-afp                      # check the run bound of THM-08 against the AFP’s definition (afp/README.md)
 make check-refinement               # check the C refinement proofs, which need AutoCorres2 (refinement/README.md)
+make check-calls                    # check which kernel calls the monitor’s C code makes (calls/README.md)
+make check-planted-calls            # plant errors in that code (about 15 minutes)
 make check-integrity                # check what seL4’s integrity theorem says of the sandbox, which needs l4v (integrity/README.md)
 make check-unifier                  # check all of these again in an Isabelle with later soundness fixes to its kernel (needs Docker, slow)
 python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals
 python3 -m proofs.prover watch <theory> # check a theory each time it changes, with its imports in saved heaps
 ```
 
-Theories may not contain ML, and may import only project files, `Main` and `Complex_Main`. Those in `refinement/` may also import AutoCorres2. The [specification](../docs/spec/proofs.md#keeping-ml-out-of-theories) says why, and what is allowed. To allow another command, or to change the reviewed ML, edit `ml_guard.py` and have a person review it.
+Theories may not contain ML, and may import only project files, `Main` and `Complex_Main`. Those in `refinement/` and `calls/` may also import AutoCorres2. The [specification](../docs/spec/proofs.md#keeping-ml-out-of-theories) says why, and what is allowed. To allow another command, or to change the reviewed ML, edit `ml_guard.py` and have a person review it.
 
 `make test` runs `proofs/tests/` and `proofs/audit.py` with Python 3.11+ (standard library only) and does not require Isabelle to be installed. Machine-checked builds run via `scripts/isabelle.sh build` (`makarius/isabelle:Isabelle2025-2`) and in GitHub Actions (`.github/workflows/isabelle.yml`, metric V5) with `quick_and_dirty=false`.
 

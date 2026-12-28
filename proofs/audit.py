@@ -19,7 +19,7 @@ Checks six invariants without requiring Isabelle to be installed:
    counts as proved. Its own text may contain no ``sorry`` while the lemmas it
    rests on still do.
 6. No theory runs ML, apart from reviewed blocks (see ``proofs/ml_guard.py``).
-7. No theory in ``proofs/refinement/`` has a ``sorry`` or ``oops``.
+7. No theory in ``proofs/refinement/`` or ``proofs/calls/`` has a ``sorry`` or ``oops``.
 8. The sessions in ``proofs/afp/`` and ``proofs/integrity/`` are as ``proofs/library_imports.py``
    allows, and meet 1 and 6.
 
@@ -709,8 +709,8 @@ def _audit_library_imports(result: AuditResult, root: Path) -> None:
 
 def _audit_refinement(result: AuditResult, root: Path) -> None:
     """Check the proofs about the C code, which have no skeleton: a sorry in them is an error."""
-    directory = root / "proofs" / "refinement"
-    for thy in sorted(directory.rglob("*.thy")):
+    directories = [root / "proofs" / name for name in ("refinement", "calls")]
+    for directory, thy in [(d, path) for d in directories for path in sorted(d.rglob("*.thy"))]:
         rel = str(thy.relative_to(root))
         result.theory_files.append(rel)
         sorries, axioms, decls, ml_errors = scan_theory_full(

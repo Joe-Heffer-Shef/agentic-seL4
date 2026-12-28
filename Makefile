@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-integrity check-unifier check-planted check-planted-c statements agents docs docs-serve clean check-citations references
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-calls check-integrity check-unifier check-planted check-planted-c check-planted-calls statements agents docs docs-serve clean check-citations references
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-integrity check-unifier check-planted check-planted-c statements agents docs docs-serve clean references check-citations"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent sandbox-bench sandbox-capabilities test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-refinement check-calls check-integrity check-unifier check-planted check-planted-c check-planted-calls statements agents docs docs-serve clean references check-citations"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -141,6 +141,10 @@ check-refinement:
 check-unifier:
 	@scripts/isabelle.sh typed-unifier build afp refinement
 
+# Check which kernel calls the monitor's C code makes (proofs/calls/README.md).
+check-calls:
+	@scripts/isabelle.sh calls
+
 # Check what seL4's integrity theorem says of the sandbox (proofs/integrity/README.md).
 # The first run checks l4v's own proofs too, which takes up to an hour.
 check-integrity:
@@ -155,6 +159,10 @@ check-planted:
 # The same for the monitor's C code and the proofs about it. Slow, so set ISABELLE_CACHE_DIR.
 check-planted-c:
 	@scripts/isabelle.sh planted-c
+
+# The same for the C code that makes the kernel calls.
+check-planted-calls:
+	@scripts/isabelle.sh planted-calls
 
 # Rewrite proofs/statements/ after a theorem or definition changes on purpose.
 statements:

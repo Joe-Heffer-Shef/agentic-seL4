@@ -4,7 +4,7 @@ test_core.py checks what the core decides, and replaces platform_sel4.c. Here th
 platform_sel4.c and start.c run together on fake_kernel.c. After every request, what each
 domain can do according to the kernel has to be what the core has on record. That is what
 the refinement proofs assume of the platform (proofs/refinement/Agentic_C_Plat.thy), and
-nothing proves it.
+nothing proves it. proofs/calls/ proves only which kinds of call this code makes.
 
 The stand-in follows the rules of the pinned kernel as we read them, so this does not
 replace the tests in QEMU. It can do what those cannot: make each kernel call fail, and

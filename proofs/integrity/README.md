@@ -66,7 +66,7 @@ l4v’s integrity theorem needs a policy in which the current party controls nob
 | Reply | The reply capability has no grant right |
 | Interrupt, at any time | None. It may also cut a revocation short |
 
-A channel is a trusted party that does not hold the grant right to itself, such as an endpoint. Three more conditions apply to every entry. The rules and the kernel’s invariants hold before it (`may_run`), the addresses that the monitor uses lead to capabilities (`finds_capabilities`), and no virtual processor is active (`no_vcpu_active`). The theorem is about the monitor as the kernel sees it. **No proof shows that the C code meets these conditions.**
+A channel is a trusted party that does not hold the grant right to itself, such as an endpoint. Three more conditions apply to every entry. The rules and the kernel’s invariants hold before it (`may_run`), the addresses that the monitor uses lead to capabilities (`finds_capabilities`), and no virtual processor is active (`no_vcpu_active`). The theorem is about the monitor as the kernel sees it. [`proofs/calls/`](../calls/README.md) proves that the C code makes only the calls on a list that matches this one. **No proof connects the two lists**, or shows that `finds_capabilities` holds.
 
 ## Plain conditions
 
@@ -93,7 +93,7 @@ The state is smaller than the sandbox. It has one agent and no tool servers, not
 ## What is not proved
 
 * **That the sandbox keeps the rules when it starts.** That would need `set_apart` and the kernel’s invariants for the state that start-up leaves. The kernel’s list, which `make sandbox-capabilities` tests on x86-64 and on AArch64, comes from debug kernels, and no proof connects it to that state.
-* **That the monitor’s C code asks only for what `may_do` allows.** The theorem takes this as a condition. The [refinement proofs](../refinement/README.md) are about `core.c`, not about the kernel calls in `platform_sel4.c`, and nothing connects the two to l4v’s model of the kernel.
+* **That each call of the monitor’s C code is one that `may_do` allows.** The theorem takes this as a condition. Which calls the C code makes, and with which arguments, is [proved](../calls/README.md#what-is-proved). That the kernel turns them into what `may_do` allows is [not](../calls/README.md#what-is-not-proved): nothing connects those arguments, or the slots that they name, to l4v’s model of the kernel.
 * **An example in which the monitor runs and uses a capability.** In the example state the agent runs and the monitor waits. So no theorem shows that the conditions on copying, deleting, suspending and mapping can hold in a state with the kernel’s invariants.
 * **What the monitor changes.** The theorems about the monitor say that the rules still hold. They do not bound which memory and capabilities its calls change, so `run_memory_unchanged` and `run_capabilities_unchanged` still stop at the monitor’s next turn.
 * **That secrets stay secret.** Integrity is about changes, not about reading.

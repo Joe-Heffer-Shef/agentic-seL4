@@ -1,0 +1,14 @@
+session Agentic_seL4_Platform_C = AutoCorres2_Main +
+  description "The monitor's platform_sel4.c and serve.c, parsed and abstracted by AutoCorres2."
+  options [timeout = 1200]
+  theories
+    Agentic_Platform_C
+    Agentic_Serve_C
+
+session Agentic_seL4_Kernel_Calls in proof = Agentic_seL4_Platform_C +
+  description "The monitor's C code makes only the kernel calls on a stated list."
+  options [timeout = 1200]
+  theories
+    Agentic_Platform_Calls
+    Agentic_Serve_Calls
+    Agentic_Call_Checks
