@@ -149,6 +149,12 @@ class IntegrityTests(SessionTests, unittest.TestCase):
             "    show ?thesis sorry",
             "'sorry' is not allowed",
         ),
+        (
+            "Agentic_Monitor_Plan.thy",
+            "imports Agentic_Monitor_Calls",
+            "imports Agentic_Monitor_Calls Main",
+            "may import only",
+        ),
     )
 
 

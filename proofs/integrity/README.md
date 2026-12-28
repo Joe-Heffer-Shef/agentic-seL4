@@ -12,6 +12,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | --- | --- |
 | `Agentic_Integrity.thy` | The theorems below, and an example state |
 | `Agentic_Monitor_Calls.thy` | The theorems about [calls on the list](#from-the-c-codes-calls-to-the-kernels-requests) of `proofs/calls/`. It reads that list from `../calls/Agentic_Kernel_Calls.thy` |
+| `Agentic_Monitor_Plan.thy` | The theorems about [the monitor’s slots over a whole run](#the-monitors-slots-over-a-whole-run) |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 
 ## What is proved
@@ -34,9 +35,12 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `listed_call_may_do` | Every call on the [list](../calls/README.md#the-list) that `proofs/calls/` proves for the C code is one that `may_do` allows, under [these conditions](#from-the-c-codes-calls-to-the-kernels-requests) |
 | `listed_call_keeps_rules` | So the rules still hold after any call on the list |
 | `listed_run_keeps_rules` | They also hold after any run in which untrusted parties and the monitor take turns, if the monitor enters the kernel only for calls on the list and interrupts |
+| `planned_run_keeps_plan` | Over such a run, the monitor’s slots [always hold what start-up planned](#the-monitors-slots-over-a-whole-run), if they do at the start. The rules hold too, and nothing is assumed about the slots in between |
+| `planned_run_follows_plan` | So `follows_plan` and `alone`, which `listed_call_may_do` asks for, hold at each of the monitor’s turns |
 | `agent_at_work_invs` | The kernel’s own invariants hold in an [example state with an agent](#an-example-with-an-agent) |
 | `agent_at_work_set_apart` | So do the plain conditions, for the agent |
 | `monitor_entry_witness` | The same state meets the conditions on the monitor’s entries for an interrupt, a yield and a reply. It is [not an example of the monitor using a capability](#what-is-not-proved) |
+| `on_plan_witness`, `planned_run_witness` | The same state meets the starting conditions of `planned_run_keeps_plan` |
 | `may_enter_witness`, `may_run_witness`, `may_go_on_witness` | So the conditions of the theorems about untrusted parties can hold together: the example meets them, for any system call, fault or interrupt |
 
 `kernel_entry_integrity` holds for every state that satisfies `may_enter`: the kernel’s own invariants, the three rules, and that nobody controls the scheduler’s domains. `may_run` is the same for a set of untrusted parties. It adds that any party may run in any scheduler domain, because the sandbox uses only one.
@@ -79,11 +83,26 @@ A channel is a trusted party that does not hold the grant right to itself, such 
 | Condition | Meaning | Support |
 | --- | --- | --- |
 | `carries c` | The monitor’s registers and message buffer hold the message `sends c`: the capability’s address, the kind of request and the arguments, in the places where the kernel looks for them | seL4’s own library (libsel4) puts them there. [Compared by running it](#the-message-of-each-call), and not proved |
-| `follows_plan` | The monitor’s CSpace is one CNode with a zero guard. Each slot holds the kind of capability that the plan `slot_use` gives it: a thread of an untrusted party, a CNode, a channel, a page, and so on. A slot for grants in a domain’s CNode is empty, or holds a capability to an endpoint or notification | `test_capdl_description.py` checks the start. That it stays so is an argument |
-| `alone` | No other thread belongs to the monitor’s party | The monitor has one thread |
+| `follows_plan` | The monitor’s CSpace is one CNode with a zero guard. Each slot holds the kind of capability that the plan `slot_use` gives it: a thread of an untrusted party, a CNode, a channel, a page, and so on. A slot for grants in a domain’s CNode is empty, or holds a capability to an endpoint or notification | `test_capdl_description.py` checks the start. That it stays so is [proved](#the-monitors-slots-over-a-whole-run) |
+| `alone` | No other thread belongs to the monitor’s party | The monitor has one thread. That it stays so is proved with the slots |
 | `authority aag st ⊆ harmless …` | The three rules | Part of `may_run` |
 
-The conditions are about the state at the moment of the call. `listed_run_keeps_rules` asks for them at every entry of the monitor in a run.
+The conditions are about the state at the moment of the call. `listed_run_keeps_rules` asks for them at every entry of the monitor in a run. `planned_run_keeps_plan` asks only for `carries` at every entry, and for the plan at the start.
+
+### The monitor’s slots over a whole run
+
+The monitor’s own calls change its spare slots, the slots for grants in the domains’ CNodes, and which address a page is mapped at. `planned_run_keeps_plan` proves that the plan survives this, and whatever the untrusted parties do between the monitor’s turns. It needs more than `follows_plan` at the start, because a call may also delete capabilities elsewhere: revoking a slot deletes everything derived from it. The whole condition is `on_plan`:
+
+| Condition | Meaning | Support |
+| --- | --- | --- |
+| `slots_planned` | `follows_plan`, for the monitor’s thread instead of the thread that runs | `test_capdl_description.py` |
+| `one_thread` | The monitor’s party has one thread, and so has each domain that gets grants. The monitor’s party is not untrusted, and those domains are | The system’s description creates one thread for each |
+| `only_channels` | The CNodes of a domain that gets grants hold only endpoints without the grant right, and notifications. So neither a CNode nor a thread that the domain could change is within its reach | `test_capdl_description.py` |
+| `apart` | No endpoint or notification that the plan needs was derived from a slot that is spare, belongs to a thread, or belongs to an untrusted party | An argument: the loader makes the monitor’s capabilities from its own |
+
+At each entry of the monitor, three things are still assumed: `carries`, that the thread that runs is the monitor’s, and `no_vcpu_active`.
+
+The theorem allows for untrusted parties and the monitor, and nobody else. In the images that test the sandbox, the supervisor or the scenario’s driver also holds capabilities to other domains’ CNodes or threads, so that it can run its tests. The plan does not allow that, so those images are not covered. In the image that runs an agent, nobody but the monitor has them.
 
 ### The message of each call
 
@@ -106,7 +125,7 @@ The conditions are about the state at the moment of the call. `listed_run_keeps_
 `agent_at_work` is one kernel state, written out object by object, in which an agent runs and the monitor waits for its request. It shows that no condition rules out an agent, so the theorems say something about systems that have one. It adds these to the kernel’s initial state in l4v:
 
 * An agent that is running. It holds a badged capability to call the monitor (`agent_can_call`), and nothing else in its CNode. Its address space has two page tables and one page that it can read and write.
-* A monitor that waits on the endpoint. It holds the right to receive there, and a capability to the agent’s thread.
+* A monitor that waits on the endpoint. Its CNode follows the start-up plan in small: the right to receive on the endpoint, its own thread and CNode, the agent’s thread and CNode, and empty slots.
 * A CNode that nobody can use, with the capabilities that start-up leaves behind.
 
 The state is smaller than the sandbox. It has one agent and no tool servers, notifications or devices. The monitor has no address space of its own, and no capability is derived from another. We chose it by hand, and nothing connects it to the state that start-up really leaves.
@@ -114,10 +133,10 @@ The state is smaller than the sandbox. It has one agent and no tool servers, not
 ## What is not proved
 
 * **That the sandbox keeps the rules when it starts.** That would need `set_apart` and the kernel’s invariants for the state that start-up leaves. The kernel’s list, which `make sandbox-capabilities` tests on x86-64 and on AArch64, comes from debug kernels, and no proof connects it to that state.
-* **That the monitor’s slots always hold what the plan says** (`follows_plan`). The theorems take this as a condition at each call. The monitor’s own calls change its spare slots and the slots for grants. A domain cannot change the monitor’s slots (`run_capabilities_unchanged`), but nothing here says what it does with the slots of its own CNode. The sandbox gives no domain a capability to its CNode.
+* **That the monitor’s slots fit the plan when the sandbox starts** (`on_plan`). From there on it is [proved](#the-monitors-slots-over-a-whole-run). The start is tested on the description of each image, except for what was derived from what.
 * **That libsel4 puts the arguments into the right registers** (`carries`), for every value. It was [run on examples](#the-message-of-each-call). `proofs/calls/` treats a kernel call as one step and does not look inside it.
 * **The two proofs meet only in the list.** They share the definition `listed`, but run in separate Isabelle sessions, because they need different versions of some libraries. No single theorem says that the C code keeps the rules.
-* **An example in which the monitor runs and uses a capability.** In the example state the agent runs and the monitor waits. So no theorem shows that the conditions on copying, deleting, suspending and mapping, or `follows_plan`, can hold in a state with the kernel’s invariants.
+* **An example in which the monitor runs and uses a capability.** In the example state the agent runs and the monitor waits. It meets the plan (`on_plan_witness`), but no theorem shows a state in which the monitor’s registers also hold a call (`carries`).
 * **What the monitor changes.** The theorems about the monitor say that the rules still hold. They do not bound which memory and capabilities its calls change, so `run_memory_unchanged` and `run_capabilities_unchanged` still stop at the monitor’s next turn.
 * **That secrets stay secret.** Integrity is about changes, not about reading.
 * **Anything below seL4’s abstract specification.** seL4’s refinement proofs connect that to the C code, and this session does not build them.
