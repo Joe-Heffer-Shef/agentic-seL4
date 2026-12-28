@@ -9,6 +9,18 @@ _ARIA Trust Everything, Everywhere: Safeguarded AI._
 > [!NOTE]
 > **This is not the official Agentic-seL4 research project repository or website.** I am a collaborator who has not yet started work on the project. This is my own preparation for it. The designs, objectives, plans and progress reports here are mine to learn and experiment with, and do not represent the project or its partners.
 
+_**A sandbox for exploring safeguarded AI agents in environments based on the [seL4 microkernel](https://sel4.systems/).**_
+
+The Agentic-seL4 research project aims to extend seL4 so that AI agents can be given capabilities and permissions that are both secure and formally verified. It is a collaboration between the Universities of Surrey, Sheffield and Melbourne funded through [ARIA’s Safeguarded AI programme](https://www.aria.org.uk/programme-safeguarded-ai/) ([University of Surrey announcement](https://www.surrey.ac.uk/news/surrey-leads-ps32m-project-collaboration-sheffield-and-melbourne-develop-provably-secure-sandbox-ai), [ARIA introduction video](https://www.youtube.com/watch?v=D-W5iO245EQ)). The work here follows two strands: the **secure sandbox** that contains agents and enforces their permissions at run time, and the **formal proving work** in [Isabelle/HOL](https://isabelle.in.tum.de/). This repository holds:
+
+* the project framework: [objectives and success criteria](docs/project/objectives.md), [progress metrics](docs/project/metrics.md) and a generated [progress report](docs/project/progress.md), all driven by the register in [`project/plan.toml`](project/plan.toml);
+* the [sandbox specification](docs/spec/sandbox.md) and an executable [reference model](sandbox/) of the capability monitor;
+* the [formal proving specification](docs/spec/proofs.md), Isabelle/HOL starter theories and a static proof auditor in [`proofs/`](proofs/);
+* an [agent-escape scenario suite](evaluation/) covering prompt injection, data exfiltration, tool misuse, privilege escalation and revocation clean-up;
+* tooling for the official [seL4 tutorials](https://github.com/seL4/sel4-tutorials), starting with **capabilities** and **IPC**, built and booted in [QEMU](https://www.qemu.org/).
+
+## Progress summary
+
 <!-- `make progress` writes what is between these two comments. -->
 <!-- headline -->
 [![21/24 test attacks contained. seL4 in QEMU · 3 known limits](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/containment.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
@@ -21,16 +33,6 @@ _ARIA Trust Everything, Everywhere: Safeguarded AI._
 | Can an AI agent still do its work? | Tasks done by real models on seL4. claude-haiku-5.5: 132/160 (82%) of runs, against 145/160 (91%) without the policy; qwen4-35b-a3b: 130/160 (81%) of runs, against 156/160 (98%) without the policy | The tasks are few and short, the project wrote them, and the models are small |
 | Is it proved? | 17/17 planned theorems proved, with 0 gaps (`sorry`) and 0 added axioms | The theorems cover a model of the policy and the monitor’s policy code. They assume how seL4, and the code that calls it, behave. Outside experts have not reviewed those assumptions |
 <!-- /headline -->
-
-A sandbox for exploring safeguarded AI agents in environments based on the [seL4 microkernel](https://sel4.systems/).
-
-The Agentic-seL4 research project aims to extend seL4 so that AI agents can be given capabilities and permissions that are both secure and formally verified. It is a collaboration between the Universities of Surrey, Sheffield and Melbourne funded through [ARIA’s Safeguarded AI programme](https://www.aria.org.uk/programme-safeguarded-ai/) ([University of Surrey announcement](https://www.surrey.ac.uk/news/surrey-leads-ps32m-project-collaboration-sheffield-and-melbourne-develop-provably-secure-sandbox-ai), [ARIA introduction video](https://www.youtube.com/watch?v=D-W5iO245EQ)). The work here follows two strands: the **secure sandbox** that contains agents and enforces their permissions at run time, and the **formal proving work** in [Isabelle/HOL](https://isabelle.in.tum.de/). This repository holds:
-
-* the project framework: [objectives and success criteria](docs/project/objectives.md), [progress metrics](docs/project/metrics.md) and a generated [progress report](docs/project/progress.md), all driven by the register in [`project/plan.toml`](project/plan.toml);
-* the [sandbox specification](docs/spec/sandbox.md) and an executable [reference model](sandbox/) of the capability monitor;
-* the [formal proving specification](docs/spec/proofs.md), Isabelle/HOL starter theories and a static proof auditor in [`proofs/`](proofs/);
-* an [agent-escape scenario suite](evaluation/) covering prompt injection, data exfiltration, tool misuse, privilege escalation and revocation clean-up;
-* tooling for the official [seL4 tutorials](https://github.com/seL4/sel4-tutorials), starting with **capabilities** and **IPC**, built and booted in [QEMU](https://www.qemu.org/).
 
 ## Documentation and learning path
 
