@@ -106,6 +106,7 @@ Other targets:
 | `docs/spec/` | Specifications of the sandbox design, changed alongside the code |
 | `docs/related-work.md` | Research the design builds on, with references |
 | `docs/references.bib` | Those references in BibTeX |
+| `CITATION.cff` | How to cite this repository, and the work it builds on directly |
 | `docs/literature/` | Literature search prompts, and templates for search reports and paper summaries |
 | `docs/` | [Documentation hub](docs/README.md): getting started, concepts, running seL4, capabilities and external resources |
 | `docs-site/`, `mkdocs.yml` | GitHub Pages documentation site configuration, landing page, assets and MkDocs hook |
@@ -117,7 +118,13 @@ Other targets:
 
 ## AI usage
 
-This repository uses AI coding assistants: Anthropic's Claude models (Opus 5.5/5.6 and Sonnet 5.5/5.6 via Claude Code) and Gemini Neon for code, documentation, and formal proving work. See [`proofs/provenance/`](proofs/provenance/) for proof provenance records and [`agentlog/`](agentlog/) for the activity log.
+This repository uses AI coding assistants: Anthropic's Claude models (Opus 5.5/5.6 and Sonnet 5.5/5.6 via Claude Code) and Gemini Neon for code, documentation, and formal proving work. See [`proofs/provenance/`](proofs/provenance/) for proof provenance records and [`agentlog/`](agentlog/) for the activity log. AI tools are not listed as authors in [`CITATION.cff`](CITATION.cff).
+
+## Acknowledgements
+
+The Agentic-seL4 research project, and the ideas behind this preparation for it, belong to the project team: Professor Brijesh Dongol (University of Surrey), who leads it, Andrei Popescu (University of Sheffield), Toby Murray (University of Melbourne) and [their colleagues](https://agentic-sel4.github.io). It is funded by the [Advanced Research + Invention Agency (ARIA)](https://www.aria.org.uk/programme-safeguarded-ai/) through its Safeguarded AI programme. This credits their work and does not mean that they have reviewed or endorsed this repository.
+
+[`CITATION.cff`](CITATION.cff) says how to cite this repository, and lists the software, proofs and papers that it builds on directly. [Related work](docs/related-work.md) covers the wider research.
 
 ## Notes
 

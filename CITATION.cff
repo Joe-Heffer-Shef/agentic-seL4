@@ -1,0 +1,210 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it using the metadata in this file.
+type: software
+title: agentic-seL4
+abstract: >-
+  A sandbox for exploring safeguarded AI agents in environments based on the
+  seL4 microkernel. This is an unofficial preparation repository, not the
+  official repository of the Agentic-seL4 research project.
+authors:
+  - given-names: Joe S. T.
+    family-names: Heffer
+    orcid: "https://orcid.org/0000-0001-8733-1117"
+    affiliation: The University of Sheffield
+repository-code: "https://github.com/Joe-Heffer-Shef/agentic-seL4"
+license: MIT
+keywords:
+  - seL4
+  - agentic AI
+  - AI sandbox
+  - formal verification
+  - Isabelle/HOL
+# Work that this repository builds on directly. docs/related-work.md has the wider research.
+references:
+  - type: software
+    title: seL4 microkernel
+    authors:
+      - name: seL4 Project
+    commit: 6afa59fbcddffdb7029ab5559c10a0cad5caaa74
+    repository-code: "https://github.com/seL4/seL4"
+  - type: software
+    title: "l4v: seL4 specification and proofs"
+    authors:
+      - name: seL4 Project
+    commit: 3f1683ca0e020a137c9c9ab3873eaecb0f8fa75f
+    repository-code: "https://github.com/seL4/l4v"
+  - type: conference-paper
+    title: "seL4: formal verification of an OS kernel"
+    authors:
+      - given-names: Gerwin
+        family-names: Klein
+      - given-names: Kevin
+        family-names: Elphinstone
+      - given-names: Gernot
+        family-names: Heiser
+      - given-names: June
+        family-names: Andronick
+      - given-names: David
+        family-names: Cock
+      - given-names: Philip
+        family-names: Derrin
+      - given-names: Dhammika
+        family-names: Elkaduwe
+      - given-names: Kai
+        family-names: Engelhardt
+      - given-names: Rafal
+        family-names: Kolanski
+      - given-names: Michael
+        family-names: Norrish
+      - given-names: Thomas
+        family-names: Sewell
+      - given-names: Harvey
+        family-names: Tuch
+      - given-names: Simon
+        family-names: Winwood
+    year: 2009
+    collection-title: SOSP
+    doi: 10.1145/1629575.1629596
+  - type: conference-paper
+    title: "seL4 enforces integrity"
+    authors:
+      - given-names: Thomas
+        family-names: Sewell
+      - given-names: Simon
+        family-names: Winwood
+      - given-names: Peter
+        family-names: Gammie
+      - given-names: Toby
+        family-names: Murray
+      - given-names: June
+        family-names: Andronick
+      - given-names: Gerwin
+        family-names: Klein
+    year: 2011
+    collection-title: Interactive Theorem Proving
+    doi: 10.1007/978-3-642-22863-6_24
+  - type: article
+    title: Bounded-Deducibility Security
+    authors:
+      - given-names: Andrei
+        family-names: Popescu
+      - given-names: Peter
+        family-names: Lammich
+      - given-names: Thomas
+        family-names: Bauereiss
+    journal: Archive of Formal Proofs
+    issn: 2150-914x
+    month: 4
+    year: 2014
+    notes: Formal proof development
+    url: "https://isa-afp.org/entries/Bounded_Deducibility_Security.html"
+  - type: article
+    title: AutoCorres2
+    authors:
+      - given-names: Matthew
+        family-names: Brecknell
+      - given-names: David
+        family-names: Greenaway
+      - given-names: Johannes
+        family-names: Hölzl
+      - given-names: Fabian
+        family-names: Immler
+      - given-names: Gerwin
+        family-names: Klein
+      - given-names: Rafal
+        family-names: Kolanski
+      - given-names: Japheth
+        family-names: Lim
+      - given-names: Michael
+        family-names: Norrish
+      - given-names: Norbert
+        family-names: Schirmer
+      - given-names: Salomon
+        family-names: Sickert
+      - given-names: Thomas
+        family-names: Sewell
+      - given-names: Harvey
+        family-names: Tuch
+      - given-names: Simon
+        family-names: Wimmer
+    journal: Archive of Formal Proofs
+    issn: 2150-914x
+    month: 4
+    year: 2024
+    notes: Formal proof development
+    url: "https://isa-afp.org/entries/AutoCorres2.html"
+  - type: article
+    title: Finite Machine Word Library
+    authors:
+      - given-names: Joel
+        family-names: Beeren
+      - given-names: Matthew
+        family-names: Fernandez
+      - given-names: Xin
+        family-names: Gao
+      - given-names: Gerwin
+        family-names: Klein
+      - given-names: Rafal
+        family-names: Kolanski
+      - given-names: Japheth
+        family-names: Lim
+      - given-names: Corey
+        family-names: Lewis
+      - given-names: Daniel
+        family-names: Matichuk
+      - given-names: Thomas
+        family-names: Sewell
+    journal: Archive of Formal Proofs
+    issn: 2150-914x
+    month: 6
+    year: 2016
+    notes: Formal proof development
+    url: "https://isa-afp.org/entries/Word_Lib.html"
+  - type: article
+    title: "AgentDojo: a dynamic environment to evaluate prompt injection attacks and defenses for LLM agents"
+    authors:
+      - given-names: Edoardo
+        family-names: Debenedetti
+      - given-names: Jie
+        family-names: Zhang
+      - given-names: Mislav
+        family-names: Balunović
+      - given-names: Luca
+        family-names: Beurer-Kellner
+      - given-names: Marc
+        family-names: Fischer
+      - given-names: Florian
+        family-names: Tramèr
+    year: 2024
+    identifiers:
+      - type: other
+        value: "arXiv:2406.13352"
+    url: "https://arxiv.org/abs/2406.13352"
+  - type: article
+    title: "InjecAgent: benchmarking indirect prompt injections in tool-integrated large language model agents"
+    authors:
+      - given-names: Qiusi
+        family-names: Zhan
+      - given-names: Zhixiang
+        family-names: Liang
+      - given-names: Zifan
+        family-names: Ying
+      - given-names: Daniel
+        family-names: Kang
+    year: 2024
+    identifiers:
+      - type: other
+        value: "arXiv:2403.02691"
+    url: "https://arxiv.org/abs/2403.02691"
+  - type: software
+    title: lwIP
+    authors:
+      - name: lwIP developers
+    commit: af676ca4fc19cdd4f2950a0ec3c8c2828ee7ef75
+    repository-code: "https://github.com/lwip-tcpip/lwip"
+  - type: software
+    title: Mbed TLS
+    authors:
+      - name: The Mbed TLS Contributors
+    version: 4.1.2
+    repository-code: "https://github.com/Mbed-TLS/mbedtls"

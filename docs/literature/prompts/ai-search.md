@@ -50,7 +50,7 @@ How have machine-checked proofs established confidentiality (noninterference or 
 
 ## P8: Relevant papers by our co-authors
 
-The authors come from the draft `CITATION.cff` (#7). Use a tool that can search by author or ORCID iD.
+The authors are the project team and its collaborator, as an early draft of `CITATION.cff` (#7) listed them. Of these, only Joe Heffer is an author of this repository. Use a tool that can search by author or ORCID iD.
 
 ```text
 For each author listed below (match on ORCID iD where given, otherwise on affiliation), find publications relevant to any of: information flow security or noninterference; refinement and verification of operating systems, concurrent or distributed systems; interactive theorem proving in Isabelle/HOL; machine learning or language models for theorem proving; security of AI agents; capability-based access control. For each paper, give the topic it matches, the main result, whether it is machine-checked and in which tool, and links to any proof or code artefacts. Exclude unrelated work by the same authors.
