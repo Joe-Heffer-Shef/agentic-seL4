@@ -1,7 +1,8 @@
 """Check the two sessions that may import a library.
 
 ``proofs/afp/`` may use a single theory of one approved AFP entry, and
-``proofs/integrity/`` may use seL4's own access-control proofs. This rejects any other
+``proofs/integrity/`` may use seL4's own access-control proofs. It also reads the list of
+kernel calls in ``proofs/calls/``, a theory of this project. This rejects any other
 import, any other session and any theory or option that is not on the lists below.
 ``scripts/isabelle.sh`` fixes the versions. docs/spec/proofs.md has the conditions for
 an import.
@@ -26,8 +27,8 @@ _DIGEST_RE = re.compile(rf"[0-9a-f]{{64}}  {re.escape(LIBRARY_FILE)}\n")
 
 @dataclass(frozen=True)
 class Session:
-    theory: str
-    imports: str
+    # What each theory imports.
+    theories: dict[str, str]
     # The whole of ROOT, apart from comments, white space and the description.
     root: str
     other_files: tuple[str, ...] = ()
@@ -35,17 +36,21 @@ class Session:
 
 SESSIONS = {
     "afp": Session(
-        theory="Agentic_BD_Security",
-        imports="Agentic_seL4.Agentic_Confidentiality Bounded_Deducibility_Security.Abstract_BD_Security",
+        theories={
+            "Agentic_BD_Security": "Agentic_seL4.Agentic_Confidentiality "
+            "Bounded_Deducibility_Security.Abstract_BD_Security",
+        },
         root="session Agentic_seL4_AFP = Agentic_seL4 + description options [timeout = 300] "
         "sessions Bounded_Deducibility_Security theories Agentic_BD_Security",
         other_files=("reviewed.sha256",),
     ),
     "integrity": Session(
-        theory="Agentic_Integrity",
-        imports="Access.ArchADT_AC Agentic_seL4.Agentic_Integrity_Policy",
+        theories={
+            "Agentic_Integrity": "Access.ArchADT_AC Agentic_seL4.Agentic_Integrity_Policy",
+            "Agentic_Monitor_Calls": "Agentic_Integrity ../calls/Agentic_Kernel_Calls",
+        },
         root="session Agentic_seL4_Integrity = Access + description options [timeout = 1800] "
-        "sessions Agentic_seL4 theories Agentic_Integrity",
+        "sessions Agentic_seL4 directories ../calls theories Agentic_Integrity Agentic_Monitor_Calls",
     ),
 }
 
@@ -60,7 +65,7 @@ def import_errors(root: Path) -> list[str]:
 
 
 def _session_errors(directory: Path, name: str, session: Session) -> list[str]:
-    allowed = {"README.md", "ROOT", f"{session.theory}.thy", *session.other_files}
+    allowed = {"README.md", "ROOT", *(f"{theory}.thy" for theory in session.theories), *session.other_files}
     errors = [
         f"{name}/{path.relative_to(directory)}: this file is not allowed here"
         for path in sorted(directory.rglob("*"))
@@ -71,17 +76,16 @@ def _session_errors(directory: Path, name: str, session: Session) -> list[str]:
         return errors + [f"{name}/{file} is missing" for file in missing]
 
     root = mask_source((directory / "ROOT").read_text(encoding="utf-8"))[0]
-    if " ".join(_DESCRIPTION_RE.sub("", root).split()) != session.root:
+    if " ".join(_DESCRIPTION_RE.sub("", root).replace('"', "").split()) != session.root:
         errors.append(
             f"{name}/ROOT differs from the session that proofs/library_imports.py allows"
         )
-    source = mask_source(
-        (directory / f"{session.theory}.thy").read_text(encoding="utf-8")
-    )[0]
-    header = _HEADER_RE.search(source)
-    imports = " ".join(header[2].replace('"', "").split()) if header else ""
-    if header is None or header[1] != session.theory or imports != session.imports:
-        errors.append(f"{name}/{session.theory}.thy: may import only {session.imports}")
+    for theory, expected in session.theories.items():
+        source = mask_source((directory / f"{theory}.thy").read_text(encoding="utf-8"))[0]
+        header = _HEADER_RE.search(source)
+        imports = " ".join(header[2].replace('"', "").split()) if header else ""
+        if header is None or header[1] != theory or imports != expected:
+            errors.append(f"{name}/{theory}.thy: may import only {expected}")
     if "reviewed.sha256" in session.other_files:
         if not _DIGEST_RE.fullmatch(
             (directory / "reviewed.sha256").read_text(encoding="utf-8")
