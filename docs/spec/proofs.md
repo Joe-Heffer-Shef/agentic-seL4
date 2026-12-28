@@ -422,19 +422,27 @@ The theories in `proofs/refinement/` follow the rules above, except where AutoCo
 
 AutoCorres2 itself contains ML and is trusted, as Isabelle is. The proofs that it generates go through Isabelle’s kernel. Its translation of C into Isabelle does not, so it is trusted too.
 
-### The unifier bug in Isabelle2025-2
+### Soundness bugs in Isabelle2025-2
 
-Higher-order unification in `Isabelle2025-2` can give an ill-typed result, from which `False` follows with no axiom, `sorry` or oracle ([arXiv 2612.26284](https://arxiv.org/abs/2612.26284)). No check above would notice, because each relies on the same Isabelle.
+The kernel of `Isabelle2025-2` has bugs through which `False` can be proved with no axiom, `sorry` or oracle. No check above would notice, because each relies on the same kernel.
 
-`make check-unifier` therefore checks the proofs again in a copy of Isabelle whose kernel checks the type of every result that it takes from the unifier ([`typed_unify.ML`](../../proofs/unifier/typed_unify.ML)). An ill-typed one ends the process, so no proof method can recover from it. Pure and HOL are rebuilt in the same way. CI does this each night, for the main session, the AFP comparison and the C refinement proofs.
+| Bug | Reported | What `make check-unifier` does |
+| --- | --- | --- |
+| Higher-order unification can give an ill-typed result | [arXiv 2612.26284](https://arxiv.org/abs/2612.26284) | Checks the type of every result that the kernel takes from the unifier ([`typed_unify.ML`](../../proofs/unifier/typed_unify.ML)). An ill-typed one ends the process, so no proof method can recover from it |
+| Resolution can rename an unknown of a rule in one place and not in another | [isabelle-users, 27 October 2026](https://isabelle.systems/zulip-archive/stream/247541-Mirror.3A-Isabelle-Users-Mailing-List/topic/.5Bisabelle.5D.20Soundness-critical.20issues.20in.20thm.2EML.html) | Uses Isabelle’s own fix |
+| Higher-order unification can assign a variable a term that contains it | [isabelle-users, 25 November 2026](https://isabelle.systems/zulip-archive/stream/247541-Mirror.3A-Isabelle-Users-Mailing-List/topic/.5Bisabelle.5D.20Kernel.20soundness.20patches.html) | Uses Isabelle’s own fix |
 
-* Unification outside the kernel is not checked, because the kernel certifies what is built from it.
-* It covers this one bug. Isabelle is still trusted for everything else.
-* The copy tests itself on an ill-typed result made by hand, and not on the published example.
+`make check-unifier` checks the proofs again in a copy of Isabelle with these changes, with Pure and HOL rebuilt in the same way. CI does this each night, for the main session, the AFP comparison and the C refinement proofs.
+
+The fixes for the last two are one commit in Isabelle’s development version, applied unchanged ([`soundness.patch`](../../proofs/unifier/soundness.patch)). `Isabelle2026` does not have them either, so moving to that release would not be enough. The author of the fixes says that the bugs are hard to trigger, and that users need not patch their release. We do, because AI agents write many of our proofs, and a search for proofs can come across what a person would not.
+
+* The copy tests itself while it is built ([`soundness_test.ML`](../../proofs/unifier/soundness_test.ML)). Three ways to use the renaming bug and one circular assignment all succeed in the unchanged release, and all fail in the copy. The type check is tested on an ill-typed result made by hand, and not on the published example.
+* The patched unifier is used everywhere, but its results are type-checked only where the kernel takes them, because the kernel certifies what is built from the others.
+* It covers these bugs only. Isabelle is still trusted for everything else.
 * A change to a proof is checked in this way only the night after it is merged.
 * The proof skeleton is left out, because nothing in it counts as proved.
 
-This can be removed when the project moves to a release with the fix.
+This can be removed when the project moves to a release with the fixes.
 
 ### Keeping statements and definitions fixed
 

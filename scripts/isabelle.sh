@@ -30,8 +30,9 @@ Commands:
               checks l4v's invariants and access control, which takes up to an hour
               and 16 GB of memory. Its results are always kept
   typed-unifier [build|afp|refinement ...]
-              Check the proofs again in an Isabelle whose kernel checks the types of its
-              unifier's results (proofs/unifier). Default: build and afp. Needs Docker
+              Check the proofs again in an Isabelle whose kernel has later soundness fixes
+              and checks the types of its unifier's results (proofs/unifier). Default:
+              build and afp. Needs Docker
   crosscheck  Compare the semantics with the reference model, on scenarios and planted errors
   planted [I/N]
               Plant each error in proofs/planted_errors.toml and check that a proof
@@ -224,8 +225,9 @@ cmd_refinement() {
     python3 "$ROOT/proofs/statements.py" --confirm "$log" --session "${ISABELLE_SESSION}_Refinement"
 }
 
-# Isabelle2025-2 has a soundness bug in its unifier, which this rules out as the reason
-# that a proof was accepted. Remove it with the move to a release that has the fix.
+# Isabelle2025-2 has soundness bugs in its kernel. This rules out the ones that are known to us
+# as the reason that a proof was accepted (proofs/unifier). Remove it with the move to a
+# release that has the fixes.
 cmd_typed_unifier() {
     local part image=agentic-sel4-typed-unifier
     [ "$#" -gt 0 ] || set -- build afp
@@ -244,7 +246,7 @@ cmd_typed_unifier() {
     for part in "$@"; do
         "cmd_$part"
     done
-    printf 'typed unifier: no ill-typed result in %s\n' "$*"
+    printf 'typed unifier: the patched kernel accepts %s, with no ill-typed result\n' "$*"
 }
 
 # l4v generates part of its specification from the kernel's source, with tools that are
