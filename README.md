@@ -9,6 +9,19 @@ _ARIA Trust Everything, Everywhere: Safeguarded AI._
 > [!NOTE]
 > **This is not the official Agentic-seL4 research project repository or website.** I am a collaborator who has not yet started work on the project. This is my own preparation for it. The designs, objectives, plans and progress reports here are mine to learn and experiment with, and do not represent the project or its partners.
 
+<!-- `make progress` writes what is between these two comments. -->
+<!-- headline -->
+[![21/24 test attacks contained. seL4 in QEMU · 3 known limits](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/containment.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
+[![81–82% of AI agent runs did the task. 91–98% without the policy](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/usefulness.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
+[![17/17 planned theorems proved. Assumes how seL4 behaves](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/proofs.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
+
+| Question | Now | What limits it |
+| --- | --- | --- |
+| Does it contain a hostile agent? | 21/24 (88%) of test attacks contained on seL4. 3 got through: 3 by documented limits, 0 unexpected | The project wrote the attacks, and they ran in QEMU and not on a board. No outside team has tried to break it, and ordinary containers have not faced the same attacks |
+| Can an AI agent still do its work? | Tasks done by real models on seL4. claude-haiku-5.5: 132/160 (82%) of runs, against 145/160 (91%) without the policy; qwen4-35b-a3b: 130/160 (81%) of runs, against 156/160 (98%) without the policy | The tasks are few and short, the project wrote them, and the models are small |
+| Is it proved? | 17/17 planned theorems proved, with 0 gaps (`sorry`) and 0 added axioms | The theorems cover a model of the policy and the monitor’s policy code. They assume how seL4, and the code that calls it, behave. Outside experts have not reviewed those assumptions |
+<!-- /headline -->
+
 A sandbox for exploring safeguarded AI agents in environments based on the [seL4 microkernel](https://sel4.systems/).
 
 The Agentic-seL4 research project aims to extend seL4 so that AI agents can be given capabilities and permissions that are both secure and formally verified. It is a collaboration between the Universities of Surrey, Sheffield and Melbourne funded through [ARIA’s Safeguarded AI programme](https://www.aria.org.uk/programme-safeguarded-ai/) ([University of Surrey announcement](https://www.surrey.ac.uk/news/surrey-leads-ps32m-project-collaboration-sheffield-and-melbourne-develop-provably-secure-sandbox-ai), [ARIA introduction video](https://www.youtube.com/watch?v=D-W5iO245EQ)). The work here follows two strands: the **secure sandbox** that contains agents and enforces their permissions at run time, and the **formal proving work** in [Isabelle/HOL](https://isabelle.in.tum.de/). This repository holds:
@@ -44,7 +57,7 @@ flowchart LR
 make test          # scripts, reference model, scenarios, proof auditor and progress report
 make audit-proofs  # check Isabelle theories for axioms, sorries, witnesses, changed statements and AI provenance
 make scenarios     # run the agent-escape scenarios against the reference model
-make progress      # regenerate docs/project/progress.md after changing the register or scenarios
+make progress      # regenerate the progress report and the figures above after changing the register or scenarios
 ```
 
 The [GitHub issues](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues) have the plan and what is left to do.
@@ -93,7 +106,7 @@ Other targets:
 | `scripts/check_run.py` | Boots a built tutorial and decides pass or fail (stricter than upstream’s `check`) |
 | `.pre-commit-config.yaml` | Git pre-commit hooks, installed by `scripts/setup-env.sh` |
 | `scripts/test.sh` | Fast checks of the scripts, reference model, scenarios and progress report |
-| `scripts/progress.py` | Validates the register and writes the progress report |
+| `scripts/progress.py` | Validates the register and writes the progress report, and the badges and figures at the top of this page |
 | `project/plan.toml` | Register of objectives, success criteria, metrics and the status of planned work |
 | `sandbox/` | Reference model of the capability monitor, and a skeleton of the seL4 system: monitor, supervisor, agent, tools and boot image |
 | `evaluation/` | Agent-escape scenarios and their runner |

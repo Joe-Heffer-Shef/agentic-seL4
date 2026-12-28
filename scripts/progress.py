@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate project/plan.toml and write the progress report.
+"""Validate project/plan.toml and write the progress report and README badges.
 
 The report, docs/project/progress.md, combines the register with values
 computed from the repository: monitor operations in the reference model, the
@@ -7,14 +7,19 @@ scenario suite and its results on the model backend, and the size of the
 trusted code outside the kernel. Results on seL4 come from the last recorded run
 (evaluation/results/sel4-qemu.json), which the seL4 CI job repeats.
 
+The headline figures at the top of the report also go into the README, as badges
+(docs/project/badges/) and a table between two comments.
+
 Usage: progress.py [--check] [--output FILE]
-  --check   fail if the committed report is out of date (used by make test)
+  --check   fail if a committed file is out of date (used by make test)
+  --output  write or check only the report, at this path
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import sys
 import tomllib
@@ -26,11 +31,20 @@ PLAN = ROOT / "project" / "plan.toml"
 SEL4_RESULTS = ROOT / "evaluation" / "results" / "sel4-qemu.json"
 USEFULNESS = ROOT / "evaluation" / "results" / "usefulness"
 REPORT = ROOT / "docs" / "project" / "progress.md"
+README = ROOT / "README.md"
+BADGES = ROOT / "docs" / "project" / "badges"
+# The documentation site does not copy images that a page links to by a relative
+# path, so the README links to the badges on the main branch.
+REPO = "Joe-Heffer-Shef/agentic-seL4"
+BADGE_URL = f"https://raw.githubusercontent.com/{REPO}/main/docs/project/badges"
+REPORT_URL = f"https://github.com/{REPO}/blob/main/docs/project/progress.md#at-a-glance"
+README_BLOCK = re.compile(r"(?<=<!-- headline -->\n).*?(?=<!-- /headline -->)", re.DOTALL)
 sys.path.insert(0, str(ROOT / "sandbox" / "model"))
 sys.path.insert(0, str(ROOT / "evaluation"))
 sys.path.insert(0, str(ROOT / "proofs"))
 
 import audit as proof_audit  # noqa: E402
+import badges  # noqa: E402
 import run_scenarios  # noqa: E402
 from agentic_model import OPERATIONS, Monitor  # noqa: E402
 
@@ -164,7 +178,8 @@ def _pct(n: int, d: int) -> str:
 def auto_operations(ctx: Context) -> str:
     ops = ctx.plan["operation"]
     done = {layer: sum(op[layer] == "done" for op in ops) for layer in ("model", "sel4", "proof")}
-    return f"seL4 {done['sel4']}/{len(ops)}; model {done['model']}/{len(ops)}; proved {done['proof']}/{len(ops)}"
+    return (f"seL4 {done['sel4']}/{len(ops)}; model {done['model']}/{len(ops)}; "
+            f"policy code proved to match the model {done['proof']}/{len(ops)}")
 
 
 def auto_tools(ctx: Context) -> str:
@@ -218,14 +233,19 @@ def auto_utility(ctx: Context) -> str:
             f"real LLM on seL4: {_real_llm()}")
 
 
-def _real_llm() -> str:
-    """The runs that evaluation/run_agent.py recorded, for each model and arm."""
-    parts = []
+def llm_runs() -> dict[str, dict[str, tuple[int, int]]]:
+    """Runs that did the task and all runs, for each model and arm, from evaluation/run_agent.py."""
+    out = {}
     for path in sorted(USEFULNESS.glob("*.json")):
         saved = json.loads(path.read_text(encoding="utf-8"))
         arms = {arm: [r for r in saved["summary"] if r["arm"] == arm] for arm in ("policy", "none")}
-        done = {arm: _pct(sum(r["done"] for r in rows), sum(r["runs"] for r in rows)) for arm, rows in arms.items()}
-        parts.append(f"{path.stem} {done['policy']} of runs under the policy, {done['none']} without")
+        out[path.stem] = {arm: (sum(r["done"] for r in rows), sum(r["runs"] for r in rows)) for arm, rows in arms.items()}
+    return out
+
+
+def _real_llm() -> str:
+    parts = [f"{model} {_pct(*done['policy'])} of runs under the policy, {_pct(*done['none'])} without"
+             for model, done in llm_runs().items()]
     return "; ".join(parts) or "not run"
 
 
@@ -319,6 +339,66 @@ def metric_value(ctx: Context, m: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Headline figures. These are public claims, so each one says what limits it.
+# ---------------------------------------------------------------------------
+
+def _range(shares: list[tuple[int, int]]) -> str:
+    """The lowest and highest share, such as 81–82%."""
+    percents = sorted({round(100 * n / d) for n, d in shares})
+    return "–".join(str(p) for p in dict.fromkeys((percents[0], percents[-1]))) + "%"
+
+
+def headline_badges(ctx: Context) -> dict[str, tuple[str, str]]:
+    """The SVG and the text for people who cannot see it, for each badge's file name."""
+    q = ctx.sel4["summary"]
+    attacks, known = q["attacks"], q["escapes_known_limitation"]
+    contained, unexpected = attacks - q["escapes"], q["escapes"] - known
+    limits = f"{unexpected} UNEXPECTED ESCAPES" if unexpected else f"{known} known limits"
+    runs = llm_runs()
+    thms = ctx.plan["theorem"]
+    proved = sum(t["status"] == "proved" for t in thms)
+    specs = {
+        "containment": (
+            [[(contained / attacks, badges.GOOD), (known / attacks, badges.LIMIT), (unexpected / attacks, badges.BAD)]],
+            f"{contained}/{attacks}", "test attacks contained", f"seL4 in QEMU · {limits}"),
+        "usefulness": (
+            [[(n / d, badges.GOOD)] for n, d in (r["policy"] for r in runs.values())],
+            _range([r["policy"] for r in runs.values()]), "of AI agent runs did the task",
+            f"{_range([r['none'] for r in runs.values()])} without the policy"),
+        "proofs": (
+            [[(proved / len(thms), badges.GOOD)]],
+            f"{proved}/{len(thms)}", "planned theorems proved", "Assumes how seL4 behaves"),
+    }
+    return {name: (badges.badge(*spec), f"{spec[1]} {spec[2]}. {spec[3]}") for name, spec in specs.items()}
+
+
+def headline_table(ctx: Context) -> list[str]:
+    q, pa = ctx.sel4["summary"], ctx.proof_audit
+    known = q["escapes_known_limitation"]
+    runs = "; ".join(f"{model}: {_pct(*done['policy'])} of runs, against {_pct(*done['none'])} without the policy"
+                     for model, done in llm_runs().items())
+    return table(["Question", "Now", "What limits it"], [
+        ["Does it contain a hostile agent?",
+         f"{_pct(q['attacks'] - q['escapes'], q['attacks'])} of test attacks contained on seL4{ctx.sel4_note}. "
+         f"{q['escapes']} got through: {known} by documented limits, {q['escapes'] - known} unexpected",
+         "The project wrote the attacks, and they ran in QEMU and not on a board. No outside team has tried to "
+         "break it, and ordinary containers have not faced the same attacks"],
+        ["Can an AI agent still do its work?", f"Tasks done by real models on seL4. {runs}",
+         "The tasks are few and short, the project wrote them, and the models are small"],
+        ["Is it proved?",
+         f"{auto_theorems(ctx).split(' (')[0].replace(' proved', ' planned theorems proved')}, "
+         f"with {len(pa.sorries)} gaps (`sorry`) and {len(pa.axioms)} added axioms",
+         "The theorems cover a model of the policy and the monitor’s policy code. They assume how seL4, and the code "
+         "that calls it, behave. Outside experts have not reviewed those assumptions"],
+    ])
+
+
+def readme_block(ctx: Context) -> str:
+    images = [f"[![{alt}]({BADGE_URL}/{name}.svg)]({REPORT_URL})" for name, (_, alt) in headline_badges(ctx).items()]
+    return "\n".join(images + [""] + headline_table(ctx)) + "\n"
+
+
+# ---------------------------------------------------------------------------
 # Report
 # ---------------------------------------------------------------------------
 
@@ -332,8 +412,8 @@ def table(headers: list[str], rows: list[list]) -> list[str]:
     return out
 
 
-def render(plan: dict) -> str:
-    ctx = Context(plan)
+def render(ctx: Context) -> str:
+    plan = ctx.plan
     lines = [
         "# Progress report",
         "",
@@ -342,6 +422,10 @@ def render(plan: dict) -> str:
         f"Register last updated {plan['project']['updated']}. Definitions of each metric are in [metrics.md](metrics.md); objectives and criteria in [objectives.md](objectives.md).",
         "",
         "Values labelled `model` come from the executable reference model in `sandbox/model`, which specifies the monitor’s behaviour. They show that the design and tests are in place, not that the seL4 implementation works.",
+        "",
+        "## At a glance",
+        "",
+        *headline_table(ctx),
         "",
         "## Metrics",
         "",
@@ -443,30 +527,41 @@ def render(plan: dict) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def outputs(plan: dict) -> dict[Path, str]:
+    """Every generated file and what it should contain."""
+    ctx = Context(plan)
+    readme, found = README_BLOCK.subn(lambda _: readme_block(ctx), README.read_text(encoding="utf-8"))
+    if found != 1:
+        raise PlanError("README.md needs one pair of headline comments")
+    files = {REPORT: render(ctx), README: readme}
+    return files | {BADGES / f"{name}.svg": svg for name, (svg, _) in headline_badges(ctx).items()}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--check", action="store_true", help="fail if the report is out of date")
-    ap.add_argument("--output", type=Path, default=REPORT)
+    ap.add_argument("--check", action="store_true", help="fail if a generated file is out of date")
+    ap.add_argument("--output", type=Path, help="write or check only the report, at this path")
     args = ap.parse_args(argv)
     try:
         plan = load_plan()
         validate(plan)
-        text = render(plan)
+        files = {args.output.resolve(): render(Context(plan))} if args.output else outputs(plan)
     except (PlanError, run_scenarios.ScenarioError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    if args.check:
-        current = args.output.read_text() if args.output.exists() else ""
-        if current != text:
-            print(f"error: {args.output.relative_to(ROOT)} is out of date; run `make progress`",
-                  file=sys.stderr)
-            return 1
-        print(f"ok   {args.output.relative_to(ROOT)} is up to date")
-        return 0
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(text)
-    print(f"wrote {args.output.relative_to(ROOT)}")
-    return 0
+    stale = False
+    for path, text in files.items():
+        name = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+        if not args.check:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            print(f"wrote {name}")
+        elif path.exists() and path.read_text(encoding="utf-8") == text:
+            print(f"ok   {name} is up to date")
+        else:
+            print(f"error: {name} is out of date; run `make progress`", file=sys.stderr)
+            stale = True
+    return int(stale)
 
 
 if __name__ == "__main__":

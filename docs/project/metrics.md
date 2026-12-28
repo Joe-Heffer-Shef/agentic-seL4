@@ -23,7 +23,7 @@ The model backends are specifications and comparative reference points: they sho
 
 ### F1: capability operations implemented
 
-* **Definition**: operations in the planned set (`grant`, `mint`, `narrow`, `revoke`, `taint`, `declassify`) that are implemented, reported per layer: design, model, seL4 monitor, proof.
+* **Definition**: operations in the planned set (`grant`, `mint`, `narrow`, `revoke`, `taint`, `declassify`) that are implemented, reported per layer: design, model, seL4 monitor, proof. An operation is proved when a theorem says that the monitor’s policy code (`core.c`) does what the model does. The proof [assumes](../../proofs/refinement/README.md#what-the-proof-assumes-about-the-platform) what the kernel calls do.
 * **Method**: automatic. Read from the `[[operation]]` tables in the register. `progress.py` fails if the model column disagrees with what `agentic_model.Monitor` implements, or if the operation list differs from `agentic_model.OPERATIONS`. `scripts/test.sh` checks the same names against `sandbox/monitor/include/agentic/monitor.h`.
 * **Target**: 6/6 in the seL4 monitor.
 
@@ -178,5 +178,5 @@ The model backends are specifications and comparative reference points: they sho
 ## Updating the figures
 
 1. Change the register (`project/plan.toml`), theories, provenance records or scenarios.
-2. Run `make progress` to regenerate `docs/project/progress.md`.
-3. Commit both. `make test`, and CI, fail if the report is out of date or if `proofs/audit.py` finds an error.
+2. Run `make progress` to regenerate `docs/project/progress.md`, and the badges and table at the top of the main README.
+3. Commit them all. `make test`, and CI, fail if any of them is out of date or if `proofs/audit.py` finds an error.
