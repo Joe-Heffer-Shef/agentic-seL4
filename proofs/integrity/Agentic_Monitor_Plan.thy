@@ -2190,26 +2190,35 @@ context Arch begin
 
 text \<open>
   The conditions of \<open>planned_run_keeps_plan\<close> can hold together. In the example state the agent runs
-  and the monitor waits. The monitor's CNode has a slot of each kind that the start-up plan always
-  has: its endpoint, its own thread and CNode, the agent's thread and CNode, and a spare slot.
+  and the monitor waits. The monitor's CNode has a slot of each kind that the start-up plan has.
 \<close>
 
 definition example_use :: "cptr \<Rightarrow> slot_use" where
   "example_use p = (if p = 0 then Control else if p = 3 then Thread else if p = 4 then DomainCNode 1 2
-     else if p = 5 then Spare else Other)"
+     else if p = 5 then Spare else if p = 6 then Endpoint else if p = 7 then Notification
+     else if p = 8 then Frame else if p = 9 then AddressSpace else if p = 10 then Unused else Other)"
 
 lemma example_places:
-  "place 3 0 = [False, False, False]" "place 3 1 = [False, False, True]" "place 3 2 = [False, True, False]"
-  "place 3 3 = [False, True, True]" "place 3 4 = [True, False, False]" "place 3 5 = [True, False, True]"
+  "place 4 0 = [False, False, False, False]" "place 4 1 = [False, False, False, True]"
+  "place 4 2 = [False, False, True, False]" "place 4 3 = [False, False, True, True]"
+  "place 4 4 = [False, True, False, False]" "place 4 5 = [False, True, False, True]"
+  "place 4 6 = [False, True, True, False]" "place 4 7 = [False, True, True, True]"
+  "place 4 8 = [True, False, False, False]" "place 4 9 = [True, False, False, True]"
+  "place 4 10 = [True, False, True, False]"
   by (simp_all add: place_def to_bl_def bin_to_bl_def bin_to_bl_aux.simps)
 
 lemma monitor_slots:
-  "caps_of_state agent_at_work (monitor_cnode, [False, False, False]) = Some (EndpointCap endpoint 0 {AllowRead})"
-  "caps_of_state agent_at_work (monitor_cnode, [False, False, True]) = Some (ThreadCap monitor_thread)"
-  "caps_of_state agent_at_work (monitor_cnode, [False, True, False]) = Some monitor_table"
-  "caps_of_state agent_at_work (monitor_cnode, [False, True, True]) = Some (ThreadCap agent_thread)"
-  "caps_of_state agent_at_work (monitor_cnode, [True, False, False]) = Some (CNodeCap agent_cnode 2 [])"
-  "caps_of_state agent_at_work (monitor_cnode, [True, False, True]) = Some NullCap"
+  "caps_of_state agent_at_work (monitor_cnode, [False, False, False, False]) = Some (EndpointCap endpoint 0 {AllowRead})"
+  "caps_of_state agent_at_work (monitor_cnode, [False, False, False, True]) = Some (ThreadCap monitor_thread)"
+  "caps_of_state agent_at_work (monitor_cnode, [False, False, True, False]) = Some monitor_table"
+  "caps_of_state agent_at_work (monitor_cnode, [False, False, True, True]) = Some (ThreadCap agent_thread)"
+  "caps_of_state agent_at_work (monitor_cnode, [False, True, False, False]) = Some (CNodeCap agent_cnode 2 [])"
+  "caps_of_state agent_at_work (monitor_cnode, [False, True, False, True]) = Some NullCap"
+  "caps_of_state agent_at_work (monitor_cnode, [False, True, True, False]) = Some (EndpointCap tool_endpoint 0 {AllowWrite, AllowGrantReply})"
+  "caps_of_state agent_at_work (monitor_cnode, [False, True, True, True]) = Some (NotificationCap tool_notification 0 {AllowWrite})"
+  "caps_of_state agent_at_work (monitor_cnode, [True, False, False, False]) = Some tool_page_cap"
+  "caps_of_state agent_at_work (monitor_cnode, [True, False, False, True]) = Some root_cap"
+  "caps_of_state agent_at_work (monitor_cnode, [True, False, True, False]) = Some NullCap"
   by (simp_all add: tables_of_caps monitor_caps_def empty_cnode_def)
 
 lemma agent_slots:
@@ -2222,24 +2231,24 @@ lemma every_thread: "tcb_at t agent_at_work \<Longrightarrow> t = agent_thread \
 
 lemma endpoint_is_channel: "Channel \<in> channels example {Agent} agent_at_work"
 proof -
-  have only: "p = endpoint" if "belongs_to p = Channel" for p
+  have only: "p \<in> {endpoint, tool_endpoint, tool_notification}" if "belongs_to p = Channel" for p
     using that by (simp add: belongs_to_def split: if_split_asm)
-  have "(endpoint, Types.Grant, q) \<notin> state_objs_to_policy agent_at_work" for q
+  have "(p, Types.Grant, q) \<notin> state_objs_to_policy agent_at_work" if p: "p \<in> {endpoint, tool_endpoint, tool_notification}" for p q
     unfolding state_objs_to_policy_def
   proof
-    assume "(endpoint, Types.Grant, q) \<in> state_bits_to_policy (caps_of_state agent_at_work)
+    assume "(p, Types.Grant, q) \<in> state_bits_to_policy (caps_of_state agent_at_work)
       (thread_st_auth agent_at_work) (thread_bound_ntfns agent_at_work) (cdt agent_at_work)
       (state_vrefs agent_at_work) (state_hyp_refs_of agent_at_work)"
     then show False
     proof (cases rule: state_bits_to_policy.cases)
       case (sbta_caps ptr cap)
-      then show ?thesis using every_cap[of ptr cap] by auto
+      then show ?thesis using every_cap[of ptr cap] p by auto
     next
       case sbta_ts
-      then show ?thesis by (simp add: thread_st_auth_def tcb_states_of_state_def get_tcb_def)
+      then show ?thesis using p by (auto simp add: thread_st_auth_def tcb_states_of_state_def get_tcb_def)
     next
       case (sbta_vref x y)
-      then show ?thesis by (auto simp: state_vrefs_def vspace_objs_of_Some aobjs_of_Some)
+      then show ?thesis using p by (auto simp: state_vrefs_def vspace_objs_of_Some aobjs_of_Some)
     qed simp_all
   qed
   then have "(Channel, Types.Grant, Channel) \<notin> auth_graph_map belongs_to (state_objs_to_policy agent_at_work)"
@@ -2253,21 +2262,21 @@ proof -
 qed
 
 theorem on_plan_witness:
-  "on_plan example {Agent} example_use monitor_cnode 3 monitor_thread agent_at_work"
+  "on_plan example {Agent} example_use monitor_cnode 4 monitor_thread agent_at_work"
 proof -
   let ?C = "channels example {Agent} agent_at_work"
-  have fits: "slot_fits example {Agent} ?C monitor_cnode 3 agent_at_work p (example_use p)" if "example_use p \<noteq> Other" for p
+  have fits: "slot_fits example {Agent} ?C monitor_cnode 4 agent_at_work p (example_use p)" if "example_use p \<noteq> Other" for p
   proof -
-    have "p = 0 \<or> p = 3 \<or> p = 4 \<or> p = 5" using that by (simp add: example_use_def split: if_split_asm)
+    have "p \<in> {0, 3, 4, 5, 6, 7, 8, 9, 10}" using that by (simp add: example_use_def split: if_split_asm)
     then show ?thesis
       using agent_slots endpoint_is_channel
-      by (elim disjE)
-         (simp_all add: slot_fits_def example_use_def example_places monitor_slots cte_wp_at_caps_of_state place_def)
+      by (elim insertE emptyE)
+         (simp_all add: tool_page_cap_def slot_fits_def example_use_def example_places monitor_slots cte_wp_at_caps_of_state place_def)
   qed
-  have planned: "slots_planned example {Agent} ?C example_use monitor_cnode 3 monitor_thread agent_at_work"
+  have planned: "slots_planned example {Agent} ?C example_use monitor_cnode 4 monitor_thread agent_at_work"
     unfolding slots_planned_def using fits
     by (simp add: own_thread_def own_cnode_def example_places monitor_slots has_caps own_cspace_def monitor_table_def)
-  have nodes: "domain_cnodes example_use monitor_cnode 3 agent_at_work = {agent_cnode}"
+  have nodes: "domain_cnodes example_use monitor_cnode 4 agent_at_work = {agent_cnode}"
     by (auto simp: domain_cnodes_def example_use_def example_places monitor_slots split: if_split_asm
         intro!: exI[of _ "4 :: cptr"])
   have one: "one_thread example Monitor agent_at_work" "one_thread example Agent agent_at_work"
@@ -2276,7 +2285,7 @@ proof -
     unfolding only_channels_def
     using endpoint_is_channel by (auto dest!: every_cap simp: kinds)
   have underived: "cdt_parent_rel Map.empty = {}" by (auto simp: cdt_parent_rel_def is_cdt_parent_def)
-  have "apart (needed example_use monitor_cnode 3) (taken example {Agent} example_use monitor_cnode 3 agent_at_work) Map.empty"
+  have "apart (needed example_use monitor_cnode 4) (taken example {Agent} example_use monitor_cnode 4 agent_at_work) Map.empty"
     unfolding apart_def needed_def taken_def underived
     by (auto simp: example_use_def example_places obj_at_def is_tcb split: if_split_asm)
   then show ?thesis unfolding on_plan_def nodes using planned one only kinds(2) by simp
@@ -2284,7 +2293,7 @@ qed
 
 theorem planned_run_witness:
   "may_go_on example {Agent} ((tc, agent_at_work), UserMode, None)
-   \<and> on_plan example {Agent} example_use monitor_cnode 3 monitor_thread (snd (fst ((tc, agent_at_work), UserMode, None)))"
+   \<and> on_plan example {Agent} example_use monitor_cnode 4 monitor_thread (snd (fst ((tc, agent_at_work), UserMode, None)))"
   using may_go_on_witness on_plan_witness by simp
 
 end
