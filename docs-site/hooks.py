@@ -21,7 +21,7 @@ PLAYERS_MARKER = re.compile(r"<!-- players -->.*?<!-- /players -->", re.DOTALL)
 
 PREVIEWS_MARKER = re.compile(r"<!-- previews -->")
 
-REPO_EDIT_BASE = "https://github.com/Joe-Heffer/agentic-seL4/edit/main/"
+REPO_EDIT_BASE = "https://github.com/Joe-Heffer-Shef/agentic-seL4/edit/main/"
 
 SPECIAL_EDIT_PATHS = {
     "index.md": "docs-site/index.md",

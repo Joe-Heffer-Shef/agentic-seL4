@@ -39,7 +39,7 @@ The Agentic-seL4 research project aims to extend seL4 so that AI agents can be g
 > [!NOTE]
 > Please get in touch or use the [interactive documentation](https://deepwiki.com/Joe-Heffer-Shef/agentic-seL4) to ask questions.
 
-New to the project? Read the [documentation site](https://joe-heffer.github.io/agentic-seL4/) on GitHub Pages, or follow the progressive path from simple to complex in the [documentation hub](docs/README.md):
+New to the project? Read the [documentation site](https://joe-heffer-shef.github.io/agentic-seL4/) on GitHub Pages, or follow the progressive path from simple to complex in the [documentation hub](docs/README.md):
 
 ```mermaid
 flowchart LR

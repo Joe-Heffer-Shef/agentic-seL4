@@ -31,7 +31,7 @@ For multi-model or multi-suite experiments with automatic dependency tracking, p
 ### 1. Stage containers and sources in an interactive worker allocation
 
 ```sh
-git clone https://github.com/Joe-Heffer/agentic-seL4.git
+git clone https://github.com/Joe-Heffer-Shef/agentic-seL4.git
 cd agentic-seL4
 
 # Apptainer is only available on worker nodes, not login nodes.
