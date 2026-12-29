@@ -284,7 +284,7 @@ Premise search downloads and reads AFP sources without running them, and this po
 * **Oracles.** Isabelle’s `Thm_Deps.all_oracles` reports one for the theorems in the README: `holds_by_evaluation`. l4v proves some facts by running generated code, so the code generator is trusted here. It does not report `skip_proof`. This was checked by hand on 28 December 2026, and the axioms on 27 December 2026.
 * **Audited.** [`library_imports.py`](../../proofs/library_imports.py) fixes the session, its imports and its files. The checks on `sorry`, axioms and ML cover the project’s own theories in it.
 * **Not reviewed.** Nobody here has read l4v’s proofs, its ML, or the commands and proof methods that it defines. The trust in them rests on seL4’s own review and on Isabelle checking the proofs.
-* **Not covered.** The statement snapshot does not include this session, so a person has to review what the theorems say. CI does not build it, and `make check-unifier` leaves it out.
+* **Not covered.** The statement snapshot does not include this session, so a person has to review what the theorems say. CI builds it only at night, in the [recheck with a patched kernel](#soundness-bugs-in-isabelle2025-2), so an error in a pull request shows after the merge.
 
 ### The C refinement proofs
 
@@ -465,7 +465,7 @@ The kernel of `Isabelle2025-2` has bugs through which `False` can be proved with
 | Resolution can rename an unknown of a rule in one place and not in another | [isabelle-users, 27 October 2026](https://isabelle.systems/zulip-archive/stream/247541-Mirror.3A-Isabelle-Users-Mailing-List/topic/.5Bisabelle.5D.20Soundness-critical.20issues.20in.20thm.2EML.html) | Uses Isabelle’s own fix |
 | Higher-order unification can assign a variable a term that contains it | [isabelle-users, 25 November 2026](https://isabelle.systems/zulip-archive/stream/247541-Mirror.3A-Isabelle-Users-Mailing-List/topic/.5Bisabelle.5D.20Kernel.20soundness.20patches.html) | Uses Isabelle’s own fix |
 
-`make check-unifier` checks the proofs again in a copy of Isabelle with these changes, with Pure and HOL rebuilt in the same way. CI does this each night, for the main session, the AFP comparison and the C refinement proofs.
+`make check-unifier` checks the proofs again in a copy of Isabelle with these changes, with Pure and HOL rebuilt in the same way. CI does this each night for every session that counts as proof: the main one, the AFP comparison, the C refinement proofs, the [kernel call proofs](../../proofs/calls/README.md) and the [integrity proofs](../../proofs/integrity/README.md). The last includes the parts of l4v that they rest on, and is the only build of them in CI.
 
 The fixes for the last two are one commit in Isabelle’s development version, applied unchanged ([`soundness.patch`](../../proofs/unifier/soundness.patch)). `Isabelle2026` does not have them either, so moving to that release would not be enough. The author of the fixes says that the bugs are hard to trigger, and that users need not patch their release. We do, because AI agents write many of our proofs, and a search for proofs can come across what a person would not.
 

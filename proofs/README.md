@@ -31,7 +31,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`, `make check-planted-c`, `make check-planted-calls`) | Working |
 | [`theories/skeleton/`](theories/skeleton/README.md) | Theorems that are stated before they are proved | Empty at present |
 | [`afp/`](afp/README.md) | `THM-09` and the run bound of `THM-08` as instances of the AFP’s bounded-deducibility security | Working; the only session that imports it |
-| [`integrity/`](integrity/README.md) | seL4’s own integrity theorem, applied to the policy in `Agentic_Integrity_Policy.thy` | Working; the only session that imports l4v; not run by CI |
+| [`integrity/`](integrity/README.md) | seL4’s own integrity theorem, applied to the policy in `Agentic_Integrity_Policy.thy` | Working; the only session that imports l4v; CI checks it each night, as part of `make check-unifier` |
 | [`refinement/`](refinement/README.md) | Proofs about the monitor’s C code, abstracted by AutoCorres2 (`THM-11`, `THM-16`, `THM-17`), with checks like those of `Agentic_Checks.thy` | Proved from [stated assumptions](refinement/README.md#the-main-theorems) |
 | [`calls/`](calls/README.md) | Which kernel calls the monitor’s C code makes, from the code as AutoCorres2 reads it, and that seL4’s library passes them on. Not a registered theorem | Proved for any requests; [what is only tested](calls/README.md#what-is-tested-and-not-proved) |
 | `unifier/` | Isabelle with later soundness fixes to its kernel, and a type check on what the kernel takes from the unifier ([why](../docs/spec/proofs.md#soundness-bugs-in-isabelle2025-2)) | Working; CI checks the proofs with it each night |

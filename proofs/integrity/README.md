@@ -6,7 +6,7 @@
 make check-integrity    # needs Docker, 16 GB of memory, and 2 GB of disk besides the images
 ```
 
-The first run also checks the parts of l4v that the theorem rests on. That takes 35 minutes to an hour on four to eight cores. Later runs take about a minute, because the results are kept in `workspace/.isabelle-integrity`. CI does not run it.
+The first run also checks the parts of l4v that the theorem rests on. That takes 35 minutes to an hour on four to eight cores. Later runs take about a minute, because the results are kept in `workspace/.isabelle-integrity`. CI runs only `scripts/isabelle.sh typed-unifier integrity`, each night. This checks everything, l4v included, in an [Isabelle with later soundness fixes](../../docs/spec/proofs.md#soundness-bugs-in-isabelle2025-2). Run `make check-integrity` before you merge a change here.
 
 | File | Purpose |
 | --- | --- |
