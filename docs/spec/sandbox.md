@@ -309,9 +309,9 @@ Only the supervisor can ask for a capability, so an agent cannot use up its own 
 
 A badge is not used again either. An endpoint has 255, but only 63 of them select any one buffer, so a client with one buffer at a server runs out after 63.
 
-**Such a system should give each task a new domain, rather than reuse the numbers.** The monitor has no operation for this yet. The reasons are:
+**Such a system should give each task a new domain, rather than reuse the numbers.** The monitor needs no new operation for this, if start-up makes several domains and the supervisor takes the next one for each task. [Tests](../proposals/agent-lifetime.md) show that this works, and what it costs. The team has still to confirm it ([#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115)). The reasons are:
 
-* A taint never decreases, so a domain that has read private data has lost the model and the web for good. It needs a replacement after one task, long before it runs out of capabilities. A new domain would start with no taint and with all of its places.
+* A taint never decreases, so a domain that has read private data has lost the model and the web for good. It needs a replacement after one task, long before it runs out of capabilities. A new domain starts with no taint and with all of its places.
 * If numbers were reused, a late request to revoke or narrow could change a newer capability. The proofs would also need a new relation between the C code and the model, which numbers every capability afresh.
 * Reuse of slots alone would not help much where each renewal needs a badge, as the last row of the table shows.
 * A higher limit has the same end, and makes each domain’s CNode and the monitor’s tables larger.
@@ -576,6 +576,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
+| Whether an agent keeps its domain for more than one task ([proposal](../proposals/agent-lifetime.md)) | The agent image does one task for each start. The recommendation is a new domain for each task, which the team has to confirm ([#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115)) |
 | The [capDL loader](#starting-from-a-capdl-specification) and the tools that write its specification are trusted, and no proof covers them | The result is recorded and checked against the kernel’s own list, on a debug kernel |
 
 ## What the model leaves out
