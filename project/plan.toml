@@ -133,7 +133,7 @@ title = "A machine-checked confidentiality theorem covers dynamic tainting, revo
 objectives = ["O6", "O7", "O8", "O9"]
 metrics = ["V1", "V2", "V5"]
 status = "in-progress"
-note = "THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. Not met yet: THM-17 assumes what the monitor’s kernel calls do (#100). Separate proofs show that those calls keep seL4’s integrity rules, for the agent image and under assumptions of their own (#90). They also show that suspending and resuming a domain, and giving and taking back a tool, do what THM-17 assumes (#119, #120). The rest is still assumed, and the proofs are not joined into one theorem (#123). THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100, #101)."
+note = "THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. THM-18 joins it with the kernel, for any kernel that meets six conditions. Not met yet: only two of the six are proved of seL4’s specification, for suspending, resuming and grants of tools. Those about memory, messages and programs are assumed (#120, #121, #122), and the two proofs share definitions but no session (#123). THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100, #101)."
 
 [[criterion]]
 id = "S7"
@@ -735,6 +735,33 @@ provenance = "proofs/provenance/thm-17.toml"
 "c_run i c_works prog es v' c'" = "needed_run_t"
 "ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v'))" = "needed_low"
 "releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))" = "needed_releases"
+
+[[theorem]]
+id = "THM-18"
+name = "kernel_confidentiality"
+theory = "Agentic_C_Kernel"
+invariant = "I5-I8"
+summary = "Confidentiality for the monitor’s C code and the kernel together, for any kernel that meets six named conditions. seL4’s specification is proved to meet the first two."
+dynamic_policy = true
+witness = "kernel_confidentiality_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-18.toml"
+
+[theorem.hypotheses]
+"stops_follow ker" = "needed_stops"
+"tools_follow ker" = "needed_tools"
+"memory_follows ker" = "needed_memory"
+"contents_follow ker" = "needed_contents"
+"messages_follow ker" = "needed_messages"
+"programs_follow i ker prog" = "needed_programs"
+"tight_config (config_of i)" = "needed_kernel_tight"
+"run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v))" = "needed_kernel_fits_s"
+"run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v'))" = "needed_kernel_fits_t"
+"real_run i ker prog es v c k" = "needed_real_run_s"
+"real_run i ker prog es v' c' k'" = "needed_real_run_t"
+"ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v'))" = "needed_kernel_low"
+"releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))" = "needed_kernel_releases"
 
 # ---------------------------------------------------------------------------
 # Manual measurements (P1, P2, R1, R2, V5, V6, AI2, AI3, AI4, AI6, and A2/A3
