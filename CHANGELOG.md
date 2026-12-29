@@ -33,7 +33,7 @@ The [progress report](docs/project/progress.md) has the details.
 
 ### What is assumed
 
-* **Each kernel call has the effect that the monitor intends.** This is the largest gap. We prove that the calls keep seL4’s integrity rules, but not that they do what the confidentiality proof needs ([assumptions](proofs/refinement/README.md#what-the-proof-assumes-about-the-platform)).
+* **The kernel does what the confidentiality proof expects.** This is the largest gap. We prove it from seL4’s own specification for the calls that stop and restart an agent, and for those that give and take back a tool. For shared memory, tool servers and what an agent can do between requests, it is assumed ([assumptions](proofs/refinement/README.md#what-the-proof-assumes-about-the-platform)). The proofs are also not yet joined into one theorem ([#123](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/123)).
 * **seL4’s loader builds the system as described.** This includes the page tables, which decide what memory each program can reach. The loader has no proof.
 * **The sanitiser lets through only what it should.** The proofs do not judge its choices.
 * **The tools are right.** This includes Isabelle, AutoCorres2 (which reads the C code into Isabelle) and the C compiler. Isabelle2025-2 has known soundness bugs, so we check every proof again with [a patched copy](docs/spec/proofs.md#soundness-bugs-in-isabelle2025-2). It accepts them all.
