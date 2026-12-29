@@ -2241,7 +2241,26 @@ definition library_step :: "'a PAS \<Rightarrow> (cptr \<Rightarrow> slot_use) \
                \<or> (\<exists>c entry. listed use c \<and> passes_on c ubuf entry \<and> delivered entry ubuf ev s1)))}"
 
 lemma library_step_planned: "library_step aag use mt ubuf \<subseteq> planned_step aag use mt"
-  unfolding library_step_def planned_step_def using passed_on_call_carries by fast
+proof
+  fix x assume step: "x \<in> library_step aag use mt ubuf"
+  obtain tc s m e g' where x: "x = (((tc, s), m, e), g')" by (metis prod.exhaust)
+  note st = step[unfolded library_step_def x mem_Collect_eq prod.case]
+  show "x \<in> planned_step aag use mt" unfolding planned_step_def x mem_Collect_eq prod.case
+  proof (intro conjI allI impI)
+    show "\<exists>uop. (((tc, s), m, e), g') \<in> Step (ADT_A uop) ()" by (rule conjunct1[OF st])
+    show "cur_thread s = mt" if "ct_running s" using conjunct1[OF conjunct2[OF st]] that by (rule mp)
+    fix ev r s1
+    assume now: "m = KernelMode \<and> e = Some ev \<and> (r, s1) \<in> fst (save_registers tc (cur_thread s) s)"
+    note entry = conjunct2[OF conjunct2[OF st], THEN spec, THEN spec, THEN spec, THEN mp, OF now]
+    show "no_vcpu_active (arch_state s1)" by (rule conjunct1[OF entry])
+    from conjunct2[OF entry]
+    show "ev = event.Interrupt \<or> (\<exists>c. ev = call_event c \<and> listed use c \<and> carries c s1)"
+    proof (elim disjE exE conjE)
+      fix c entry assume c: "listed use c" "passes_on c ubuf entry" "delivered entry ubuf ev s1"
+      then show ?thesis using passed_on_call_carries[OF c(2,3)] by (intro disjI2 exI[of _ c] conjI)
+    qed (rule disjI1)
+  qed
+qed
 
 theorem library_run_keeps_plan:
   assumes run: "(g, g') \<in> (untrusted_step aag U \<union> library_step aag use mt ubuf)\<^sup>*"
