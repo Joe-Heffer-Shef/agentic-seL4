@@ -287,6 +287,16 @@ Premise search downloads and reads AFP sources without running them, and this po
 * **Not reviewed.** Nobody here has read l4v’s proofs, its ML, or the commands and proof methods that it defines. The trust in them rests on seL4’s own review and on Isabelle checking the proofs.
 * **Not covered.** The statement snapshot does not include this session, so a person has to review what the theorems say. CI builds it only at night, in the [recheck with a patched kernel](#soundness-bugs-in-isabelle2025-2), so an error in a pull request shows after the merge.
 
+### What is assumed about memory and repeated calls
+
+[Separate proofs](../../proofs/integrity/README.md#mapping-unmapping-and-wiping-memory) show that the kernel gives and takes away access to memory as `THM-17` assumes. Isabelle cannot settle these points, so they are assumed:
+
+* **TLB.** l4v’s abstract specification has no TLB. It says that the kernel clears the entries for an address after it changes a mapping, but not what that does. We assume that no domain then uses an old entry.
+* **Caches.** The specification has no caches either. We assume that all mappings of a page, the monitor’s included, see the same bytes. They are all cacheable, and Arm’s architecture keeps such mappings coherent.
+* **The monitor’s own view of a page.** The C proof shows that the monitor writes zero to every byte at the address that the loader gave it. That this address leads to the page in question is assumed.
+* **Repeated calls.** A suspended domain makes its waiting call again, [which is proved](../../proofs/integrity/README.md#a-call-that-is-made-again). The model leaves this out. We assume that each server carries a request out once, by its [request number](sandbox.md#calls-that-are-repeated). This is tested.
+* **Outcomes.** The theorems are about every result that the specification allows. They do not show that a call has one.
+
 ### The C refinement proofs
 
 The [C refinement proofs](#refinement-microkit-and-upstream-l4v-c6-c7) import [AutoCorres2](https://isa-afp.org/entries/AutoCorres2.html), [Simpl](https://isa-afp.org/entries/Simpl.html) and [Word_Lib](https://isa-afp.org/entries/Word_Lib.html). Joe Heffer approved these three entries on 26 December 2026, for the sessions in `proofs/refinement/` only and at the release pinned in [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile). A new release, or use in another session, needs a new approval. Joe Heffer approved their use in [`proofs/calls/`](../../proofs/calls/README.md) on 28 December 2026, at the same release. The approval accepts that part of the review below is not done. The other conditions above still apply: `THM-11` cannot be marked `proved` until the audit and the statement snapshot cover these sessions. The archive is pinned by release and SHA-256. The review so far:
@@ -344,23 +354,23 @@ One Isabelle session cannot hold both sides. We compared their libraries and did
 * AutoCorres2 needs `L4V_ARCH=ARM64`, and l4v needs `AARCH64`.
 * A session builds on one parent, and each side has its own large one.
 
-So they meet in [`Agentic_Kernel_View.thy`](../../proofs/theories/Agentic_Kernel_View.thy), which uses neither library. It defines what the core is told of the kernel (`shown`), what each platform call should change (`plat_effect`), and the conditions. `THM-18` is proved for any kernel that meets them. [`Agentic_Kernel_Shows.thy`](../../proofs/integrity/Agentic_Kernel_Shows.thy) defines the kernel `sel4` from l4v’s specification and proves the first two conditions of it.
+So they meet in [`Agentic_Kernel_View.thy`](../../proofs/theories/Agentic_Kernel_View.thy), which uses neither library. It defines what the core is told of the kernel (`shown`), what each platform call should change (`plat_effect`), and the conditions. `THM-18` is proved for any kernel that meets them. [`Agentic_Kernel_Shows.thy`](../../proofs/integrity/Agentic_Kernel_Shows.thy) defines the kernel `sel4` from l4v’s specification and proves the first two conditions of it. [`Agentic_Memory_Shows.thy`](../../proofs/integrity/Agentic_Memory_Shows.thy) adds the calls about memory, as `sel4_memory`, and proves the next two.
 
 | Condition | What it says, after any call and whatever untrusted programs do | State |
 | --- | --- | --- |
-| `stops_follow` | A domain that the core has stopped is stopped | Proved for `sel4` (`sel4_stops_follow`) |
-| `tools_follow` | The holder’s slots hold exactly the grants of tools that the core has recorded | Proved for `sel4` (`sel4_tools_follow`), if calls about memory leave those slots alone (`memory_keeps_tools`, [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120)) |
-| `memory_follows` | Each domain can reach the memory that the core has recorded, with those rights | Assumed ([#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120)) |
-| `contents_follow` | A call changes the contents of memory only as it should, such as by a wipe | Assumed ([#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120)) |
+| `stops_follow` | A domain that the core has stopped is stopped | Proved for `sel4_memory` (`sel4_memory_stops_follow`) |
+| `tools_follow` | The holder’s slots hold exactly the grants of tools that the core has recorded | Proved for `sel4_memory` (`sel4_memory_tools_follow`) |
+| `memory_follows` | Each domain can reach the memory that the core has recorded, with those rights | Proved for `sel4_memory` (`sel4_memory_follows`) |
+| `contents_follow` | A call changes the contents of memory only as it should, such as by a wipe | Proved for `sel4_memory` (`sel4_contents_follow`), if the shared pages stay the same while the monitor asks a server (`asking_keeps_contents`, [#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)) |
 | `messages_follow` | The messages that wait for a tool are the recorded ones, also after its server has been asked to drop some | Assumed ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)) |
 | `programs_follow` | Agents and servers change memory and messages only as `c_outside` says | Assumed ([#121](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/121), [#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)) |
 
-`Agentic_C_Checks.thy` has a counterexample for each of the 13 hypotheses. The witness is a kernel that keeps a copy of what the C proof says (`mirror`), so it shows that the conditions fit together, and says nothing about seL4. `sel4_kernel_witness` shows separately that `sel4` can be in a state that fits what the core is told, and that a call to suspend a domain starts from there.
+`Agentic_C_Checks.thy` has a counterexample for each of the 13 hypotheses. The witness is a kernel that keeps a copy of what the C proof says (`mirror`), so it shows that the conditions fit together, and says nothing about seL4. `sel4_kernel_witness` shows separately that `sel4` can be in a state that fits what the core is told, and that a call to suspend a domain starts from there. `sel4_memory_witness` does the same for `sel4_memory`.
 
 **No machine checks the join itself.** `THM-18` is not instantiated with `sel4`, because no session can name both. A reader has to check by hand that:
 
 * both sessions import the same `Agentic_Kernel_View.thy` (`proofs/library_imports.py` fixes the import on the l4v side)
-* `sel4_does` lists the kernel calls that `platform_sel4.c` makes for each platform call. [`proofs/calls/`](../../proofs/calls/README.md#what-is-proved) proves the lists for suspending, resuming and grants of tools
+* `sel4_does` lists the kernel calls that `platform_sel4.c` makes for each platform call. [`proofs/calls/`](../../proofs/calls/README.md#what-is-proved) proves the lists for suspending, resuming and grants of tools. For memory, compare `memory_runs` with the theorems about mapping and stores there
 * the numbers that `core.c` uses for domains, slots and objects mean the same on both sides (`num`, `keys`, `tools`).
 
 ### Everything that is still assumed
@@ -369,10 +379,12 @@ This list is for the image that runs an agent, from start-up to seL4’s abstrac
 
 | What | Where it appears | Where it is dealt with |
 | --- | --- | --- |
-| The four conditions above, and `memory_keeps_tools` | Hypotheses of `THM-18` and `sel4_tools_follow` | [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120), [#121](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/121), [#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122) |
+| `messages_follow`, `programs_follow` and `asking_keeps_contents` | Hypotheses of `THM-18` and `sel4_contents_follow` | [#121](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/121), [#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122) |
 | The start: when the monitor starts to wait, the kernel’s state shows what the core is told | `stands` in `real_run`. For `sel4` it includes the kernel’s invariants, `set_apart` and the plan of the slots (`in_place`), and that the monitor holds each domain’s thread (`threads_held`) | The plan is [proved](../../proofs/integrity/README.md#the-monitors-slots-at-the-start) if the loader does what the description says. The rest is supported by [tests](../../proofs/integrity/README.md#plain-conditions) ([#90](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/90)) |
 | A request’s effect on the platform is that of a list of platform calls, and the kernel carries out such a list | `real_step`. That a list with this effect exists is proved from the C code. That it is the list the C code makes is not stated | By reading [`Agentic_C_Monitor.thy`](../../proofs/refinement/Agentic_C_Monitor.thy), which gives each platform function its effect |
 | `platform_sel4.c` makes the calls in `sel4_does`, and libsel4’s calls reach the kernel unchanged (`delivered`) | The definition of `sel4` | [`proofs/calls/`](../../proofs/calls/README.md) for the C code. `delivered` is about assembly, the processor and the monitor’s page tables |
+| During a platform call no other program runs, except while the monitor asks a server. The monitor’s own program writes to a shared page only to wipe it | The definition of `sel4_memory` | The monitor has the highest priority on one core. The [C proof](../../proofs/calls/README.md#what-is-proved) covers its writes, at the monitor’s own addresses |
+| The core asks for `write` only where the monitor’s capability to the page allows it | The definition of `sel4_memory` | If not, the domain gets less than recorded, and not more |
 | Every kernel call succeeds and returns | `c_works`, and steps of `sel4` exist only where the specification gives a result | `THM-16` covers calls that fail, for `write` and `call` only. Confidentiality is not claimed after a failure |
 | Only the supervisor sends requests, and each action of a program is one step | [`proofs/refinement/`](../../proofs/refinement/README.md#between-requests) | [#121](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/121) |
 | The supervisor’s requests, the schedule and which requests complete are the same in both runs | The two runs share the list of events | [Limits](#limits-of-the-confidentiality-theorem). Timing and a supervisor that reacts to secrets are not covered |
@@ -383,7 +395,7 @@ This list is for the image that runs an agent, from start-up to seL4’s abstrac
 | The hardware, including caches, TLBs and devices that write to memory | Everything | Not covered |
 | Isabelle, and the definitions themselves | Everything | [The kernel patch](#soundness-bugs-in-isabelle2025-2), and review by a person ([#78](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/78), [#92](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/92)) |
 
-The proofs about `sel4` rest on the approach to integrity in [#90](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/90), whose approval is provisional. `THM-18` itself does not: a change to that approach would mean proving the first two conditions again.
+The proofs about `sel4` and `sel4_memory` rest on the approach to integrity in [#90](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/90), whose approval is provisional. `THM-18` itself does not: a change to that approach would mean proving the first four conditions again.
 
 ## Revocation as a covert channel (`THM-10`, `THM-13`, `THM-14`)
 

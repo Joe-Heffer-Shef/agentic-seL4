@@ -510,7 +510,7 @@ A tool server can receive the same call more than once, because a client that is
 * A lower number, or none, is refused.
 * The number of an aborted call stays used, so the call cannot start again.
 
-A tool with effects outside the system must use this. The kernel keeps the message registers of a repeated call, so the number survives (`W8` in the experiment). This protects against accidents. An agent that lies about its numbers can only repeat its own requests, which it could do anyway.
+A tool with effects outside the system must use this. The kernel keeps the message registers of a repeated call, so the number survives. `W8` in the experiment shows it, and it is [proved](../../proofs/integrity/README.md#a-call-that-is-made-again) from seL4’s abstract specification. This protects against accidents. An agent that lies about its numbers can only repeat its own requests, which it could do anyway.
 
 ## Revocation clean-up protocol (C2)
 

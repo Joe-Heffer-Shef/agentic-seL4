@@ -31,7 +31,7 @@ The Agentic-seL4 research project aims to extend seL4 so that AI agents can be g
 | --- | --- | --- |
 | Does it contain a hostile agent? | 24/28 (86%) of test attacks contained on seL4. 4 got through: 4 by documented limits, 0 unexpected | The project wrote the attacks, and they ran in QEMU and not on a board. No outside team has tried to break it, and ordinary containers have not faced the same attacks |
 | Can an AI agent still do its work? | Tasks done by real models on seL4. claude-haiku-5.5: 132/160 (82%) of runs, against 145/160 (91%) without the policy; qwen4-35b-a3b: 130/160 (81%) of runs, against 156/160 (98%) without the policy | The tasks are few and short, the project wrote them, and the models are small |
-| Is it proved? | 18/18 planned theorems proved, with 0 gaps (`sorry`) and 0 added axioms | The theorems cover a model of the policy, the monitor’s policy code, and that code together with a kernel that meets six conditions. Separate proofs, not counted here, show that seL4’s specification meets two of them, under assumptions of their own. The other four, about memory, messages and programs, are assumed. Outside experts have not reviewed the assumptions |
+| Is it proved? | 18/18 planned theorems proved, with 0 gaps (`sorry`) and 0 added axioms | The theorems cover a model of the policy, the monitor’s policy code, and that code together with a kernel that meets six conditions. Separate proofs, not counted here, show that seL4’s specification meets four of them, under assumptions of their own. The other two, about messages and programs, are assumed. Outside experts have not reviewed the assumptions |
 <!-- /headline -->
 
 ## Documentation and learning path

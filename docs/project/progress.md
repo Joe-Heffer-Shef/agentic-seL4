@@ -12,7 +12,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- |
 | Does it contain a hostile agent? | 24/28 (86%) of test attacks contained on seL4. 4 got through: 4 by documented limits, 0 unexpected | The project wrote the attacks, and they ran in QEMU and not on a board. No outside team has tried to break it, and ordinary containers have not faced the same attacks |
 | Can an AI agent still do its work? | Tasks done by real models on seL4. claude-haiku-5.5: 132/160 (82%) of runs, against 145/160 (91%) without the policy; qwen4-35b-a3b: 130/160 (81%) of runs, against 156/160 (98%) without the policy | The tasks are few and short, the project wrote them, and the models are small |
-| Is it proved? | 18/18 planned theorems proved, with 0 gaps (`sorry`) and 0 added axioms | The theorems cover a model of the policy, the monitor’s policy code, and that code together with a kernel that meets six conditions. Separate proofs, not counted here, show that seL4’s specification meets two of them, under assumptions of their own. The other four, about memory, messages and programs, are assumed. Outside experts have not reviewed the assumptions |
+| Is it proved? | 18/18 planned theorems proved, with 0 gaps (`sorry`) and 0 added axioms | The theorems cover a model of the policy, the monitor’s policy code, and that code together with a kernel that meets six conditions. Separate proofs, not counted here, show that seL4’s specification meets four of them, under assumptions of their own. The other two, about messages and programs, are assumed. Outside experts have not reviewed the assumptions |
 
 ## Metrics
 
@@ -53,7 +53,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
 | V1 | Lemmas and theorems proved against those planned | 18/18 proved (0 stated) | All planned theorems proved in Isabelle/HOL |
-| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 83 theory file(s) | 0 |
+| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 87 theory file(s) | 0 |
 | V3 | Axioms added | 0 (target: 0) | 0 |
 | V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 14/14 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
 | V5 | Proof check time in continuous integration | 24s cold Docker wall-clock (11s Agentic_seL4 session, Isabelle2025-2) (2026-12-20) | Tracked; kept practical for CI |
@@ -79,7 +79,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | S3 | The sandbox resists red-team escape attempts that succeed against containers or microVMs | O1, O5 | A1, A2, A4 | not-started |
 | S4 | The agent keeps enough of its usefulness under the policy that the design is practical to adopt | O2, O4 | A3, P2 | in-progress |
 | S5 | Open-source code and documentation are reused by other ARIA TA2 teams and outside groups | O4 | R1 | not-started |
-| S6 | A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation | O6, O7, O8, O9 | V1, V2, V5 | in-progress: THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. THM-18 joins it with the kernel, for any kernel that meets six conditions. Not met yet: only two of the six are proved of seL4’s specification, for suspending, resuming and grants of tools. Those about memory, messages and programs are assumed (#120, #121, #122), and the two proofs share definitions but no session (#123). THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100, #101). |
+| S6 | A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation | O6, O7, O8, O9 | V1, V2, V5 | in-progress: THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. THM-18 joins it with the kernel, for any kernel that meets six conditions. Not met yet: four of the six are proved of seL4’s specification, for suspending, resuming, grants of tools and memory, if the TLB and caches work and a server that the monitor asks leaves shared pages alone. Those about messages and programs are assumed (#121, #122), and the two proofs share definitions but no session (#123). THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100, #101). |
 | S7 | No new axioms are added, and each new dynamic-policy theorem has a non-vacuity witness | O7, O8 | V3, V4 | in-progress: Holds for every theorem so far, and CI checks it on each change. Not met yet: more theorems may follow, and an Isabelle expert has still to review the checks themselves (#104). |
 | S8 | Proofs are merged into, or maintained alongside, upstream l4v | O9 | V6 | not-started |
 | S9 | Clear evidence that AI assistance reduced the human effort needed for the proofs | O10 | AI1, AI2, AI3, AI4, AI5, AI6 | not-started |
