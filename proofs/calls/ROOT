@@ -1,10 +1,11 @@
 session Agentic_seL4_Platform_C = AutoCorres2_Main +
-  description "The monitor's platform_sel4.c and serve.c, and seL4's library, parsed and abstracted by AutoCorres2."
+  description "The monitor's platform_sel4.c, serve.c and start.c, and seL4's library, parsed and abstracted by AutoCorres2."
   options [timeout = 1200]
   theories
     Agentic_Agent_Layout
     Agentic_Platform_C
     Agentic_Serve_C
+    Agentic_Start_C
     Agentic_Library_C
 
 session Agentic_seL4_Kernel_Calls in proof = Agentic_seL4_Platform_C +
@@ -13,5 +14,6 @@ session Agentic_seL4_Kernel_Calls in proof = Agentic_seL4_Platform_C +
   theories
     Agentic_Platform_Calls
     Agentic_Serve_Calls
+    Agentic_Start_Calls
     Agentic_Library_Calls
     Agentic_Call_Checks

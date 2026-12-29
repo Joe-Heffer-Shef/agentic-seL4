@@ -164,4 +164,7 @@ definition agent_plan :: "(nat \<times> slot_use) list" where
 theorem agent_layout_fits: "layout_fits agent_layout agent_plan"
   by code_simp
 
+theorem agent_layout_apart: "layout_apart agent_layout"
+  by code_simp
+
 end

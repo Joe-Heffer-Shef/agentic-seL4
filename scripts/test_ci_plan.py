@@ -69,13 +69,14 @@ class PlanTests(unittest.TestCase):
 
     def test_every_c_file_that_the_proofs_read_runs_them(self):
         for theory, code, parts in (
-            ("refinement/Agentic_C_Monitor.thy", "core.c", {"refinement", "planted_c"}),
-            ("calls/Agentic_Platform_C.thy", "platform_sel4.c", {"calls"}),
-            ("calls/Agentic_Serve_C.thy", "serve.c", {"calls"}),
+            ("refinement/Agentic_C_Monitor.thy", "monitor/src/core.c", {"refinement", "planted_c"}),
+            ("calls/Agentic_Platform_C.thy", "monitor/src/platform_sel4.c", {"calls"}),
+            ("calls/Agentic_Serve_C.thy", "monitor/src/serve.c", {"calls"}),
+            ("calls/Agentic_Start_C.thy", "system/src/start.c", {"calls"}),
         ):
             path = ci_plan.ROOT / "proofs" / theory
             files = re.findall(r'^(?:include|install)_C_file "([^"]+)"', path.read_text(encoding="utf-8"), re.MULTILINE)
-            self.assertIn(f"../../sandbox/monitor/src/{code}", files)
+            self.assertIn(f"../../sandbox/{code}", files)
             for name in files:
                 read = (path.parent / name).resolve().relative_to(ci_plan.ROOT).as_posix()
                 self.assertLessEqual(parts, wanted(read), read)
