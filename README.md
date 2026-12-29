@@ -23,15 +23,23 @@ The Agentic-seL4 research project aims to extend seL4 so that AI agents can be g
 
 <!-- `make progress` writes what is between these two comments. -->
 <!-- headline -->
-[![24/28 test attacks contained. seL4 in QEMU · 4 known limits](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/containment.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
+[![0/10 success criteria met. 5 in progress · proposed criteria](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/criteria.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
+[![4/6 kernel conditions proved. Confidentiality needs all of them](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/kernel.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
+[![0/8 expert reviews done. Of definitions and assumptions](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/reviews.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
+[![24/28 of our own attacks contained. seL4 in QEMU · 4 known limits](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/containment.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
 [![81–82% of AI agent runs did the task. 91–98% without the policy](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/usefulness.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
-[![18/18 planned theorems proved. Assumes how seL4 behaves](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/proofs.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
+[![0/3 real-world tests done. Hardware, outsiders, containers](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/trials.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
 
 | Question | Now | What limits it |
 | --- | --- | --- |
-| Does it contain a hostile agent? | 24/28 (86%) of test attacks contained on seL4. 4 got through: 4 by documented limits, 0 unexpected | The project wrote the attacks, and they ran in QEMU and not on a board. No outside team has tried to break it, and ordinary containers have not faced the same attacks |
+| How close is it to finished? | 0/10 success criteria met, 5 in progress | The criteria are proposals. The project team has not agreed what “finished” means ([#124](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/124)) |
+| Is it proved from the policy down to seL4? | 4/6 conditions on the kernel are proved of seL4’s specification, under assumptions of their own. 2 are still assumed. 18/18 planned theorems are proved, with 0 gaps (`sorry`) and 0 added axioms | The theorem count covers only what was planned, and grows with the plan. Confidentiality for the C code and the kernel together needs every condition. Timing is not covered, and the compiler and hardware are trusted |
+| Have experts checked it? | 0/8 reviews done | Isabelle checks the proofs. Only a person can check that the definitions and assumptions say what we mean |
+| Does it contain a hostile agent? | 24/28 (86%) of our own test attacks contained on seL4. 4 got through: 4 by documented limits, 0 unexpected | The project wrote the attacks, so they show that known cases work and not that unknown ones would. They ran in QEMU |
 | Can an AI agent still do its work? | Tasks done by real models on seL4. claude-haiku-5.5: 132/160 (82%) of runs, against 145/160 (91%) without the policy; qwen4-35b-a3b: 130/160 (81%) of runs, against 156/160 (98%) without the policy | The tasks are few and short, the project wrote them, and the models are small |
-| Is it proved? | 18/18 planned theorems proved, with 0 gaps (`sorry`) and 0 added axioms | The theorems cover a model of the policy, the monitor’s policy code, and that code together with a kernel that meets six conditions. Separate proofs, not counted here, show that seL4’s specification meets four of them, under assumptions of their own. The other two, about messages and programs, are assumed. Outside experts have not reviewed the assumptions |
+| Does it hold up in real conditions? | 0/3 tests done: run on a real board, with latency and overhead measured (open); attack by people outside the project (open); an attack that beats a container and fails on seL4 (open) | Until these are done, there are no performance figures, and no evidence that it stops attacks that containers do not |
+
+**Full marks would not mean that the research problem is solved.** They would mean that this design has a reviewed proof, under stated assumptions, and has survived the tests listed here. They would not rule out timing leaks, faults in the hardware, or attacks that nobody has tried.
 <!-- /headline -->
 
 ## Documentation and learning path

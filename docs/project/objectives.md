@@ -89,8 +89,8 @@ Full success for Strand 2 means all five of the following. Each criterion is mea
 
 | ID | Criterion | Objectives | Metrics |
 | --- | --- | --- | --- |
-| S6 | A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation. | O6, O7, O8, O9 | V1, V2, V5 |
-| S7 | No new axioms are added, and each new dynamic-policy theorem has a non-vacuity witness. | O7, O8 | V3, V4 |
+| S6 | A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation. | O6, O7, O8, O9 | V1, V2, V5, V7, V8 |
+| S7 | No new axioms are added, and each new dynamic-policy theorem has a non-vacuity witness. | O7, O8 | V3, V4, V8 |
 | S8 | Proofs are merged into, or maintained alongside, upstream `l4v`. | O9 | V6 |
 | S9 | Clear evidence that AI assistance reduced the human effort needed for the proofs. | O10 | AI1, AI2, AI3, AI4, AI5, AI6 |
 | S10 | Open-source proof tooling and benchmarks are adopted by the wider Isabelle and seL4 communities. | O10 | R2 |
@@ -103,8 +103,8 @@ A proof criterion moves to `met` in the register only when the `Agentic_seL4` Is
 
 | Criterion | Evidence needed |
 | --- | --- |
-| S6 | `THM-01` to `THM-18` proved in Isabelle/HOL (`V1`), `0` remaining `sorry`/`oops` placeholders (`V2`), and CI check time recorded (`V5`). |
-| S7 | `V3` at `0` new axioms and `V4` at 100% of dynamic-policy theorems with proved non-vacuity witnesses. |
+| S6 | `THM-01` to `THM-18` proved in Isabelle/HOL (`V1`), `0` remaining `sorry`/`oops` placeholders (`V2`), CI check time recorded (`V5`), all six conditions on the kernel proved of seL4 (`V7`), and the reviews of definitions and assumptions done (`V8`). |
+| S7 | `V3` at `0` new axioms and `V4` at 100% of dynamic-policy theorems with proved non-vacuity witnesses, and the checks reviewed by an Isabelle expert (`V8`). |
 | S8 | Theories merged into upstream `l4v` or tracked in a maintained companion repository with `V6` lag recorded. |
 | S9 | Benchmarks (`AI2`), human-effort comparisons (`AI3`), rejected-attempt rates (`AI4`), complete provenance (`AI5` at 100%) and compute cost (`AI6`) recorded. |
 | S10 | At least one group outside the project adopting the proof tooling or benchmarks, recorded under `R2`. |
