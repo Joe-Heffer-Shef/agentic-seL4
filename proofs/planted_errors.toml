@@ -1126,6 +1126,14 @@ replace = "return tcbs[pd] != seL4_CapNull && seL4_TCB_Suspend"
 caught_by = "suspend_calls"
 
 [[calls]]
+id = "calls_suspend_wrong_answer"
+description = "The monitor takes a failed call to suspend a domain for one that worked"
+file = "platform_sel4.c"
+find = "seL4_TCB_Suspend(tcbs[pd]) == seL4_NoError"
+replace = "seL4_TCB_Suspend(tcbs[pd]) != seL4_NoError"
+caught_by = "suspend_tells_core"
+
+[[calls]]
 id = "calls_empty_thread"
 description = "The monitor resumes a thread that it was never told of"
 file = "platform_sel4.c"

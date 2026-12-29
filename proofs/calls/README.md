@@ -83,7 +83,7 @@ The proofs found one difference from what we had assumed: `seL4_Yield` sets no r
 * **The calls that `start.c` makes itself are on the list.** It looks at its own slots with copies that cannot succeed, and reads the registers of domains. `proofs/tests/test_calls.py` compares the text of these calls.
 * **The proofs cover every function.** `proofs/tests/test_calls.py` compares the requests in the theorem with the functions in `platform.h` and `serve.h`, and checks that no other C file of the monitor makes kernel calls.
 * **The proofs about the monitor and about the library are about the same functions.** The first read a small header of ours, and the second seL4’s code. `proofs/tests/test_calls.py` compares the types of each function’s arguments, and checks that every function has a theorem.
-* **The proofs notice a wrong call.** `make check-planted-calls` plants nine errors in the C code, such as a copy with the grant right, a call on the wrong slot or two arguments in each other’s registers, and requires a named lemma to fail for each. CI runs it with the proofs.
+* **The proofs notice a wrong call.** `make check-planted-calls` plants ten errors in the C code, such as a copy with the grant right, a call on the wrong slot or two arguments in each other’s registers, and requires a named lemma to fail for each. CI runs it with the proofs.
 
 ## What is not proved
 
