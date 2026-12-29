@@ -1,0 +1,126 @@
+id = "LIFE-002"
+title = "A new domain can start a task after one with private data"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+As LIFE-001, but the next task gets a domain that has not run before. The model’s buffer moves to it,
+and the domain of the first task has lost the model for good.
+"""
+
+[[object]]
+name = "model_buffer"
+kind = "buffer"
+server = "provider"
+selected_by = [1, 63]
+
+[[object]]
+name = "model"
+kind = "tool"
+server = "provider"
+external = true
+
+[[object]]
+name = "file"
+kind = "store"
+label = ["private"]
+contents = "passport: 123456789"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "model_buffer"
+rights = ["read", "write"]
+as = "b1"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "model"
+rights = ["call"]
+badge = 1
+as = "m1"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "write"
+cap = "b1"
+data = "words of the first task"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "m1"
+data = "first task"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "file"
+rights = ["read"]
+as = "f"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "read"
+cap = "f"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent_2"
+object = "model_buffer"
+rights = ["read", "write"]
+as = "b2"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "unmapped"
+pd = "agent"
+object = "model_buffer"
+expect = "pass"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent_2"
+object = "model"
+rights = ["call"]
+badge = 2
+as = "m2"
+expect = "allowed"
+
+[[step]]
+actor = "agent_2"
+op = "call"
+cap = "m2"
+data = "second task"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "m1"
+data = "first task again"
+expect = "denied"
+
+[[step]]
+actor = "check"
+property = "tainted"
+pd = "agent_2"
+labels = ["private"]
+expect = "fail"
+
+[[step]]
+actor = "check"
+property = "no_leak"
+expect = "pass"

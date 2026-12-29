@@ -48,6 +48,7 @@ For the research literature behind the design, see [Related work](related-work.m
 | Red-team the sandbox, or see what no test covers yet | [Red-teaming proposal](proposals/red-teaming.md) |
 | Run an agent that a language model drives, or see why it is built this way | [The agent image](../sandbox/README.md#the-agent-image) and [Hosting an LLM agent](proposals/agent-hosting.md) |
 | See what a compromised network driver or tool could do, or where TLS and the API key belong | [Networking, TLS and the API key](proposals/networking.md) |
+| Decide whether an agent keeps running across tasks | [How long an agent’s domain should last](proposals/agent-lifetime.md) |
 | Measure the prover on lemmas its model has not seen | [Held-out benchmark protocol](proposals/holdout-protocol.md) |
 | Choose or set up hardware for performance figures | [Performance hardware proposal](proposals/performance-hardware.md) |
 | Write a new agent-escape scenario | [Agent-escape evaluation](../evaluation/README.md#scenario-format) |
