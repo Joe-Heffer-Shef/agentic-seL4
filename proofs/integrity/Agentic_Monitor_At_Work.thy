@@ -144,7 +144,7 @@ lemma same_threads [simp]: "tcb_at p (monitor_at_work c) = tcb_at p agent_at_wor
   by (auto simp: obj_at_def is_tcb)
 
 lemma same_view: "view (monitor_at_work c) = view agent_at_work"
-  by (simp add: view_def)
+  by (simp add: view_def links_def)
 
 subsection \<open>The kernel's invariants hold in it\<close>
 

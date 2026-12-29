@@ -1150,6 +1150,14 @@ replace = "&& seL4_CNode_Copy(c.cnode, c.first + 3u * AGENTIC_MAX_SLOTS + slot"
 caught_by = "copy_calls"
 
 [[calls]]
+id = "calls_send_slot_can_call"
+description = "The slot for sending gets the rights to call, which the list allows but the core did not ask for"
+file = "platform_sel4.c"
+find = "seL4_CapInitThreadCNode, middle, seL4_WordBits, seL4_CanWrite)"
+replace = "seL4_CapInitThreadCNode, middle, seL4_WordBits, call_rights())"
+caught_by = "copy_slots_calls"
+
+[[calls]]
 id = "calls_revoke_original"
 description = "The monitor revokes its own capability to a tool, and not the copy"
 file = "platform_sel4.c"

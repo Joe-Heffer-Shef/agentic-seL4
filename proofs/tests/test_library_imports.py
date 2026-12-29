@@ -162,6 +162,12 @@ class IntegrityTests(SessionTests, unittest.TestCase):
             "may import only",
         ),
         (
+            "Agentic_Grants.thy",
+            "imports Agentic_Suspend",
+            "imports Agentic_Suspend InfoFlow.InfoFlow",
+            "may import only",
+        ),
+        (
             "Agentic_Start_Up.thy",
             '"../calls/Agentic_Agent_Layout"',
             '"../calls/Agentic_Platform_C"',

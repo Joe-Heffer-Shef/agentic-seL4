@@ -99,6 +99,32 @@ text \<open>
   it to see whether the destination is full, since the kernel looks at that first.
 \<close>
 
+section \<open>The calls that change a grant\<close>
+
+text \<open>
+  A grant of an endpoint takes three slots. The monitor first mints its own copy, with the badge,
+  into a spare slot, the middle one. Then it copies that into the holder's CNode, with only the
+  rights to call (9 is write and grant-reply) or to send (1 is write). Ending the grant takes two
+  calls on the middle slot. \<open>most\<close> is the number of the core's slots for each domain, which is 64
+  in the C code. Both proofs use these lists: the one about the C code shows that it makes the
+  calls, and the one about seL4 what they do.
+\<close>
+
+definition grant_mint :: "cptr \<Rightarrow> cptr \<Rightarrow> 64 word \<Rightarrow> kernel_call" where
+  "grant_mint middle endpoint badge = Mint own_cnode middle 64 own_cnode endpoint 64 9 badge"
+
+definition grant_copies :: "64 word \<Rightarrow> cptr \<Rightarrow> 64 word \<Rightarrow> 8 word \<Rightarrow> cptr \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> kernel_call list" where
+  "grant_copies most cnode first depth middle slot rights =
+     (if rights AND 4 \<noteq> 0 then [Copy cnode (first + ucast slot) depth own_cnode middle 64 9] else [])
+     @ (if rights AND 2 \<noteq> 0 then [Copy cnode (first + most + ucast slot) depth own_cnode middle 64 1] else [])"
+
+definition grant_end :: "cptr \<Rightarrow> kernel_call list" where
+  "grant_end middle = [Revoke own_cnode middle 64, Delete own_cnode middle 64]"
+
+definition grant_cut :: "64 word \<Rightarrow> cptr \<Rightarrow> 64 word \<Rightarrow> 8 word \<Rightarrow> 32 word \<Rightarrow> kernel_call list" where
+  "grant_cut most cnode first depth slot =
+     [Delete cnode (first + ucast slot) depth, Delete cnode (first + most + ucast slot) depth]"
+
 section \<open>What a call sends to seL4\<close>
 
 text \<open>

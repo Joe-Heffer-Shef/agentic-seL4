@@ -19,45 +19,63 @@ section \<open>What a kernel entry can do to the slots\<close>
 text \<open>
   \<open>view\<close> is the part of the state that matters here: every capability, which was derived from
   which, and which objects are threads. Most of what the kernel does leaves all of it alone.
+  \<open>links s slot\<close> has the slot that this one was derived from, and whether the kernel counts it as
+  an original. Only from an original can others be derived.
 \<close>
 
-type_synonym slots_view = "(cslot_ptr \<Rightarrow> cap option) \<times> cdt \<times> (obj_ref \<Rightarrow> bool)"
+type_synonym links = "cslot_ptr \<Rightarrow> cslot_ptr option \<times> bool"
+type_synonym slots_view = "(cslot_ptr \<Rightarrow> cap option) \<times> links \<times> (obj_ref \<Rightarrow> bool)"
+
+definition links :: "det_state \<Rightarrow> links" where
+  "links s = (\<lambda>p. (cdt s p, is_original_cap s p))"
+
+definition parents :: "links \<Rightarrow> cdt" where
+  "parents m = (\<lambda>p. fst (m p))"
+
+lemma parents_links [simp]: "parents (links s) = cdt s"
+  by (simp add: parents_def links_def)
+
+lemma parents_upd [simp]: "parents (m(p := b)) = (parents m)(p := fst b)"
+  by (auto simp: parents_def)
 
 definition view :: "det_state \<Rightarrow> slots_view" where
-  "view s = (caps_of_state s, cdt s, \<lambda>p. tcb_at p s)"
+  "view s = (caps_of_state s, links s, \<lambda>p. tcb_at p s)"
 
 lemma view_lift:
   fixes f :: "(det_state, 'r) nondet_monad"
-  assumes "\<And>P. f \<lbrace>\<lambda>s. P (caps_of_state s)\<rbrace>" "\<And>P. f \<lbrace>\<lambda>s. P (cdt s)\<rbrace>" "\<And>P T p. f \<lbrace>\<lambda>s. P (typ_at T p s)\<rbrace>"
+  assumes "\<And>P. f \<lbrace>\<lambda>s. P (caps_of_state s)\<rbrace>" "\<And>P. f \<lbrace>\<lambda>s. P (cdt s)\<rbrace>"
+    "\<And>P. f \<lbrace>\<lambda>s. P (is_original_cap s)\<rbrace>" "\<And>P T p. f \<lbrace>\<lambda>s. P (typ_at T p s)\<rbrace>"
   shows "f \<lbrace>\<lambda>s. Q (view s)\<rbrace>"
 proof (rule validI)
   fix s r s' assume q: "Q (view s)" and step: "(r, s') \<in> fst (f s)"
   have "caps_of_state s' = caps_of_state s" by (rule use_valid[OF step assms(1) refl])
   moreover have "cdt s' = cdt s" by (rule use_valid[OF step assms(2) refl])
-  moreover have "typ_at T p s' = typ_at T p s" for T p by (rule use_valid[OF step assms(3) refl])
-  ultimately show "Q (view s')" using q by (simp add: view_def tcb_at_typ)
+  moreover have "is_original_cap s' = is_original_cap s" by (rule use_valid[OF step assms(3) refl])
+  moreover have "typ_at T p s' = typ_at T p s" for T p by (rule use_valid[OF step assms(4) refl])
+  ultimately show "Q (view s')" using q by (simp add: view_def links_def tcb_at_typ)
 qed
 
 lemma view_same:
-  "kheap s' = kheap s \<Longrightarrow> cdt s' = cdt s \<Longrightarrow> view s' = view s" for s :: det_state
-  by (simp add: view_def caps_of_state_cte_wp_at cte_wp_at_cases tcb_at_def get_tcb_def cong: if_cong)
+  "kheap s' = kheap s \<Longrightarrow> cdt s' = cdt s \<Longrightarrow> is_original_cap s' = is_original_cap s \<Longrightarrow> view s' = view s" for s :: det_state
+  by (simp add: view_def links_def caps_of_state_cte_wp_at cte_wp_at_cases tcb_at_def get_tcb_def cong: if_cong)
 
 lemma view_simps [simp]:
-  "view (exst_update f s) = view s" "view (work_units_completed_update w s) = view s" "view (is_original_cap_update g s) = view s" "view (machine_state_update h s) = view s"
+  "view (exst_update f s) = view s" "view (work_units_completed_update w s) = view s" "view (machine_state_update h s) = view s"
     "view (cdt_list_update g' s) = view s" "view (domain_time_update d s) = view s"
     "view (scheduler_action_update a s) = view s" "view (ready_queues_update q s) = view s"
     "view (cur_thread_update t s) = view s" "view (arch_state_update r s) = view s"
   by (rule view_same; simp)+
 
 lemma set_cap_view:
-  "\<lbrace>\<lambda>s. Q ((caps_of_state s)(p \<mapsto> c), cdt s, \<lambda>p. tcb_at p s)\<rbrace> set_cap c p \<lbrace>\<lambda>_ s. Q (view s)\<rbrace>"
+  "\<lbrace>\<lambda>s. Q ((caps_of_state s)(p \<mapsto> c), links s, \<lambda>p. tcb_at p s)\<rbrace> set_cap c p \<lbrace>\<lambda>_ s. Q (view s)\<rbrace>"
 proof (rule validI)
-  fix s s' :: det_state and r assume q: "Q ((caps_of_state s)(p \<mapsto> c), cdt s, \<lambda>p. tcb_at p s)"
+  fix s s' :: det_state and r assume q: "Q ((caps_of_state s)(p \<mapsto> c), links s, \<lambda>p. tcb_at p s)"
     and step: "(r, s') \<in> fst (set_cap c p s)"
   have "caps_of_state s' = (caps_of_state s)(p \<mapsto> c)" by (rule use_valid[OF step set_cap_caps_of_state]) simp
   moreover have "cdt s' = cdt s" by (rule use_valid[OF step set_cap_rvk_cdt_ct_ms(4) refl])
+  moreover have "is_original_cap s' = is_original_cap s" by (rule use_valid[OF step set_cap_rvk_cdt_ct_ms(1) refl])
   moreover have "typ_at T p s' = typ_at T p s" for T p by (rule use_valid[OF step set_cap_typ_at refl])
-  ultimately show "Q (view s')" using q by (simp add: view_def tcb_at_typ)
+  ultimately show "Q (view s')" using q by (simp add: view_def links_def tcb_at_typ)
 qed
 
 lemma extended_view [wp]: "do_extended_op x \<lbrace>\<lambda>s. Q (view s)\<rbrace>"
@@ -66,34 +84,52 @@ lemma extended_view [wp]: "do_extended_op x \<lbrace>\<lambda>s. Q (view s)\<rbr
 lemma insert_ext_view [wp]: "cap_insert_ext a b c d e \<lbrace>\<lambda>s. Q (view s)\<rbrace>"
   unfolding cap_insert_ext_def update_cdt_list_def set_cdt_list_def by wpsimp
 
-lemma set_original_view [wp]: "set_original p b \<lbrace>\<lambda>s. Q (view s)\<rbrace>"
-  unfolding set_original_def by wpsimp
+lemma set_original_view:
+  "\<lbrace>\<lambda>s. Q (caps_of_state s, (links s)(p := (cdt s p, b)), \<lambda>p. tcb_at p s)\<rbrace> set_original p b \<lbrace>\<lambda>_ s. Q (view s)\<rbrace>"
+  apply (wp set_original_wp)
+  apply (erule rsubst[where P=Q])
+  apply (auto simp: view_def links_def)
+  done
 
 lemma machine_view [wp]: "do_machine_op f \<lbrace>\<lambda>s. Q (view s)\<rbrace>"
   unfolding do_machine_op_def by wpsimp
 
-definition emptied :: "cslot_ptr \<Rightarrow> cdt \<Rightarrow> cdt" where
-  "emptied slot m = (\<lambda>p. if m p = Some slot then m slot else m p)(slot := None)"
+definition emptied :: "cslot_ptr \<Rightarrow> links \<Rightarrow> links" where
+  "emptied slot m = (\<lambda>p. (if fst (m p) = Some slot then fst (m slot) else fst (m p), snd (m p)))(slot := (None, False))"
 
-lemma set_cdt_view: "\<lbrace>\<lambda>s. Q (caps_of_state s, m, \<lambda>p. tcb_at p s)\<rbrace> set_cdt m \<lbrace>\<lambda>_ s. Q (view s)\<rbrace>"
-  unfolding set_cdt_def by (wpsimp simp: view_def)
+lemma set_cdt_view:
+  "\<lbrace>\<lambda>s. Q (caps_of_state s, \<lambda>p. (m p, is_original_cap s p), \<lambda>p. tcb_at p s)\<rbrace> set_cdt m \<lbrace>\<lambda>_ s. Q (view s)\<rbrace>"
+  unfolding set_cdt_def by (wpsimp simp: view_def links_def)
 
 lemma empty_slot_view:
-  "\<lbrace>\<lambda>s. Q (view s) \<and> Q ((caps_of_state s)(slot \<mapsto> NullCap), emptied slot (cdt s), \<lambda>p. tcb_at p s)\<rbrace>
+  "\<lbrace>\<lambda>s. Q (view s) \<and> Q ((caps_of_state s)(slot \<mapsto> NullCap), emptied slot (links s), \<lambda>p. tcb_at p s)\<rbrace>
    empty_slot slot NullCap \<lbrace>\<lambda>_ s. Q (view s)\<rbrace>"
 proof -
   let ?R = "\<lambda>(c, m, t). Q (c(slot \<mapsto> NullCap), m, t)"
+  let ?R' = "\<lambda>(c, m, t). ?R (c, m(slot := (fst (m slot), False)), t)"
   have set: "\<lbrace>\<lambda>s. ?R (view s)\<rbrace> set_cap NullCap slot \<lbrace>\<lambda>_ s. Q (view s)\<rbrace>"
     by (rule hoare_weaken_pre[OF set_cap_view]) (simp add: view_def)
-  have cdt: "\<lbrace>\<lambda>s. ?R (caps_of_state s, m, \<lambda>p. tcb_at p s)\<rbrace> set_cdt m \<lbrace>\<lambda>_ s. ?R (view s)\<rbrace>" for m
+  have original: "\<lbrace>\<lambda>s. ?R' (view s)\<rbrace> set_original slot False \<lbrace>\<lambda>_ s. ?R (view s)\<rbrace>"
+    by (rule hoare_weaken_pre[OF set_original_view]) (simp add: view_def links_def del: fun_upd_apply)
+  have cdt: "\<lbrace>\<lambda>s. ?R' (caps_of_state s, \<lambda>p. (m p, is_original_cap s p), \<lambda>p. tcb_at p s)\<rbrace> set_cdt m \<lbrace>\<lambda>_ s. ?R' (view s)\<rbrace>" for m
     by (rule set_cdt_view)
+  have same: "(\<lambda>p. ((if cdt s p = Some slot then cdt s slot else cdt s p), is_original_cap s p))(slot := (None, False))
+      = emptied slot (links s)" for s
+    by (auto simp: emptied_def links_def)
+  have joined: "(\<lambda>p. (((\<lambda>p. if cdt s p = Some slot then cdt s slot else cdt s p)(slot := None)) p, is_original_cap s p))(slot := (None, False))
+      = emptied slot (links s)" for s
+    by (auto simp: emptied_def links_def)
   show ?thesis
-    unfolding empty_slot_def post_cap_deletion_def emptied_def
-    by (wpsimp wp: set cdt extended_view[where Q="?R"] set_original_view[where Q="?R"] get_cap_wp)
+    unfolding empty_slot_def post_cap_deletion_def
+    apply (wpsimp wp: set original cdt extended_view[where Q="?R'"] get_cap_wp simp_del: fun_upd_apply)
+    apply (simp only: fun_upd_same joined)
+    done
 qed
 
-crunch set_thread_state, as_user, set_simple_ko, possible_switch_to, tcb_sched_action, reschedule_required
+crunch set_thread_state, as_user, set_simple_ko, possible_switch_to, tcb_sched_action, reschedule_required,
+    set_bound_notification
   for its_cdt[wp]: "\<lambda>s :: det_state. P (cdt s)"
+  and its_original[wp]: "\<lambda>s :: det_state. P (is_original_cap s)"
   (wp: crunch_wps simp: crunch_simps)
 
 lemma steady [wp]:
@@ -111,6 +147,7 @@ lemma thread_set_view:
   shows "thread_set f t \<lbrace>\<lambda>s. Q (view s)\<rbrace>"
 proof (rule view_lift)
   show "thread_set f t \<lbrace>\<lambda>s. P (cdt s)\<rbrace>" for P unfolding thread_set_def by (wpsimp wp: set_object_wp)
+  show "thread_set f t \<lbrace>\<lambda>s. P (is_original_cap s)\<rbrace>" for P unfolding thread_set_def by (wpsimp wp: set_object_wp)
   show "thread_set f t \<lbrace>\<lambda>s. P (typ_at T p s)\<rbrace>" for P T p by wp
 qed (rule thread_set_caps_of_state_trivial[OF assms])
 
@@ -185,22 +222,50 @@ qed
 lemma apart_insert: "apart N S m \<Longrightarrow> dest \<in> S \<Longrightarrow> apart N S (m(dest := v))"
   by (erule apart_changed) (auto split: if_splits)
 
+text \<open>
+  Deleting a slot in \<open>S\<close>, or one that was derived from there, does not change what \<open>N\<close> was derived
+  from.
+\<close>
+
+definition below :: "cslot_ptr set \<Rightarrow> cslot_ptr \<Rightarrow> cdt \<Rightarrow> bool" where
+  "below S slot m \<longleftrightarrow> (\<exists>x \<in> S. (x, slot) \<in> (cdt_parent_rel m)\<^sup>*)"
+
+lemma below_self: "slot \<in> S \<Longrightarrow> below S slot m"
+  unfolding below_def by blast
+
 lemma apart_empty:
-  assumes "apart N S m" shows "apart N S (emptied slot m)"
+  assumes "apart N S (parents m)" shows "apart N S (parents (emptied slot m))"
 proof -
-  have one: "(p, c) \<in> (cdt_parent_rel m)\<^sup>*" if "(p, c) \<in> cdt_parent_rel (emptied slot m)" for p c
-  proof (cases "m c = Some slot")
+  have p: "parents (emptied slot m) c = (if c = slot then None else if parents m c = Some slot then parents m slot else parents m c)" for c
+    by (simp add: emptied_def parents_def)
+  have one: "(p, c) \<in> (cdt_parent_rel (parents m))\<^sup>*" if "(p, c) \<in> cdt_parent_rel (parents (emptied slot m))" for p c
+  proof (cases "parents m c = Some slot")
     case True
-    then have "m slot = Some p" "(slot, c) \<in> cdt_parent_rel m"
-      using that by (auto simp: parent_step emptied_def split: if_splits)
+    then have "parents m slot = Some p" "(slot, c) \<in> cdt_parent_rel (parents m)"
+      using that by (auto simp: parent_step p split: if_splits)
     then show ?thesis by (meson parent_step r_into_rtrancl rtrancl.rtrancl_into_rtrancl)
   next
     case False
-    then show ?thesis using that by (auto simp: parent_step emptied_def split: if_splits)
+    then show ?thesis using that by (auto simp: parent_step p split: if_splits)
   qed
-  have "(cdt_parent_rel (emptied slot m))\<^sup>* \<subseteq> (cdt_parent_rel m)\<^sup>*"
+  have "(cdt_parent_rel (parents (emptied slot m)))\<^sup>* \<subseteq> (cdt_parent_rel (parents m))\<^sup>*"
     by (rule rtrancl_subset_rtrancl, rule subrelI, rule one)
   then show ?thesis using assms unfolding apart_def by blast
+qed
+
+lemma links_empty:
+  assumes "apart N S (parents m)" "below S slot (parents m)" "y \<in> N"
+  shows "emptied slot m y = m y"
+proof -
+  obtain x where x: "x \<in> S" "(x, slot) \<in> (cdt_parent_rel (parents m))\<^sup>*" using assms(2) unfolding below_def by blast
+  have "y \<noteq> slot" using x assms(1,3) unfolding apart_def by blast
+  moreover have "parents m y \<noteq> Some slot"
+  proof
+    assume "parents m y = Some slot"
+    then have "(x, y) \<in> (cdt_parent_rel (parents m))\<^sup>*" using x(2) by (meson parent_step rtrancl.rtrancl_into_rtrancl)
+    then show False using x(1) assms(1,3) unfolding apart_def by blast
+  qed
+  ultimately show ?thesis by (simp add: emptied_def parents_def)
 qed
 
 text \<open>What a kernel entry may do to a slot: nothing, or one of three changes.\<close>
@@ -249,15 +314,18 @@ definition kept_view :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> cslot_ptr set
     \<Rightarrow> slots_view \<Rightarrow> slots_view \<Rightarrow> bool" where
   "kept_view aag C M N S = (\<lambda>(caps, m, T) (caps', m', T'). T' = T
      \<and> (\<forall>slot. watched T slot \<longrightarrow> may_become aag C M N slot (caps slot) (caps' slot))
-     \<and> apart N S m' \<and> M \<subseteq> S \<and> (\<forall>t i. T t \<longrightarrow> (t, i) \<in> S))"
+     \<and> (\<forall>slot \<in> N. m' slot = m slot) \<and> apart N S (parents m') \<and> M \<subseteq> S \<and> (\<forall>t i. T t \<longrightarrow> (t, i) \<in> S))"
 
 abbreviation kept :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> cslot_ptr set \<Rightarrow> cslot_ptr set \<Rightarrow> cslot_ptr set
     \<Rightarrow> det_state \<Rightarrow> det_state \<Rightarrow> bool" where
   "kept aag C M N S st s \<equiv> kept_view aag C M N S (view st) (view s)"
 
-definition may_clear :: "cslot_ptr set \<Rightarrow> cslot_ptr \<Rightarrow> slots_view \<Rightarrow> bool" where
-  "may_clear N slot = (\<lambda>(caps, m, T). \<exists>c. caps slot = Some c
+definition may_clear :: "cslot_ptr set \<Rightarrow> cslot_ptr set \<Rightarrow> cslot_ptr \<Rightarrow> slots_view \<Rightarrow> bool" where
+  "may_clear N S slot = (\<lambda>(caps, m, T). \<exists>c. caps slot = Some c \<and> below S slot (parents m)
      \<and> (watched T slot \<longrightarrow> c = NullCap \<or> reply_cap c \<or> channel_cap c \<and> slot \<notin> N))"
+
+lemma below_descendant: "p \<in> descendants_of slot m \<Longrightarrow> below S slot m \<Longrightarrow> below S p m"
+  unfolding below_def descendants_of_def by (blast intro: rtrancl_trans trancl_into_rtrancl)
 
 lemma become_empty:
   assumes "may_become aag C M N slot old (Some c)"
@@ -266,10 +334,23 @@ lemma become_empty:
   using assms unfolding may_become_def by (auto simp: reply_cap_def same_frame_def)
 
 lemma kept_cleared:
-  assumes "kept_view aag C M N S v (caps, m, T)" "may_clear N slot (caps, m, T)"
+  assumes "kept_view aag C M N S v (caps, m, T)" "may_clear N S slot (caps, m, T)"
   shows "kept_view aag C M N S v (caps(slot \<mapsto> NullCap), emptied slot m, T)"
-  using assms apart_empty[of N S m slot] become_empty[of aag C M N slot]
-  unfolding kept_view_def may_clear_def by (fastforce split: prod.splits)
+proof -
+  obtain caps0 m0 T0 where v: "v = (caps0, m0, T0)" by (cases v)
+  note k = assms(1)[unfolded kept_view_def v prod.case]
+  obtain c where c: "caps slot = Some c" "below S slot (parents m)"
+      "watched T slot \<Longrightarrow> c = NullCap \<or> reply_cap c \<or> channel_cap c \<and> slot \<notin> N"
+    using assms(2) unfolding may_clear_def by auto
+  have "may_become aag C M N slot (caps0 slot) (Some NullCap)" if "watched T0 slot"
+  proof (rule become_empty[where c=c])
+    show "may_become aag C M N slot (caps0 slot) (Some c)" using k that c(1) by metis
+    show "c = NullCap \<or> reply_cap c \<or> channel_cap c \<and> slot \<notin> N" using c(3) k that by blast
+  qed
+  moreover have "\<forall>y \<in> N. emptied slot m y = m0 y" using links_empty[OF _ c(2)] k by metis
+  moreover have "apart N S (parents (emptied slot m))" using apart_empty k by blast
+  ultimately show ?thesis using k unfolding kept_view_def v prod.case by simp
+qed
 
 lemma kept_filled:
   assumes "kept_view aag C M N S v (caps, m, T)" "caps dest = Some NullCap"
@@ -279,7 +360,9 @@ proof -
   obtain caps0 m0 T0 where v: "v = (caps0, m0, T0)" by (cases v)
   note k = assms(1)[unfolded kept_view_def v prod.case]
   have "dest \<in> S" using assms(3) k by (cases dest) auto
-  then have "apart N S (m(dest := b))" using k apart_insert by blast
+  moreover have a: "apart N S (parents m)" using k by blast
+  ultimately have "apart N S (parents (m(dest := b)))" "dest \<notin> N"
+    using apart_insert[OF a] by simp (use a \<open>dest \<in> S\<close> in \<open>unfold apart_def, blast\<close>)
   moreover have "may_become aag C M N dest (caps0 dest) (Some c)" if "watched T dest"
   proof -
     have "dest \<in> M \<and> given_cap aag C c" using assms(3) that by blast
@@ -297,20 +380,49 @@ begin
 
 private abbreviation (input) "good \<equiv> kept aag C M N S st"
 
+lemma good_parts:
+  assumes "good s"
+  shows "tcb_at t s = tcb_at t st" "apart N S (cdt s)" "tcb_at t s \<Longrightarrow> (t, i) \<in> S"
+proof -
+  note k = assms[unfolded kept_view_def view_def prod.case]
+  show t: "tcb_at t s = tcb_at t st" by (rule fun_cong[OF conjunct1[OF k]])
+  show "apart N S (cdt s)" using k by simp
+  show "(t, i) \<in> S" if "tcb_at t s" using k that[unfolded t] by blast
+qed
+
+lemma thread_slots: "good s \<Longrightarrow> tcb_at t s \<Longrightarrow> below S (t, i) (cdt s)"
+  by (rule below_self[OF good_parts(3)])
+
+lemma set_original_kept: "\<lbrace>\<lambda>s. good s \<and> tcb_at t s\<rbrace> set_original (t, i) b \<lbrace>\<lambda>_. good\<rbrace>"
+proof (rule hoare_weaken_pre[OF set_original_view], elim conjE)
+  fix s assume s: "good s" "tcb_at t s"
+  have "(t, i) \<notin> N" using good_parts(2)[OF s(1)] good_parts(3)[OF s] unfolding apart_def by blast
+  then have same: "((links s)((t, i) := v)) slot = links s slot" if "slot \<in> N" for v slot using that by auto
+  have p: "parents ((links s)((t, i) := (cdt s (t, i), b))) = cdt s" by simp
+  note k = s(1)[unfolded kept_view_def view_def prod.case]
+  note k2 = conjunct2[OF k] and k3 = conjunct2[OF conjunct2[OF k]] and k4 = conjunct2[OF conjunct2[OF conjunct2[OF k]]]
+  show "kept_view aag C M N S (view st) (caps_of_state s, (links s)((t, i) := (cdt s (t, i), b)), \<lambda>p. tcb_at p s)"
+    unfolding kept_view_def view_def prod.case p
+  proof (intro conjI)
+    show "\<forall>slot \<in> N. ((links s)((t, i) := (cdt s (t, i), b))) slot = links st slot" using conjunct1[OF k3] same by simp
+    show "apart N S (cdt s)" by (rule good_parts(2)[OF s(1)])
+  qed (fact conjunct1[OF k] conjunct1[OF k2] conjunct1[OF conjunct2[OF k4]] conjunct2[OF conjunct2[OF k4]])+
+qed
+
 lemma steady_kept: "(\<And>Q. f \<lbrace>\<lambda>s. Q (view s)\<rbrace>) \<Longrightarrow> f \<lbrace>good\<rbrace>"
   .
 
 lemma empty_kept:
-  "\<lbrace>\<lambda>s. good s \<and> may_clear N slot (view s)\<rbrace> empty_slot slot NullCap \<lbrace>\<lambda>_. good\<rbrace>"
+  "\<lbrace>\<lambda>s. good s \<and> may_clear N S slot (view s)\<rbrace> empty_slot slot NullCap \<lbrace>\<lambda>_. good\<rbrace>"
   by (rule hoare_weaken_pre[OF empty_slot_view]) (simp add: view_def kept_cleared)
 
 lemma delete_one_kept:
-  "\<lbrace>\<lambda>s. good s \<and> (\<forall>c. caps_of_state s slot = Some c \<longrightarrow> may_clear N slot (view s))\<rbrace>
+  "\<lbrace>\<lambda>s. good s \<and> (\<forall>c. caps_of_state s slot = Some c \<longrightarrow> may_clear N S slot (view s))\<rbrace>
    cap_delete_one slot \<lbrace>\<lambda>_. good\<rbrace>"
 proof -
   have fast: "fast_finalise cap final \<lbrace>\<lambda>s. Q (view s)\<rbrace>" for cap final Q
     by (cases cap; wpsimp)
-  have clear: "\<lbrace>\<lambda>s. good s \<and> may_clear N slot (view s)\<rbrace> fast_finalise cap final \<lbrace>\<lambda>_ s. good s \<and> may_clear N slot (view s)\<rbrace>"
+  have clear: "\<lbrace>\<lambda>s. good s \<and> may_clear N S slot (view s)\<rbrace> fast_finalise cap final \<lbrace>\<lambda>_ s. good s \<and> may_clear N S slot (view s)\<rbrace>"
     for cap final by (rule fast)
   show ?thesis unfolding cap_delete_one_def
     apply (wp empty_kept clear get_cap_wp | simp add: is_final_cap_def)+
@@ -323,7 +435,13 @@ lemma unwatched: "tcb_at t s \<Longrightarrow> i \<in> {2, 3} \<Longrightarrow> 
 
 lemma delete_thread_slot_kept:
   "i \<in> {2, 3} \<Longrightarrow> \<lbrace>\<lambda>s. good s \<and> tcb_at t s\<rbrace> cap_delete_one (t, tcb_cnode_index i) \<lbrace>\<lambda>_. good\<rbrace>"
-  by (rule hoare_weaken_pre[OF delete_one_kept]) (auto simp: may_clear_def view_def unwatched)
+proof (rule hoare_weaken_pre[OF delete_one_kept])
+  fix s assume i: "i \<in> {2, 3}" and s: "good s \<and> tcb_at t s"
+  then have "below S (t, tcb_cnode_index i) (cdt s)" "\<not> watched (\<lambda>p. tcb_at p s) (t, tcb_cnode_index i)"
+    using thread_slots unwatched by blast+
+  then show "good s \<and> (\<forall>c. caps_of_state s (t, tcb_cnode_index i) = Some c \<longrightarrow> may_clear N S (t, tcb_cnode_index i) (view s))"
+    using s by (simp add: may_clear_def view_def[of s])
+qed
 
 lemma insert_kept:
   "\<lbrace>\<lambda>s. good s \<and> \<not> is_untyped_cap c
@@ -334,16 +452,24 @@ proof (rule hoare_gen_asm_spec)
       \<and> (\<not> watched (\<lambda>p. tcb_at p s) dest \<and> tcb_at (fst dest) s \<or> dest \<in> M \<and> given_cap aag C c) \<Longrightarrow> \<not> is_untyped_cap c" by simp
   assume c: "\<not> is_untyped_cap c"
   let ?R = "\<lambda>(caps, m, T). \<forall>b. kept_view aag C M N S (view st) (caps, m(dest := b), T)"
-  have cdt: "\<lbrace>\<lambda>s. ?R (view s)\<rbrace> update_cdt (\<lambda>m. m(dest := f m)) \<lbrace>\<lambda>_ s. kept_view aag C M N S (view st) (view s)\<rbrace>" for f
-    unfolding update_cdt_def by (wpsimp wp: set_cdt_view) (auto simp: view_def fun_upd_def)
-  have set: "\<lbrace>\<lambda>s. ?R ((caps_of_state s)(dest \<mapsto> c), cdt s, \<lambda>p. tcb_at p s)\<rbrace> set_cap c dest \<lbrace>\<lambda>_ s. ?R (view s)\<rbrace>"
+  have original: "\<lbrace>\<lambda>s. ?R (view s)\<rbrace> set_original dest b \<lbrace>\<lambda>_ s. kept_view aag C M N S (view st) (view s)\<rbrace>" for b
+    by (rule hoare_weaken_pre[OF set_original_view]) (auto simp: view_def)
+  have cdt: "\<lbrace>\<lambda>s. ?R (view s)\<rbrace> update_cdt (\<lambda>m. m(dest := f m)) \<lbrace>\<lambda>_ s. ?R (view s)\<rbrace>" for f
+  proof -
+    have "(\<lambda>p. ((m(dest := v)) p, g p))(dest := b) = (\<lambda>p. (m p, g p))(dest := b)" for m :: cdt and g :: "cslot_ptr \<Rightarrow> bool" and v b
+      by auto
+    note same = this
+    show ?thesis unfolding update_cdt_def
+      by (wpsimp wp: set_cdt_view[where Q="?R"] simp_del: fun_upd_apply) (simp add: view_def links_def same del: fun_upd_apply)
+  qed
+  have set: "\<lbrace>\<lambda>s. ?R ((caps_of_state s)(dest \<mapsto> c), links s, \<lambda>p. tcb_at p s)\<rbrace> set_cap c dest \<lbrace>\<lambda>_ s. ?R (view s)\<rbrace>"
     by (rule set_cap_view)
   show "\<lbrace>\<lambda>s. good s \<and> \<not> is_untyped_cap c
       \<and> (\<not> watched (\<lambda>p. tcb_at p s) dest \<and> tcb_at (fst dest) s \<or> dest \<in> M \<and> given_cap aag C c)\<rbrace>
    cap_insert c src dest \<lbrace>\<lambda>_. good\<rbrace>"
     unfolding cap_insert_def set_untyped_cap_as_full_def
     using c apply simp
-    apply (wpsimp wp: cdt set get_cap_wp)
+    apply (wpsimp wp: original cdt extended_view[where Q="?R"] set get_cap_wp)
     apply (simp add: view_def cte_wp_at_caps_of_state)
     apply (intro allI kept_filled; simp)
     done
@@ -367,7 +493,11 @@ proof -
       apply (wp thread_set_tcb_fault_reset_invs)
      apply clarsimp
      apply (frule (1) reply_cap_descends_from_master0)
-     apply (fastforce simp: may_clear_def view_def reply_cap_def)
+     apply (frule (1) thread_slots[where i="tcb_cnode_index 2"])
+     apply (clarsimp simp: may_clear_def view_def[of s for s])
+     apply (rule conjI)
+      apply (rule below_descendant[rotated], assumption, simp)
+     apply (fastforce simp: reply_cap_def)
     apply simp
     done
   show ?thesis unfolding cancel_ipc_def
@@ -522,6 +652,7 @@ context Arch begin
 crunch vgic_update_lr, vcpu_update, arch_prepare_next_domain, arch_switch_to_thread, arch_switch_to_idle_thread,
     arch_activate_idle_thread
   for its_cdt[wp]: "\<lambda>s :: det_state. P (cdt s)"
+  and its_original[wp]: "\<lambda>s :: det_state. P (is_original_cap s)"
   (wp: crunch_wps set_object_wp simp: crunch_simps)
 
 crunch arch_prepare_next_domain, arch_switch_to_thread, arch_switch_to_idle_thread, arch_activate_idle_thread
@@ -537,6 +668,8 @@ end
 
 lemmas [wp] = Arch.arch_prepare_next_domain_its_cdt Arch.arch_switch_to_thread_its_cdt
   Arch.arch_switch_to_idle_thread_its_cdt Arch.arch_activate_idle_thread_its_cdt
+  Arch.arch_prepare_next_domain_its_original Arch.arch_switch_to_thread_its_original
+  Arch.arch_switch_to_idle_thread_its_original Arch.arch_activate_idle_thread_its_original
   Arch.arch_prepare_next_domain_its_caps Arch.arch_switch_to_thread_its_caps
   Arch.arch_switch_to_idle_thread_its_caps Arch.arch_activate_idle_thread_its_caps
   Arch.arch_prepare_next_domain_its_types Arch.arch_switch_to_thread_its_types
@@ -544,23 +677,16 @@ lemmas [wp] = Arch.arch_prepare_next_domain_its_cdt Arch.arch_switch_to_thread_i
 
 crunch Schedule_A.schedule, activate_thread
   for its_cdt[wp]: "\<lambda>s :: det_state. P (cdt s)"
+  and its_original[wp]: "\<lambda>s :: det_state. P (is_original_cap s)"
   and its_caps[wp]: "\<lambda>s :: det_state. P (caps_of_state s)"
   and its_types[wp]: "\<lambda>s :: det_state. P (typ_at T p s)"
   (wp: crunch_wps dxo_wp_weak simp: crunch_simps)
 
 lemma schedule_view [wp]: "Schedule_A.schedule \<lbrace>\<lambda>s. Q (view s)\<rbrace>"
-  apply (rule view_lift)
-    apply (wp)[1]
-   apply (wp)[1]
-  apply (wp)[1]
-  done
+  by (rule view_lift; wp)
 
 lemma activate_view [wp]: "activate_thread \<lbrace>\<lambda>s. Q (view s)\<rbrace>"
-  apply (rule view_lift)
-    apply (wp)[1]
-   apply (wp)[1]
-  apply (wp)[1]
-  done
+  by (rule view_lift; wp)
 
 lemma time_slice_view [wp]: "thread_set_time_slice t n \<lbrace>\<lambda>s. Q (view s)\<rbrace>"
   unfolding thread_set_time_slice_def by (rule thread_set_view) (simp add: ran_tcb_cap_cases)
@@ -945,7 +1071,7 @@ begin
 private abbreviation (input) "good_slots \<equiv> kept aag C M N S st0"
 
 lemma delete_kept:
-  "\<lbrace>\<lambda>s. good_slots s \<and> cte_wp_at channel_cap slot s \<and> slot \<notin> N\<rbrace> cap_delete slot \<lbrace>\<lambda>_. good_slots\<rbrace>"
+  "\<lbrace>\<lambda>s. good_slots s \<and> cte_wp_at channel_cap slot s \<and> slot \<notin> N \<and> below S slot (cdt s)\<rbrace> cap_delete slot \<lbrace>\<lambda>_. good_slots\<rbrace>"
   unfolding cap_delete_def
   apply (rule validE_valid)
   apply (subst rec_del.simps[abs_def])
@@ -953,7 +1079,7 @@ lemma delete_kept:
    apply wpsimp
   apply (rule bindE_wp_fwd)
    apply (rule hoare_weaken_preE, rule hoare_strengthen_postE)
-      apply (rule channel_slot_finalised[where Q="\<lambda>v. kept_view aag C M N S (view st0) v \<and> may_clear N slot v"])
+      apply (rule channel_slot_finalised[where Q="\<lambda>v. kept_view aag C M N S (view st0) v \<and> may_clear N S slot v"])
      apply assumption
     apply simp
    apply (clarsimp simp: cte_wp_at_caps_of_state may_clear_def view_def)
@@ -967,16 +1093,17 @@ lemma revoke_kept:
     cap_revoke slot \<lbrace>\<lambda>_. good_slots\<rbrace>, \<lbrace>\<lambda>_. good_slots\<rbrace>"
 proof -
   let ?ok = "\<lambda>s. revoking (limits aag U C V u) \<top> slot s \<and> good_slots s"
-  have delete: "\<lbrace>\<lambda>s. ?ok s \<and> cte_wp_at channel_cap p s \<and> p \<notin> N\<rbrace> cap_delete p \<lbrace>\<lambda>_. ?ok\<rbrace>" for p
+  have delete: "\<lbrace>\<lambda>s. ?ok s \<and> cte_wp_at channel_cap p s \<and> p \<notin> N \<and> below S p (cdt s)\<rbrace> cap_delete p \<lbrace>\<lambda>_. ?ok\<rbrace>" for p
     by (rule hoare_weaken_pre[OF hoare_vcg_conj_lift[OF delete_goes_on delete_kept]]) auto
   have preempt: "\<lbrace>?ok\<rbrace> preemption_point \<lbrace>\<lambda>_. ?ok\<rbrace>"
     by (rule hoare_vcg_conj_lift[OF preemption_goes_on]) (wp preemption_point_inv' | simp)+
-  have child: "cte_wp_at channel_cap p s \<and> p \<notin> N" if "?ok s" "p \<in> descendants_of slot (cdt s)" for p s
-  proof
+  have child: "cte_wp_at channel_cap p s \<and> p \<notin> N \<and> below S p (cdt s)" if "?ok s" "p \<in> descendants_of slot (cdt s)" for p s
+  proof (intro conjI)
+    show b: "below S p (cdt s)" using that(2) assms unfolding below_def descendants_of_def by (auto dest: trancl_into_rtrancl)
     show "cte_wp_at channel_cap p s"
       using that descendant_channel[of s slot _ p] by (auto simp: revoking_def cte_wp_at_caps_of_state)
     have "apart N S (cdt s)" using that(1) unfolding kept_view_def view_def by auto
-    then show "p \<notin> N" using that(2) assms unfolding apart_def descendants_of_def by (auto dest: trancl_into_rtrancl)
+    then show "p \<notin> N" using b unfolding apart_def below_def by blast
   qed
   have "s \<turnstile> \<lbrace>?ok\<rbrace> cap_revoke slot' \<lbrace>\<lambda>_. ?ok\<rbrace>, \<lbrace>\<lambda>_. ?ok\<rbrace>" if "slot' = slot" for s slot'
     using that
@@ -1006,7 +1133,7 @@ proof -
     obtain caps0 m0 T0 where v: "v = (caps0, m0, T0)" by (cases v)
     have "may_become aag C M N slot (caps0 slot) (Some c)" if "watched T0 slot"
     proof -
-      have "may_become aag C M N slot (caps0 slot) (Some c')" using k that c(1) unfolding kept_view_def v by (metis (no_types, lifting) prod.case)
+      have "may_become aag C M N slot (caps0 slot) (Some c')" using k[unfolded kept_view_def v prod.case] that c(1) by metis
       moreover have "c' \<noteq> NullCap" "\<not> given_cap aag C c'" using frame_kinds[OF c(2)] by (auto simp: frame_cap_def)
       ultimately show ?thesis using c(2) unfolding may_become_def by (auto dest: frame_trans)
     qed
@@ -1032,6 +1159,7 @@ context Arch begin
 
 crunch unmap_page, store_pte, perform_flush, invalidate_tlb_by_asid_va
   for its_cdt[wp]: "\<lambda>s :: det_state. P (cdt s)"
+  and its_original[wp]: "\<lambda>s :: det_state. P (is_original_cap s)"
   and its_caps[wp]: "\<lambda>s :: det_state. P (caps_of_state s)"
   and its_types[wp]: "\<lambda>s :: det_state. P (typ_at T p s)"
   (wp: crunch_wps set_object_wp simp: crunch_simps)
@@ -1100,12 +1228,19 @@ end
 
 crunch set_priority
   for its_cdt[wp]: "\<lambda>s :: det_state. P (cdt s)"
+  and its_original[wp]: "\<lambda>s :: det_state. P (is_original_cap s)"
   and its_caps[wp]: "\<lambda>s :: det_state. P (caps_of_state s)"
   and its_types[wp]: "\<lambda>s :: det_state. P (typ_at T p s)"
   (wp: crunch_wps thread_set_caps_of_state_trivial simp: crunch_simps ran_tcb_cap_cases)
 
 lemma set_priority_view [wp]: "set_priority t p \<lbrace>\<lambda>s. Q (view s)\<rbrace>"
   by (rule view_lift; wp)
+
+text \<open>The slot that a request fills, empties or revokes.\<close>
+
+definition request_slot :: "invocation \<Rightarrow> cslot_ptr option" where
+  "request_slot i = (case i of InvokeCNode j \<Rightarrow> (case j of InsertCall _ _ slot \<Rightarrow> Some slot
+     | DeleteCall slot \<Rightarrow> Some slot | RevokeCall slot \<Rightarrow> Some slot | _ \<Rightarrow> None) | _ \<Rightarrow> None)"
 
 context
   fixes aag :: "'a PAS" and C :: "'a set" and M N S :: "cslot_ptr set" and st0 :: det_state
@@ -1119,11 +1254,18 @@ lemma thread_kept:
 proof -
   have cancelled: "\<lbrace>good_call and invs and tcb_at t\<rbrace> cancel_ipc t \<lbrace>\<lambda>_ s. good_call s \<and> tcb_at t s\<rbrace>"
     by (wpsimp wp: cancel_kept)
+  have original: "\<lbrace>\<lambda>s. good_call s \<and> tcb_at t s\<rbrace> set_original (t, i) b \<lbrace>\<lambda>_ s. good_call s \<and> tcb_at t s\<rbrace>" for i b
+  proof (rule validI)
+    fix s r s' assume s: "good_call s \<and> tcb_at t s" and step: "(r, s') \<in> fst (set_original (t, i) b s)"
+    have "good_call s'" by (rule use_valid[OF step set_original_kept s])
+    then show "good_call s' \<and> tcb_at t s'" using s good_parts(1) by blast
+  qed
   have master: "\<lbrace>\<lambda>s. good_call s \<and> tcb_at t s\<rbrace> setup_reply_master t \<lbrace>\<lambda>_. good_call\<rbrace>"
     unfolding setup_reply_master_def
     apply (rule bind_wp_fwd[OF get_cap_inv])
     apply (rename_tac c, case_tac "c = NullCap"; simp)
-     apply (rule bind_wp_fwd[where Q'="\<lambda>_ s. good_call s \<and> tcb_at t s"], wpsimp simp: set_original_def)
+     apply (rule bind_wp_fwd[where Q'="\<lambda>_ s. good_call s \<and> tcb_at t s"])
+      apply (rule original)
      apply (rule set_unwatched_kept)
     apply wpsimp
     done
@@ -1136,7 +1278,7 @@ qed
 
 lemma request_kept:
   assumes request: "planned_request aag U C use cn bits i s"
-    and M: "\<And>slot. changing_slot use cn bits s slot \<Longrightarrow> slot \<in> M \<and> slot \<in> S \<and> slot \<notin> N"
+    and M: "\<And>slot. request_slot i = Some slot \<Longrightarrow> slot \<in> M \<and> slot \<in> S \<and> slot \<notin> N"
   shows "\<lbrace>\<lambda>s'. s' = s \<and> good_call s \<and> pas_refined (limits aag U C V u) s \<and> einvs s \<and> simple_sched_action s \<and> valid_invocation i s\<rbrace>
     perform_invocation blocking calling i \<lbrace>\<lambda>_. good_call\<rbrace>, \<lbrace>\<lambda>_. good_call\<rbrace>"
 proof (cases i)
@@ -1160,16 +1302,20 @@ next
   proof (cases j)
     case (InsertCall cap src dest)
     have "given_cap aag C cap \<and> \<not> is_untyped_cap cap" "dest \<in> M"
-      using request M[of dest] unfolding InvokeCNode InsertCall planned_request_def by (cases cap; simp)+
+      using request M[of dest] unfolding InvokeCNode InsertCall planned_request_def request_slot_def by (cases cap; simp)+
     then show ?thesis unfolding InvokeCNode InsertCall by (wpsimp wp: insert_kept simp: invoke_cnode_def)
   next
     case (DeleteCall slot)
-    then show ?thesis using request M[of slot] unfolding InvokeCNode planned_request_def
-      by (wpsimp wp: delete_kept[THEN valid_validE] simp: invoke_cnode_def)
+    then have "slot \<in> S" "slot \<notin> N" "cte_wp_at channel_cap slot s"
+      using request M[of slot] unfolding InvokeCNode planned_request_def request_slot_def by simp_all
+    then have "\<lbrace>\<lambda>s'. s' = s \<and> good_call s\<rbrace> cap_delete slot \<lbrace>\<lambda>_. good_call\<rbrace>, \<lbrace>\<lambda>_. good_call\<rbrace>"
+      by (intro valid_validE hoare_weaken_pre[OF delete_kept]) (simp add: below_self)
+    then show ?thesis unfolding InvokeCNode DeleteCall
+      by (simp add: invoke_cnode_def) (rule hoare_weaken_preE, erule bindE_wp_fwd, wp, simp)
   next
     case (RevokeCall slot)
     then have "slot \<in> S" "cte_wp_at channel_cap slot s"
-      using request M[of slot] unfolding InvokeCNode planned_request_def by simp_all
+      using request M[of slot] unfolding InvokeCNode planned_request_def request_slot_def by simp_all
     then show ?thesis unfolding InvokeCNode RevokeCall
       by (wpsimp wp: revoke_kept[where U=U and V=V and u=u] simp: invoke_cnode_def)
   qed (use request in \<open>simp add: planned_request_def may_ask_def\<close>)+
@@ -1384,7 +1530,8 @@ lemma listed_event_kept:
   assumes st: "kept aag C M N S st st" "einvs st" "ct_active st" "schact_is_rct st" "pas_refined (limits aag U C V u) st"
     and may: "may_do aag U C (call_event c) st"
     and request: "\<And>i. has_message c \<Longrightarrow> c \<noteq> Yield \<Longrightarrow> asks st i \<Longrightarrow> planned_request aag U C use cn bits i st"
-    and M: "\<And>slot. changing_slot use cn bits st slot \<Longrightarrow> slot \<in> M \<and> slot \<in> S \<and> slot \<notin> N"
+    and M: "\<And>i slot. has_message c \<Longrightarrow> c \<noteq> Yield \<Longrightarrow> asks st i \<Longrightarrow> request_slot i = Some slot
+      \<Longrightarrow> slot \<in> M \<and> slot \<in> S \<and> slot \<notin> N"
   shows "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event (call_event c) \<lbrace>\<lambda>_. kept aag C M N S st\<rbrace>, \<lbrace>\<lambda>_. kept aag C M N S st\<rbrace>"
 proof -
   let ?t = "cur_thread st" and ?good = "kept aag C M N S st"
@@ -1395,7 +1542,7 @@ proof -
     show "\<lbrace>\<lambda>s. s = st\<rbrace> set_thread_state ?t Restart \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
       by (wpsimp wp: set_thread_state_pas_refined simp: st(5))
     fix i assume "asks st i"
-    note r = request[OF c this]
+    note r = request[OF c this] and M = M[OF c this]
     show "\<lbrace>\<lambda>s. einvs s \<and> simple_sched_action s \<and> valid_invocation i s \<and> view s = view st \<and> pas_refined (limits aag U C V u) s\<rbrace>
         perform_invocation blocking calling i \<lbrace>\<lambda>_. ?good\<rbrace>, \<lbrace>\<lambda>_. ?good\<rbrace>"
       unfolding validE_def
@@ -1888,17 +2035,25 @@ lemma facts:
   "pas_refined (limits aag U (channels aag U st) {} u) st"
   using run running kept_start[OF plan refl] may_run_limits[OF run u] by (auto simp: may_run_def active_from_running)
 
-lemma quiet_entry:
-  assumes "ev = event.Interrupt" "no_vcpu_active (arch_state st)"
-  shows "stays s"
+text \<open>
+  The next lemmas hold for any sets \<open>M\<close>, \<open>N\<close> and \<open>S\<close> that fit the state, and not only for those of
+  \<open>stays\<close>.
+\<close>
+
+lemma quiet_keeps:
+  assumes "kept aag C M N S st st" "ev = event.Interrupt" "no_vcpu_active (arch_state st)"
+  shows "kept aag C M N S st s"
 proof (rule call_kept[OF _ facts(2,4) step])
-  show "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. stays\<rbrace>, \<lbrace>\<lambda>_ s. stays s \<and> no_vcpu_active (arch_state s)\<rbrace>"
-    unfolding assms(1) by simp (rule hoare_weaken_pre, rule interrupt_kept, use facts(2,5) assms(2) in simp)
+  show "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. kept aag C M N S st\<rbrace>, \<lbrace>\<lambda>_ s. kept aag C M N S st s \<and> no_vcpu_active (arch_state s)\<rbrace>"
+    unfolding assms(2) by simp (rule hoare_weaken_pre, rule interrupt_kept, use facts(2) assms(1,3) in simp)
 qed
 
-lemma domain_entry:
-  assumes x: "x \<in> domain_cnodes use cn bits st" and t: "ct_running st" "pasObjectAbs aag (cur_thread st) = pasObjectAbs aag x"
-  shows "stays s"
+lemmas quiet_entry = quiet_keeps[OF facts(5)]
+
+lemma domain_keeps:
+  assumes start: "kept aag (channels aag U st) M N S st st"
+    and x: "x \<in> domain_cnodes use cn bits st" and t: "ct_running st" "pasObjectAbs aag (cur_thread st) = pasObjectAbs aag x"
+  shows "kept aag (channels aag U st) M N S st s"
 proof (rule call_kept[OF _ facts(2,4) step])
   let ?C = "channels aag U st" and ?t = "cur_thread st"
   have rules: "authority aag st \<subseteq> harmless U ?C" using rules_harmless[OF u] run by (auto simp: may_run_def)
@@ -1916,9 +2071,11 @@ proof (rule call_kept[OF _ facts(2,4) step])
   qed
   have "alone aag st" using d(3) tcb t(2) unfolding alone_def one_thread_def by metis
   then have answer: "may_answer st" if "ct_active st" using answer_allowed[OF rules _ facts(2) that] by blast
-  show "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. stays\<rbrace>, \<lbrace>\<lambda>_ s. stays s \<and> no_vcpu_active (arch_state s)\<rbrace>"
-    by (rule hoare_strengthen_postE[OF plain_event_kept[OF facts(5,1,4,3,6) plain answer]]; simp)
+  show "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. kept aag ?C M N S st\<rbrace>, \<lbrace>\<lambda>_ s. kept aag ?C M N S st s \<and> no_vcpu_active (arch_state s)\<rbrace>"
+    by (rule hoare_strengthen_postE[OF plain_event_kept[OF start facts(1,4,3,6) plain answer]]; simp)
 qed
+
+lemmas domain_entry = domain_keeps[OF facts(5)]
 
 lemma after_untrusted:
   assumes "enters aag u ev st"
@@ -1961,6 +2118,45 @@ lemma plan_follows:
   shows "follows_plan aag U (channels aag U st) use cn bits st" "alone aag st"
   using plan assms unfolding on_plan_def alone_def one_thread_def by metis+
 
+lemma planned_keeps:
+  assumes start: "kept aag (channels aag U st) M N S st st"
+    and ct: "ct_running st \<Longrightarrow> cur_thread st = mt" and vcpu: "no_vcpu_active (arch_state st)"
+    and ev: "ev = event.Interrupt \<or> (\<exists>c. ev = call_event c \<and> listed use c \<and> carries c st)"
+    and M: "\<And>c i slot. ev = call_event c \<Longrightarrow> listed use c \<Longrightarrow> carries c st \<Longrightarrow> has_message c \<Longrightarrow> c \<noteq> Yield \<Longrightarrow> asks st i
+      \<Longrightarrow> planned_request aag U (channels aag U st) use cn bits i st \<Longrightarrow> request_slot i = Some slot
+      \<Longrightarrow> slot \<in> M \<and> slot \<in> S \<and> slot \<notin> N"
+  shows "may_do aag U (channels aag U st) ev st \<and> kept aag (channels aag U st) M N S st s"
+proof (cases "ev = event.Interrupt")
+  case True
+  then show ?thesis using quiet_keeps[OF start] vcpu by simp
+next
+  case False
+  let ?C = "channels aag U st" and ?good = "kept aag (channels aag U st) M N S st"
+  obtain c where c: "ev = call_event c" "listed use c" "carries c st" using False ev by blast
+  have r: "ct_running st" using False running by simp
+  note follows = plan_follows[OF ct[OF r]]
+  have may: "may_do aag U ?C (call_event c) st"
+    by (rule listed_call_allowed[OF _ run r follows(2,1) c(2,3)]) (use u in blast)
+  have active: "ct_active st" by (rule active_from_running[OF r])
+  have request: "planned_request aag U ?C use cn bits i st" if "has_message c" "c \<noteq> Yield" "asks st i" for i
+    by (rule listed_request_planned(2)[OF follows(1) c(2,3) that(1,2) _ that(3)]) (simp add: facts(2) tcb_at_invs)
+  have "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. ?good\<rbrace>, \<lbrace>\<lambda>_. ?good\<rbrace>"
+    unfolding c(1)
+    by (rule listed_event_kept[OF start facts(1) active facts(3,6) may, where use=use and cn=cn and bits=bits])
+       (use request M[OF c] in blast)+
+  moreover have "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. pas_refined (limits aag U ?C {} u)\<rbrace>,
+      \<lbrace>\<lambda>_ s. pas_refined (limits aag U ?C {} u) s \<and> no_vcpu_active (arch_state s)\<rbrace>"
+    by (rule event_keeps_limits[OF u _ nothing_twice facts(6,1,4,3) vcpu])
+       (use may c(1) in \<open>auto simp: channels_def\<close>)
+  ultimately have "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. ?good\<rbrace>, \<lbrace>\<lambda>_ s. ?good s \<and> no_vcpu_active (arch_state s)\<rbrace>"
+    by (rule hoare_strengthen_postE[OF both_outcomes]) auto
+  from call_kept[OF this facts(2,4) step] show ?thesis using may c(1) by simp
+qed
+
+lemma requests_refill:
+  "planned_request aag U C use cn bits i st \<Longrightarrow> request_slot i = Some slot \<Longrightarrow> changing_slot use cn bits st slot"
+  unfolding planned_request_def request_slot_def by (auto split: invocation.splits cnode_invocation.splits)
+
 lemma planned_entry_on_plan:
   assumes ct: "ct_running st \<Longrightarrow> cur_thread st = mt" and vcpu: "no_vcpu_active (arch_state st)"
     and ev: "ev = event.Interrupt \<or> (\<exists>c. ev = call_event c \<and> listed use c \<and> carries c st)"
@@ -1968,37 +2164,12 @@ lemma planned_entry_on_plan:
 proof -
   let ?C = "channels aag U st"
   have may: "may_do aag U ?C ev st \<and> stays s"
-  proof (cases "ev = event.Interrupt")
-    case True
-    then show ?thesis using quiet_entry vcpu by simp
-  next
-    case False
-    then obtain c where c: "ev = call_event c" "listed use c" "carries c st" using ev by blast
-    have r: "ct_running st" using False running by simp
-    note follows = plan_follows[OF ct[OF r]]
-    have may: "may_do aag U ?C (call_event c) st"
-      by (rule listed_call_allowed[OF _ run r follows(2,1) c(2,3)]) (use u in blast)
-    have active: "ct_active st" by (rule active_from_running[OF r])
-    have "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. stays\<rbrace>, \<lbrace>\<lambda>_. stays\<rbrace>"
-      unfolding c(1)
-    proof (rule listed_event_kept[OF facts(5,1) active facts(3,6) may, where use=use and cn=cn and bits=bits])
-      show "planned_request aag U ?C use cn bits i st" if "has_message c" "c \<noteq> Yield" "asks st i" for i
-        by (rule listed_request_planned(2)[OF follows(1) c(2,3) that(1,2) _ that(3)]) (simp add: facts(2) tcb_at_invs)
-      show "slot \<in> refilled \<and> slot \<in> taken aag U use cn bits st \<and> slot \<notin> needed use cn bits"
-        if "changing_slot use cn bits st slot" for slot
-      proof -
-        have "slot \<in> taken aag U use cn bits st" using facts(5) that unfolding kept_view_def view_def by auto
-        then show ?thesis using that plan apart_disjoint unfolding on_plan_def by blast
-      qed
-    qed
-    moreover have "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. pas_refined (limits aag U ?C {} u)\<rbrace>,
-        \<lbrace>\<lambda>_ s. pas_refined (limits aag U ?C {} u) s \<and> no_vcpu_active (arch_state s)\<rbrace>"
-      by (rule event_keeps_limits[OF u _ nothing_twice facts(6,1,4,3) vcpu])
-         (use may c(1) in \<open>auto simp: channels_def\<close>)
-    ultimately have "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. stays\<rbrace>, \<lbrace>\<lambda>_ s. stays s \<and> no_vcpu_active (arch_state s)\<rbrace>"
-      by (rule hoare_strengthen_postE[OF both_outcomes]) auto
-    from call_kept[OF this facts(2,4) step] have "stays s" .
-    then show ?thesis using may c(1) by simp
+  proof (rule planned_keeps[OF facts(5) ct vcpu ev])
+    fix i slot assume "planned_request aag U ?C use cn bits i st" "request_slot i = Some slot"
+    then have "changing_slot use cn bits st slot" by (rule requests_refill)
+    moreover from this have "slot \<in> taken aag U use cn bits st" using facts(5) unfolding kept_view_def view_def by auto
+    ultimately show "slot \<in> refilled \<and> slot \<in> taken aag U use cn bits st \<and> slot \<notin> needed use cn bits"
+      using plan apart_disjoint unfolding on_plan_def by blast
   qed
   show "stays s" using may by blast
   show "may_run aag U s"
