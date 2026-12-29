@@ -137,6 +137,18 @@ The model backends are specifications and comparative reference points: they sho
 * **Method**: manual `[[measurement]]` entries.
 * **Target**: tracked; kept aligned with upstream `l4v`.
 
+### V7: conditions on the kernel proved of seL4
+
+* **Definition**: `THM-18` gives confidentiality for the monitor’s C code on any kernel that meets six conditions. This counts the conditions that are proved of seL4’s abstract specification. The others are assumptions.
+* **Method**: automatic. `progress.py` looks in `proofs/integrity/` for theorems such as `"stops_follow sel4"`, without `sorry`. All the counted conditions have to be proved of the same kernel definition, because `THM-18` needs one kernel that meets them all. It fails if the `[[condition]]` entries differ from the hypotheses of `THM-18`. A proof about one kernel call does not count until such a theorem uses it. The report names what each theorem assumes.
+* **Target**: 6/6. The proofs still have [assumptions of their own](../spec/proofs.md#everything-that-is-still-assumed).
+
+### V8: reviews of definitions and assumptions
+
+* **Definition**: reviews in which a person with the right expertise checks what Isabelle cannot: that the definitions and assumptions say what we mean.
+* **Method**: automatic from `[[outside_check]]` entries with `kind = "review"`. One is `done` only with `evidence` that names the reviewer and links to the result. A review by an AI does not count.
+* **Target**: every review in the register.
+
 ## AI-assisted proving
 
 ### AI1: obligations closed automatically

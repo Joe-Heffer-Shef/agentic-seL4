@@ -10,9 +10,14 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | Question | Now | What limits it |
 | --- | --- | --- |
-| Does it contain a hostile agent? | 21/24 (88%) of test attacks contained on seL4. 3 got through: 3 by documented limits, 0 unexpected | The project wrote the attacks, and they ran in QEMU and not on a board. No outside team has tried to break it, and ordinary containers have not faced the same attacks |
+| How close is it to finished? | 0/10 success criteria met, 5 in progress | The criteria are proposals. The project team has not agreed what “finished” means ([#124](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/124)) |
+| Is it proved from the policy down to seL4? | 4/6 conditions on the kernel are proved of seL4’s specification, under assumptions of their own. 2 are still assumed. 18/18 planned theorems are proved, with 0 gaps (`sorry`) and 0 added axioms | The theorem count covers only what was planned, and grows with the plan. Confidentiality for the C code and the kernel together needs every condition. Timing is not covered, and the compiler and hardware are trusted |
+| Have experts checked it? | 0/8 reviews done | Isabelle checks the proofs. Only a person can check that the definitions and assumptions say what we mean |
+| Does it contain a hostile agent? | 21/24 (88%) of our own test attacks contained on seL4. 3 got through: 3 by documented limits, 0 unexpected | The project wrote the attacks, so they show that known cases work and not that unknown ones would. They ran in QEMU |
 | Can an AI agent still do its work? | Tasks done by real models on seL4. claude-haiku-5.5: 132/160 (82%) of runs, against 145/160 (91%) without the policy; qwen4-35b-a3b: 130/160 (81%) of runs, against 156/160 (98%) without the policy | The tasks are few and short, the project wrote them, and the models are small |
-| Is it proved? | 18/18 planned theorems proved, with 0 gaps (`sorry`) and 0 added axioms | The theorems cover a model of the policy, the monitor’s policy code, and that code together with a kernel that meets six conditions. Separate proofs, not counted here, show that seL4’s specification meets two of them, under assumptions of their own. The other four, about memory, messages and programs, are assumed. Outside experts have not reviewed the assumptions |
+| Does it hold up in real conditions? | 0/3 tests done: run on a real board, with latency and overhead measured (open); attack by people outside the project (open); an attack that beats a container and fails on seL4 (open) | Until these are done, there are no performance figures, and no evidence that it stops attacks that containers do not |
+
+**Full marks would not mean that the research problem is solved.** They would mean that this design has a reviewed proof, under stated assumptions, and has survived the tests listed here. They would not rule out timing leaks, faults in the hardware, or attacks that nobody has tried.
 
 ## Metrics
 
@@ -53,11 +58,13 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
 | V1 | Lemmas and theorems proved against those planned | 18/18 proved (0 stated) | All planned theorems proved in Isabelle/HOL |
-| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 89 theory file(s) | 0 |
+| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 90 theory file(s) | 0 |
 | V3 | Axioms added | 0 (target: 0) | 0 |
 | V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 14/14 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
 | V5 | Proof check time in continuous integration | 24s cold Docker wall-clock (11s Agentic_seL4 session, Isabelle2025-2) (2026-12-20) | Tracked; kept practical for CI |
 | V6 | Lag behind upstream l4v, in commits or releases | 0 commits behind upstream l4v master (pinned 3f1683ca0e02, 2026-12-18; Isabelle2025-2) (2026-12-20) | Tracked; aligned with post-September 2026 l4v architecture split |
+| V7 | Conditions of the joined theorem (THM-18) that are proved of seL4’s specification | 4/6 proved; any others are assumed | All six |
+| V8 | Reviews by a person of the definitions and assumptions behind the proofs | 0/8 done | All of them, each by a named person |
 
 ### AI-assisted proving
 
@@ -79,8 +86,8 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | S3 | The sandbox resists red-team escape attempts that succeed against containers or microVMs | O1, O5 | A1, A2, A4 | not-started |
 | S4 | The agent keeps enough of its usefulness under the policy that the design is practical to adopt | O2, O4 | A3, P2 | in-progress |
 | S5 | Open-source code and documentation are reused by other ARIA TA2 teams and outside groups | O4 | R1 | not-started |
-| S6 | A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation | O6, O7, O8, O9 | V1, V2, V5 | in-progress: THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. THM-18 joins it with the kernel, for any kernel that meets six conditions. Not met yet: only two of the six are proved of seL4’s specification, for suspending, resuming and grants of tools. For memory, separate proofs show what each call does, if the TLB and caches work, and are still to be put into that form (#120). The conditions about messages and programs are assumed (#121, #122), and the two proofs share definitions but no session (#123). THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100, #101). |
-| S7 | No new axioms are added, and each new dynamic-policy theorem has a non-vacuity witness | O7, O8 | V3, V4 | in-progress: Holds for every theorem so far, and CI checks it on each change. Not met yet: more theorems may follow, and an Isabelle expert has still to review the checks themselves (#104). |
+| S6 | A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation | O6, O7, O8, O9 | V1, V2, V5, V7, V8 | in-progress: THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. THM-18 joins it with the kernel, for any kernel that meets six conditions. Not met yet: four of the six are proved of seL4’s specification, for suspending, resuming, grants of tools and memory, if the TLB and caches work and a server that the monitor asks leaves shared pages alone. Those about messages and programs are assumed (#121, #122), and the two proofs share definitions but no session (#123). THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100, #101). |
+| S7 | No new axioms are added, and each new dynamic-policy theorem has a non-vacuity witness | O7, O8 | V3, V4, V8 | in-progress: Holds for every theorem so far, and CI checks it on each change. Not met yet: more theorems may follow, and an Isabelle expert has still to review the checks themselves (#104). |
 | S8 | Proofs are merged into, or maintained alongside, upstream l4v | O9 | V6 | not-started |
 | S9 | Clear evidence that AI assistance reduced the human effort needed for the proofs | O10 | AI1, AI2, AI3, AI4, AI5, AI6 | not-started |
 | S10 | Open-source proof tooling and benchmarks are adopted by the wider Isabelle and seL4 communities | O10 | R2 | not-started |
@@ -152,6 +159,37 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | THM-16 | `c_monitor_confined` | `Agentic_C_Refinement` | I5 | proved | ai-assisted | `c_monitor_confined_nonvacuous` |
 | THM-17 | `c_monitor_confidentiality` | `Agentic_C_Refinement` | I5-I8 | proved | ai-assisted | `c_monitor_confidentiality_nonvacuous` |
 | THM-18 | `kernel_confidentiality` | `Agentic_C_Kernel` | I5-I8 | proved | ai-assisted | `kernel_confidentiality_nonvacuous` |
+
+## Conditions on the kernel for `THM-18` (V7)
+
+The theorem holds for any kernel that meets these. A condition counts as proved when a theorem in `proofs/integrity/` says that seL4’s specification meets it. [What is still assumed](../spec/proofs.md#everything-that-is-still-assumed) lists the rest.
+
+| Condition | What it says | Status | Issue |
+| --- | --- | --- | --- |
+| `stops_follow` | A domain that the monitor stopped stays stopped | proved: `sel4_memory_stops_follow` | [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) |
+| `tools_follow` | Grants of tools are what the monitor made them | proved: `sel4_memory_tools_follow` | [#119](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/119) |
+| `memory_follows` | Access to shared memory is what the monitor made it | proved: `sel4_memory_follows` | [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) |
+| `contents_follow` | Wiping empties a buffer, and no other call changes one | proved: `sel4_contents_follow`, if `asking_keeps_contents` | [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) |
+| `messages_follow` | Clean-up drops the messages of the client that lost access | assumed | [#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122) |
+| `programs_follow` | Agents and tool servers can do only what the model allows | assumed | [#121](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/121) |
+
+## Reviews and real-world tests (V8)
+
+What the project’s own tests and proofs cannot show.
+
+| Check | Kind | Status | Issue |
+| --- | --- | --- | --- |
+| What the monitor’s messages mean | review | open | [#78](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/78) |
+| The definitions that the C proofs rest on | review | open | [#92](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/92) |
+| What the proofs assume about seL4 | review | open | [#100](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/100) |
+| Whether the confidentiality theorem says what we claim | review | open | [#101](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/101) |
+| How seL4’s integrity theorem is used | review | open | [#102](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/102) |
+| The monitor’s kernel calls against what the integrity proof allows | review | open | [#103](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/103) |
+| Whether a false or empty theorem could pass the checks | review | open | [#104](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/104) |
+| TLS settings and random numbers | review | open | [#105](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/105) |
+| Run on a real board, with latency and overhead measured | trial | open | [#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56) |
+| Attack by people outside the project | trial | open | [#57](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/57) |
+| An attack that beats a container and fails on seL4 | trial | open | [#57](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/57) |
 
 ## Agent-escape scenarios (A1 to A3, F3)
 

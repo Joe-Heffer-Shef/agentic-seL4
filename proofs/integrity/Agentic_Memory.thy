@@ -1877,20 +1877,19 @@ proof
   then show False unfolding i(3) places' by simp
 qed
 
-theorem memory_witness:
-  fixes c defines "c \<equiv> page_map 8 9 0x40000000 1"
+text \<open>This holds while the monitor makes any call on its list, and whatever number the page's object has.\<close>
+
+lemma example_pages:
+  assumes listed: "listed example_use c"
   defines "g \<equiv> ((call_context c, monitor_at_work c), KernelMode, Some (call_event c))"
-  shows "pages_planned {Agent} example_use (\<lambda>_ :: unit. 1) (\<lambda>_. 9) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) {(0, ())}"
+  shows "pages_planned {Agent} example_use (\<lambda>_ :: unit. 1) (\<lambda>_. 9) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) {(ob, ())}"
     and "pages_planned.pages_in_place example {Agent} example_use monitor_cnode 4 monitor_thread (\<lambda>_ :: unit. 1) (\<lambda>_. 9)
-      (\<lambda>_. agent_thread) (\<lambda>_. Agent) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) (\<lambda>_. False) {(0, ())} g (\<lambda>_ _. 0)"
-    and "listed example_use c" and "c = pages_planned.map_request (\<lambda>_ :: unit. 9) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) 0 () 1"
+      (\<lambda>_. agent_thread) (\<lambda>_. Agent) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) (\<lambda>_. False) {(ob, ())} g (\<lambda>_ _. 0)"
 proof -
-  show planned: "pages_planned {Agent} example_use (\<lambda>_ :: unit. 1) (\<lambda>_. 9) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) {(0, ())}"
+  show planned: "pages_planned {Agent} example_use (\<lambda>_ :: unit. 1) (\<lambda>_. 9) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) {(ob, ())}"
     by unfold_locales (simp_all add: example_use_def inj_on_def)
   then interpret ex: pages_planned example "{Agent}" example_use monitor_cnode 4 monitor_thread "\<lambda>_ :: unit. 1" "\<lambda>_. 9"
-    "\<lambda>_. agent_thread" "\<lambda>_. Agent" "\<lambda>_ _. 8" "\<lambda>_ _. 0x40000000" "\<lambda>_. tool_page" "\<lambda>_. False" "{(0, ())}" .
-  show listed: "listed example_use c" by (simp add: c_def page_map_def example_use_def)
-  show "c = ex.map_request 0 () 1" by (simp add: c_def ex.map_request_def)
+    "\<lambda>_. agent_thread" "\<lambda>_. Agent" "\<lambda>_ _. 8" "\<lambda>_ _. 0x40000000" "\<lambda>_. tool_page" "\<lambda>_. False" "{(ob, ())}" .
   note w = monitor_call_witness(1)[OF listed]
   have "AARCH64_A.arm_asid_table (arch_state (monitor_at_work c)) = AARCH64_A.arm_asid_table (arch_state agent_at_work)" by simp
   note same = parts_tables[OF same_parts this]
@@ -1900,7 +1899,7 @@ proof -
     unfolding ex.space_held_def same
     using agent_space nodes fun_cong[OF same(2), of 1]
     by (auto simp: example_places monitor_slots root_cap_def kinds agent_tcb_def default_tcb_def intro!: image_eqI[OF _ nodes])
-  have frame: "ex.frame_held (monitor_at_work c) 0 () 0"
+  have frame: "ex.frame_held (monitor_at_work c) ob () 0"
     unfolding ex.frame_held_def by (simp add: example_places monitor_slots tool_page_cap_def)
   have hidden: "ex.access_shown (space_shows (monitor_at_work c) 1) tool_page (0x40000000 :: vspace_ref) 0"
     unfolding ex.access_shown_def same using tool_page_hidden by simp
@@ -1909,13 +1908,31 @@ proof -
   proof (intro conjI allI ballI)
     show "ex.space_held (monitor_at_work c) d" for d by (rule space)
   next
-    fix x :: "32 word \<times> unit" assume "x \<in> {(0, ())}"
-    then have x: "x = (0, ())" by simp
-    show "case x of (ob, d) \<Rightarrow> ex.frame_held (monitor_at_work c) ob d 0
+    fix x :: "32 word \<times> unit" assume "x \<in> {(ob, ())}"
+    then have x: "x = (ob, ())" by simp
+    show "case x of (y, d) \<Rightarrow> ex.frame_held (monitor_at_work c) y d 0
         \<and> ex.access_shown (space_shows (monitor_at_work c) 1) tool_page 0x40000000 0"
       unfolding x prod.case using frame hidden by blast
   qed
   then show "ex.pages_in_place g (\<lambda>_ _. 0)" unfolding ex.pages_in_place_def using w by (simp add: g_def)
+qed
+
+theorem memory_witness:
+  fixes c defines "c \<equiv> page_map 8 9 0x40000000 1"
+  defines "g \<equiv> ((call_context c, monitor_at_work c), KernelMode, Some (call_event c))"
+  shows "pages_planned {Agent} example_use (\<lambda>_ :: unit. 1) (\<lambda>_. 9) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) {(0, ())}"
+    and "pages_planned.pages_in_place example {Agent} example_use monitor_cnode 4 monitor_thread (\<lambda>_ :: unit. 1) (\<lambda>_. 9)
+      (\<lambda>_. agent_thread) (\<lambda>_. Agent) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) (\<lambda>_. False) {(0, ())} g (\<lambda>_ _. 0)"
+    and "listed example_use c" and "c = pages_planned.map_request (\<lambda>_ :: unit. 9) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) 0 () 1"
+proof -
+  show listed: "listed example_use c" by (simp add: c_def page_map_def example_use_def)
+  show planned: "pages_planned {Agent} example_use (\<lambda>_ :: unit. 1) (\<lambda>_. 9) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) {(0, ())}"
+    by (rule example_pages(1)[OF listed])
+  show "c = pages_planned.map_request (\<lambda>_ :: unit. 9) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) 0 () 1"
+    by (simp add: c_def pages_planned.map_request_def[OF planned])
+  show "pages_planned.pages_in_place example {Agent} example_use monitor_cnode 4 monitor_thread (\<lambda>_ :: unit. 1) (\<lambda>_. 9)
+      (\<lambda>_. agent_thread) (\<lambda>_. Agent) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) (\<lambda>_. False) {(0, ())} g (\<lambda>_ _. 0)"
+    unfolding g_def by (rule example_pages(2)[OF listed])
 qed
 
 end

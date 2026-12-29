@@ -22,7 +22,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `Agentic_Call_Again.thy` | The theorems about [a call that is made again](#a-call-that-is-made-again) |
 | `Agentic_Page_Calls.thy` | What one call to map or unmap a page changes |
 | `Agentic_Memory.thy` | The theorems about [mapping, unmapping and wiping memory](#mapping-unmapping-and-wiping-memory) |
-| `Agentic_Kernel_Shows.thy` | [What seL4 shows the monitor](#what-sel4-shows-the-monitor), for `THM-18` |
+| `Agentic_Kernel_Shows.thy`, `Agentic_Memory_Shows.thy` | The theorems about [what seL4 shows the monitor](#what-sel4-shows-the-monitor) |
 | `Agentic_Domain_Shows.thy` | The theorems about [messages and grants](#messages-and-grants) |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 
@@ -301,7 +301,7 @@ A call can remove a message. Suspending a domain, for example, removes the messa
 These parts are not covered:
 
 * **What a server does with a message** ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)).
-* **The contents of buffers and stores**, which are [another part](#memory) of the proof. `domain_changes` lets a domain change them, and nothing here says that it changes only those of its own.
+* **The contents of buffers and stores**, which are [another part](#mapping-unmapping-and-wiping-memory) of the proof. `domain_changes` lets a domain change them, and nothing here says that it changes only those of its own.
 
 ### What seL4 shows the monitor
 
@@ -310,10 +310,27 @@ These parts are not covered:
 | Theorem | What is proved |
 | --- | --- |
 | `sel4_stops_follow` | A domain that the core has stopped is stopped, after any platform calls and whatever untrusted programs do |
-| `sel4_tools_follow` | The holders’ slots show exactly the grants of tools that the core has recorded. This assumes `memory_keeps_tools`: calls about memory leave those slots alone ([#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120)) |
+| `sel4_tools_follow` | The holders’ slots show exactly the grants of tools that the core has recorded. This assumes `memory_keeps_tools`: calls about memory leave those slots alone. `sel4_memory` below meets it |
 | `sel4_kernel_witness` | The example state fits what the core is told, and a call that suspends the agent starts from it and stops it |
 
-What `sel4` shows of memory, messages and programs is left open, as parameters. They can be anything in these theorems, and later proofs have to fix them.
+What `sel4` shows of memory, messages and programs is left open, as parameters. They can be anything in these theorems.
+
+`Agentic_Memory_Shows.thy` fixes the ones about memory. `sel4_memory` is `sel4` with the calls that [map, unmap and wipe](#mapping-unmapping-and-wiping-memory). Its state also has the monitor’s table of grants of stores (`stored`), because the monitor maps the union of their rights.
+
+| Theorem | What is proved |
+| --- | --- |
+| `sel4_memory_stops_follow`, `sel4_memory_tools_follow` | The two results above also hold for `sel4_memory`, and `memory_keeps_tools` is no longer an assumption |
+| `sel4_memory_follows` | Each domain can reach exactly the shared pages that the core has recorded, with those rights. For a store these are the rights of its live grants together. This holds after any platform call, and untrusted programs cannot change it |
+| `sel4_contents_follow` | A wipe empties the page, and no other platform call changes a shared page. This assumes `asking_keeps_contents`: while the monitor asks a server to drop a message, the shared pages stay as they were ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)) |
+| `sel4_memory_witness` | The conditions can hold together, in a state from which the monitor suspends the agent |
+
+These are part of the definition of `sel4_memory`, and so are assumed of the real system:
+
+* **No other program runs during a platform call**, except while the monitor asks a server. The monitor has the [highest priority](../../docs/spec/sandbox.md) on the only core.
+* **The monitor’s own program writes to a shared page only to wipe it.** The [C proof](../calls/README.md#what-is-proved) shows this for the monitor’s addresses.
+* **The core asks for `write` only where the monitor’s capability to the page allows it.** The C code does not check. The kernel would then map the page to be read only, so the domain would get less than recorded, and not more.
+* **No thread has its message buffer in a shared page, and the monitor’s page tables lead only to its own.** This is part of what a state has to show (`hidden`). The platform calls keep it. That programs keep it is left to `programs_follow`.
+* **What the core records for a server’s own access** and for other pairs outside `shared` is not compared with the kernel.
 
 ### The monitor’s slots at the start
 
@@ -400,7 +417,7 @@ The agent does not wait for an answer in this state, as it would after a real re
 * **That `start.c` makes only calls on the list.** A test compares its text.
 * **That the kernel starts from the registers and the memory that seL4’s library leaves** (`delivered`). [The table above](#the-message-of-each-call) has its parts. That the library puts the arguments there is proved, for AArch64.
 * **The two proofs meet only in the list.** They share the definition `listed`, but run in separate Isabelle sessions, because they need different versions of some libraries. No single theorem says that the C code keeps the rules.
-* **What the monitor’s other calls achieve.** [Suspending and resuming](#suspending-and-resuming-a-domain) have the effect that `THM-17` assumes, and so have the calls that [give and take back grants of tools](#giving-and-taking-back-a-grant) and those for [memory](#mapping-unmapping-and-wiping-memory). [`THM-18`](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) joins the first two with the C proofs, through conditions that both sessions share. The results about memory are still to be put into that form ([#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120)). What `plat_do_ask_server` assumes about the tool servers is not proved.
+* **What the monitor’s other calls achieve.** [Suspending and resuming](#suspending-and-resuming-a-domain) have the effect that `THM-17` assumes, and so have the calls that [give and take back grants of tools](#giving-and-taking-back-a-grant) and those for [memory](#mapping-unmapping-and-wiping-memory). [`THM-18`](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) joins them with the C proofs, through conditions that both sessions share. What `plat_do_ask_server` assumes about the tool servers is not proved.
 * **That the TLB and the caches work.** The abstract specification has neither, so this is [assumed](#mapping-unmapping-and-wiping-memory).
 * **Everything that the monitor changes.** The [bounds](#what-the-monitors-calls-change) are about memory and the slots of CNodes. They do not say what happens to the registers of threads, to the slots inside threads, or to buffers that the monitor hands out. That the monitor’s page tables lead only to its own (`own_mappings`) is assumed for the start.
 * **That secrets stay secret.** Integrity is about changes, not about reading. What a program reads is limited by [its page tables](#what-a-domain-can-do-between-requests), but this session does not say what a domain can learn from the kernel’s answers.
