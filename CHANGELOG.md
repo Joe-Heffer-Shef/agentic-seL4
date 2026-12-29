@@ -35,7 +35,8 @@ The [progress report](docs/project/progress.md) has the details.
 * **Each kernel call has the effect that the monitor intends.** This is the largest gap. We prove that the calls keep seL4’s integrity rules, but not that they do what the confidentiality proof needs ([assumptions](proofs/refinement/README.md#what-the-proof-assumes-about-the-platform)).
 * **seL4’s loader builds the system as described.** The loader has no proof.
 * **The sanitiser lets through only what it should.** The proofs do not judge its choices.
-* **The tools are right.** This includes Isabelle, AutoCorres2 (which reads the C code into Isabelle) and the C compiler. Isabelle2025-2 has known soundness bugs, so we also check the proofs with [a patched copy](docs/spec/proofs.md#soundness-bugs-in-isabelle2025-2).
+* **The tools are right.** This includes Isabelle, AutoCorres2 (which reads the C code into Isabelle) and the C compiler. Isabelle2025-2 has known soundness bugs, so we check every proof again with [a patched copy](docs/spec/proofs.md#soundness-bugs-in-isabelle2025-2). It accepts them all.
+* **Our checks on the proofs are sound.** AI agents wrote many of the proofs, so an audit rejects ways to fake one. An AI agent has reviewed the audit’s most sensitive parts, but [no person has](docs/spec/proofs.md#who-has-reviewed-the-ml).
 
 ### What is not covered
 
@@ -43,6 +44,7 @@ The [progress report](docs/project/progress.md) has the details.
 * **A supervisor that reacts to secrets.** The proofs compare runs in which the supervisor makes the same requests.
 * **Failed kernel calls.** The confidentiality proof is about runs in which every call works. A weaker result covers the others (`THM-16`).
 * **The sandbox test image.** Its credential store does not meet a condition of the confidentiality theorems, so they cover only the agent image.
+* **Many tasks in one run.** The agent image does one task for each start. Tests suggest giving each new task a [new domain](docs/proposals/agent-lifetime.md), an isolated program with its own memory and permissions, but the image does not do this yet.
 * **Real hardware.** Everything has run in QEMU only. There are no performance figures.
 
 ### Known limits
