@@ -18,6 +18,9 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `Agentic_Start_Up.thy` | The theorems about [the slots at the start](#the-monitors-slots-at-the-start). It reads the description of the agent’s image from `../calls/Agentic_Agent_Layout.thy` |
 | `Agentic_Suspend.thy` | The theorems about [suspending and resuming a domain](#suspending-and-resuming-a-domain) |
 | `Agentic_Grants.thy` | The theorems about [giving and taking back a grant](#giving-and-taking-back-a-grant) |
+| `Agentic_Page_Calls.thy` | What one call to map or unmap a page changes |
+| `Agentic_Memory.thy` | The theorems about [mapping, unmapping and wiping memory](#mapping-unmapping-and-wiping-memory) |
+| `Agentic_Call_Again.thy` | The theorems about [a call that is made again](#a-call-that-is-made-again) |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 
 ## What is proved
@@ -167,8 +170,8 @@ The confidentiality theorem about the C code, `THM-17`, takes the effect of each
 These parts of the definitions need care:
 
 * **A domain can also stop by itself.** The kernel stops a thread that faults when nobody handles its faults, or that makes a call with a capability that allows no answer. The definitions still count such a domain as running. So only one direction holds over a run: a domain that `plat_running` says is stopped is stopped.
-* **A message that waits.** If the domain was waiting to send to a server, suspending takes it out of the endpoint’s queue (`stopped_waits_nowhere`). `plat_do_suspend` leaves `plat_queue` as it is. This fits if the queue is read as the messages that will still arrive, because the domain makes the same call again once it is resumed. Neither the reading nor the second call is proved.
-* **Memory and capabilities.** The theorems [above](#what-the-monitors-calls-change) cover both, for all of the monitor’s calls. They have not been put into the words of `plat_access`, `plat_contents` and `plat_caps`.
+* **A message that waits.** If the domain was waiting to send to a server, suspending takes it out of the endpoint’s queue (`stopped_waits_nowhere`). `plat_do_suspend` leaves `plat_queue` as it is. This fits if the queue is read as the messages that will still arrive, because the domain [makes the same call again](#a-call-that-is-made-again) once it is resumed. The reading itself is not proved.
+* **Memory and capabilities.** The theorems [above](#what-the-monitors-calls-change) cover both, for all of the monitor’s calls. They are not put into the words of `plat_access`, `plat_contents` and `plat_caps`.
 
 The theorems are about every result that the specification allows. That a call has one is shown for one state only (`suspend_witness`), and not in general.
 
@@ -192,7 +195,50 @@ The proofs also settle some questions about these definitions:
 * **`revoke` cannot fail either**, for the same reason. The definition allows a failure, which does no harm.
 * **The kernel’s record leaves out the read right.** The monitor never gives it, and refuses an `install` that asks for it. `in_place` therefore says nothing about that bit of the rights.
 
-As with suspension, the theorems are about every result that the specification allows, and not about whether a call has one. They are about grants of tools. A grant of a store is memory, which [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) covers.
+As with suspension, the theorems are about every result that the specification allows, and not about whether a call has one. They are about grants of tools. A grant of a store is [memory](#mapping-unmapping-and-wiping-memory).
+
+### Mapping, unmapping and wiping memory
+
+A buffer or a store is one page of 4 KiB. For each domain that may get it, the loader puts a capability to the page into one of the monitor’s slots. The monitor maps the page into the domain’s address space, maps it again with other rights, or unmaps it, with one call each. `Agentic_Memory.thy` proves what these calls do, by seL4’s abstract specification.
+
+`pages_in_place g access` says that the kernel’s page tables show the access `access`. This is `plat_access`, for the pages and domains in the plan. If the access is 0, no address of the domain leads to the page. If not, the page is at the address that the plan gives and nowhere else, with exactly those rights (`access_exact`). The conditions on the state are those of `library_run_keeps_plan`.
+
+| What `Agentic_C_Plat.thy` says | What is proved |
+| --- | --- |
+| `plat_do_map` gives the domain exactly the rights that the core asked for, and changes no other access | `map_as_assumed` |
+| `plat_do_unmap` takes all access away, and changes no other access | `unmap_as_assumed` |
+| A call that fails leaves no new access (`plat_less_access`) | `map_as_assumed`: if the kernel refuses to map, the access stays as it was. `unmap_as_assumed`: it never refuses to unmap |
+| The access stays until the monitor maps or unmaps again | `access_lasts`. The run can have any number of steps. The monitor may make every other call on the list, and the other parties can do anything that they can ask the kernel for |
+| `plat_do_wipe` empties the page | `wipe_seen_everywhere`: if every byte of the page is zero in memory, every address of a domain that leads to the page reads zero. The [C proof](../calls/README.md#what-is-proved) shows that the monitor writes zero to every byte of it (`wipe_fills_page`) |
+
+`program_access` says the same as `access_exact` with l4v’s `ptable_lift` and `ptable_rights`. l4v’s machine uses these to decide what a program can read and write.
+
+A domain can have several grants of one store. The C code maps the union of the rights of those that are live, and [`proofs/calls/`](../calls/README.md#what-is-proved) proves that. With `map_as_assumed`, the domain has exactly the rights of its live grants.
+
+`memory_witness` shows that the conditions can hold together, for a monitor that is about to map a page of a tool for the agent.
+
+What this rests on:
+
+* **The processor sees the page tables as they are.** l4v’s abstract specification has page tables and memory, but no TLB and no caches. In it, the operations that clear them do nothing that a theorem could speak of. The specification does say that the kernel makes them: after it changes a table entry it cleans that entry from the cache, and it clears the TLB for the address if there was an entry before. That these operations work on the processor, so that no domain goes on using an old entry, is assumed.
+* **The caches agree about a page.** The monitor’s view and all mappings of the page are cacheable, and the processor keeps such mappings of one page coherent. So a domain reads the zeros that the monitor wrote. This is assumed, from Arm’s manual.
+* **The plan is right about pages.** Different objects have different pages, and a domain has at most one object at each address. Each capability in a frame slot leads to the page of that object. These are conditions of the theorems, in `pages_planned` and `pages_in_place`.
+* **The monitor’s own mapping of a page leads to that page.** The C proof is about the monitor’s addresses, and the kernel proof about the page. The loader sets up this mapping, and no proof connects the two.
+* **The theorems about whole runs.** `access_lasts` builds on `planned_run_keeps_plan` and on the integrity theorem, with the assumptions of both ([#90](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/90)).
+
+A buffer that a server reads through a device’s DMA is not covered, because l4v’s model of the kernel has no DMA. The sandbox gives no device to a domain with grants.
+
+If taking back one grant of a store leaves others, the monitor maps the page again with the rights that are left. The definitions allow the kernel to refuse this. The domain then keeps the access that it had, and the core is told that the call failed and leaves the domain suspended.
+
+### A call that is made again
+
+If a domain is suspended while its call waits, it makes the same call again once it is resumed. `Agentic_C_Plat.thy` leaves this out. `Agentic_Call_Again.thy` proves that the kernel does it, for the functions of the abstract specification:
+
+| Theorem | Meaning |
+| --- | --- |
+| `suspending_keeps_the_call`, `resuming_keeps_the_call` | Suspending a thread that waits, and resuming it, changes none of its registers |
+| `call_made_again` | When the thread runs again, its program counter is back at the instruction that made the call. All other registers still hold the message |
+
+So a server can receive a request twice. The model has each request once, and what bridges the two is the [request number](../../docs/spec/sandbox.md#calls-that-are-repeated): a server that sees a number again sends the old reply and does nothing else. The number is in a message register, so by these theorems it is the same in both calls. That the servers’ C code handles numbers in this way is tested, and not proved.
 
 ### What seL4 shows the monitor
 
@@ -291,7 +337,8 @@ The agent does not wait for an answer in this state, as it would after a real re
 * **That `start.c` makes only calls on the list.** A test compares its text.
 * **That the kernel starts from the registers and the memory that seL4’s library leaves** (`delivered`). [The table above](#the-message-of-each-call) has its parts. That the library puts the arguments there is proved, for AArch64.
 * **The two proofs meet only in the list.** They share the definition `listed`, but run in separate Isabelle sessions, because they need different versions of some libraries. No single theorem says that the C code keeps the rules.
-* **What the monitor’s other calls achieve.** [Suspending and resuming](#suspending-and-resuming-a-domain) have the effect that `THM-17` assumes, and so have the calls that [give and take back grants of tools](#giving-and-taking-back-a-grant). [`THM-18`](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) joins them with the C proofs, through conditions that both sessions share. For mapping, unmapping and wiping memory, [the example](#an-example-in-which-the-monitor-makes-a-call) shows only that the conditions can hold. [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) is about what they do.
+* **What the monitor’s other calls achieve.** [Suspending and resuming](#suspending-and-resuming-a-domain) have the effect that `THM-17` assumes, and so have the calls that [give and take back grants of tools](#giving-and-taking-back-a-grant) and those for [memory](#mapping-unmapping-and-wiping-memory). [`THM-18`](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) joins the first two with the C proofs, through conditions that both sessions share. The results about memory are still to be put into that form ([#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120)). What `plat_do_ask_server` assumes about the tool servers is not proved.
+* **That the TLB and the caches work.** The abstract specification has neither, so this is [assumed](#mapping-unmapping-and-wiping-memory).
 * **Everything that the monitor changes.** The [bounds](#what-the-monitors-calls-change) are about memory and the slots of CNodes. They do not say what happens to the registers of threads, to the slots inside threads, or to buffers that the monitor hands out. That the monitor’s page tables lead only to its own (`own_mappings`) is assumed for the start.
 * **That secrets stay secret.** Integrity is about changes, not about reading.
 * **Anything below seL4’s abstract specification.** seL4’s refinement proofs connect that to the C code, and this session does not build them.
