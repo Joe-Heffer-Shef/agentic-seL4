@@ -32,4 +32,5 @@ session Agentic_seL4_Refinement in proof = Agentic_seL4_C_Base +
     Agentic_C_Boot
     Agentic_C_Outside
     Agentic_C_Refinement
+    Agentic_C_Kernel
     Agentic_C_Checks

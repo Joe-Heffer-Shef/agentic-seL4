@@ -22,4 +22,5 @@ session Agentic_seL4 = HOL +
     Agentic_Refinement
     Agentic_Export
     Agentic_Integrity_Policy
+    Agentic_Kernel_View
     Agentic_Checks

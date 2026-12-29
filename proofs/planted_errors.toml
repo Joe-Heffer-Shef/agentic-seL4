@@ -1077,6 +1077,22 @@ replace = '''"c_low i L c = (\<lambda>_. None,'''
 caught_by = "c_low_recv"
 
 [[c]]
+id = "c_kernel_ignores_a_request"
+description = "In a request, the kernel may go to any state, and not only to one that the calls lead to"
+file = "Agentic_C_Kernel.thy"
+find = "(shown_of (c_plat c)) \\<and> (k, k') \\<in> k_runs ker cs\n"
+replace = "(shown_of (c_plat c))\n"
+caught_by = "stands_step"
+
+[[c]]
+id = "c_kernel_shows_no_stop"
+description = "The kernel is told that every domain runs, so it need not stop any"
+file = "Agentic_C_Calls.thy"
+find = "s_running = plat_running ps"
+replace = "s_running = \\<lambda>_. True"
+caught_by = "shown_of_calls"
+
+[[c]]
 id = "c_extra_hypothesis"
 description = "THM-16 has a hypothesis that its restatement does not have"
 file = "Agentic_C_Refinement.thy"

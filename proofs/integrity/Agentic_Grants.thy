@@ -3272,27 +3272,17 @@ section \<open>The conditions can hold\<close>
 
 context Arch begin
 
-text \<open>
-  In the example state the monitor is about to make the first call of an install: to mint the
-  endpoint in its slot 6 into the spare slot 5. The agent's CNode has four slots, so this example
-  has room for one grant. No domain has a grant yet.
-\<close>
+lemma example_planned: "grant_slots_planned {Agent} example_use (\<lambda>_ :: unit. 4) (\<lambda>_. agent_cnode) (\<lambda>_. 1) (\<lambda>_. 2) (\<lambda>_. 6) {0} 1"
+  by unfold_locales (simp_all add: example_use_def inj_on_def)
 
-theorem grants_witness:
-  fixes c defines "c \<equiv> grant_mint 5 6 1"
+lemma example_in_place:
+  assumes listed: "listed example_use c"
   defines "g \<equiv> ((call_context c, monitor_at_work c), KernelMode, Some (call_event c))"
-  shows "grant_slots_planned {Agent} example_use (\<lambda>_ :: unit. 4) (\<lambda>_. agent_cnode) (\<lambda>_. 1) (\<lambda>_. 2) (\<lambda>_. 6) {0} 1"
-    and "grant_slots_planned.in_place example {Agent} example_use monitor_cnode 4 monitor_thread (\<lambda>_ :: unit. 4) (\<lambda>_. agent_cnode)
+  shows "grant_slots_planned.in_place example {Agent} example_use monitor_cnode 4 monitor_thread (\<lambda>_ :: unit. 4) (\<lambda>_. agent_cnode)
       (\<lambda>_. 1) (\<lambda>_. 2) (\<lambda>_. 6) (\<lambda>_. tool_endpoint) {0} 1 g Map.empty Map.empty"
-    and "listed example_use c" and "((), 1) \<in> grant_slots_planned.keys (1 :: 64 word)"
 proof -
-  show planned: "grant_slots_planned {Agent} example_use (\<lambda>_ :: unit. 4) (\<lambda>_. agent_cnode) (\<lambda>_. 1) (\<lambda>_. 2) (\<lambda>_. 6) {0} 1"
-    by unfold_locales (simp_all add: example_use_def inj_on_def)
-  then interpret ex: grant_slots_planned example "{Agent}" example_use monitor_cnode 4 monitor_thread "\<lambda>_ :: unit. 4" "\<lambda>_. agent_cnode"
-    "\<lambda>_. 1" "\<lambda>_. 2" "\<lambda>_. 6" "\<lambda>_. tool_endpoint" "{0}" 1 .
-  show listed: "listed example_use c"
-    by (simp add: c_def grant_mint_def example_use_def own_cnode_def grant_right_def)
-  show "((), 1) \<in> ex.keys" by (simp add: ex.keys_def)
+  interpret ex: grant_slots_planned example "{Agent}" example_use monitor_cnode 4 monitor_thread "\<lambda>_ :: unit. 4" "\<lambda>_. agent_cnode"
+    "\<lambda>_. 1" "\<lambda>_. 2" "\<lambda>_. 6" "\<lambda>_. tool_endpoint" "{0}" 1 by (rule example_planned)
   note w = monitor_call_witness(1)[OF listed]
   have view: "view (snd (fst g)) = view agent_at_work" by (simp add: g_def same_view)
   then have caps: "caps_of_state (snd (fst g)) = caps_of_state agent_at_work" by (simp add: view_def)
@@ -3320,6 +3310,30 @@ proof -
   qed
   ultimately show "ex.in_place g Map.empty Map.empty"
     unfolding ex.in_place_def using w plan by (simp add: g_def)
+qed
+
+text \<open>
+  In the example state the monitor is about to make the first call of an install: to mint the
+  endpoint in its slot 6 into the spare slot 5. The agent's CNode has four slots, so this example
+  has room for one grant. No domain has a grant yet.
+\<close>
+
+theorem grants_witness:
+  fixes c defines "c \<equiv> grant_mint 5 6 1"
+  defines "g \<equiv> ((call_context c, monitor_at_work c), KernelMode, Some (call_event c))"
+  shows "grant_slots_planned {Agent} example_use (\<lambda>_ :: unit. 4) (\<lambda>_. agent_cnode) (\<lambda>_. 1) (\<lambda>_. 2) (\<lambda>_. 6) {0} 1"
+    and "grant_slots_planned.in_place example {Agent} example_use monitor_cnode 4 monitor_thread (\<lambda>_ :: unit. 4) (\<lambda>_. agent_cnode)
+      (\<lambda>_. 1) (\<lambda>_. 2) (\<lambda>_. 6) (\<lambda>_. tool_endpoint) {0} 1 g Map.empty Map.empty"
+    and "listed example_use c" and "((), 1) \<in> grant_slots_planned.keys (1 :: 64 word)"
+proof -
+  show "grant_slots_planned {Agent} example_use (\<lambda>_ :: unit. 4) (\<lambda>_. agent_cnode) (\<lambda>_. 1) (\<lambda>_. 2) (\<lambda>_. 6) {0} 1"
+    by (rule example_planned)
+  show listed: "listed example_use c"
+    by (simp add: c_def grant_mint_def example_use_def own_cnode_def grant_right_def)
+  show "((), 1) \<in> grant_slots_planned.keys (1 :: 64 word)" by (simp add: grant_slots_planned.keys_def[OF example_planned])
+  show "grant_slots_planned.in_place example {Agent} example_use monitor_cnode 4 monitor_thread (\<lambda>_ :: unit. 4) (\<lambda>_. agent_cnode)
+      (\<lambda>_. 1) (\<lambda>_. 2) (\<lambda>_. 6) (\<lambda>_. tool_endpoint) {0} 1 g Map.empty Map.empty"
+    unfolding g_def by (rule example_in_place[OF listed])
 qed
 
 end

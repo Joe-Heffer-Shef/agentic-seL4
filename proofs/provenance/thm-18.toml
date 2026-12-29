@@ -1,0 +1,6 @@
+theorem = "kernel_confidentiality"
+# The session's rules bar exact model identifiers from pushed files.
+model = "Claude (exact identifier not recorded here)"
+prompt = "Start the joined theorem now, on what is merged, with each result still in progress as an explicit, named assumption that can be discharged later. (From the task for issue 123, which asks for the C, kernel-call and policy proofs in one confidentiality theorem.)"
+tool_version = "Claude Code cloud session; checked with Isabelle2025-2 and AutoCorres2 (AFP 2026-02-06)"
+date = 2026-12-29
