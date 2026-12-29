@@ -7,7 +7,7 @@
  *)
 
 theory Agentic_Suspend
-  imports Agentic_Monitor_Plan
+  imports Agentic_Monitor_At_Work
 begin
 
 section \<open>The state of every thread\<close>
@@ -1469,323 +1469,78 @@ qed
 
 section \<open>The conditions can hold\<close>
 
-text \<open>
-  The state \<open>agent_at_work\<close> has the agent running and the monitor waiting. Here the monitor's wait
-  is over and it runs, with the call to suspend the agent in its registers. The first theorem is
-  about such a state. The second needs one in which the agent is stopped already.
-\<close>
-
 context Arch begin
 
-definition asking_tcb :: tcb where
-  "asking_tcb = monitor_tcb\<lparr>tcb_state := Structures_A.Running, tcb_arch := arch_tcb_context_set
-     (UserContext (user_fpu_state (arch_tcb_context_get default_arch_tcb))
-       ((user_regs (arch_tcb_context_get default_arch_tcb))
-         (cap_register := 3, msg_info_register := message_word 11 [] []))) default_arch_tcb\<rparr>"
-
-definition monitor_at_work :: "thread_state \<Rightarrow> det_state" where
-  "monitor_at_work y = agent_at_work\<lparr>kheap := (kheap agent_at_work)
-     (endpoint \<mapsto> kernel_object.Endpoint IdleEP, monitor_thread \<mapsto> TCB asking_tcb,
-      agent_thread \<mapsto> TCB (agent_tcb\<lparr>tcb_state := y\<rparr>)), cur_thread := monitor_thread\<rparr>"
-
-lemma works_simps [simp]:
-  "cdt (monitor_at_work y) = Map.empty" "cur_thread (monitor_at_work y) = monitor_thread"
-  "idle_thread (monitor_at_work y) = idle_thread_ptr" "scheduler_action (monitor_at_work y) = resume_cur_thread"
-  "machine_state (monitor_at_work y) = init_machine_state"
-  "arch_state (monitor_at_work y) = arch_state agent_at_work"
-  "interrupt_irq_node (monitor_at_work y) = interrupt_irq_node agent_at_work"
-  "interrupt_states (monitor_at_work y) = interrupt_states agent_at_work"
-  "cdt_list (monitor_at_work y) = (\<lambda>_. [])" "ready_queues (monitor_at_work y) = (\<lambda>_ _. [])"
-  "cur_domain (monitor_at_work y) = 0"
-  "kheap (monitor_at_work y) p = (if p = agent_thread then Some (TCB (agent_tcb\<lparr>tcb_state := y\<rparr>))
-     else if p = monitor_thread then Some (TCB asking_tcb)
-     else if p = endpoint then Some (kernel_object.Endpoint IdleEP) else kheap agent_at_work p)"
-  by (simp_all add: monitor_at_work_def)
-
-lemma works_view: "view (monitor_at_work y) = view agent_at_work"
-proof -
-  have "caps_of_state (monitor_at_work y) = caps_of_state agent_at_work"
-    unfolding monitor_at_work_def
-    by (rule ext) (auto simp: caps_of_state_def get_object_def gets_def get_def bind_def return_def assert_def
-        get_cap_def split_def fail_def asking_tcb_def agent_tcb_def monitor_tcb_def assert_opt_def tcb_cnode_map_def
-        split: option.splits kernel_object.splits)
-  moreover have "tcb_at p (monitor_at_work y) = tcb_at p agent_at_work" for p
-    by (auto simp: obj_at_def is_tcb)
-  ultimately show ?thesis unfolding view_def by simp
-qed
-
-text \<open>How the kernel's functions run from a known state.\<close>
-
-lemma run_bind: "f s = ({(r, s')}, False) \<Longrightarrow> (f >>= g) s = g r s'"
-  by (simp add: bind_def)
-
-lemma run_get_endpoint:
-  "kheap s p = Some (kernel_object.Endpoint e) \<Longrightarrow> get_endpoint p s = ({(e, s)}, False)"
-  by (simp add: get_simple_ko_def get_object_def bind_def gets_def get_def return_def assert_def a_type_def
-      partial_inv_def gets_the_def assert_opt_def)
-
-lemma run_set_endpoint:
-  "kheap s p = Some (kernel_object.Endpoint e) \<Longrightarrow>
-   set_endpoint p e' s = ({((), s\<lparr>kheap := (kheap s)(p \<mapsto> kernel_object.Endpoint e')\<rparr>)}, False)"
-  by (simp add: set_simple_ko_def set_object_def get_object_def bind_def gets_def get_def return_def assert_def
-      a_type_def partial_inv_def gets_the_def assert_opt_def put_def)
-
-lemma run_set_state:
-  assumes "kheap s t = Some (TCB tcb)" "t \<noteq> cur_thread s"
-  shows "set_thread_state t y s = ({((), s\<lparr>kheap := (kheap s)(t \<mapsto> TCB (tcb\<lparr>tcb_state := y\<rparr>))\<rparr>)}, False)"
-  using assms
-  by (simp add: set_thread_state_def set_thread_state_act_def set_object_def get_object_def bind_def gets_def
-      get_def return_def assert_def a_type_def gets_the_def assert_opt_def put_def get_tcb_def
-      get_thread_state_def thread_get_def when_def)
-
-lemma run_as_user:
-  assumes "kheap s t = Some (TCB tcb)"
-  shows "as_user t (modify f) s = ({((), s\<lparr>kheap := (kheap s)(t \<mapsto> TCB (tcb\<lparr>tcb_arch :=
-    arch_tcb_context_set (f (arch_tcb_context_get (tcb_arch tcb))) (tcb_arch tcb)\<rparr>))\<rparr>)}, False)"
-  using assms
-  by (simp add: as_user_def set_object_def get_object_def bind_def gets_def get_def return_def assert_def
-      a_type_def gets_the_def assert_opt_def put_def get_tcb_def select_f_def modify_def)
-
-text \<open>The kernel's own functions lead from one state to the other, so its invariants hold there.\<close>
-
-definition heap_with :: "tcb \<Rightarrow> tcb \<Rightarrow> obj_ref \<Rightarrow> kernel_object option" where
-  "heap_with m a = (kheap agent_at_work)(endpoint \<mapsto> kernel_object.Endpoint IdleEP, monitor_thread \<mapsto> TCB m, agent_thread \<mapsto> TCB a)"
-
-lemma heap_with_simps:
-  "(heap_with m a)(monitor_thread \<mapsto> TCB m') = heap_with m' a"
-  "(heap_with m a)(agent_thread \<mapsto> TCB a') = heap_with m a'"
-  "heap_with m a monitor_thread = Some (TCB m)" "heap_with m a agent_thread = Some (TCB a)"
-  by (auto simp: heap_with_def fun_eq_iff)
-
-abbreviation between :: "tcb \<Rightarrow> tcb \<Rightarrow> det_state" where
-  "between m a \<equiv> agent_at_work\<lparr>kheap := heap_with m a\<rparr>"
-
-lemma between_caps:
-  assumes "tcb_cnode_map m = tcb_cnode_map monitor_tcb" "tcb_cnode_map a = tcb_cnode_map agent_tcb"
-  shows "caps_of_state (between m a) = caps_of_state agent_at_work"
-proof (rule ext)
-  fix slot :: cslot_ptr
-  obtain p i where slot: "slot = (p, i)" by (cases slot)
-  have h: "kheap (between m a) p = (if p = agent_thread then Some (TCB a) else if p = monitor_thread then Some (TCB m)
-      else if p = endpoint then Some (kernel_object.Endpoint IdleEP) else kheap agent_at_work p)"
-    by (simp add: heap_with_def)
-  consider "p = agent_thread" | "p = monitor_thread" | "p = endpoint" | "p \<notin> {agent_thread, monitor_thread, endpoint}" by blast
-  then show "caps_of_state (between m a) slot = caps_of_state agent_at_work slot"
-  proof cases
-    case 1
-    then show ?thesis using thread_caps[of "between m a" p a i] thread_caps[of agent_at_work p agent_tcb i] h assms
-      by (simp add: slot)
-  next
-    case 2
-    then show ?thesis using thread_caps[of "between m a" p m i] thread_caps[of agent_at_work p monitor_tcb i] h assms
-      by (simp add: slot)
-  next
-    case 3
-    then show ?thesis using other_caps[of "between m a" p "kernel_object.Endpoint IdleEP" i]
-        other_caps[of agent_at_work p "kernel_object.Endpoint (RecvEP [monitor_thread])" i] h by (simp add: slot)
-  next
-    case 4
-    then have "kheap (between m a) p = kheap agent_at_work p" by (auto simp: heap_with_def)
-    then show ?thesis unfolding slot by (auto simp: caps_of_state_def get_cap_def get_object_def bind_def gets_def
-        get_def return_def assert_def gets_the_def assert_opt_def fail_def split: option.splits kernel_object.splits)
-  qed
-qed
-
-lemma idle_apart: "idle_thread_ptr \<noteq> agent_thread" "idle_thread_ptr \<noteq> monitor_thread" "idle_thread_ptr \<noteq> endpoint"
-proof -
-  have "init_kheap idle_thread_ptr = Some (TCB init_idle_tcb)"
-    by (simp add: init_kheap_defs ptr_defs kernel_elf_base_num)
-  from old_belongs[OF this]
-  show "idle_thread_ptr \<noteq> agent_thread" "idle_thread_ptr \<noteq> monitor_thread" "idle_thread_ptr \<noteq> endpoint" by auto
-qed
-
-lemma works_between: "monitor_at_work y = (between asking_tcb (agent_tcb\<lparr>tcb_state := y\<rparr>))\<lparr>cur_thread := monitor_thread\<rparr>"
-  by (simp add: monitor_at_work_def heap_with_def)
-
-lemma works_invs:
-  assumes y: "y = Structures_A.Running \<or> y = Structures_A.Inactive"
-  shows "invs (monitor_at_work y)"
-proof -
-  let ?m = "\<lambda>z. monitor_tcb\<lparr>tcb_state := z\<rparr>"
-  let ?s1 = "between (?m Structures_A.Inactive) agent_tcb"
-  let ?s2 = "between (?m Structures_A.Running) agent_tcb"
-  let ?s3 = "between asking_tcb agent_tcb"
-  let ?s4 = "?s3\<lparr>cur_thread := monitor_thread\<rparr>"
-  have caps: "caps_of_state ?s1 = caps_of_state agent_at_work" "caps_of_state ?s4 = caps_of_state agent_at_work"
-    using between_caps[of "?m Structures_A.Inactive" agent_tcb] between_caps[of asking_tcb agent_tcb]
-    by (simp_all add: tcb_cnode_map_def asking_tcb_def)
-  have between: "caps_of_state ?s3 = caps_of_state agent_at_work"
-    by (rule between_caps) (simp_all add: tcb_cnode_map_def asking_tcb_def)
-  have live: "ex_nonz_cap_to t agent_at_work" if "t = monitor_thread \<or> t = agent_thread" for t
-  proof -
-    have "st_tcb_at (Not \<circ> halted) t agent_at_work"
-      using that by (auto simp: st_tcb_at_def obj_at_def monitor_tcb_def agent_tcb_def)
-    then show ?thesis by (intro st_tcb_ex_cap[OF _ invs_iflive[OF agent_at_work_invs]]) (auto elim: pred_tcb_weakenE)
-  qed
-  have no_reply: "\<not> has_reply_cap t agent_at_work" for t
-    by (auto simp: has_reply_cap_def is_reply_cap_to_def cte_wp_at_caps_of_state cap_defs dest!: every_cap)
-  have waits: "tcb_state monitor_tcb = BlockedOnReceive endpoint \<lparr>receiver_can_grant = False\<rparr>"
-    by (simp add: monitor_tcb_def)
-  have first_heap: "(kheap agent_at_work)(endpoint \<mapsto> kernel_object.Endpoint IdleEP, monitor_thread \<mapsto> TCB (?m Structures_A.Inactive))
-      = heap_with (?m Structures_A.Inactive) agent_tcb"
-    by (rule ext) (simp add: heap_with_def)
-  have e: "blocked_cancel_ipc (tcb_state monitor_tcb) monitor_thread agent_at_work = ({((), ?s1)}, False)"
-    unfolding blocked_cancel_ipc_def
-    apply (simp add: waits get_blocking_object_def)
-    apply (subst run_bind[OF run_get_endpoint], simp)
-    apply (simp add: get_ep_queue_def)
-    apply (subst run_bind[OF run_set_endpoint], simp)
-    apply (subst run_set_state, simp, simp)
-    apply (simp add: first_heap)
-    done
-  have "((), ?s1) \<in> fst (blocked_cancel_ipc (tcb_state monitor_tcb) monitor_thread agent_at_work)" by (simp add: e)
-  then have i1: "invs ?s1"
-    by (rule use_valid[OF _ blocked_cancel_ipc_invs]) (use agent_at_work_invs in \<open>simp add: st_tcb_at_def obj_at_def\<close>)
-  have "((), ?s2) \<in> fst (set_thread_state monitor_thread Structures_A.Running ?s1)"
-    by (subst run_set_state[where tcb="?m Structures_A.Inactive"]) (simp_all add: heap_with_simps)
-  then have i2: "invs ?s2"
-    apply (rule use_valid[OF _ sts_invs_minor])
-    using i1 live[of monitor_thread] no_reply[of monitor_thread] monitor_slots
-    apply (simp add: ex_nonz_cap_to_def has_reply_cap_def cte_wp_at_caps_of_state caps has_caps idle_apart[symmetric] is_master_reply_cap_def)
-    apply (simp add: st_tcb_at_def obj_at_def heap_with_def)
-    done
-  have "((), ?s3) \<in> fst (as_user monitor_thread (modify (\<lambda>uc. UserContext (user_fpu_state uc)
-         ((user_regs uc)(cap_register := 3, msg_info_register := message_word 11 [] [])))) ?s2)"
-    by (subst run_as_user[where tcb="?m Structures_A.Running"])
-       (simp_all add: heap_with_simps asking_tcb_def monitor_tcb_def default_tcb_def)
-  then have i3: "invs ?s3" by (rule use_valid[OF _ as_user_invs]) (rule i2)
-  have "((), ?s4) \<in> fst (modify (cur_thread_update (\<lambda>_. monitor_thread)) ?s3)" by (simp add: modify_def bind_def get_def put_def)
-  then have i4: "invs ?s4" by (rule use_valid[OF _ cur_thread_update_invs]) (use i3 in \<open>simp add: obj_at_def is_tcb heap_with_def\<close>)
-  have "((), monitor_at_work y) \<in> fst (set_thread_state agent_thread y ?s4)"
-    by (subst run_set_state[where tcb=agent_tcb]) (simp_all add: works_between heap_with_simps)
-  then show ?thesis
-    apply (rule use_valid[OF _ sts_invs_minor])
-    using y i4 live[of agent_thread] no_reply[of agent_thread]
-    apply (simp add: ex_nonz_cap_to_def has_reply_cap_def cte_wp_at_caps_of_state between idle_apart[symmetric])
-    apply (auto simp: st_tcb_at_def obj_at_def heap_with_simps agent_tcb_def)
-    done
-qed
-
-lemma works_running: "ct_running (monitor_at_work y)"
-  by (simp add: ct_in_state_def st_tcb_at_def obj_at_def asking_tcb_def)
-
-lemma works_channels:
-  assumes y: "y = Structures_A.Running \<or> y = Structures_A.Inactive"
-  shows "channels example {Agent} agent_at_work \<subseteq> channels example {Agent} (monitor_at_work y)"
-proof -
-  let ?s = "monitor_at_work y"
-  have caps: "caps_of_state ?s = caps_of_state agent_at_work" using works_view[of y] by (simp add: view_def)
-  have other: "kheap ?s p = kheap agent_at_work p \<or> (\<exists>t t'. kheap ?s p = Some (TCB t) \<and> kheap agent_at_work p = Some (TCB t'))
-      \<or> (\<exists>t t'. kheap ?s p = Some (kernel_object.Endpoint t) \<and> kheap agent_at_work p = Some (kernel_object.Endpoint t'))" for p
-    by simp
-  have "vspace_objs_of ?s = vspace_objs_of agent_at_work"
-  proof (rule ext)
-    fix p show "vspace_objs_of ?s p = vspace_objs_of agent_at_work p"
-      using other[of p] by (auto simp: opt_map_def)
-  qed
-  then have vrefs: "state_vrefs ?s = state_vrefs agent_at_work" by (intro state_vrefs_eqI) simp_all
-  have threads: "thread_st_auth ?s p \<subseteq> thread_st_auth agent_at_work p" "thread_bound_ntfns ?s p = thread_bound_ntfns agent_at_work p"
-      "state_hyp_refs_of ?s p = state_hyp_refs_of agent_at_work p" for p
-    using y by (auto simp: thread_st_auth_def tcb_states_of_state_def thread_bound_ntfns_def get_tcb_def
-        state_hyp_refs_of_def asking_tcb_def agent_tcb_def monitor_tcb_def default_tcb_def default_arch_tcb_def arch_tcb_context_set_def)
-  have "state_objs_to_policy ?s \<subseteq> state_objs_to_policy agent_at_work"
-  proof (clarsimp simp only: state_objs_to_policy_def caps vrefs ext[OF threads(2)] ext[OF threads(3)] works_simps)
-    fix p a q
-    assume "(p, a, q) \<in> state_bits_to_policy (caps_of_state agent_at_work) (thread_st_auth ?s)
-      (thread_bound_ntfns agent_at_work) Map.empty (state_vrefs agent_at_work) (state_hyp_refs_of agent_at_work)"
-    then show "(p, a, q) \<in> state_bits_to_policy (caps_of_state agent_at_work) (thread_st_auth agent_at_work)
-      (thread_bound_ntfns agent_at_work) (cdt agent_at_work) (state_vrefs agent_at_work) (state_hyp_refs_of agent_at_work)"
-      by (cases rule: state_bits_to_policy.cases) (auto intro: state_bits_to_policy.intros dest: subsetD[OF threads(1)])
-  qed
-  moreover have "state_asids_to_policy example ?s = state_asids_to_policy example agent_at_work"
-    by (simp only: state_asids_to_policy_arch_def caps vrefs works_simps)
-  moreover have "state_irqs_to_policy example ?s = state_irqs_to_policy example agent_at_work" by (simp add: caps)
-  ultimately have "authority example ?s \<subseteq> authority example agent_at_work"
-    unfolding authority_def auth_graph_map_def by auto
-  then show ?thesis unfolding channels_def by blast
-qed
-
-lemma works_on_plan:
-  assumes "y = Structures_A.Running \<or> y = Structures_A.Inactive"
-  shows "on_plan example {Agent} example_use monitor_cnode 3 monitor_thread (monitor_at_work y)"
-  by (rule view_on_plan[OF on_plan_witness agent_at_work_invs works_view works_channels[OF assms]])
-
-lemma works_carries: "carries (Suspend 3) (monitor_at_work y)"
-  by (simp add: carries_def register_of_def get_tcb_def asking_tcb_def arch_tcb_get_registers_def
-      arch_tcb_context_get_def arch_tcb_context_set_def cap_register_def msg_info_register_def
-      capRegister_def msgInfoRegister_def)
+text \<open>
+  In the first state the monitor runs, with the call to suspend the agent in its registers, and the
+  agent can run. The call has a result there, so \<open>suspend_stops\<close> speaks of something.
+\<close>
 
 theorem suspend_witness:
-  defines "st \<equiv> monitor_at_work Structures_A.Running"
-  shows "on_plan example {Agent} example_use monitor_cnode 3 monitor_thread st" "cur_thread st = monitor_thread"
-    and "invs st" "ct_running st" "example_use 3 = Thread"
-    and "caps_of_state st (monitor_cnode, place 3 3) = Some (ThreadCap agent_thread)"
-    and "carries (Suspend 3) st" "\<not> stopped st agent_thread"
-  using works_view[of Structures_A.Running]
-  by (simp_all add: st_def works_on_plan works_invs works_running works_carries view_def monitor_slots example_places
-      example_use_def stopped_def states_def get_tcb_def)
+  "\<exists>st r s. on_plan example {Agent} example_use monitor_cnode 4 monitor_thread st \<and> cur_thread st = monitor_thread
+     \<and> invs st \<and> ct_running st \<and> example_use 3 = Thread
+     \<and> caps_of_state st (monitor_cnode, place 4 3) = Some (ThreadCap agent_thread) \<and> carries (Suspend 3) st
+     \<and> (r, s) \<in> fst (call_kernel (call_event (Suspend 3)) st)
+     \<and> \<not> stopped st agent_thread \<and> stopped s agent_thread"
+proof -
+  let ?c = "Suspend 3" and ?s = "monitor_at_work (Suspend 3)"
+  note w = monitor_call_witness[OF example_calls(1)]
+  obtain s1 where s1: "((), s1) \<in> fst (save_registers (call_context ?c) (cur_thread ?s) ?s)" using w(3) by blast
+  have carried: "carries ?c s1" using w(4)[OF s1] by blast
+  have turn: "turn Running Running s1"
+    using registers_saved[OF s1]
+    by (auto simp: turn_def monitor_running_def monitor_tcb_def default_tcb_def agent_tcb_def)
+  have caps: "caps_of_state s1 = caps_of_state agent_at_work" using saved_view[OF s1] by (simp add: view_def)
+  have "\<exists>r s'. (r, s') \<in> fst (call_kernel (SyscallEvent SysCall) s1) \<and> turn Running Inactive s'"
+    using call_can_end[OF can_handle_suspend[OF turn carried]]
+    by (simp add: caps has_caps own_cspace_def monitor_table_def example_places monitor_slots exs_valid_def Bex_def)
+  then obtain r s' where s': "(r, s') \<in> fst (call_kernel (SyscallEvent SysCall) s1)" "turn Running Inactive s'" by blast
+  have run: "may_run example {Agent} s1" "cur_thread s1 = monitor_thread" "ct_running s1"
+    using saved_may_run[OF monitor_at_work_may_run _ s1, of Agent] monitor_runs by simp_all
+  have plan: "on_plan example {Agent} example_use monitor_cnode 4 monitor_thread s1"
+    by (rule saved_on_plan[OF monitor_at_work_on_plan monitor_at_work_may_run _ s1, of Agent]) simp
+  have "caps_of_state s1 (monitor_cnode, place 4 3) = Some (ThreadCap agent_thread)"
+    by (simp add: caps example_places monitor_slots)
+  moreover have "\<not> stopped s1 agent_thread" "stopped s' agent_thread"
+    using turn s'(2) by (auto simp: stopped_def states_def get_tcb_def turn_def)
+  moreover have "invs s1" using run(1) by (simp add: may_run_def)
+  ultimately show ?thesis
+    using plan run(2,3) carried s'(1) by (intro exI[of _ s1] exI[of _ r] exI[of _ s']) (simp add: example_use_def)
+qed
+
+text \<open>
+  A run can start from the state after that call, with the agent stopped. So \<open>stopped_until_resumed\<close>
+  speaks of something too.
+\<close>
 
 theorem stopped_run_witness:
-  defines "st \<equiv> monitor_at_work Structures_A.Inactive"
-  shows "may_go_on example {Agent} ((tc, st), UserMode, None)"
-    and "on_plan example {Agent} example_use monitor_cnode 3 monitor_thread st"
-    and "stopped st agent_thread" "one_thread example (pasObjectAbs example agent_thread) st"
+  "\<exists>g. may_go_on example {Agent} g \<and> on_plan example {Agent} example_use monitor_cnode 4 monitor_thread (snd (fst g))
+     \<and> stopped (snd (fst g)) agent_thread \<and> one_thread example (pasObjectAbs example agent_thread) (snd (fst g))"
 proof -
-  have caps: "caps_of_state st = caps_of_state agent_at_work" and tcbs: "tcb_at p st = tcb_at p agent_at_work" for p
-    using works_view[of Structures_A.Inactive] by (simp_all add: st_def view_def fun_eq_iff)
-  show "on_plan example {Agent} example_use monitor_cnode 3 monitor_thread st" by (simp add: st_def works_on_plan)
-  show "stopped st agent_thread" by (simp add: st_def stopped_def states_def get_tcb_def)
-  show "one_thread example (pasObjectAbs example agent_thread) st"
-    unfolding one_thread_def tcbs by (auto dest!: every_thread)
-  have i: "invs st" by (simp add: st_def works_invs)
-  have idle: "kheap agent_at_work idle_thread_ptr = Some (TCB init_idle_tcb)"
-    by (rule old_object) (simp add: init_kheap_defs ptr_defs kernel_elf_base_num)
-  have "valid_list st" by (simp add: st_def valid_list_2_def)
-  moreover have "valid_sched st" using idle_apart
-    by (auto simp: st_def valid_sched_def valid_queues_2_def ct_not_in_q_def valid_sched_action_def
-      weak_valid_sched_action_def ct_in_cur_domain_2_def not_queued_def is_activatable_def valid_blocked_def
-      valid_idle_etcb_def etcb_at'_def etcbs_of'_def pred_tcb_at_def obj_at_def st_tcb_at_kh_def obj_at_kh_def idle
-      init_idle_tcb_def etcb_of_def asking_tcb_def agent_tcb_def monitor_tcb_def default_tcb_def
-      default_domain_def in_cur_domain_def
-      dest!: init_kheap_TCB elim!: heap_cases objects_cases split: option.splits kernel_object.splits if_split_asm)
-  moreover have "set_apart example st"
-  proof -
-    note apart = agent_at_work_set_apart[unfolded set_apart_def]
-    have "no_grant st"
-      using apart unfolding no_grant_def caps by (auto simp: st_def asking_tcb_def split: if_split_asm)
-    moreover have "channels_apart example st"
-    proof -
-      have "ep_at p st = ep_at p agent_at_work" "ntfn_at p st = ntfn_at p agent_at_work"
-          "(\<exists>t. kheap st p = Some (TCB t)) = (\<exists>t. kheap agent_at_work p = Some (TCB t))" for p
-        by (auto simp: st_def obj_at_def is_ep_def is_ntfn_def)
-      with apart show ?thesis unfolding channels_apart_def by metis
-    qed
-    moreover have "own_caps example st" using apart unfolding own_caps_def caps by simp
-    moreover have "own_derived example st" by (simp add: own_derived_def st_def)
-    moreover have "own_tables example st"
-    proof -
-      have arch: "arch_state st = arch_state agent_at_work"
-          "(kheap st p = Some (ArchObj ao)) = (kheap agent_at_work p = Some (ArchObj ao))" for p ao
-        by (simp_all add: st_def)
-      have "kheap st p = Some (TCB tcb) \<Longrightarrow> tcb_vcpu (tcb_arch tcb) = None \<or> kheap agent_at_work p = Some (TCB tcb)" for p tcb
-        by (auto simp: st_def asking_tcb_def agent_tcb_def monitor_tcb_def default_tcb_def default_arch_tcb_def
-            arch_tcb_context_set_def split: if_split_asm)
-      with apart show ?thesis unfolding own_tables_def arch by blast
-    qed
-    ultimately show ?thesis by (simp add: set_apart_def)
-  qed
-  moreover have "irq_map_wellformed example st"
-    using may_run_witness by (simp add: may_run_def st_def irq_map_wellformed_aux_def)
-  moreover have "valid_cur_hyp st"
-    by (simp add: st_def valid_cur_hyp_def valid_cur_vcpu_def active_cur_vcpu_of_def init_arch_state_def
-          pred_tcb_at_def obj_at_def asking_tcb_def monitor_tcb_def default_tcb_def default_arch_tcb_def arch_tcb_context_set_def)
-  moreover have "domain_sep_inv True st st"
-    by (auto simp: domain_sep_inv_def cte_wp_at_caps_of_state caps cap_defs dest!: every_cap)
-  ultimately have "may_run example {Agent} st"
-    using i works_running[of Structures_A.Inactive] set_apart_keeps_rules[OF i]
-    by (simp add: may_run_def schact_is_rct_def tcb_domain_map_wellformed_aux_def st_def)
-  then show "may_go_on example {Agent} ((tc, st), UserMode, None)"
-    using works_running[of Structures_A.Inactive] by (simp add: st_def)
+  let ?g = "((call_context (Suspend 3), monitor_at_work (Suspend 3)), KernelMode, Some (SyscallEvent SysCall))"
+  obtain tc s where step: "(?g, ((tc, s), UserMode, None)) \<in> library_step example example_use monitor_thread monitor_buffer"
+    and stop: "st_tcb_at ((=) Inactive) agent_thread s"
+    using suspend_step by blast
+  have start: "may_go_on example {Agent} ?g" "on_plan example {Agent} example_use monitor_cnode 4 monitor_thread (snd (fst ?g))"
+    using monitor_call_witness(1)[OF example_calls(1)] by simp_all
+  have "(?g, ((tc, s), UserMode, None)) \<in> (untrusted_step example {Agent}
+      \<union> library_step example example_use monitor_thread monitor_buffer)\<^sup>*"
+    using step by blast
+  from library_run_keeps_plan[OF this start]
+  have go: "may_go_on example {Agent} ((tc, s), UserMode, None)"
+    and plan: "on_plan example {Agent} example_use monitor_cnode 4 monitor_thread s" by simp_all
+  have "\<forall>p. example_use p \<noteq> Other \<longrightarrow> slot_fits example {Agent} (channels example {Agent} s) monitor_cnode 4 s p (example_use p)"
+    using plan unfolding on_plan_def slots_planned_def by blast
+  from this[rule_format, of 4]
+  have "slot_fits example {Agent} (channels example {Agent} s) monitor_cnode 4 s 4 (DomainCNode 1 2)"
+    by (simp add: example_use_def)
+  then obtain x where "caps_of_state s (monitor_cnode, place 4 4) = Some (CNodeCap x 2 [])"
+    unfolding slot_fits_def by auto
+  then have "x \<in> domain_cnodes example_use monitor_cnode 4 s"
+    unfolding domain_cnodes_def by (intro CollectI exI[of _ 4] exI[of _ 1] exI[of _ 2]) (simp add: example_use_def)
+  then have "one_thread example Agent s" using plan unfolding on_plan_def by auto
+  moreover have "stopped s agent_thread" using stop by (auto simp: stopped_def states_st)
+  ultimately show ?thesis using go plan by (intro exI[of _ "((tc, s), UserMode, None)"]) simp
 qed
 
 end

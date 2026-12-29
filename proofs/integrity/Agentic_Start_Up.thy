@@ -356,13 +356,15 @@ text \<open>
 \<close>
 
 definition example_layout :: layout where
-  "example_layout = \<lparr>domains = 1, monitor_bits = 3, monitor_holds =
+  "example_layout = \<lparr>domains = 1, monitor_bits = 4, monitor_holds =
      [(0, Endpoint_number 0, [access.Receive]), (1, The_Monitor, []), (2, Its_CNode, []), (3, Thread_of 0, []),
-      (4, CNode_number 0, [])],
+      (4, CNode_number 0, []), (6, Endpoint_number 1, [access.Send, access.Grant_Reply]),
+      (7, Notification_number 0, [access.Send]), (8, Page_number 0, [access.Receive]), (9, Space_of 0, [])],
      cnodes = [\<lparr>owner = 0, size_bits = 2, holds = [(0, Endpoint_number 0, [access.Send, access.Grant_Reply])]\<rparr>]\<rparr>"
 
 definition example_plan :: "(nat \<times> slot_use) list" where
-  "example_plan = [(0, Control), (3, Thread), (4, DomainCNode 1 2), (5, Spare), (6, Unused)]"
+  "example_plan = [(0, Control), (3, Thread), (4, DomainCNode 1 2), (5, Spare),
+     (6, Endpoint), (7, Notification), (8, Frame), (9, AddressSpace), (10, Unused)]"
 
 lemma example_layout_fits: "layout_fits example_layout example_plan"
   by code_simp
@@ -374,29 +376,34 @@ fun example_place :: "thing \<Rightarrow> obj_ref" where
 | "example_place Its_CNode = monitor_cnode"
 | "example_place (Thread_of _) = agent_thread"
 | "example_place (CNode_number _) = agent_cnode"
-| "example_place _ = endpoint"
+| "example_place (Endpoint_number n) = (if n = 0 then endpoint else tool_endpoint)"
+| "example_place (Notification_number _) = tool_notification"
+| "example_place _ = tool_page"
 
 lemma words_below:
-  "p < 8 \<Longrightarrow> p \<in> {0, 1, 2, 3, 4, 5, 6, 7 :: machine_word}" "p < 4 \<Longrightarrow> p \<in> {0, 1, 2, 3 :: machine_word}"
+  "p < 16 \<Longrightarrow> p \<in> {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 :: machine_word}" "p < 4 \<Longrightarrow> p \<in> {0, 1, 2, 3 :: machine_word}"
   by (simp_all add: word_less_nat_alt word_unat_eq_iff) arith+
 
 lemma more_places:
-  "place 3 6 = [True, True, False]" "place 3 7 = [True, True, True]"
+  "place 4 11 = [True, False, True, True]" "place 4 12 = [True, True, False, False]"
+  "place 4 13 = [True, True, False, True]" "place 4 14 = [True, True, True, False]"
+  "place 4 15 = [True, True, True, True]"
   "place 2 0 = [False, False]" "place 2 1 = [False, True]" "place 2 2 = [True, False]" "place 2 3 = [True, True]"
   by (simp_all add: place_def to_bl_def bin_to_bl_def bin_to_bl_aux.simps)
 
 theorem as_described_witness: "as_described example {Agent} example_layout example_place start_cnode agent_at_work"
 proof -
-  have length: "length i = n" if "caps_of_state agent_at_work (p, i) = Some c" "(p, n) \<in> {(monitor_cnode, 3), (agent_cnode, 2)}" for p i c n
+  have length: "length i = n" if "caps_of_state agent_at_work (p, i) = Some c" "(p, n) \<in> {(monitor_cnode, 4), (agent_cnode, 2)}" for p i c n
     using that by (auto simp: tables_of_caps monitor_caps_def agent_caps_def empty_cnode_def split: if_split_asm)
-  have monitor: "slots_as_described example_layout example_place monitor_cnode 3 (monitor_holds example_layout) agent_at_work"
+  have monitor: "slots_as_described example_layout example_place monitor_cnode 4 (monitor_holds example_layout) agent_at_work"
     unfolding slots_as_described_def
   proof (intro conjI allI impI)
-    fix p :: machine_word assume "p < 2 ^ 3"
-    then have "p \<in> {0, 1, 2, 3, 4, 5, 6, 7}" using words_below(1) by simp
-    then show "\<exists>c. caps_of_state agent_at_work (monitor_cnode, place 3 p) = Some c
+    fix p :: machine_word assume "p < 2 ^ 4"
+    then have "p \<in> {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}" using words_below(1) by simp
+    then show "\<exists>c. caps_of_state agent_at_work (monitor_cnode, place 4 p) = Some c
         \<and> (case map_of (monitor_holds example_layout) (unat p) of None \<Rightarrow> c = NullCap | Some h \<Rightarrow> is_cap example_layout example_place h c)"
-      by (elim insertE emptyE; simp add: example_places more_places monitor_slots example_layout_def own_cspace_def monitor_table_def)
+      by (elim insertE emptyE; simp add: example_places more_places monitor_slots example_layout_def own_cspace_def monitor_table_def
+            tool_page_cap_def root_cap_def)
          (simp_all add: tables_of_caps monitor_caps_def empty_cnode_def)
   qed (use length in blast)
   have agent: "slots_as_described example_layout example_place agent_cnode 2 (holds (cnodes example_layout ! 0)) agent_at_work"
@@ -431,7 +438,7 @@ proof -
     using kinds(2,6) by (auto simp: obj_at_def is_tcb is_cap_table)
   have loader: "derived_from_loader example {Agent} monitor_cnode start_cnode agent_at_work"
     unfolding derived_from_loader_def using threads(2) places_differ by auto
-  have "caps_of_state agent_at_work (monitor_thread, tcb_cnode_index 0) = Some (own_cspace monitor_cnode 3)"
+  have "caps_of_state agent_at_work (monitor_thread, tcb_cnode_index 0) = Some (own_cspace monitor_cnode 4)"
     by (simp add: has_caps own_cspace_def monitor_table_def)
   then show ?thesis unfolding as_described_def
     using monitor agent parties threads(1) loader by (simp add: example_layout_def)
