@@ -82,6 +82,8 @@ The rules do not depend on which tools, buffers and stores the monitor has grant
 
 **What the monitor does for one domain leaves the others alone.** Over a run in which chosen domains and the monitor take turns, [memory stays the same](../../proofs/integrity/README.md#what-the-monitors-calls-change) if neither they nor the monitor own it or have the right to write to it, and it is no message buffer. Capabilities in the CNodes of everyone else, and in the monitor’s own, stay the same too, apart from the slots that the monitor refills and three exceptions listed there. This assumes that the monitor’s page tables lead only to its own at the start.
 
+**A domain that the monitor suspends is stopped, and stays so until the monitor resumes it.** This is [proved](../../proofs/integrity/README.md#suspending-and-resuming-a-domain) of seL4’s abstract specification, whatever the domain was doing and whatever other domains do. seL4 never refuses the call. `THM-17` assumes both. The other platform calls that it relies on do not have such a proof yet.
+
 **What is not shown.** That the loader leaves the state that the description asks for, and that this state keeps the rules, is tested or argued, and not proved:
 
 * What the plain conditions ask of the kernel’s state is checked on the kernel’s list by a script and not by a proof, and the list is from a debug kernel, which no proof covers. On AArch64 its listing code is [corrected](../../sandbox/system/kernel-list.patch) too. The description of the system is the same as for the verified configuration, apart from the console.

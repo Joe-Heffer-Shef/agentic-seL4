@@ -472,6 +472,33 @@ theorem platform_always_answers:
   shows "succeeds g t"
   using asked_safe[OF assms(3) serves_safe[OF assms(1,2)]] by (metis holds_top_post_state runs_to.rep_eq succeeds_def)
 
+text \<open>
+  What the core learns from suspending or resuming a domain. The kernel is asked once, about the
+  thread of that domain, and the core gets true exactly if the library returned 0, seL4_NoError.
+  Without such a call the core gets false. \<open>proofs/integrity/Agentic_Suspend.thy\<close> proves that seL4
+  gives this answer, and what the call does.
+\<close>
+
+theorem suspend_tells_core:
+  "agentic_plat_suspend' pd = do {
+     s \<leftarrow> get_state;
+     if pd < 16 \<and> tcbs_' s.[unat pd] \<noteq> 0
+     then do { r \<leftarrow> seL4_TCB_Suspend' (tcbs_' s.[unat pd]); return (if r = 0 then 1 else 0) }
+     else return 0
+   }"
+  unfolding agentic_plat_suspend'_def known_pd'_def seL4_TCB_Suspend'_def
+  by (rule spec_monad_eqI) (auto simp: runs_to_iff slots word_less_nat_alt seL4_NoError_def)
+
+theorem resume_tells_core:
+  "agentic_plat_resume' pd = do {
+     s \<leftarrow> get_state;
+     if pd < 16 \<and> tcbs_' s.[unat pd] \<noteq> 0 \<and> never_resume_' s.[unat pd] = 0
+     then do { r \<leftarrow> seL4_TCB_Resume' (tcbs_' s.[unat pd]); return (if r = 0 then 1 else 0) }
+     else return 0
+   }"
+  unfolding agentic_plat_resume'_def known_pd'_def seL4_TCB_Resume'_def
+  by (rule spec_monad_eqI) (auto simp: runs_to_iff slots word_less_nat_alt seL4_NoError_def)
+
 text \<open>Tables that are not filled in yet fit every plan. C starts with these.\<close>
 
 definition blank :: "globals \<Rightarrow> bool" where

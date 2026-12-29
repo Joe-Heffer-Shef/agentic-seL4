@@ -16,6 +16,8 @@ lemmas platform_results =
   platform_sel4_global_addresses.platform_makes_listed_calls
   platform_sel4_global_addresses.platform_always_answers
   platform_sel4_global_addresses.platform_witness
+  platform_sel4_global_addresses.suspend_tells_core
+  platform_sel4_global_addresses.resume_tells_core
   platform_sel4_global_addresses.blank_fits
 
 lemmas serve_results =
