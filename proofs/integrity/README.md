@@ -13,6 +13,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `Agentic_Integrity.thy` | The theorems below, and an example state |
 | `Agentic_Monitor_Calls.thy` | The theorems about [calls on the list](#from-the-c-codes-calls-to-the-kernels-requests) of `proofs/calls/`. It reads that list from `../calls/Agentic_Kernel_Calls.thy` |
 | `Agentic_Monitor_Plan.thy` | The theorems about [the monitor’s slots over a whole run](#the-monitors-slots-over-a-whole-run) |
+| `Agentic_Monitor_Bounds.thy` | The theorems about [what the monitor’s calls change](#what-the-monitors-calls-change) |
 | `Agentic_Start_Up.thy` | The theorems about [the slots at the start](#the-monitors-slots-at-the-start). It reads the description of the agent’s image from `../calls/Agentic_Agent_Layout.thy` |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 
@@ -40,6 +41,11 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `passed_on_call_carries` | If seL4’s library passes a call on, and the kernel starts from the registers and memory that it left, then `carries` holds, and the kernel handles the right kind of system call |
 | `library_run_keeps_plan` | So `planned_run_keeps_plan` holds [without assuming `carries`](#the-message-of-each-call), for a monitor that enters the kernel through seL4’s library |
 | `planned_run_follows_plan` | So `follows_plan` and `alone`, which `listed_call_may_do` asks for, hold at each of the monitor’s turns |
+| `monitor_entry_calm` | One kernel entry of the monitor changes [no memory outside the threads’ message buffers](#what-the-monitors-calls-change) |
+| `monitor_entry_no_new_write` | It also gives nobody the right to write to memory that neither they nor the holder of the monitor’s CNode could write to before |
+| `planned_run_memory_unchanged` | Over a run in which chosen untrusted parties and the monitor take turns, memory stays the same if none of them owns it or has the right to write to it at the start, and it is no thread’s message buffer. So what the monitor does for one domain leaves the private memory of another alone |
+| `planned_run_capabilities_unchanged` | Over such a run, every slot of a CNode that belongs to someone else, or to the monitor, keeps its capability, apart from [the slots that the monitor refills and three exceptions](#what-the-monitors-calls-change) |
+| `library_run_memory_unchanged`, `library_run_capabilities_unchanged` | The same for a monitor that enters the kernel through seL4’s library |
 | `described_start_on_plan` | If the kernel’s state at the start is [as the image’s description says](#the-monitors-slots-at-the-start), the slots fit the plan. This holds for every description that passes a check, `layout_fits` |
 | `agent_start_on_plan`, `agent_image_keeps_plan` | The description of the image that runs an agent passes it. So in that image the slots fit the plan from the start, through the calls that `start.c` makes, and over any run after that |
 | `as_described_witness`, `described_start_witness` | The example state is as a small description says, and meets the other conditions of `described_start_on_plan` |
@@ -47,6 +53,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `agent_at_work_set_apart` | So do the plain conditions, for the agent |
 | `monitor_entry_witness` | The same state meets the conditions on the monitor’s entries for an interrupt, a yield and a reply. It is [not an example of the monitor using a capability](#what-is-not-proved) |
 | `on_plan_witness`, `planned_run_witness` | The same state meets the starting conditions of `planned_run_keeps_plan` |
+| `monitor_bounds_witness` | The same state meets the starting conditions of the two theorems about runs above |
 | `may_enter_witness`, `may_run_witness`, `may_go_on_witness` | So the conditions of the theorems about untrusted parties can hold together: the example meets them, for any system call, fault or interrupt |
 
 `kernel_entry_integrity` holds for every state that satisfies `may_enter`: the kernel’s own invariants, the three rules, and that nobody controls the scheduler’s domains. `may_run` is the same for a set of untrusted parties. It adds that any party may run in any scheduler domain, because the sandbox uses only one.
@@ -110,6 +117,24 @@ The monitor’s own calls change its spare slots, the slots for grants in the do
 At each entry of the monitor, three things are still assumed: `carries`, which [follows from the library’s C code](#the-message-of-each-call), that the thread that runs is the monitor’s, and `no_vcpu_active`.
 
 The theorem allows for untrusted parties and the monitor, and nobody else. In the images that test the sandbox, the supervisor or the scenario’s driver also holds capabilities to other domains’ CNodes or threads, so that it can run its tests. The plan does not allow that, so those images are not covered. In the image that runs an agent, nobody but the monitor has them.
+
+### What the monitor’s calls change
+
+`run_memory_unchanged` and `run_capabilities_unchanged` stop when the monitor gets the processor. `planned_run_memory_unchanged` and `planned_run_capabilities_unchanged` go on through its turns. They are about a run of the monitor and a set `R` of untrusted parties. `R` can be one domain, all of them, or none. The other untrusted parties exist but do not run. Both need the conditions of `planned_run_keeps_plan`.
+
+**Memory** at an address stays the same if all of this holds at the start:
+
+* It does not belong to a party in `R`, to the monitor, or to the owner of the monitor’s CNode, and none of these has the right to write to it (`out_of_reach`). A right to write comes from a mapping or from a capability to a page. So a buffer that the monitor holds a capability to is not covered. A page of another domain is, if only that domain can write to it.
+* It is in no thread’s message buffer. The kernel writes there when it passes on a message.
+* The monitor’s page tables lead only to its own page tables (`own_mappings`). This is about the monitor’s own program, which can write to whatever its tables map.
+
+**Capabilities.** The slots that the monitor refills are its spare ones and those for grants in a domain’s CNode (`changing_slot`). Any other slot of a CNode whose owner is not in `R` keeps its capability, and stays empty if it was empty. There are three exceptions (`settled`):
+
+* A capability to a page may note another address at which the page is mapped. The page, the rights and the size stay the same.
+* A reply capability may be used up.
+* A capability to an endpoint or notification may be deleted, unless it is one that the plan needs. Revoking a spare slot deletes whatever was derived from it.
+
+The slots inside threads are not covered, except by `planned_run_keeps_plan`.
 
 ### The monitor’s slots at the start
 
@@ -178,7 +203,7 @@ The state is smaller than the sandbox. It has one agent and no tool servers, not
 * **That the kernel starts from the registers and the memory that seL4’s library leaves** (`delivered`). [The table above](#the-message-of-each-call) has its parts. That the library puts the arguments there is proved, for AArch64.
 * **The two proofs meet only in the list.** They share the definition `listed`, but run in separate Isabelle sessions, because they need different versions of some libraries. No single theorem says that the C code keeps the rules.
 * **An example in which the monitor runs and uses a capability.** In the example state the agent runs and the monitor waits. It meets the plan (`on_plan_witness`), but no theorem shows a state in which the monitor’s registers also hold a call (`carries`).
-* **What the monitor changes.** The theorems about the monitor say that the rules still hold. They do not bound which memory and capabilities its calls change, so `run_memory_unchanged` and `run_capabilities_unchanged` still stop at the monitor’s next turn.
+* **Everything that the monitor changes.** The [bounds](#what-the-monitors-calls-change) are about memory and the slots of CNodes. They do not say what happens to the registers of threads, to the slots inside threads, or to buffers that the monitor hands out. That the monitor’s page tables lead only to its own (`own_mappings`) is assumed for the start.
 * **That secrets stay secret.** Integrity is about changes, not about reading.
 * **Anything below seL4’s abstract specification.** seL4’s refinement proofs connect that to the C code, and this session does not build them.
 

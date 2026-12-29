@@ -1087,7 +1087,8 @@ theorem run_keeps_rules:
 subsection \<open>Memory over a run\<close>
 
 text \<open>Memory is out of reach if it belongs to someone else, no untrusted party has the right to
-  write to it, and it is no thread's message buffer.\<close>
+  write to it, and it is no thread's message buffer. The lemmas below are about any set \<open>W\<close> of
+  parties that contains the untrusted ones, because \<open>Agentic_Monitor_Bounds.thy\<close> needs that.\<close>
 
 definition out_of_reach :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> det_state \<Rightarrow> obj_ref \<Rightarrow> bool" where
   "out_of_reach aag untrusted s p \<longleftrightarrow> pasObjectAbs aag p \<notin> untrusted
@@ -1146,8 +1147,8 @@ proof
 qed
 
 lemma no_new_write:
-  assumes "authority aag s \<subseteq> state_policy (running aag u) st" "u \<in> untrusted"
-    and "out_of_reach aag untrusted st p" "v \<in> untrusted"
+  assumes "authority aag s \<subseteq> state_policy (running aag u) st"
+    and "out_of_reach aag W st p" "v \<in> W"
   shows "(v, Types.Write, pasObjectAbs aag p) \<notin> authority aag s"
   using assms state_policy_adds_no_write[of v "pasObjectAbs aag p" "running aag u" st]
   by (auto simp: out_of_reach_def authority_running)
@@ -1159,37 +1160,37 @@ lemma refined_authority:
 
 lemma entry_out_of_reach:
   assumes "u \<in> untrusted" "may_run aag untrusted st" "enters aag u ev st" "(r, s) \<in> fst (call_kernel ev st)"
-    and p: "out_of_reach aag untrusted st p"
-  shows "out_of_reach aag untrusted s p
+    and p: "out_of_reach aag W st p" "u \<in> W"
+  shows "out_of_reach aag W s p
     \<and> underlying_memory (machine_state s) p = underlying_memory (machine_state st) p"
 proof -
   have enter: "may_enter (running aag u) ev st" using may_run_may_enter[OF assms(2,1,3)] .
   have int: "integrity (for_state (running aag u) st) {} st s"
     using use_valid[OF assms(4) kernel_entry_integrity] enter by blast
-  note no_write = no_new_write[OF refined_authority[OF entry_refined[OF assms(1-4)]] assms(1) p]
+  note no_write = no_new_write[OF refined_authority[OF entry_refined[OF assms(1-4)]] p(1)]
   have objs: "valid_objs s"
     using kernel_entry_keeps_rules[OF assms(1-4)] by (simp add: may_run_def invs_def valid_state_def valid_pspace_def)
   have "p \<notin> auth_ipc_buffers s t" for t
-  proof (cases "pasObjectAbs aag t \<in> untrusted")
+  proof (cases "pasObjectAbs aag t \<in> W")
     case True
     then show ?thesis using buffer_authority[OF _ objs, of p t aag] no_write by blast
   next
     case False
-    then show ?thesis using buffers_kept[OF int, of t] p assms(1) by (auto simp: out_of_reach_def)
+    then show ?thesis using buffers_kept[OF int, of t] p by (auto simp: out_of_reach_def)
   qed
   moreover have "underlying_memory (machine_state s) p = underlying_memory (machine_state st) p"
-    by (rule memory_unchanged[OF int]) (use p assms(1) in \<open>auto simp: out_of_reach_def authority_running\<close>)
-  ultimately show ?thesis using no_write p unfolding out_of_reach_def by blast
+    by (rule memory_unchanged[OF int]) (use p in \<open>auto simp: out_of_reach_def authority_running\<close>)
+  ultimately show ?thesis using no_write p(1) unfolding out_of_reach_def by blast
 qed
 
 lemma saved_out_of_reach:
   assumes "may_run aag untrusted st" "u \<in> untrusted" "(r, s) \<in> fst (save_registers tc t st)"
-    and p: "out_of_reach aag untrusted st p"
-  shows "out_of_reach aag untrusted s p \<and> machine_state s = machine_state st"
+    and p: "out_of_reach aag W st p"
+  shows "out_of_reach aag W s p \<and> machine_state s = machine_state st"
 proof -
   have "pas_refined (for_state (running aag u) st) s"
     by (rule use_valid[OF assms(3) save_registers_refined may_run_refined[OF assms(1,2)]])
-  note no_write = no_new_write[OF refined_authority[OF this] assms(2) p]
+  note no_write = no_new_write[OF refined_authority[OF this] p]
   obtain tcb where s: "kheap st t = Some (TCB tcb)"
       "s = st\<lparr>kheap := (kheap st)(t \<mapsto> TCB (tcb\<lparr>tcb_arch := arch_tcb_context_set tc (tcb_arch tcb)\<rparr>))\<rparr>"
     using registers_saved[OF assms(3)] by blast
@@ -1204,8 +1205,8 @@ proof -
 qed
 
 lemma machine_out_of_reach:
-  assumes "only_machine st s" "out_of_reach aag untrusted st p"
-  shows "out_of_reach aag untrusted s p"
+  assumes "only_machine st s" "out_of_reach aag W st p"
+  shows "out_of_reach aag W s p"
 proof -
   obtain m where s: "s = st\<lparr>machine_state := m\<rparr>" using assms(1) unfolding only_machine_def by blast
   have "authority aag s = authority aag st" by (simp add: s authority_def state_objs_to_policy_def)
@@ -1221,25 +1222,25 @@ theorem program_step_integrity:
 
 lemma step_out_of_reach:
   assumes "(g, g') \<in> untrusted_step aag untrusted" "may_go_on aag untrusted g"
-    and p: "out_of_reach aag untrusted (snd (fst g)) p"
-  shows "out_of_reach aag untrusted (snd (fst g')) p \<and>
+    and p: "out_of_reach aag W (snd (fst g)) p" "untrusted \<subseteq> W"
+  shows "out_of_reach aag W (snd (fst g')) p \<and>
     underlying_memory (machine_state (snd (fst g'))) p = underlying_memory (machine_state (snd (fst g))) p"
 proof -
   obtain tc s m e tc' s' m' e' where g: "g = ((tc, s), m, e)" "g' = ((tc', s'), m', e')"
     by (metis prod.exhaust)
-  have ok: "may_run aag untrusted s" and p': "out_of_reach aag untrusted s p" using assms(2) p g by simp_all
+  have ok: "may_run aag untrusted s" and p': "out_of_reach aag W s p" using assms(2) p(1) g by simp_all
   from assms(1,2)[unfolded g] show ?thesis
   proof (cases rule: step_cases)
     case (enter u ev s1 r r1)
     note saved = saved_out_of_reach[OF ok enter(1,2) p']
-    show ?thesis using entry_out_of_reach[OF enter(1,4,5,3)] saved by (simp add: g)
+    show ?thesis using entry_out_of_reach[OF enter(1,4,5,3) conjunct1[OF saved] subsetD[OF p(2) enter(1)]] saved by (simp add: g)
   next
     case (compute u uop r)
     have "only_machine s s'"
       by (rule use_valid[OF compute(4) program_only_machine]) (rule only_machine_refl)
     moreover have "underlying_memory (machine_state s') p = underlying_memory (machine_state s) p"
       by (rule memory_unchanged[OF program_step_integrity[OF ok compute(1,2,4)]])
-         (use p' compute(1) in \<open>auto simp: out_of_reach_def authority_running\<close>)
+         (use p' subsetD[OF p(2) compute(1)] in \<open>auto simp: out_of_reach_def authority_running\<close>)
     ultimately show ?thesis using machine_out_of_reach p' by (simp add: g)
   next
     case (interrupt r)
@@ -1260,7 +1261,7 @@ proof -
     using that
   proof (induction rule: rtrancl_induct)
     case (step y z)
-    then show ?case using step_goes_on[OF step(2)] step_out_of_reach[OF step(2)] by simp
+    then show ?case using step_goes_on[OF step(2)] step_out_of_reach[OF step(2) _ _ order_refl] by simp
   qed (use assms(2,3) in simp)
   from this[OF assms(1)] show ?thesis by simp
 qed
@@ -1374,20 +1375,27 @@ definition harmless :: "'a set \<Rightarrow> 'a set \<Rightarrow> 'a auth_graph"
    \<and> (a = Types.Control \<longrightarrow> x = y \<or> x \<notin> untrusted)
    \<and> (a = Types.Call \<or> a = Types.Receive \<longrightarrow> x = y \<or> y \<in> channels)}"
 
-definition limits :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Rightarrow> 'a \<Rightarrow> 'a PAS" where
-  "limits aag untrusted channels u =
-     aag\<lparr>pasSubject := u, pasPolicy := harmless untrusted channels\<rparr>"
+text \<open>
+  \<open>V\<close> adds a limit on writing: \<open>(x, y) \<in> V\<close> says that the party \<open>x\<close> must not get the right to write
+  to what \<open>y\<close> owns. It is empty for the three rules. \<open>Agentic_Monitor_Bounds.thy\<close> uses it to show that
+  no party gets a new right to write to protected memory.
+\<close>
+
+definition limits :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Rightarrow> ('a \<times> 'a) set \<Rightarrow> 'a \<Rightarrow> 'a PAS" where
+  "limits aag untrusted channels V u = aag\<lparr>pasSubject := u,
+     pasPolicy := {(x, a, y). (x, a, y) \<in> harmless untrusted channels \<and> (a = Types.Write \<longrightarrow> (x, y) \<notin> V)}\<rparr>"
 
 lemma limits_simps [simp]:
-  "pasObjectAbs (limits aag untrusted channels u) = pasObjectAbs aag"
-  "pasASIDAbs (limits aag untrusted channels u) = pasASIDAbs aag"
-  "pasIRQAbs (limits aag untrusted channels u) = pasIRQAbs aag"
-  "pasSubject (limits aag untrusted channels u) = u"
-  "pasMayActivate (limits aag untrusted channels u) = pasMayActivate aag"
-  "pasMayEditReadyQueues (limits aag untrusted channels u) = pasMayEditReadyQueues aag"
-  "pasMaySendIrqs (limits aag untrusted channels u) = pasMaySendIrqs aag"
-  "pasDomainAbs (limits aag untrusted channels u) = pasDomainAbs aag"
-  "pasPolicy (limits aag untrusted channels u) = harmless untrusted channels"
+  "pasObjectAbs (limits aag untrusted channels V u) = pasObjectAbs aag"
+  "pasASIDAbs (limits aag untrusted channels V u) = pasASIDAbs aag"
+  "pasIRQAbs (limits aag untrusted channels V u) = pasIRQAbs aag"
+  "pasSubject (limits aag untrusted channels V u) = u"
+  "pasMayActivate (limits aag untrusted channels V u) = pasMayActivate aag"
+  "pasMayEditReadyQueues (limits aag untrusted channels V u) = pasMayEditReadyQueues aag"
+  "pasMaySendIrqs (limits aag untrusted channels V u) = pasMaySendIrqs aag"
+  "pasDomainAbs (limits aag untrusted channels V u) = pasDomainAbs aag"
+  "pasPolicy (limits aag untrusted channels V u)
+     = {(x, a, y). (x, a, y) \<in> harmless untrusted channels \<and> (a = Types.Write \<longrightarrow> (x, y) \<notin> V)}"
   by (simp_all add: limits_def)
 
 lemma in_harmless [simp]:
@@ -1402,26 +1410,35 @@ lemma in_harmless [simp]:
   by (auto simp: harmless_def)
 
 lemma harmless_wellformed:
-  assumes "u \<in> untrusted" "untrusted \<inter> channels = {}"
-  shows "Access.policy_wellformed (harmless untrusted channels) maySendIrqs irqs u"
+  assumes "u \<in> untrusted" "untrusted \<inter> channels = {}" "(u, u) \<notin> V"
+  shows "Access.policy_wellformed
+    {(x, a, y). (x, a, y) \<in> harmless untrusted channels \<and> (a = Types.Write \<longrightarrow> (x, y) \<notin> V)} maySendIrqs irqs u"
   using assms unfolding Access.policy_wellformed_def by (auto simp: harmless_def)
 
-lemma authority_limits: "authority (limits aag U C u) s = authority aag s"
+lemma authority_limits: "authority (limits aag U C V u) s = authority aag s"
 proof -
-  have "state_asids_to_policy (limits aag U C u) s = state_asids_to_policy aag s"
+  have "state_asids_to_policy (limits aag U C V u) s = state_asids_to_policy aag s"
     by (auto simp: AARCH64.state_asids_to_policy_arch_def AARCH64.state_asids_to_policy_aux.simps)
-  moreover have "state_irqs_to_policy (limits aag U C u) s = state_irqs_to_policy aag s"
+  moreover have "state_irqs_to_policy (limits aag U C V u) s = state_irqs_to_policy aag s"
     by (auto simp: state_irqs_to_policy_aux.simps)
   ultimately show ?thesis by (simp add: authority_def)
 qed
 
+lemma nothing_twice: "(u, u) \<notin> ({} :: ('a \<times> 'a) set)" by simp
+
 lemma limits_refined:
-  assumes "u \<in> U" "U \<inter> C = {}"
-  shows "pas_refined (limits aag U C u) s \<longleftrightarrow> authority aag s \<subseteq> harmless U C
+  assumes "u \<in> U" "U \<inter> C = {}" "(u, u) \<notin> V"
+  shows "pas_refined (limits aag U C V u) s \<longleftrightarrow>
+    authority aag s \<subseteq> {(x, a, y). (x, a, y) \<in> harmless U C \<and> (a = Types.Write \<longrightarrow> (x, y) \<notin> V)}
     \<and> irq_map_wellformed aag s \<and> tcb_domain_map_wellformed aag s"
-  using authority_limits[of aag U C u s] harmless_wellformed[OF assms]
-  unfolding pas_refined_def
-  by (auto simp: authority_def irq_map_wellformed_aux_def tcb_domain_map_wellformed_aux_def)
+proof -
+  have "authority aag s = auth_graph_map (pasObjectAbs aag) (state_objs_to_policy s)
+      \<union> state_asids_to_policy (limits aag U C V u) s \<union> state_irqs_to_policy (limits aag U C V u) s"
+    using authority_limits[of aag U C V u s] by (simp add: authority_def)
+  then show ?thesis
+    unfolding pas_refined_def
+    by (simp add: harmless_wellformed[OF assms] irq_map_wellformed_aux_def tcb_domain_map_wellformed_aux_def conj_ac)
+qed
 
 text \<open>
   A channel is a party that is trusted and does not hold the grant right to itself, such as an
@@ -1457,17 +1474,17 @@ qed
 subsection \<open>Copying, minting, deleting and revoking\<close>
 
 lemma cdt_control:
-  assumes "cdt s x = Some y" "\<not> is_transferable (caps_of_state s x)" "pas_refined (limits aag U C u) s"
+  assumes "cdt s x = Some y" "\<not> is_transferable (caps_of_state s x)" "pas_refined (limits aag U C V u) s"
   shows "pasObjectAbs aag (fst y) = pasObjectAbs aag (fst x) \<or> pasObjectAbs aag (fst y) \<notin> U"
   using aag_cdt_link_Control[OF assms] by simp
 
 lemma insert_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and valid_mdb and
+  "\<lbrace>pas_refined (limits aag U C V u) and valid_mdb and
     (\<lambda>s. is_transferable_in src s \<longrightarrow> is_transferable_cap cap) and
     K (pasObjectAbs aag (fst src) \<notin> U
-       \<and> aag_cap_auth (limits aag U C u) (pasObjectAbs aag (fst dest)) cap)\<rbrace>
+       \<and> aag_cap_auth (limits aag U C V u) (pasObjectAbs aag (fst dest)) cap)\<rbrace>
    cap_insert cap src dest
-   \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+   \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
   apply (rule hoare_gen_asm)
   apply (simp add: cap_insert_def)
   apply (rule hoare_pre)
@@ -1484,9 +1501,9 @@ lemma insert_keeps_limits:
                  dest: cdt_control cap_auth_caps_of_state)
 
 lemma empty_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and valid_mdb\<rbrace>
+  "\<lbrace>pas_refined (limits aag U C V u) and valid_mdb\<rbrace>
    empty_slot slot irqopt
-   \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+   \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
   apply (simp add: empty_slot_def post_cap_deletion_def)
   apply (wpsimp wp: set_cap_pas_refined get_cap_wp set_cdt_pas_refined
                     tcb_domain_map_wellformed_lift hoare_drop_imps)
@@ -1562,19 +1579,19 @@ lemma empty_keeps_arch_state:
   by (wpsimp wp: dxo_wp_weak get_cap_wp simp: set_cdt_def set_original_def)
 
 lemma delete_channel_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and valid_mdb and cte_wp_at channel_cap slot and cte_wp_at channel_cap p
+  "\<lbrace>pas_refined (limits aag U C V u) and valid_mdb and cte_wp_at channel_cap slot and cte_wp_at channel_cap p
     and (\<lambda>s. Q (arch_state s))\<rbrace>
    cap_delete slot
-   \<lbrace>\<lambda>_ s. pas_refined (limits aag U C u) s \<and> cte_wp_at channel_cap p s \<and> Q (arch_state s)\<rbrace>"
+   \<lbrace>\<lambda>_ s. pas_refined (limits aag U C V u) s \<and> cte_wp_at channel_cap p s \<and> Q (arch_state s)\<rbrace>"
   unfolding cap_delete_def
   apply (rule validE_valid)
   apply (subst rec_del.simps[abs_def])
-  apply (rule bindE_wp[where Q'="\<lambda>_ s. pas_refined (limits aag U C u) s \<and> cte_wp_at channel_cap p s
+  apply (rule bindE_wp[where Q'="\<lambda>_ s. pas_refined (limits aag U C V u) s \<and> cte_wp_at channel_cap p s
       \<and> Q (arch_state s)"])
    apply wpsimp
   apply (rule bindE_wp_fwd)
    apply (rule hoare_weaken_preE, rule hoare_strengthen_postE)
-      apply (rule finalise_slot_channel[where p=p and Q=Q and aag="limits aag U C u"])
+      apply (rule finalise_slot_channel[where p=p and Q=Q and aag="limits aag U C V u"])
      apply assumption
     apply simp
    apply simp
@@ -1658,9 +1675,9 @@ definition revoking where
      \<and> cte_wp_at channel_cap slot s \<and> Q (arch_state s)"
 
 lemma delete_goes_on:
-  "\<lbrace>revoking (limits aag U C u) Q slot and cte_wp_at channel_cap p\<rbrace>
+  "\<lbrace>revoking (limits aag U C V u) Q slot and cte_wp_at channel_cap p\<rbrace>
    cap_delete p
-   \<lbrace>\<lambda>_. revoking (limits aag U C u) Q slot\<rbrace>"
+   \<lbrace>\<lambda>_. revoking (limits aag U C V u) Q slot\<rbrace>"
 proof -
   have "\<lbrace>einvs and simple_sched_action and emptyable p\<rbrace> cap_delete p \<lbrace>\<lambda>_. einvs and simple_sched_action\<rbrace>"
     by (rule hoare_weaken_pre, wp, simp)
@@ -1674,8 +1691,8 @@ lemma preemption_goes_on:
   unfolding revoking_def by (wp preemption_point_inv' | simp add: pas_refined_def)+
 
 lemma revoke_channel_keeps_limits':
-  "s \<turnstile> \<lbrace>revoking (limits aag U C u) Q slot\<rbrace> cap_revoke slot
-       \<lbrace>\<lambda>_. revoking (limits aag U C u) Q slot\<rbrace>, \<lbrace>\<lambda>_. revoking (limits aag U C u) Q slot\<rbrace>"
+  "s \<turnstile> \<lbrace>revoking (limits aag U C V u) Q slot\<rbrace> cap_revoke slot
+       \<lbrace>\<lambda>_. revoking (limits aag U C V u) Q slot\<rbrace>, \<lbrace>\<lambda>_. revoking (limits aag U C V u) Q slot\<rbrace>"
 proof (induct rule: cap_revoke.induct[where ?a1.0=s])
   case (1 slot s)
   show ?case
@@ -1691,51 +1708,84 @@ proof (induct rule: cap_revoke.induct[where ?a1.0=s])
 qed
 
 lemma revoke_channel_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and einvs and simple_sched_action and cte_wp_at channel_cap slot
+  "\<lbrace>pas_refined (limits aag U C V u) and einvs and simple_sched_action and cte_wp_at channel_cap slot
      and (\<lambda>s. Q (arch_state s))\<rbrace>
    cap_revoke slot
-   \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>, \<lbrace>\<lambda>_ s. pas_refined (limits aag U C u) s \<and> Q (arch_state s)\<rbrace>"
+   \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>, \<lbrace>\<lambda>_ s. pas_refined (limits aag U C V u) s \<and> Q (arch_state s)\<rbrace>"
   by (rule hoare_weaken_preE[OF hoare_strengthen_postE[OF
-        use_spec(2)[OF revoke_channel_keeps_limits'[where Q=Q and aag=aag and U=U and C=C and u=u]]]])
+        use_spec(2)[OF revoke_channel_keeps_limits'[where Q=Q and aag=aag and U=U and C=C and V=V and u=u]]]])
      (auto simp: revoking_def)
 
 subsection \<open>Mapping and unmapping pages\<close>
 
 text \<open>
   The monitor maps a page for a domain and keeps the capability to the page itself. A mapped page
-  gives the right to read or write, which the rules do not limit.
+  gives the right to read or write, which the rules do not limit. \<open>writes_within\<close> says that
+  a new mapping gives no right to write that \<open>V\<close> rules out.
 \<close>
 
 context Arch begin
 
+definition entry_within :: "'a PAS \<Rightarrow> ('a \<times> 'a) set \<Rightarrow> pte \<Rightarrow> vm_level \<Rightarrow> bool" where
+  "entry_within aag V pte level \<longleftrightarrow> (\<forall>q sz A x z. pte_ref2 level pte = Some (q, sz, A) \<and> Types.Write \<in> A
+     \<and> x \<in> ptr_range q sz \<longrightarrow> (z, pasObjectAbs aag x) \<notin> V)"
+
+definition cap_within :: "'a PAS \<Rightarrow> ('a \<times> 'a) set \<Rightarrow> 'a \<Rightarrow> cap \<Rightarrow> bool" where
+  "cap_within aag V l cap \<longleftrightarrow> (Types.Write \<in> cap_auth_conferred cap
+     \<longrightarrow> (\<forall>x \<in> obj_refs_ac cap. (l, pasObjectAbs aag x) \<notin> V))"
+
+fun writes_within :: "'a PAS \<Rightarrow> ('a \<times> 'a) set \<Rightarrow> page_invocation \<Rightarrow> bool" where
+  "writes_within aag V (PageMap cap slot (pte, _, level)) =
+     (entry_within aag V pte level \<and> cap_within aag V (pasObjectAbs aag (fst slot)) (ArchObjectCap cap))"
+| "writes_within aag V _ = True"
+
+lemma nothing_ruled_out [simp]: "writes_within aag {} i"
+  by (cases "(aag, {} :: ('a \<times> 'a) set, i)" rule: writes_within.cases) (simp_all add: entry_within_def cap_within_def)
+
+lemma unmapped_auth:
+  "aag_cap_auth aag l (ArchObjectCap (FrameCap p R sz dev m))
+    \<Longrightarrow> aag_cap_auth aag l (ArchObjectCap (update_map_data (FrameCap p R sz dev m) None))"
+  by (simp add: aag_cap_auth_def update_map_data_def cap_auth_conferred_def arch_cap_auth_conferred_def
+      cap_links_asid_slot_def label_owns_asid_slot_def cap_links_irq_def)
+
 lemma page_unmap_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and invs and valid_page_inv (PageUnmap cap ct_slot)
+  "\<lbrace>pas_refined (limits aag U C V u) and invs and valid_page_inv (PageUnmap cap ct_slot)
       and K (pasObjectAbs aag (fst ct_slot) \<notin> U)\<rbrace>
    perform_pg_inv_unmap cap ct_slot
-   \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+   \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
   unfolding perform_pg_inv_unmap_def
   apply (strengthen invs_psp_aligned invs_vspace_objs invs_arch_state
          | wpsimp wp: unmap_page_pas_refined set_cap_pas_refined_not_transferable
                       unmap_page_invs get_cap_wp hoare_vcg_all_lift hoare_vcg_imp_lift)+
-  apply (fastforce simp: valid_page_inv_def valid_arch_cap_def
-                         cte_wp_at_caps_of_state update_map_data_def aag_cap_auth_def
-                         cap_auth_conferred_def arch_cap_auth_conferred_def
-                         cap_links_asid_slot_def cap_links_irq_def wellformed_mapdata_def
-                   dest: page_auth)
+  apply (clarsimp simp: valid_page_inv_def valid_arch_cap_def cte_wp_at_caps_of_state wellformed_mapdata_def)
+  apply (rule conjI)
+   apply (clarsimp; drule(1) cap_auth_caps_of_state; simp add: unmapped_auth)
+  apply (clarsimp; drule(1) cap_auth_caps_of_state; simp add: unmapped_auth)
   done
 
 lemma harmless_page:
-  assumes "\<not> is_PageTablePTE pte" "pte_ref2 level pte = Some (p, sz, A)" "a \<in> A"
-  shows "(x, a, y) \<in> harmless U C"
-  using assms by (cases pte) (auto simp: pte_ref2_def dest!: page_auth)
+  assumes "\<not> is_PageTablePTE pte" "pte_ref2 level pte = Some (p, sz, A)" "a \<in> A" "y \<in> ptr_range p sz"
+    "entry_within aag V pte level"
+  shows "(x, a, pasObjectAbs aag y) \<in> {(x, a, y). (x, a, y) \<in> harmless U C \<and> (a = Types.Write \<longrightarrow> (x, y) \<notin> V)}"
+proof -
+  have "a = Types.Read \<or> a = Types.Write" using assms(1-3) by (cases pte; auto simp: pte_ref2_def dest!: page_auth)
+  then show ?thesis using assms(2-5) unfolding entry_within_def by auto
+qed
 
 lemma frame_harmless:
-  "x \<notin> U \<Longrightarrow> aag_cap_auth (limits aag U C u) x (ArchObjectCap (FrameCap p R sz dev m))"
-  by (auto simp: aag_cap_auth_def cap_auth_conferred_def arch_cap_auth_conferred_def
-      cap_links_asid_slot_def cap_links_irq_def label_owns_asid_slot_def in_harmless dest!: page_auth)
+  "x \<notin> U \<Longrightarrow> cap_within aag V x (ArchObjectCap (FrameCap p R sz dev m))
+    \<Longrightarrow> aag_cap_auth (limits aag U C V u) x (ArchObjectCap (FrameCap p R sz dev m))"
+  by (auto simp: aag_cap_auth_def cap_within_def cap_auth_conferred_def arch_cap_auth_conferred_def
+      cap_links_asid_slot_def cap_links_irq_def label_owns_asid_slot_def in_harmless dest: page_auth)
+
+lemma held_within:
+  assumes "pas_refined (limits aag U C V u) s" "caps_of_state s slot = Some cap"
+  shows "cap_within aag V (pasObjectAbs aag (fst slot)) cap"
+  using cap_auth_caps_of_state[OF assms(2,1)] by (auto simp: aag_cap_auth_def cap_within_def)
 
 lemma page_map_keeps_limits':
-  assumes g: "g = limits aag U C u"
+  assumes g: "g = limits aag U C V u"
+    and within: "writes_within aag V (PageMap cap ct_slot (pte, slot, level))"
   shows   "\<lbrace>pas_refined g and invs and valid_page_inv (PageMap cap ct_slot (pte,slot,level))
       and K (pasObjectAbs aag (fst ct_slot) \<notin> U)\<rbrace>
    perform_pg_inv_map cap ct_slot pte slot level
@@ -1786,7 +1836,10 @@ lemma page_map_keeps_limits':
                            simp: ptes_of_Some pts_of_Some aobjs_of_Some obj_at_def)
         apply (clarsimp simp: pt_upd_def split: pt.splits)
          apply (clarsimp simp: graph_of_def split: if_split_asm)
-          apply (subst g, simp only: limits_simps, erule (2) harmless_page)
+          apply (clarsimp simp: same_ref_def)
+          apply (drule (1) vs_lookup_slot_unique_level; clarsimp)
+          apply (subst g, simp only: limits_simps, erule (3) harmless_page)
+          using within apply (simp add: g entry_within_def)
          apply (clarsimp simp: same_ref_def)
          apply (drule (1) vs_lookup_slot_unique_level; clarsimp)
          apply (subst (asm) vs_lookup_slot_table_unfold; clarsimp)
@@ -1799,7 +1852,10 @@ lemma page_map_keeps_limits':
           apply fastforce
          apply (fastforce simp: vs_refs_aux_def graph_of_def)
         apply (clarsimp simp: graph_of_def split: if_split_asm)
-         apply (subst g, simp only: limits_simps, erule (2) harmless_page)
+         apply (clarsimp simp: same_ref_def)
+         apply (drule (1) vs_lookup_slot_unique_level; clarsimp)
+         apply (subst g, simp only: limits_simps, erule (3) harmless_page)
+         using within apply (simp add: g entry_within_def)
         apply (clarsimp simp: same_ref_def)
         apply (drule (1) vs_lookup_slot_unique_level; clarsimp)
         apply (subst (asm) vs_lookup_slot_table_unfold; clarsimp)
@@ -1824,10 +1880,21 @@ lemma page_map_keeps_limits':
   apply (unfold g)
   apply (rule conjI)
    apply (fastforce dest: caps_of_state_valid simp: valid_arch_cap_def valid_cap_def cap_aligned_def)
-  apply (fastforce simp: frame_harmless)
+  using within apply (fastforce simp: frame_harmless)
   done
 
-lemmas page_map_keeps_limits = page_map_keeps_limits'[OF refl]
+lemma page_map_keeps_limits:
+  "\<lbrace>pas_refined (limits aag U C V u) and invs and valid_page_inv (PageMap cap ct_slot (pte, slot, level))
+      and K (pasObjectAbs aag (fst ct_slot) \<notin> U \<and> writes_within aag V (PageMap cap ct_slot (pte, slot, level)))\<rbrace>
+   perform_pg_inv_map cap ct_slot pte slot level
+   \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
+proof (cases "writes_within aag V (PageMap cap ct_slot (pte, slot, level))")
+  case True
+  show ?thesis by (rule hoare_weaken_pre[OF page_map_keeps_limits'[OF refl True]]) auto
+next
+  case False
+  show ?thesis by (rule validI) (simp add: False del: writes_within.simps)
+qed
 
 fun frame_slot :: "page_invocation \<Rightarrow> cslot_ptr option" where
   "frame_slot (PageMap _ slot _) = Some slot"
@@ -1835,10 +1902,10 @@ fun frame_slot :: "page_invocation \<Rightarrow> cslot_ptr option" where
 | "frame_slot _ = None"
 
 lemma page_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and invs and valid_page_inv i
-      and K (\<forall>slot. frame_slot i = Some slot \<longrightarrow> pasObjectAbs aag (fst slot) \<notin> U)\<rbrace>
+  "\<lbrace>pas_refined (limits aag U C V u) and invs and valid_page_inv i
+      and K ((\<forall>slot. frame_slot i = Some slot \<longrightarrow> pasObjectAbs aag (fst slot) \<notin> U) \<and> writes_within aag V i)\<rbrace>
    perform_page_invocation i
-   \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+   \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
   unfolding perform_page_invocation_def perform_flush_def
   apply (wpsimp wp: page_map_keeps_limits page_unmap_keeps_limits)
   apply auto
@@ -1879,13 +1946,13 @@ definition may_ask :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Righta
    | _ \<Rightarrow> False)"
 
 lemma given_auth:
-  "may_give aag C cap \<Longrightarrow> aag_cap_auth (limits aag U C u) l cap"
+  "may_give aag C cap \<Longrightarrow> aag_cap_auth (limits aag U C V u) l cap"
   by (cases cap) (auto simp: aag_cap_auth_def cap_auth_conferred_def cap_rights_to_auth_def
       cap_links_irq_def cap_links_asid_slot_def split: if_splits)
 
 lemma same_limits:
-  assumes "u \<in> U" "v \<in> U" "U \<inter> C = {}"
-  shows "pas_refined (limits aag U C u) s = pas_refined (limits aag U C v) s"
+  assumes "u \<in> U" "v \<in> U" "U \<inter> C = {}" "\<And>v. (v, v) \<notin> V"
+  shows "pas_refined (limits aag U C V u) s = pas_refined (limits aag U C V v) s"
   using assms by (simp add: limits_refined)
 
 lemma assume_first:
@@ -1897,19 +1964,20 @@ lemma refused: "(\<And>s. \<not> R s) \<Longrightarrow> \<lbrace>R\<rbrace> f \<
   unfolding validE_def valid_def by blast
 
 lemma thread_keeps_limits:
-  assumes "u \<in> U" "U \<inter> C = {}" "pasObjectAbs aag t \<in> U"
-  shows "\<lbrace>pas_refined (limits aag U C u) and invs and tcb_at t\<rbrace> suspend t \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
-    and "\<lbrace>pas_refined (limits aag U C u) and invs and tcb_at t\<rbrace> restart t \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
-  unfolding same_limits[OF assms(1,3,2)]
+  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v. (v, v) \<notin> V" "pasObjectAbs aag t \<in> U"
+  shows "\<lbrace>pas_refined (limits aag U C V u) and invs and tcb_at t\<rbrace> suspend t \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
+    and "\<lbrace>pas_refined (limits aag U C V u) and invs and tcb_at t\<rbrace> restart t \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
+  unfolding same_limits[OF assms(1,4,2,3)]
   by (wpsimp wp: suspend_pas_refined restart_pas_refined)+
 
 context Arch begin
 
 lemma arch_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and einvs and simple_sched_action and valid_invocation (InvokeArchObject i)
-      and may_ask aag U C (InvokeArchObject i) and (\<lambda>s. Q (arch_state s))\<rbrace>
+  "\<lbrace>pas_refined (limits aag U C V u) and einvs and simple_sched_action and valid_invocation (InvokeArchObject i)
+      and may_ask aag U C (InvokeArchObject i) and (\<lambda>s. Q (arch_state s))
+      and K (\<forall>p. i = InvokePage p \<longrightarrow> writes_within aag V p)\<rbrace>
     perform_invocation blocking calling (InvokeArchObject i)
-    \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>, \<lbrace>\<lambda>_ s. pas_refined (limits aag U C u) s \<and> Q (arch_state s)\<rbrace>"
+    \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>, \<lbrace>\<lambda>_ s. pas_refined (limits aag U C V u) s \<and> Q (arch_state s)\<rbrace>"
 proof (cases i)
   case (InvokePage p)
   show ?thesis unfolding InvokePage
@@ -1920,12 +1988,18 @@ qed (rule refused, simp add: may_ask_def)+
 
 end
 
+definition request_within :: "'a PAS \<Rightarrow> ('a \<times> 'a) set \<Rightarrow> invocation \<Rightarrow> bool" where
+  "request_within aag V i \<longleftrightarrow> (\<forall>p. i = InvokeArchObject (AARCH64_A.InvokePage p) \<longrightarrow> Arch.writes_within aag V p)"
+
+lemma nothing_requested [simp]: "request_within aag {} i"
+  by (simp add: request_within_def Arch.nothing_ruled_out)
+
 lemma perform_keeps_limits:
-  assumes "u \<in> U" "U \<inter> C = {}"
-  shows "\<lbrace>pas_refined (limits aag U C u) and einvs and simple_sched_action and valid_invocation i
+  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v. (v, v) \<notin> V" "request_within aag V i"
+  shows "\<lbrace>pas_refined (limits aag U C V u) and einvs and simple_sched_action and valid_invocation i
       and may_ask aag U C i and (\<lambda>s. Q (arch_state s))\<rbrace>
     perform_invocation blocking calling i
-    \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>, \<lbrace>\<lambda>_ s. pas_refined (limits aag U C u) s \<and> Q (arch_state s)\<rbrace>"
+    \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>, \<lbrace>\<lambda>_ s. pas_refined (limits aag U C V u) s \<and> Q (arch_state s)\<rbrace>"
 proof (cases i)
   case (InvokeNotification n b)
   then show ?thesis by (wpsimp wp: send_signal_pas_refined)
@@ -1936,14 +2010,14 @@ next
     case (Suspend t)
     show ?thesis unfolding InvokeTCB Suspend may_ask_def
       by (rule assume_first[where P="pasObjectAbs aag t \<in> U" and
-              R="pas_refined (limits aag U C u) and invs and tcb_at t"];
-            wpsimp wp: thread_keeps_limits[OF assms])+
+              R="pas_refined (limits aag U C V u) and invs and tcb_at t"];
+            wpsimp wp: thread_keeps_limits[OF assms(1-3)])+
   next
     case (Resume t)
     show ?thesis unfolding InvokeTCB Resume may_ask_def
       by (rule assume_first[where P="pasObjectAbs aag t \<in> U" and
-              R="pas_refined (limits aag U C u) and invs and tcb_at t"];
-            wpsimp wp: thread_keeps_limits[OF assms])+
+              R="pas_refined (limits aag U C V u) and invs and tcb_at t"];
+            wpsimp wp: thread_keeps_limits[OF assms(1-3)])+
   next
     case (ThreadControl t slot ep mcp prio cr vr buf)
     then show ?thesis unfolding InvokeTCB may_ask_def
@@ -1969,7 +2043,7 @@ next
       apply (simp add: invoke_cnode_def)
       apply (rule bindE_wp_fwd)
        apply (rule hoare_weaken_preE, rule hoare_strengthen_postE,
-              rule valid_validE[OF delete_channel_keeps_limits[where p=slot and Q=Q and aag=aag and U=U and C=C and u=u]])
+              rule valid_validE[OF delete_channel_keeps_limits[where p=slot and Q=Q and aag=aag and U=U and C=C and V=V and u=u]])
          apply assumption
         apply clarsimp
        apply (auto simp: may_ask_def invs_mdb)[1]
@@ -1985,7 +2059,9 @@ next
 next
   case (InvokeArchObject j)
   show ?thesis
-    unfolding InvokeArchObject by (rule Arch.arch_keeps_limits)
+    unfolding InvokeArchObject
+    by (rule hoare_weaken_preE, rule Arch.arch_keeps_limits)
+       (use assms(4) in \<open>auto simp: request_within_def InvokeArchObject\<close>)
 qed (rule refused, simp add: may_ask_def)+
 
 subsection \<open>What the monitor asks for\<close>
@@ -2097,13 +2173,14 @@ proof (cases i)
 qed (simp add: may_ask_def[abs_def], (wp hoare_vcg_prop)?)+
 
 lemma handle_invocation_keeps_limits:
-  assumes "u \<in> U" "U \<inter> C = {}"
-    and st: "pas_refined (limits aag U C u) st" "einvs st" "ct_active st" "schact_is_rct st" "Q (arch_state st)"
+  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v. (v, v) \<notin> V"
+    and st: "pas_refined (limits aag U C V u) st" "einvs st" "ct_active st" "schact_is_rct st" "Q (arch_state st)"
     and may: "finds_capabilities st" "\<And>i. asks st i \<Longrightarrow> may_ask aag U C i st"
+      "\<And>i. asks st i \<Longrightarrow> request_within aag V i"
   shows "\<lbrace>\<lambda>s. s = st\<rbrace> handle_invocation calling blocking
-    \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>, \<lbrace>\<lambda>_ s. pas_refined (limits aag U C u) s \<and> Q (arch_state s)\<rbrace>"
+    \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>, \<lbrace>\<lambda>_ s. pas_refined (limits aag U C V u) s \<and> Q (arch_state s)\<rbrace>"
 proof -
-  let ?L = "limits aag U C u" and ?t = "cur_thread st"
+  let ?L = "limits aag U C V u" and ?t = "cur_thread st"
   have carry_out: "\<lbrace>\<lambda>s. s = st \<and> valid_invocation i st \<and> asks st i\<rbrace>
       doE without_preemption $ set_thread_state ?t Restart;
             reply \<leftarrow> perform_invocation blocking calling i;
@@ -2117,8 +2194,9 @@ proof -
                     | _ \<Rightarrow> return ()
             od
        odE \<lbrace>\<lambda>_. pas_refined ?L\<rbrace>, \<lbrace>\<lambda>_ s. pas_refined ?L s \<and> Q (arch_state s)\<rbrace>" for i
-    apply (wpsimp wp: set_thread_state_pas_refined hoare_drop_imps)
-        apply (wp perform_keeps_limits[OF assms(1,2)])
+    apply (rule assume_first[where P="asks st i" and R="\<lambda>s. s = st \<and> valid_invocation i st \<and> asks st i"])
+     apply (wpsimp wp: set_thread_state_pas_refined hoare_drop_imps)
+        apply (rule perform_keeps_limits[OF assms(1-3) may(3)], assumption)
        apply (wpsimp wp: set_thread_state_pas_refined sts_invs_minor2 set_thread_state_runnable_valid_sched
            may_ask_restart)+
     using st may(2)
@@ -2177,14 +2255,14 @@ qed
 subsection \<open>Answering and waiting\<close>
 
 lemma delete_one_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and valid_mdb\<rbrace> cap_delete_one slot \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+  "\<lbrace>pas_refined (limits aag U C V u) and valid_mdb\<rbrace> cap_delete_one slot \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
   unfolding cap_delete_one_def
   by (wpsimp wp: empty_keeps_limits hoare_drop_imps get_cap_wp)
 
 lemma reply_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and invs\<rbrace>
+  "\<lbrace>pas_refined (limits aag U C V u) and invs\<rbrace>
    do_reply_transfer sender receiver slot False
-   \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+   \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
   apply (simp add: do_reply_transfer_def)
   apply (rule hoare_pre)
   apply (wp set_thread_state_pas_refined do_ipc_transfer_pas_refined do_ipc_transfer_valid_arch
@@ -2205,9 +2283,9 @@ definition may_answer :: "det_state \<Rightarrow> bool" where
      \<longrightarrow> AllowGrant \<notin> R)"
 
 lemma handle_reply_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and invs and may_answer\<rbrace>
+  "\<lbrace>pas_refined (limits aag U C V u) and invs and may_answer\<rbrace>
    handle_reply
-   \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+   \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
   unfolding handle_reply_def
   apply (rule bind_wp[OF _ gets_sp])
   apply (rule bind_wp[OF _ get_cap_sp])
@@ -2224,7 +2302,7 @@ text \<open>
 \<close>
 
 lemma channel_no_grant:
-  assumes "invs s" "pas_refined (limits aag U C u) s" "ko_at (kernel_object.Endpoint (SendEP q)) ep s" "t \<in> set q"
+  assumes "invs s" "pas_refined (limits aag U C V u) s" "ko_at (kernel_object.Endpoint (SendEP q)) ep s" "t \<in> set q"
     and "st_tcb_at ((=) (BlockedOnSend r data)) t s" "pasObjectAbs aag ep \<in> C"
   shows "\<not> sender_can_grant data"
 proof
@@ -2247,7 +2325,7 @@ proof -
 qed
 
 lemma first_no_grant:
-  assumes "invs s" "pas_refined (limits aag U C u) s" "ko_at (kernel_object.Endpoint (SendEP q)) ep s" "q \<noteq> []"
+  assumes "invs s" "pas_refined (limits aag U C V u) s" "ko_at (kernel_object.Endpoint (SendEP q)) ep s" "q \<noteq> []"
     and "st_tcb_at \<top> (hd q) s" "tcb_state (the (get_tcb (hd q) s)) = BlockedOnSend r data" "pasObjectAbs aag ep \<in> C"
   shows "\<not> sender_can_grant data"
 proof (rule channel_no_grant[OF assms(1-3) hd_in_set[OF assms(4)] _ assms(7)])
@@ -2260,16 +2338,16 @@ match_abbreviation (input) receive_ipc_base2
   select "case_endpoint X Y Z A" (for X Y Z A)
 
 lemma receive_base_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and invs and ko_at (kernel_object.Endpoint e) ep
+  "\<lbrace>pas_refined (limits aag U C V u) and invs and ko_at (kernel_object.Endpoint e) ep
       and K (AllowGrant \<notin> R \<and> pasObjectAbs aag ep \<in> C)\<rbrace>
    receive_ipc_base2 thread blocking ep R e
-   \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+   \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
   apply (rule hoare_gen_asm)
   apply (clarsimp simp: thread_get_def cong: endpoint.case_cong)
   apply (rule hoare_pre)
    apply (wp set_thread_state_pas_refined get_simple_ko_wp setup_caller_cap_pas_refined
           | wpc | simp add: thread_get_def do_nbrecv_failed_transfer_def split del: if_split)+
-        apply (rule_tac Q'="\<lambda>rv s. pas_refined (limits aag U C u) s \<and> valid_mdb s" in hoare_strengthen_post[rotated])
+        apply (rule_tac Q'="\<lambda>rv s. pas_refined (limits aag U C V u) s \<and> valid_mdb s" in hoare_strengthen_post[rotated])
          apply fastforce
         apply (wp hoare_weak_lift_imp do_ipc_transfer_pas_refined set_simple_ko_pas_refined
                   set_thread_state_pas_refined get_simple_ko_wp hoare_vcg_all_lift
@@ -2286,9 +2364,9 @@ lemma receive_base_keeps_limits:
   done
 
 lemma receive_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and invs and K (AllowGrant \<notin> R \<and> pasObjectAbs aag ep \<in> C)\<rbrace>
+  "\<lbrace>pas_refined (limits aag U C V u) and invs and K (AllowGrant \<notin> R \<and> pasObjectAbs aag ep \<in> C)\<rbrace>
    receive_ipc thread (EndpointCap ep b R) blocking
-   \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+   \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
   apply (rule hoare_gen_asm)
   apply (simp add: receive_ipc_def thread_get_def)
   apply (rule bind_wp[OF _ get_simple_ko_sp])
@@ -2324,8 +2402,8 @@ definition may_wait :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> det_state \<Ri
       \<longrightarrow> (\<exists>ep b R. r = Inr (EndpointCap ep b R) \<and> AllowRead \<in> R \<and> AllowGrant \<notin> R \<and> pasObjectAbs aag ep \<in> chans))"
 
 lemma forget_caller_keeps_limits:
-  "\<lbrace>\<lambda>s. pas_refined (limits aag U C u) s \<and> invs s \<and> tcb_at t s\<rbrace> delete_caller_cap t
-   \<lbrace>\<lambda>_ s. pas_refined (limits aag U C u) s \<and> invs s\<rbrace>"
+  "\<lbrace>\<lambda>s. pas_refined (limits aag U C V u) s \<and> invs s \<and> tcb_at t s\<rbrace> delete_caller_cap t
+   \<lbrace>\<lambda>_ s. pas_refined (limits aag U C V u) s \<and> invs s\<rbrace>"
 proof -
   have "\<lbrace>invs and tcb_at t\<rbrace> delete_caller_cap t \<lbrace>\<lambda>_. invs\<rbrace>" by (rule hoare_weaken_pre, wp, simp)
   from hoare_vcg_conj_lift[OF delete_one_keeps_limits[where slot="(t, tcb_cnode_index 3)"]
@@ -2334,14 +2412,14 @@ proof -
 qed
 
 lemma handle_recv_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and invs and may_wait aag C\<rbrace>
+  "\<lbrace>pas_refined (limits aag U C V u) and invs and may_wait aag C\<rbrace>
    handle_recv blocking
-   \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+   \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
 proof (rule validI)
   fix st r s
-  assume st: "(pas_refined (limits aag U C u) and invs and may_wait aag C) st"
+  assume st: "(pas_refined (limits aag U C V u) and invs and may_wait aag C) st"
     and step: "(r, s) \<in> fst (handle_recv blocking st)"
-  let ?L = "limits aag U C u"
+  let ?L = "limits aag U C V u"
   let ?t = "cur_thread st"
   have finds: "\<exists>ep b R. r = Inr (EndpointCap ep b R) \<and> AllowRead \<in> R \<and> AllowGrant \<notin> R \<and> pasObjectAbs aag ep \<in> C"
     if "(ptr, st) \<in> fst ((liftM data_to_cptr $ as_user ?t $ getRegister cap_register) st)"
@@ -2401,11 +2479,11 @@ lemma reserved_no_change:
 end
 
 lemma handle_interrupt_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and (\<lambda>s. no_vcpu_active (arch_state s))\<rbrace>
+  "\<lbrace>pas_refined (limits aag U C V u) and (\<lambda>s. no_vcpu_active (arch_state s))\<rbrace>
    handle_interrupt irq
-   \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+   \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
 proof -
-  note reserved = Arch.reserved_no_change[where P="pas_refined (limits aag U C u)"]
+  note reserved = Arch.reserved_no_change[where P="pas_refined (limits aag U C V u)"]
   show ?thesis
     unfolding handle_interrupt_def
     by (wpsimp wp: send_signal_pas_refined get_cap_wp reserved
@@ -2413,9 +2491,9 @@ proof -
 qed
 
 lemma interrupt_keeps_limits:
-  "\<lbrace>pas_refined (limits aag U C u) and (\<lambda>s. no_vcpu_active (arch_state s))\<rbrace>
+  "\<lbrace>pas_refined (limits aag U C V u) and (\<lambda>s. no_vcpu_active (arch_state s))\<rbrace>
    maybe_handle_interrupt
-   \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+   \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
   unfolding maybe_handle_interrupt_def AARCH64_A.handle_spurious_irq_def
   by (wpsimp wp: handle_interrupt_keeps_limits hoare_drop_imps getActiveIRQ_inv dmo_wp)
 
@@ -2438,46 +2516,46 @@ fun may_do :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Rightarrow> ev
 | "may_do aag untrusted chans _ s = False"
 
 lemma reply_recv_keeps_limits:
-  assumes "pas_refined (limits aag U C u) st" "invs st" "ct_active st" "may_answer st"
+  assumes "pas_refined (limits aag U C V u) st" "invs st" "ct_active st" "may_answer st"
     and "\<And>r s'. (r, s') \<in> fst (handle_reply st) \<Longrightarrow> may_wait aag C s'"
-  shows "\<lbrace>\<lambda>s. s = st\<rbrace> do handle_reply; handle_recv True od \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
-proof (rule bind_wp_fwd[where Q'="\<lambda>_. pas_refined (limits aag U C u) and invs and may_wait aag C"])
-  show "\<lbrace>\<lambda>s. s = st\<rbrace> handle_reply \<lbrace>\<lambda>_. pas_refined (limits aag U C u) and invs and may_wait aag C\<rbrace>"
+  shows "\<lbrace>\<lambda>s. s = st\<rbrace> do handle_reply; handle_recv True od \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
+proof (rule bind_wp_fwd[where Q'="\<lambda>_. pas_refined (limits aag U C V u) and invs and may_wait aag C"])
+  show "\<lbrace>\<lambda>s. s = st\<rbrace> handle_reply \<lbrace>\<lambda>_. pas_refined (limits aag U C V u) and invs and may_wait aag C\<rbrace>"
   proof (rule validI)
     fix s r s' assume s: "s = st" and step: "(r, s') \<in> fst (handle_reply s)"
-    have "pas_refined (limits aag U C u) s'"
+    have "pas_refined (limits aag U C V u) s'"
       by (rule use_valid[OF step handle_reply_keeps_limits]) (use assms s in simp)
     moreover have "invs s'" by (rule use_valid[OF step hr_invs]) (use assms s in simp)
-    ultimately show "(pas_refined (limits aag U C u) and invs and may_wait aag C) s'"
+    ultimately show "(pas_refined (limits aag U C V u) and invs and may_wait aag C) s'"
       using assms(5) step s by simp
   qed
 qed (simp, rule handle_recv_keeps_limits)
 
 lemma event_keeps_limits:
-  assumes "u \<in> U" "U \<inter> C = {}"
-    and st: "pas_refined (limits aag U C u) st" "einvs st" "ev \<noteq> event.Interrupt \<longrightarrow> ct_active st" "schact_is_rct st"
-      "no_vcpu_active (arch_state st)" "may_do aag U C ev st"
+  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v. (v, v) \<notin> V"
+    and st: "pas_refined (limits aag U C V u) st" "einvs st" "ev \<noteq> event.Interrupt \<longrightarrow> ct_active st" "schact_is_rct st"
+      "no_vcpu_active (arch_state st)" "may_do aag U C ev st" "\<And>i. ev \<in> SyscallEvent ` {SysSend, SysNBSend, SysCall} \<Longrightarrow> asks st i \<Longrightarrow> request_within aag V i"
   shows "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev
-    \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>,
-    \<lbrace>\<lambda>_ s. pas_refined (limits aag U C u) s \<and> no_vcpu_active (arch_state s)\<rbrace>"
+    \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>,
+    \<lbrace>\<lambda>_ s. pas_refined (limits aag U C V u) s \<and> no_vcpu_active (arch_state s)\<rbrace>"
 proof (cases ev)
   case Interrupt
   then show ?thesis using st by (wpsimp wp: interrupt_keeps_limits)
 next
   case (SyscallEvent call)
   have active: "ct_active st" using st(3) SyscallEvent by simp
-  have asks: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_invocation calling blocking \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>,
-      \<lbrace>\<lambda>_ s. pas_refined (limits aag U C u) s \<and> no_vcpu_active (arch_state s)\<rbrace>"
-    if "finds_capabilities st" "\<forall>i. asks st i \<longrightarrow> may_ask aag U C i st" for calling blocking
-    by (rule handle_invocation_keeps_limits[where Q=no_vcpu_active, OF assms(1,2) st(1,2) active st(4,5)]) (use that in auto)
-  have recv: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_recv b \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>" if "may_wait aag C st" for b
+  have asks: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_invocation calling blocking \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>,
+      \<lbrace>\<lambda>_ s. pas_refined (limits aag U C V u) s \<and> no_vcpu_active (arch_state s)\<rbrace>"
+    if "call \<in> {SysSend, SysNBSend, SysCall}" "finds_capabilities st" "\<forall>i. asks st i \<longrightarrow> may_ask aag U C i st" for calling blocking
+    by (rule handle_invocation_keeps_limits[where Q=no_vcpu_active, OF assms(1-3) st(1,2) active st(4,5)]) (use that st(7) SyscallEvent in auto)
+  have recv: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_recv b \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>" if "may_wait aag C st" for b
     by (rule hoare_weaken_pre[OF handle_recv_keeps_limits]) (use that st in auto)
-  have answer: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_reply \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>" if "may_answer st"
+  have answer: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_reply \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>" if "may_answer st"
     by (rule hoare_weaken_pre[OF handle_reply_keeps_limits]) (use that st in auto)
-  have both: "\<lbrace>\<lambda>s. s = st\<rbrace> do handle_reply; handle_recv True od \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+  have both: "\<lbrace>\<lambda>s. s = st\<rbrace> do handle_reply; handle_recv True od \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
     if "may_answer st" "\<forall>r s'. (r, s') \<in> fst (handle_reply st) \<longrightarrow> may_wait aag C s'"
     by (rule reply_recv_keeps_limits) (use that st active in auto)
-  have yield: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_yield \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+  have yield: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_yield \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
     using st(1) by wpsimp
   show ?thesis
     using st(6) unfolding SyscallEvent
@@ -2486,17 +2564,17 @@ next
 qed (use st(6) in simp_all)
 
 lemma entry_keeps_limits:
-  assumes "u \<in> U" "U \<inter> C = {}"
-    and st: "pas_refined (limits aag U C u) st" "einvs st" "ev \<noteq> event.Interrupt \<longrightarrow> ct_active st" "schact_is_rct st"
-      "no_vcpu_active (arch_state st)" "may_do aag U C ev st"
+  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v. (v, v) \<notin> V"
+    and st: "pas_refined (limits aag U C V u) st" "einvs st" "ev \<noteq> event.Interrupt \<longrightarrow> ct_active st" "schact_is_rct st"
+      "no_vcpu_active (arch_state st)" "may_do aag U C ev st" "\<And>i. ev \<in> SyscallEvent ` {SysSend, SysNBSend, SysCall} \<Longrightarrow> asks st i \<Longrightarrow> request_within aag V i"
     and step: "(r, s) \<in> fst (call_kernel ev st)"
-  shows "pas_refined (limits aag U C u) s"
+  shows "pas_refined (limits aag U C V u) s"
 proof -
-  have "\<lbrace>\<lambda>s. s = st\<rbrace> call_kernel ev \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+  have "\<lbrace>\<lambda>s. s = st\<rbrace> call_kernel ev \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
     unfolding call_kernel_def
     apply (wp activate_thread_pas_refined schedule_pas_refined)
       apply (rule interrupt_keeps_limits)
-     apply (rule hoare_strengthen_postE[OF event_keeps_limits[OF assms(1-8)]]; simp)
+     apply (rule hoare_strengthen_postE[OF event_keeps_limits[OF assms(1-10)]]; simp)
     apply simp
     done
   from use_valid[OF step this] show ?thesis by simp
@@ -2518,12 +2596,12 @@ proof -
   note st' = st(1)[unfolded may_run_def]
   obtain u where u: "u \<in> untrusted" using assms(1) by blast
   have apart: "untrusted \<inter> ?C = {}" by (auto simp: channels_def)
-  have "pas_refined (limits aag untrusted ?C u) st"
-    using rules_harmless[OF u] st' by (simp add: limits_refined[OF u apart])
-  from entry_keeps_limits[OF u apart this _ _ _ may step] st' st(2)
-  have "pas_refined (limits aag untrusted ?C u) s" by (auto simp: active_from_running)
+  have "pas_refined (limits aag untrusted ?C {} u) st"
+    using rules_harmless[OF u] st' unfolding limits_refined[OF u apart nothing_twice] by simp
+  from entry_keeps_limits[OF u apart nothing_twice this _ _ _ may nothing_requested step] st' st(2)
+  have "pas_refined (limits aag untrusted ?C {} u) s" by (auto simp: active_from_running)
   then have after: "authority aag s \<subseteq> harmless untrusted ?C" "irq_map_wellformed aag s" "tcb_domain_map_wellformed aag s"
-    by (simp_all add: limits_refined[OF u apart])
+    by (simp_all add: limits_refined[OF u apart nothing_twice])
   have rules: "state_keeps_rules (running aag v) s" if "v \<in> untrusted" for v
     by (rule harmless_rules[OF after(1) apart that])
   have "domain_sep_inv (pasMaySendIrqs aag) st s"

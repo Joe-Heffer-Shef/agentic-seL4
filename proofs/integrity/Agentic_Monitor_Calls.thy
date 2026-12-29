@@ -622,25 +622,45 @@ qed
 lemma pure_result: "Good x \<Longrightarrow> \<lbrace>P\<rbrace> returnOk x \<lbrace>\<lambda>i _. Good i\<rbrace>, -"
   by wpsimp
 
+lemma checked:
+  "(c \<Longrightarrow> \<lbrace>P\<rbrace> g () \<lbrace>Q\<rbrace>, -) \<Longrightarrow> \<lbrace>P\<rbrace> (if c then returnOk () else throwError e) >>=E g \<lbrace>Q\<rbrace>, -"
+  by (cases c) (simp_all add: throwError_R')
+
 context Arch begin
+
+text \<open>
+  \<open>page_from\<close> says what a request about a page takes from the capability \<open>c\<close> in \<open>slot\<close>. The new
+  mapping leads to the same page, with no more rights. The capability stays the same, apart from the
+  note of where the page is mapped.
+\<close>
+
+fun page_from :: "cap \<Rightarrow> cslot_ptr \<Rightarrow> page_invocation \<Rightarrow> bool" where
+  "page_from c slot (PageMap cap slot' (pte, _, level)) \<longleftrightarrow> slot' = slot \<and> (\<exists>p R sz dev m m' small attrs R'.
+     c = ArchObjectCap (FrameCap p R sz dev m) \<and> cap = FrameCap p R sz dev m'
+     \<and> pte = PagePTE (addrFromPPtr p) small attrs R' \<and> R' \<subseteq> R \<and> pt_bits_left level = pageBitsForSize sz)"
+| "page_from c slot (PageUnmap _ slot') \<longleftrightarrow> slot' = slot \<and> (\<exists>p R sz dev m. c = ArchObjectCap (FrameCap p R sz dev m))"
+| "page_from c slot _ \<longleftrightarrow> True"
+
+lemma masked_rights: "mask_vm_rights R R' \<subseteq> R"
+  by (auto simp: mask_vm_rights_def validate_vm_rights_def vm_read_write_def vm_read_only_def vm_kernel_only_def)
 
 lemma decode_page:
   assumes "cap = ArchObjectCap (FrameCap p R sz dev m)"
   shows "decodes_to (Map q space vaddr rights attributes) cap slot look st
-      (\<lambda>i. \<exists>j. i = InvokeArchObject (InvokePage j) \<and> frame_slot j = Some slot)"
+      (\<lambda>i. \<exists>j. i = InvokeArchObject (InvokePage j) \<and> frame_slot j = Some slot \<and> page_from cap slot j)"
     and "decodes_to (Unmap q) cap slot look st
-      (\<lambda>i. \<exists>j. i = InvokeArchObject (InvokePage j) \<and> frame_slot j = Some slot)"
+      (\<lambda>i. \<exists>j. i = InvokeArchObject (InvokePage j) \<and> frame_slot j = Some slot \<and> page_from cap slot j)"
 proof -
   note d = decode_simps assms arch_decode_invocation_def decode_frame_invocation_def
-    decode_fr_inv_map_def frame_slot.simps
+    decode_fr_inv_map_def frame_slot.simps make_user_pte_def Let_def masked_rights
   show "decodes_to (Map q space vaddr rights attributes) cap slot look st
-      (\<lambda>i. \<exists>j. i = InvokeArchObject (InvokePage j) \<and> frame_slot j = Some slot)"
+      (\<lambda>i. \<exists>j. i = InvokeArchObject (InvokePage j) \<and> frame_slot j = Some slot \<and> page_from cap slot j)"
     apply (intro allI impI)
-    apply (elim conjE disjE; simp add: d Let_def split_def throwError_R')
-     apply (intro conjI impI no_result pure_result; simp)+
+    apply (elim conjE disjE; simp add: d split_def throwError_R')
+     apply (intro conjI impI checked no_result pure_result; simp add: masked_rights)+
     done
   show "decodes_to (Unmap q) cap slot look st
-      (\<lambda>i. \<exists>j. i = InvokeArchObject (InvokePage j) \<and> frame_slot j = Some slot)"
+      (\<lambda>i. \<exists>j. i = InvokeArchObject (InvokePage j) \<and> frame_slot j = Some slot \<and> page_from cap slot j)"
     by (intro allI impI) (simp add: d, rule pure_result, simp add: d)
 qed
 
@@ -826,14 +846,15 @@ definition planned_request :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set 
      InvokeCNode (InsertCall cap src dest) \<Rightarrow> fst src = cn \<and> given_cap aag C cap \<and> changing_slot use cn bits s dest
    | InvokeCNode (DeleteCall slot) \<Rightarrow> changing_slot use cn bits s slot \<and> cte_wp_at channel_cap slot s
    | InvokeCNode (RevokeCall slot) \<Rightarrow> changing_slot use cn bits s slot \<and> cte_wp_at channel_cap slot s
-   | InvokeArchObject (AARCH64_A.InvokePage p) \<Rightarrow> (\<forall>slot. Arch.frame_slot p = Some slot \<longrightarrow> fst slot = cn)
+   | InvokeArchObject (AARCH64_A.InvokePage p) \<Rightarrow> (\<forall>slot. Arch.frame_slot p = Some slot
+       \<longrightarrow> fst slot = cn \<and> (\<exists>c. caps_of_state s slot = Some c \<and> Arch.page_from c slot p))
    | _ \<Rightarrow> may_ask aag U C i s)"
 
 context Arch begin
 
 lemma planned_page:
   "planned_request aag U C use cn bits (InvokeArchObject (InvokePage p)) s
-     = (\<forall>slot. frame_slot p = Some slot \<longrightarrow> fst slot = cn)"
+     = (\<forall>slot. frame_slot p = Some slot \<longrightarrow> fst slot = cn \<and> (\<exists>c. caps_of_state s slot = Some c \<and> page_from c slot p))"
   by (simp add: planned_request_def)
 
 lemma planned_request_allowed:
@@ -908,12 +929,12 @@ proof -
     case (Map f a v r at)
     then obtain q R z d m where k: "caps_of_state st (cn, place bits address) = Some (ArchObjectCap (AARCH64_A.FrameCap q R z d m))"
       using call(1) c by (auto dest!: holds)
-    from result[unfolded Map, OF Arch.decode_page(1)[OF refl] this] show ?thesis by (auto simp: Arch.planned_page)
+    from result[unfolded Map, OF Arch.decode_page(1)[OF refl] this] k show ?thesis by (auto simp: Arch.planned_page)
   next
     case (Unmap f)
     then obtain q R z d m where k: "caps_of_state st (cn, place bits address) = Some (ArchObjectCap (AARCH64_A.FrameCap q R z d m))"
       using call(1) c by (auto dest!: holds)
-    from result[unfolded Unmap, OF Arch.decode_page(2)[OF refl] this] show ?thesis by (auto simp: Arch.planned_page)
+    from result[unfolded Unmap, OF Arch.decode_page(2)[OF refl] this] k show ?thesis by (auto simp: Arch.planned_page)
   next
     case (Copy root j depth here src d rights)
     have own_slot: "here = own_cnode" "d = 64" "address = root" using call(1) c Copy by auto
