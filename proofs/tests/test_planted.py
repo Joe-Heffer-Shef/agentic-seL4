@@ -353,6 +353,15 @@ class CallsTests(unittest.TestCase):
         source = (self.prepare(entry) / "library" / "libsel4" / "libsel4.c").read_text(encoding="utf-8")
         self.assertIn("seL4_SetMR(6, badge)", source)
 
+    def test_an_error_in_a_tool_server_goes_into_the_copy_that_the_proof_reads(self):
+        out = self.prepare(self.ENTRY | {"id": "server", "file": "sanitiser/tool.c", "caught_by": "sanitiser_close",
+                                         "find": "AWS_KEY_LENGTH 20u", "replace": "AWS_KEY_LENGTH 21u"})
+        for name, changed in {"server": True, planted.BASELINE: False}.items():
+            wrapper = out / name / "sanitiser.c"
+            [included] = re.findall(r'^#include "([^"]+)"', wrapper.read_text(encoding="utf-8"), re.MULTILINE)
+            self.assertFalse(included.startswith(".."), included)
+            self.assertEqual("21u" in (wrapper.parent / included).read_text(encoding="utf-8"), changed)
+
     def test_unknown_files_and_lemmas_are_rejected(self):
         with self.assertRaisesRegex(planted.PlantError, "no file"):
             self.prepare(self.ENTRY | {"file": "other.c"})

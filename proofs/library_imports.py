@@ -70,18 +70,34 @@ SESSIONS = {
             "Agentic_Platform_C": "Agentic_Kernel_Calls AutoCorres2_Main.AutoCorres_Main",
             "Agentic_Serve_C": "Agentic_Kernel_Calls AutoCorres2_Main.AutoCorres_Main",
             "Agentic_Library_C": "Agentic_Kernel_Calls AutoCorres2_Main.AutoCorres_Main",
+            "Agentic_Tool_Contracts": "HOL-Library.Word",
+            "Agentic_Tool_Memory": "AutoCorres2_Main.AutoCorres_Main",
+            "Agentic_Dispatch_C": "AutoCorres2_Main.AutoCorres_Main",
+            "Agentic_Sanitiser_C": "AutoCorres2_Main.AutoCorres_Main",
+            "Agentic_Credentials_C": "AutoCorres2_Main.AutoCorres_Main",
             "proof/Agentic_Platform_Calls": "Agentic_seL4_Platform_C.Agentic_Platform_C",
             "proof/Agentic_Serve_Calls": "Agentic_seL4_Platform_C.Agentic_Serve_C",
             "proof/Agentic_Library_Calls": "Agentic_seL4_Platform_C.Agentic_Library_C",
+            "proof/Agentic_Clean_Up": "Agentic_seL4_Platform_C.Agentic_Dispatch_C "
+            "Agentic_seL4_Platform_C.Agentic_Tool_Memory",
+            "proof/Agentic_Sanitiser": "Agentic_seL4_Platform_C.Agentic_Sanitiser_C "
+            "Agentic_seL4_Platform_C.Agentic_Tool_Contracts Agentic_seL4_Platform_C.Agentic_Tool_Memory",
+            "proof/Agentic_Credentials": "Agentic_seL4_Platform_C.Agentic_Credentials_C "
+            "Agentic_seL4_Platform_C.Agentic_Tool_Contracts Agentic_seL4_Platform_C.Agentic_Tool_Memory",
             "proof/Agentic_Call_Checks": "Agentic_seL4_Platform_C.Agentic_Agent_Layout "
-            "Agentic_Platform_Calls Agentic_Serve_Calls Agentic_Library_Calls",
+            "Agentic_Platform_Calls Agentic_Serve_Calls Agentic_Library_Calls "
+            "Agentic_Clean_Up Agentic_Sanitiser Agentic_Credentials",
         },
         root="session Agentic_seL4_Platform_C = AutoCorres2_Main + description options [timeout = 1200] "
         "theories Agentic_Agent_Layout Agentic_Platform_C Agentic_Serve_C Agentic_Library_C "
+        "Agentic_Tool_Contracts Agentic_Tool_Memory Agentic_Dispatch_C Agentic_Sanitiser_C Agentic_Credentials_C "
         "session Agentic_seL4_Kernel_Calls in proof = Agentic_seL4_Platform_C + description "
         "options [timeout = 1200] theories Agentic_Platform_Calls Agentic_Serve_Calls "
-        "Agentic_Library_Calls Agentic_Call_Checks",
-        other_files=("c-include/stddef.h", "c-include/utils/util.h", "libsel4/libsel4.c"),
+        "Agentic_Library_Calls Agentic_Clean_Up Agentic_Sanitiser Agentic_Credentials Agentic_Call_Checks",
+        other_files=(
+            "c-include/stddef.h", "c-include/utils/util.h", "libsel4/libsel4.c",
+            "any_tool.c", "sanitiser.c", "credential_store.c",
+        ),
         c_proofs=True,
     ),
 }

@@ -1,17 +1,25 @@
 session Agentic_seL4_Platform_C = AutoCorres2_Main +
-  description "The monitor's platform_sel4.c and serve.c, and seL4's library, parsed and abstracted by AutoCorres2."
+  description "The monitor's platform_sel4.c and serve.c, seL4's library and the tool servers, parsed and abstracted by AutoCorres2."
   options [timeout = 1200]
   theories
     Agentic_Agent_Layout
     Agentic_Platform_C
     Agentic_Serve_C
     Agentic_Library_C
+    Agentic_Tool_Contracts
+    Agentic_Tool_Memory
+    Agentic_Dispatch_C
+    Agentic_Sanitiser_C
+    Agentic_Credentials_C
 
 session Agentic_seL4_Kernel_Calls in proof = Agentic_seL4_Platform_C +
-  description "The monitor's C code makes only the kernel calls on a stated list, and seL4's library passes them on."
+  description "The monitor's C code makes only the kernel calls on a stated list, seL4's library passes them on, and the tool servers keep their contracts."
   options [timeout = 1200]
   theories
     Agentic_Platform_Calls
     Agentic_Serve_Calls
     Agentic_Library_Calls
+    Agentic_Clean_Up
+    Agentic_Sanitiser
+    Agentic_Credentials
     Agentic_Call_Checks

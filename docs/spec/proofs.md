@@ -15,13 +15,14 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Selected.thy` proves that a badge which selects a buffer works only for a domain that has the buffer (I9, `THM-15`). See [Badges and buffers](#badges-and-buffers-thm-15).
 * `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it. See [One authority, two views](#one-authority-two-views).
 * `Agentic_Authority.thy` proves that what each domain holds follows from the supervisor’s requests alone, and not from any data (`authority_ignores_data`). The proofs about the C monitor use it. See [Whether a run fits](#whether-a-run-fits).
+* `Agentic_Server_Code.thy` proves `THM-09` again for tool servers that remember everything they saw and sanitisers that count messages. See [Servers that remember, and sanitisers that count](#servers-that-remember-and-sanitisers-that-count).
 * `Agentic_Limits.thy` says which requests [fit](#whether-a-run-fits) what seL4 and the C monitor can carry out. `THM-11` and the proofs about the C code share it.
 * `Agentic_Flow_Cleanup.thy` proves that an observer learns nothing from the clean-up, including the cut-off of a domain that lost a buffer. The confidentiality theorems share it.
 * `Agentic_Declassification.thy` proves that a domain above an observer can show it only what a sanitiser accepted (`THM-08`). See [Declassification](#declassification-o8).
 * `Agentic_Confidentiality.thy` proves confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and that revocation is not a covert channel (`THM-10`, `THM-13`, `THM-14`). See [End-to-end confidentiality](#end-to-end-confidentiality-thm-09) and [Revocation as a covert channel](#revocation-as-a-covert-channel-thm-10-thm-13-thm-14).
 * `Agentic_Integrity_Policy.thy` is about seL4’s own integrity theorem, and stands apart from the others. It proves that a policy the theorem accepts exists if what the parties hold keeps three rules. See [sandbox.md](sandbox.md#conditions-of-sel4s-integrity-theorem). [`proofs/integrity/`](../../proofs/integrity/README.md) applies the theorem itself, and proves what seL4 makes of the monitor’s calls, that the monitor’s slots hold what they should if the system starts as described, which memory and capabilities the monitor’s calls leave alone, that a domain which the monitor suspends stays stopped until the monitor resumes it, and that the calls which give, narrow or take back a grant of a tool do what `THM-17` assumes. An example shows that these conditions can hold for every kind of call that the monitor makes.
 * `Agentic_Refinement.thy` says what an implementation has to show and what follows from it. [`proofs/refinement/`](../../proofs/refinement/README.md) applies it to the C monitor (`THM-11`, `THM-16`, `THM-17`). See [Refinement](#refinement-microkit-and-upstream-l4v-c6-c7).
-* [`proofs/calls/`](../../proofs/calls/README.md) proves which kernel calls the rest of the monitor’s C code makes, and that seL4’s library passes each of them on to the kernel unchanged. No registered theorem depends on it.
+* [`proofs/calls/`](../../proofs/calls/README.md) proves which kernel calls the rest of the monitor’s C code makes, and that seL4’s library passes each of them on to the kernel unchanged. It also proves [contracts for the tool servers](../../proofs/calls/README.md#the-tool-servers) whose code the claims depend on. No registered theorem depends on it.
 * `Agentic_Export.thy` exports `Agentic_Semantics.thy` as Standard ML, so that it can be run. See [Scenario cross-check](#scenario-cross-check).
 
 ```mermaid
@@ -44,6 +45,9 @@ flowchart LR
     Clean --> Decl["Agentic_Declassification.thy<br/>(THM-08 &amp; witness)"]
     Decl --> Conf["Agentic_Confidentiality.thy<br/>(THM-09, THM-10, THM-13,<br/>THM-14 &amp; witnesses)"]
     Conf --> Audit
+    Conf --> Server["Agentic_Server_Code.thy<br/>(servers that remember,<br/>sanitisers that count)"]
+    Auth --> Server
+    Server --> Audit
     Conf --> Refine
     Bridge --> Refine["Agentic_Refinement.thy<br/>(what an implementation must show)"]
     Lim --> CStep["proofs/refinement/<br/>(core.c matches the model)"]
@@ -316,13 +320,24 @@ The proof needs one condition on the configuration, `covering_buffers`: each buf
 
 The model gives each tool its own server program. A server with several tools is covered only as far as each tool acts on what is within its own label.
 
+### Servers that remember, and sanitisers that count
+
+In `THM-09` a server chooses its action from what it can read at that moment, and a sanitiser accepts a message by its filter alone. Real code differs in two ways, and `Agentic_Server_Code.thy` proves that neither matters.
+
+* **A server that has been taken over can say that it dropped a client’s messages, and keep them.** `confidentiality_with_memory` lets every server act on everything that it could read at each of its earlier turns, which includes every message it ever received. The result is the same as in `THM-09`. The server’s label already covers what it was sent, and it can only write where that label allows. `never_forgets` and `keeps_what_it_saw` show that these are more servers than `THM-09` has: one of them can still use a message after the clean-up. What a clean-up needs from an honest server is that its *other* clients are not disturbed, and that is in the [contract for the C code](../../proofs/calls/README.md#the-tool-servers).
+* **The real sanitiser lets eight messages through for each badge.** In the theorem a sanitiser may refuse a message for any reason that depends on the earlier messages with the same badge, which covers the quota. A refusal could tell one client what another had sent, but only if two domains held the same badge. `one_holder_sup` proves that they never do.
+
+`external_service_with_memory` starts from boot, as `external_service_learns_only_releases` does. `confidentiality_with_memory_nonvacuous` is an example run that meets the conditions.
+
+These theorems assume more than `THM-09` does: no domain passes on or copies a capability, and no request gives out the right to do so. seL4 enforces this for our agents, which hold no capability with the grant right. A shared badge could make the quota a channel between its holders. They are not registered theorems. They are about the model, and are not yet joined to `THM-17`.
+
 ### Limits of the confidentiality theorem
 
 * **It covers only an image whose table is [`tight`](#configuration-condition).** This applies to `THM-17` too. The test `WhatConfidentialityAssumes` ([`test_capdl_description.py`](../../sandbox/tests/test_capdl_description.py)) reads each image’s table:
   * **The agent image** meets the condition, with and without labels.
   * **The sandbox image** does not, so neither theorem covers it. The only cause is `credential-store`, whose endpoint admits `LABEL_CREDENTIALS` and has no label ([known limits](sandbox.md#local-tool-protection-domains)).
   * **The scenario image** takes its labels from each scenario, and some break the condition. A tool without a clearance, as in BEN-007, admits every label.
-* **A trusted server is not proved to deserve it.** What a tool holds from the start counts as visible at the tool’s label. `credential-store` holds secrets, and its endpoint has no label, so the theorem does not say that it keeps them. That needs a contract for the server’s own code. The same goes for the sanitiser.
+* **A trusted server is not proved to deserve it.** What a tool holds from the start counts as visible at the tool’s label. `credential-store` holds secrets, and its endpoint has no label, so the theorem does not say that it keeps them. The code of `credential-store` and the sanitiser has [contracts, proved from the C code](../../proofs/calls/README.md#the-tool-servers), but no theorem joins these to `THM-17` yet. That each contract is what we need is for a person to judge. These parts are assumed: the code that receives messages and passes them to the tool (`main.c` and `agentic_tool_dispatch`) is only tested, and the clean-up in the other servers rests on what their own `drain` and `abort` functions do.
 * **The schedule and the supervisor’s requests are the same in both runs.** Timing channels, and a supervisor that reacts to secret data, are not covered.
 * **Every request completes.** A tool server that has seen a secret can choose not to answer the monitor’s clean-up request. The client then stays suspended, which others may notice, so each request that waits for a server can give away at most one bit. This is a covert channel next to timing.
 * **The filter is trusted**, as for `THM-08`.
@@ -451,7 +466,7 @@ The theories in `proofs/refinement/` follow the rules above, except where AutoCo
 * **Snapshots**: AutoCorres2 generates the definitions of the C functions, so a snapshot cannot show them. It shows the commands that read [`core.c`](../../sandbox/monitor/src/core.c) and its headers instead. A change to the C code also changes what these theorems say, and it appears only in the diff of the C code.
 * **`sorry`**: none is allowed. There is no skeleton for these proofs.
 
-The theories in `proofs/calls/` follow the same rules, for `Agentic_Platform_C.thy` and `Agentic_Serve_C.thy`, which read [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c) and [`serve.c`](../../sandbox/monitor/src/serve.c), and `Agentic_Library_C.thy`, which reads [`libsel4.c`](../../proofs/calls/libsel4/libsel4.c), a part of [seL4’s own library](../../proofs/calls/README.md#sel4s-library). The `setup` in the first says which kernel calls change only the record of calls. `Agentic_Call_Checks.thy` runs the check on oracles, and the audit makes sure that it covers every theorem in the directory. [`library_imports.py`](../../proofs/library_imports.py) fixes the sessions, their imports and their files. Their theorems are not registered, so there is no snapshot, and no proof that each hypothesis is needed.
+The theories in `proofs/calls/` follow the same rules, for `Agentic_Platform_C.thy` and `Agentic_Serve_C.thy`, which read [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c) and [`serve.c`](../../sandbox/monitor/src/serve.c), and `Agentic_Library_C.thy`, which reads [`libsel4.c`](../../proofs/calls/libsel4/libsel4.c), a part of [seL4’s own library](../../proofs/calls/README.md#sel4s-library). Three more theories read the code of the [tool servers](../../proofs/calls/README.md#the-tool-servers). The `setup` in the first says which kernel calls change only the record of calls. `Agentic_Call_Checks.thy` runs the check on oracles, and the audit makes sure that it covers every theorem in the directory. [`library_imports.py`](../../proofs/library_imports.py) fixes the sessions, their imports and their files. Their theorems are not registered, so there is no snapshot, and no proof that each hypothesis is needed.
 
 AutoCorres2 itself contains ML and is trusted, as Isabelle is. The proofs that it generates go through Isabelle’s kernel. Its translation of C into Isabelle does not, so it is trusted too.
 
@@ -510,7 +525,7 @@ A hypothesis can still be hidden in a definition, or in a conclusion such as `P 
 
 * Errors in the Python reference model are run by `make test`. Errors in the theories need Isabelle and run in `.github/workflows/isabelle.yml`, on pull requests that change a file they depend on (`planted` in `scripts/ci_plan.py`) and every night.
 * The C proofs have a list too, `[[c]]`, with errors in [`core.c`](../../sandbox/monitor/src/core.c), in the description of seL4 around it and in the definitions that `THM-11`, `THM-16` and `THM-17` rest on. `make check-planted-c` requires a named lemma in `proofs/refinement/` to fail for each. An error in the C code is slow to check, because AutoCorres2 has to read the code again. CI runs these in `.github/workflows/refinement.yml` (`planted_c` in `scripts/ci_plan.py`) and every night.
-* `[[calls]]` has errors in the C code that makes the [kernel calls](../../proofs/calls/README.md). `make check-planted-calls` runs them, and so does CI with the proofs in `proofs/calls/` (`.github/workflows/calls.yml`).
+* `[[calls]]` has errors in the C code that makes the [kernel calls](../../proofs/calls/README.md) and in the [tool servers](../../proofs/calls/README.md#the-tool-servers). `make check-planted-calls` runs them, and so does CI with the proofs in `proofs/calls/` (`.github/workflows/calls.yml`).
 * The host tests have [another list of errors in the C code](../../sandbox/README.md#testing-the-tests), which they must catch without Isabelle.
 * Another kind, `[[audit]]`, holds errors that Isabelle accepts, such as ML that turns off proof checking. `make test` requires the audit to reject each. The Isabelle run requires Isabelle to accept each, which shows that the audit is what catches it.
 * A caught error shows that a proof depends on the definition. It does not show that the theorem became false, since a proof can fail for a statement that is still true.

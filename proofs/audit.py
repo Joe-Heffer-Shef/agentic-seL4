@@ -711,7 +711,7 @@ def _audit_library_imports(result: AuditResult, root: Path) -> None:
 
 _CALL_CHECKS = "proof/Agentic_Call_Checks.thy"
 # The C parser acts on what follows "/**": DONT_TRANSLATE, for example, makes it skip a function's body.
-_C_SOURCES = ("sandbox/monitor", "sandbox/tools/include", "sandbox/tests/kernel", "proofs/calls", "proofs/refinement")
+_C_SOURCES = ("sandbox/monitor", "sandbox/tools", "sandbox/tests/kernel", "proofs/calls", "proofs/refinement")
 
 
 def unchecked_calls(directory: Path) -> list[str]:

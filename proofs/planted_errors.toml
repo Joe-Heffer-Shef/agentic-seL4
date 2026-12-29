@@ -697,6 +697,14 @@ find = 'if unserved g s t p c then c\<lparr>k_rights := k_rights c - {Write, Cal
 replace = 'if unserved g s t p c then c\<lparr>k_rights := k_rights c - {Write}\<rparr>'
 caught_by = "strip_ends_access"
 
+[[theory]]
+id = "servers_share_memory"
+description = "Every tool server learns what one of them saw"
+file = "Agentic_Server_Code.thy"
+find = 'n\<lparr>saw := (saw n)(x := saw n x @ [yobj_view g (g_label g x) s])\<rparr>'
+replace = 'n\<lparr>saw := (\<lambda>y. saw n y @ [yobj_view g (g_label g x) s])\<rparr>'
+caught_by = "alike_step"
+
 # ---------------------------------------------------------------------------
 # Errors that Isabelle accepts, which only proofs/audit.py catches
 # ---------------------------------------------------------------------------
@@ -1202,3 +1210,48 @@ file = "libsel4.c"
 find = "seL4_SetMR(5, badge)"
 replace = "seL4_SetMR(6, badge)"
 caught_by = "mint_passes"
+
+[[calls]]
+id = "tool_abort_keeps_answer"
+description = "After an abort, an answer that is due still goes to the client"
+file = "common/dispatch.c"
+find = "sessions[badge].state = ANSWERED; /* an answer that is due is not sent */"
+replace = "/* nothing */"
+caught_by = "clean_up"
+
+[[calls]]
+id = "tool_drain_missing"
+description = "A server with no function to drop messages says that it dropped them"
+file = "common/dispatch.c"
+find = "ok = tool->drain != NULL && tool->drain(badge)"
+replace = "ok = tool->drain == NULL || tool->drain(badge)"
+caught_by = "clean_up"
+
+[[calls]]
+id = "sanitiser_start_only"
+description = "The sanitiser looks for a secret only at the start of a text"
+file = "sanitiser/tool.c"
+find = "starts_with_secret(text + i, len - i)"
+replace = "(i == 0 && starts_with_secret(text, len))"
+caught_by = "text_allowed_c"
+
+[[calls]]
+id = "sanitiser_no_count"
+description = "Texts do not count towards the quota of the sanitiser"
+file = "sanitiser/tool.c"
+find = '''
+        write_sink(copy, len);
+        sent_count[badge]++;
+'''
+replace = '''
+        write_sink(copy, len);
+'''
+caught_by = "send_text_c"
+
+[[calls]]
+id = "credentials_count_in_reply"
+description = "credential-store tells every client in the reply how many others wait"
+file = "credential-store/tool.c"
+find = "deliver(badge, &count, sizeof count, reply);"
+replace = "deliver(badge, &count, sizeof count, reply); reply->value = count;"
+caught_by = "credentials_handle"

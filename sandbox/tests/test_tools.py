@@ -393,7 +393,7 @@ class ToolTests(unittest.TestCase):
         plan = tomllib.loads((ROOT / "project" / "plan.toml").read_text(encoding="utf-8"))
         self.assertEqual(set(self.sources), {t["name"] for t in plan["tool"]})
         for name, path in self.sources.items():
-            self.assertEqual(re.findall(r'\.name = "([^"]+)"', path.read_text(encoding="utf-8")), [name])
+            self.assertEqual(re.findall(r'\.name = (?:AGENTIC_TOOL_NAME\()?"([^"]+)"', path.read_text(encoding="utf-8")), [name])
 
     @unittest.skipIf(CC is None, "no C compiler")
     def test_unfinished_tools_fail_and_clients_cannot_send_clean_up(self):

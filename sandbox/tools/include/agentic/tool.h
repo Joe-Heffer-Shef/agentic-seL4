@@ -95,13 +95,22 @@ struct agentic_tool_reply {
  * it (docs/spec/sandbox.md, "Waiting for a tool server"). One that needs a device
  * holds the call and goes on receiving. */
 struct agentic_tool {
-    const char *name;               /* as in project/plan.toml */
+    const char *name;               /* AGENTIC_TOOL_NAME, as in project/plan.toml */
     void (*handle)(uint64_t badge, uint64_t arg, struct agentic_tool_reply *reply);
     bool (*drain)(uint64_t badge);
     bool (*abort)(uint64_t badge);
     void (*wake)(void);
     void (*tick)(void);
 };
+
+/* The C parser of the proofs in proofs/calls/ does not read strings, so there this is NULL. */
+#ifndef AGENTIC_TOOL_NAME
+#define AGENTIC_TOOL_NAME(text) text
+#endif
+/* Marks a statement that calls one of a tool's functions, which that C parser has to be told. */
+#ifndef AGENTIC_TOOL_CALLS
+#define AGENTIC_TOOL_CALLS(function)
+#endif
 
 /* Each server defines this one object. */
 extern const struct agentic_tool agentic_this_tool;
