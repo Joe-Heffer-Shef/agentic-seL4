@@ -11,6 +11,8 @@ authors:
     family-names: Heffer
     orcid: "https://orcid.org/0000-0001-8733-1117"
     affiliation: The University of Sheffield
+version: 0.1.0
+date-released: "2026-12-29"
 repository-code: "https://github.com/Joe-Heffer-Shef/agentic-seL4"
 license: MIT
 keywords:

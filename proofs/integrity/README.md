@@ -194,6 +194,18 @@ The proofs also settle some questions about these definitions:
 
 As with suspension, the theorems are about every result that the specification allows, and not about whether a call has one. They are about grants of tools. A grant of a store is memory, which [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) covers.
 
+### What seL4 shows the monitor
+
+`Agentic_Kernel_Shows.thy` puts these results into the form that the confidentiality theorem for the C monitor and the kernel needs ([`THM-18`](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18)). The definitions are in [`Agentic_Kernel_View.thy`](../theories/Agentic_Kernel_View.thy), which both sessions import. `sel4` is the kernel made from l4v’s specification, with the monitor’s calls for each platform call.
+
+| Theorem | What is proved |
+| --- | --- |
+| `sel4_stops_follow` | A domain that the core has stopped is stopped, after any platform calls and whatever untrusted programs do |
+| `sel4_tools_follow` | The holders’ slots show exactly the grants of tools that the core has recorded. This assumes `memory_keeps_tools`: calls about memory leave those slots alone ([#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120)) |
+| `sel4_kernel_witness` | The example state fits what the core is told, and a call that suspends the agent starts from it and stops it |
+
+What `sel4` shows of memory, messages and programs is left open, as parameters. They can be anything in these theorems, and later proofs have to fix them.
+
 ### The monitor’s slots at the start
 
 The capDL loader makes the first state, from a description that lists what every slot holds. `described_start_on_plan` proves that `on_plan` holds in a state that is as described, if the description passes the check `layout_fits`. The check compares the description with the plan, which is what `start.c` tells the monitor about its slots. Both come from [`agent.py`](../../sandbox/system/capdl/agent.py), and [`layout.py`](../layout.py) writes them to [`Agentic_Agent_Layout.thy`](../calls/Agentic_Agent_Layout.thy) for the Raspberry Pi 4. Isabelle proves there that they pass, and CI repeats that. A test fails if the file is out of date.
@@ -279,7 +291,7 @@ The agent does not wait for an answer in this state, as it would after a real re
 * **That `start.c` makes only calls on the list.** A test compares its text.
 * **That the kernel starts from the registers and the memory that seL4’s library leaves** (`delivered`). [The table above](#the-message-of-each-call) has its parts. That the library puts the arguments there is proved, for AArch64.
 * **The two proofs meet only in the list.** They share the definition `listed`, but run in separate Isabelle sessions, because they need different versions of some libraries. No single theorem says that the C code keeps the rules.
-* **What the monitor’s other calls achieve.** [Suspending and resuming](#suspending-and-resuming-a-domain) have the effect that `THM-17` assumes, and so have the calls that [give and take back grants of tools](#giving-and-taking-back-a-grant). The proofs are not joined with `THM-17` yet ([#123](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/123)). For mapping, unmapping and wiping memory, [the example](#an-example-in-which-the-monitor-makes-a-call) shows only that the conditions can hold. [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) is about what they do.
+* **What the monitor’s other calls achieve.** [Suspending and resuming](#suspending-and-resuming-a-domain) have the effect that `THM-17` assumes, and so have the calls that [give and take back grants of tools](#giving-and-taking-back-a-grant). [`THM-18`](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) joins them with the C proofs, through conditions that both sessions share. For mapping, unmapping and wiping memory, [the example](#an-example-in-which-the-monitor-makes-a-call) shows only that the conditions can hold. [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) is about what they do.
 * **Everything that the monitor changes.** The [bounds](#what-the-monitors-calls-change) are about memory and the slots of CNodes. They do not say what happens to the registers of threads, to the slots inside threads, or to buffers that the monitor hands out. That the monitor’s page tables lead only to its own (`own_mappings`) is assumed for the start.
 * **That secrets stay secret.** Integrity is about changes, not about reading.
 * **Anything below seL4’s abstract specification.** seL4’s refinement proofs connect that to the C code, and this session does not build them.

@@ -4,7 +4,7 @@
  *)
 
 theory Agentic_C_Outcomes
-  imports Agentic_C_Failure
+  imports Agentic_C_Failure Agentic_C_Calls
 begin
 
 setup \<open>Cached_Theory_Simproc.init_thy\<close>
@@ -191,11 +191,13 @@ section \<open>What no request changes\<close>
 text \<open>
   core.c never writes the kind, label or clearance of an object, or the numbers of domains and
   objects, once start-up is over. This holds whether or not platform calls fail. Nor does it
-  decide whether they do.
+  decide whether they do. If none of them fails, all that has changed on the platform is what the calls
+  are meant to change.
 \<close>
 
 definition fixed :: "agentic_monitor_C ptr \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "fixed m s t \<longleftrightarrow> plat_ok (phantom_machine_state_'' t) = plat_ok (phantom_machine_state_'' s) \<and>
+    by_calls (phantom_machine_state_'' s) (phantom_machine_state_'' t) \<and>
     pd_cnt t m = pd_cnt s m \<and> obj_cnt t m = obj_cnt s m \<and>
     (\<forall>ob. kind_C (get_c_obj t m ob) = kind_C (get_c_obj s m ob) \<and>
       label_C (get_c_obj t m ob) = label_C (get_c_obj s m ob) \<and>
@@ -203,7 +205,7 @@ definition fixed :: "agentic_monitor_C ptr \<Rightarrow> lifted_globals \<Righta
 
 lemma fixed_refl: "fixed m s s"
   and fixed_trans: "fixed m s t \<Longrightarrow> fixed m t t' \<Longrightarrow> fixed m s t'"
-  unfolding fixed_def by simp_all
+  unfolding fixed_def by (simp, auto intro: by_calls_trans)
 
 definition fixes_setup :: "agentic_monitor_C ptr \<Rightarrow> ('e::default, 'a, lifted_globals) spec_monad \<Rightarrow> bool" where
   "fixes_setup m f \<longleftrightarrow> (\<forall>s. f \<bullet> s ?\<lbrace> \<lambda>_ t. fixed m s t \<rbrace>)"
@@ -311,6 +313,7 @@ qed
 
 lemma fixes_platform:
   assumes "\<And>s v t'. (v, t') \<in> F s \<Longrightarrow> plat_ok t' = plat_ok (phantom_machine_state_'' s)"
+    and "\<And>s v t'. (v, t') \<in> F s \<Longrightarrow> by_calls (phantom_machine_state_'' s) t'"
   shows "fixes_setup m (assume_result_and_state (\<lambda>s. {(v, s'). \<exists>t'. (v, t') \<in> F s \<and> s' = s\<lparr>phantom_machine_state_'' := t'\<rparr>}))"
   unfolding fixes_setup_def
   by (auto intro!: runs_to_partial_weaken[OF runs_to_partial_assume_result_and_state] simp: fixed_def assms)
@@ -323,43 +326,43 @@ method fixes_setup = (intro setup_intros allI impI conjI | assumption | (split i
 
 lemma plat_ask_server_setup [setup_intros]: "fixes_setup m (agentic_plat_ask_server' a b c d)"
   unfolding agentic_plat_ask_server'_def
-  by (rule fixes_platform) (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits)
+  by (rule fixes_platform; (erule by_plat_call | (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits; fail)))
 
 lemma plat_cut_off_setup [setup_intros]: "fixes_setup m (agentic_plat_cut_off' a b c)"
   unfolding agentic_plat_cut_off'_def
-  by (rule fixes_platform) (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits)
+  by (rule fixes_platform; (erule by_plat_call | (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits; fail)))
 
 lemma plat_install_setup [setup_intros]: "fixes_setup m (agentic_plat_install' a b c d e)"
   unfolding agentic_plat_install'_def
-  by (rule fixes_platform) (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits)
+  by (rule fixes_platform; (erule by_plat_call | (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits; fail)))
 
 lemma plat_map_setup [setup_intros]: "fixes_setup m (agentic_plat_map' a b c)"
   unfolding agentic_plat_map'_def
-  by (rule fixes_platform) (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits)
+  by (rule fixes_platform; (erule by_plat_call | (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits; fail)))
 
 lemma plat_narrow_setup [setup_intros]: "fixes_setup m (agentic_plat_narrow' a b c)"
   unfolding agentic_plat_narrow'_def
-  by (rule fixes_platform) (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits)
+  by (rule fixes_platform; (erule by_plat_call | (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits; fail)))
 
 lemma plat_resume_setup [setup_intros]: "fixes_setup m (agentic_plat_resume' a)"
   unfolding agentic_plat_resume'_def
-  by (rule fixes_platform) (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits)
+  by (rule fixes_platform; (erule by_plat_call | (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits; fail)))
 
 lemma plat_revoke_setup [setup_intros]: "fixes_setup m (agentic_plat_revoke' a b)"
   unfolding agentic_plat_revoke'_def
-  by (rule fixes_platform) (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits)
+  by (rule fixes_platform; (erule by_plat_call | (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits; fail)))
 
 lemma plat_suspend_setup [setup_intros]: "fixes_setup m (agentic_plat_suspend' a)"
   unfolding agentic_plat_suspend'_def
-  by (rule fixes_platform) (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits)
+  by (rule fixes_platform; (erule by_plat_call | (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits; fail)))
 
 lemma plat_unmap_setup [setup_intros]: "fixes_setup m (agentic_plat_unmap' a b)"
   unfolding agentic_plat_unmap'_def
-  by (rule fixes_platform) (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits)
+  by (rule fixes_platform; (erule by_plat_call | (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits; fail)))
 
 lemma plat_wipe_setup [setup_intros]: "fixes_setup m (agentic_plat_wipe' a)"
   unfolding agentic_plat_wipe'_def
-  by (rule fixes_platform) (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits)
+  by (rule fixes_platform; (erule by_plat_call | (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits; fail)))
 
 lemma reply_setup [setup_intros]: "fixes_setup m (reply' x0 x1)"
   unfolding reply'_def by fixes_setup
