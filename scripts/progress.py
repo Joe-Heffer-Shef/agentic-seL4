@@ -389,8 +389,8 @@ def headline_table(ctx: Context) -> list[str]:
          f"{auto_theorems(ctx).split(' (')[0].replace(' proved', ' planned theorems proved')}, "
          f"with {len(pa.sorries)} gaps (`sorry`) and {len(pa.axioms)} added axioms",
          "The theorems cover a model of the policy, the monitor’s policy code, and that code together with a kernel "
-         "that meets six conditions. Separate proofs, not counted here, show that seL4’s specification meets two of "
-         "them, under assumptions of their own. The other four, about memory, messages and programs, are assumed. "
+         "that meets six conditions. Separate proofs, not counted here, show that seL4’s specification meets four of "
+         "them, under assumptions of their own. The other two, about messages and programs, are assumed. "
          "Outside experts have not reviewed the assumptions"],
     ])
 
