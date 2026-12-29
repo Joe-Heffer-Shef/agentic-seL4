@@ -1417,13 +1417,15 @@ lemma only_own_writes:
 proof -
   have page: "belongs_to q = Agent" if "q \<in> ptr_range agent_page 30" for q
     using that by (simp add: belongs_to_def)
+  have buffer: "belongs_to q = Agent" if "q \<in> ptr_range monitor_buffer 12" "belongs_to q \<noteq> Monitor" for q
+    using that by (simp add: belongs_to_def split: if_split_asm)
   have "belongs_to q \<in> {Agent, Monitor}" if "(r, Types.Write, q) \<in> state_objs_to_policy agent_at_work" for r q
     using that unfolding state_objs_to_policy_def
   proof (cases rule: state_bits_to_policy.cases)
     case (sbta_caps ptr cap)
-    then show ?thesis using every_cap[of ptr cap] page
+    then show ?thesis using every_cap[of ptr cap] page buffer
       by (auto simp: cap_defs cap_auth_conferred_def arch_cap_auth_conferred_def cap_rights_to_auth_def
-          reply_cap_rights_to_auth_def sizes pageBits_def ptTranslationBits_def
+          reply_cap_rights_to_auth_def vspace_cap_rights_to_auth_def vm_read_only_def sizes pageBits_def ptTranslationBits_def
           split: if_split_asm)
   next
     case sbta_ts
@@ -1459,15 +1461,15 @@ lemma example_home: "own_mappings example Monitor agent_at_work"
 
 theorem monitor_bounds_witness:
   "may_go_on example {Agent} ((tc, agent_at_work), UserMode, None)
-   \<and> on_plan example {Agent} example_use monitor_cnode 3 monitor_thread agent_at_work
+   \<and> on_plan example {Agent} example_use monitor_cnode 4 monitor_thread agent_at_work
    \<and> own_mappings example (pasObjectAbs example monitor_thread) agent_at_work
    \<and> out_of_reach example ({Agent} \<union> {pasObjectAbs example monitor_thread, pasObjectAbs example monitor_cnode})
        agent_at_work endpoint
    \<and> \<not> tcb_at monitor_cnode agent_at_work
-   \<and> \<not> changing_slot example_use monitor_cnode 3 agent_at_work (monitor_cnode, [False, True, True])
-   \<and> caps_of_state agent_at_work (monitor_cnode, [False, True, True]) = Some (ThreadCap agent_thread)"
+   \<and> \<not> changing_slot example_use monitor_cnode 4 agent_at_work (monitor_cnode, [False, False, True, True])
+   \<and> caps_of_state agent_at_work (monitor_cnode, [False, False, True, True]) = Some (ThreadCap agent_thread)"
 proof -
-  have "\<not> changing_slot example_use monitor_cnode 3 agent_at_work (monitor_cnode, [False, True, True])"
+  have "\<not> changing_slot example_use monitor_cnode 4 agent_at_work (monitor_cnode, [False, False, True, True])"
     by (auto simp: changing_slot_def example_use_def example_places monitor_slots split: if_split_asm)
   moreover have "\<not> tcb_at monitor_cnode agent_at_work" by (simp add: obj_at_def is_tcb)
   ultimately show ?thesis

@@ -1126,6 +1126,14 @@ replace = "return tcbs[pd] != seL4_CapNull && seL4_TCB_Suspend"
 caught_by = "suspend_calls"
 
 [[calls]]
+id = "calls_suspend_wrong_answer"
+description = "The monitor takes a failed call to suspend a domain for one that worked"
+file = "platform_sel4.c"
+find = "seL4_TCB_Suspend(tcbs[pd]) == seL4_NoError"
+replace = "seL4_TCB_Suspend(tcbs[pd]) != seL4_NoError"
+caught_by = "suspend_tells_core"
+
+[[calls]]
 id = "calls_empty_thread"
 description = "The monitor resumes a thread that it was never told of"
 file = "platform_sel4.c"
@@ -1140,6 +1148,14 @@ file = "platform_sel4.c"
 find = "&& seL4_CNode_Copy(c.cnode, c.first + AGENTIC_MAX_SLOTS + slot"
 replace = "&& seL4_CNode_Copy(c.cnode, c.first + 3u * AGENTIC_MAX_SLOTS + slot"
 caught_by = "copy_calls"
+
+[[calls]]
+id = "calls_send_slot_can_call"
+description = "The slot for sending gets the rights to call, which the list allows but the core did not ask for"
+file = "platform_sel4.c"
+find = "seL4_CapInitThreadCNode, middle, seL4_WordBits, seL4_CanWrite)"
+replace = "seL4_CapInitThreadCNode, middle, seL4_WordBits, call_rights())"
+caught_by = "copy_slots_calls"
 
 [[calls]]
 id = "calls_revoke_original"

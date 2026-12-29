@@ -14,7 +14,10 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `Agentic_Monitor_Calls.thy` | The theorems about [calls on the list](#from-the-c-codes-calls-to-the-kernels-requests) of `proofs/calls/`. It reads that list from `../calls/Agentic_Kernel_Calls.thy` |
 | `Agentic_Monitor_Plan.thy` | The theorems about [the monitor’s slots over a whole run](#the-monitors-slots-over-a-whole-run) |
 | `Agentic_Monitor_Bounds.thy` | The theorems about [what the monitor’s calls change](#what-the-monitors-calls-change) |
+| `Agentic_Monitor_At_Work.thy` | [An example in which the monitor makes a call](#an-example-in-which-the-monitor-makes-a-call) |
 | `Agentic_Start_Up.thy` | The theorems about [the slots at the start](#the-monitors-slots-at-the-start). It reads the description of the agent’s image from `../calls/Agentic_Agent_Layout.thy` |
+| `Agentic_Suspend.thy` | The theorems about [suspending and resuming a domain](#suspending-and-resuming-a-domain) |
+| `Agentic_Grants.thy` | The theorems about [giving and taking back a grant](#giving-and-taking-back-a-grant) |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 
 ## What is proved
@@ -46,14 +49,29 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `planned_run_memory_unchanged` | Over a run in which chosen untrusted parties and the monitor take turns, memory stays the same if none of them owns it or has the right to write to it at the start, and it is no thread’s message buffer. So what the monitor does for one domain leaves the private memory of another alone |
 | `planned_run_capabilities_unchanged` | Over such a run, every slot of a CNode that belongs to someone else, or to the monitor, keeps its capability, apart from [the slots that the monitor refills and three exceptions](#what-the-monitors-calls-change) |
 | `library_run_memory_unchanged`, `library_run_capabilities_unchanged` | The same for a monitor that enters the kernel through seL4’s library |
+| `suspend_stops` | After the monitor’s call to suspend a domain, the domain’s thread is [stopped](#suspending-and-resuming-a-domain), every other thread is in the state it was in, and the answer to the monitor says that nothing went wrong |
+| `resume_starts` | The same for the call to resume a domain, after which it is not stopped |
+| `suspend_as_assumed`, `resume_as_assumed` | The same in the words of [`Agentic_C_Plat.thy`](../refinement/Agentic_C_Plat.thy), on which `THM-17` rests: the call changes whether this domain runs, and no other |
+| `stopped_waits_nowhere` | A stopped thread waits in no queue of an endpoint or notification, and nobody holds a capability to answer it |
+| `stopped_until_resumed` | A stopped domain stays stopped over any run of untrusted parties and the monitor in which the monitor does not resume it |
+| `install_as_assumed` | If each of the calls that install a grant works, the holder’s slots hold [the grant that was asked for](#giving-and-taking-back-a-grant), and no other grant has changed |
+| `install_undone` | If one of them fails, the monitor’s calls to undo the install always work, and the slots show the grants that they showed before |
+| `revoke_as_assumed` | The two calls that end a grant always work. Then the holder’s two slots and the monitor’s own copy are empty, and no other grant has changed |
+| `narrow_as_assumed`, `cut_off_as_assumed` | If each call works, the grant has the rights that were asked for. If one fails, it has at most those. No other grant changes |
+| `revoke_step` | When seL4 answers 0 to the call to revoke, nothing derived from the monitor’s copy is left. If an interrupt stops the call halfway, the monitor’s thread makes the same call again |
+| `grants_witness` | The example state meets the conditions of `install_as_assumed` just before the first call of an install |
 | `described_start_on_plan` | If the kernel’s state at the start is [as the image’s description says](#the-monitors-slots-at-the-start), the slots fit the plan. This holds for every description that passes a check, `layout_fits` |
 | `agent_start_on_plan`, `agent_image_keeps_plan` | The description of the image that runs an agent passes it. So in that image the slots fit the plan from the start, through the calls that `start.c` makes, and over any run after that |
 | `as_described_witness`, `described_start_witness` | The example state is as a small description says, and meets the other conditions of `described_start_on_plan` |
 | `agent_at_work_invs` | The kernel’s own invariants hold in an [example state with an agent](#an-example-with-an-agent) |
 | `agent_at_work_set_apart` | So do the plain conditions, for the agent |
-| `monitor_entry_witness` | The same state meets the conditions on the monitor’s entries for an interrupt, a yield and a reply. It is [not an example of the monitor using a capability](#what-is-not-proved) |
+| `monitor_entry_witness` | The same state meets the conditions on the monitor’s entries for an interrupt, a yield and a reply. `monitor_call_witness` covers the other calls |
 | `on_plan_witness`, `planned_run_witness` | The same state meets the starting conditions of `planned_run_keeps_plan` |
 | `monitor_bounds_witness` | The same state meets the starting conditions of the two theorems about runs above |
+| `monitor_call_witness` | For each kind of call on the list, there is a state in which [the monitor runs and is about to make that call](#an-example-in-which-the-monitor-makes-a-call), and which meets every condition on the monitor’s turn |
+| `suspend_step` | One of these calls followed to its end: the monitor suspends the agent, the kernel can carry this out, and then [the agent is stopped](#an-example-in-which-the-monitor-makes-a-call) |
+| `suspend_witness` | A state meets every condition of `suspend_stops`, and the call has a result there. The agent can run before it, and is stopped after it |
+| `stopped_run_witness` | The state after `suspend_step` meets the starting conditions of `stopped_until_resumed` |
 | `may_enter_witness`, `may_run_witness`, `may_go_on_witness` | So the conditions of the theorems about untrusted parties can hold together: the example meets them, for any system call, fault or interrupt |
 
 `kernel_entry_integrity` holds for every state that satisfies `may_enter`: the kernel’s own invariants, the three rules, and that nobody controls the scheduler’s domains. `may_run` is the same for a set of untrusted parties. It adds that any party may run in any scheduler domain, because the sandbox uses only one.
@@ -136,6 +154,46 @@ The theorem allows for untrusted parties and the monitor, and nobody else. In th
 
 The slots inside threads are not covered, except by `planned_run_keeps_plan`.
 
+### Suspending and resuming a domain
+
+The confidentiality theorem about the C code, `THM-17`, takes the effect of each platform call as given. `Agentic_Suspend.thy` proves it of seL4’s abstract specification for two of them, `suspend` and `resume`. The conditions are that the monitor runs, that its registers hold the call (`carries`), and that its slots fit the plan (`on_plan`).
+
+| What `Agentic_C_Plat.thy` says | What is proved |
+| --- | --- |
+| Suspending a domain changes `plat_running` for that domain to false, and for no other | `suspend_as_assumed`. A domain runs if its thread is not in the state `Inactive` |
+| Suspending never fails (`plat_can_stop`) | The kernel’s answer is always 0, which is `seL4_NoError`, whatever the domain was doing (`suspend_stops`). The [C code](../calls/README.md#what-is-proved) turns this into true (`suspend_tells_core`) |
+| It stays that way until the monitor resumes the domain | `stopped_until_resumed`. The run can have any number of steps, and the monitor may make every other call on the list, including resuming other domains |
+
+These parts of the definitions need care:
+
+* **A domain can also stop by itself.** The kernel stops a thread that faults when nobody handles its faults, or that makes a call with a capability that allows no answer. The definitions still count such a domain as running. So only one direction holds over a run: a domain that `plat_running` says is stopped is stopped.
+* **A message that waits.** If the domain was waiting to send to a server, suspending takes it out of the endpoint’s queue (`stopped_waits_nowhere`). `plat_do_suspend` leaves `plat_queue` as it is. This fits if the queue is read as the messages that will still arrive, because the domain makes the same call again once it is resumed. Neither the reading nor the second call is proved.
+* **Memory and capabilities.** The theorems [above](#what-the-monitors-calls-change) cover both, for all of the monitor’s calls. They have not been put into the words of `plat_access`, `plat_contents` and `plat_caps`.
+
+The theorems are about every result that the specification allows. That a call has one is shown for one state only (`suspend_witness`), and not in general.
+
+### Giving and taking back a grant
+
+A grant of a tool takes three slots. The monitor mints its own copy of the endpoint’s capability, with the badge, into a spare slot. From this middle copy it fills up to two slots of the holder: one that can call, and one that can only send. `Agentic_Grants.thy` proves what the monitor’s calls do to these slots, by seL4’s abstract specification. `in_place` says that the slots show the grants `caps`, which are the grants of tools in `plat_caps`. Its conditions on the state are those of `library_run_keeps_plan`, and that the slots for grants are derived from nothing that an untrusted party holds.
+
+| What `Agentic_C_Plat.thy` says | What is proved |
+| --- | --- |
+| `plat_do_install` puts the object, rights and badge into the holder’s slot | `install_as_assumed` |
+| A failed install leaves the slot as it was | `install_undone`. The grants are the ones from before, and the middle slot is spare again |
+| `plat_do_revoke` empties the slot | `revoke_as_assumed` |
+| `plat_do_set_rights` changes only the rights, for `narrow` and `cut_off` | `narrow_as_assumed` and `cut_off_as_assumed` |
+| A failed `narrow` or `cut_off` leaves no new right (`plat_less_cap`) | The same two theorems. The rights left are among those asked for, and the core asks only for rights that the grant has |
+
+The lists of calls are in [`Agentic_Kernel_Calls.thy`](../calls/Agentic_Kernel_Calls.thy), and [`proofs/calls/`](../calls/README.md#what-is-proved) proves that the C code makes them. Between two calls, and while a call is interrupted, untrusted programs may run and do anything that they can ask the kernel for.
+
+The proofs also settle some questions about these definitions:
+
+* **An install can always be undone.** `platform_sel4.c` stops the holder for good if it can’t undo a failed install (`never_resume`), and `Agentic_C_Plat.thy` leaves this case out. It cannot arise: seL4 never refuses the call to revoke or to delete the monitor’s own copy. So the definition is right as it stands, and the C code is only being careful.
+* **`revoke` cannot fail either**, for the same reason. The definition allows a failure, which does no harm.
+* **The kernel’s record leaves out the read right.** The monitor never gives it, and refuses an `install` that asks for it. `in_place` therefore says nothing about that bit of the rights.
+
+As with suspension, the theorems are about every result that the specification allows, and not about whether a call has one. They are about grants of tools. A grant of a store is memory, which [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) covers.
+
 ### The monitor’s slots at the start
 
 The capDL loader makes the first state, from a description that lists what every slot holds. `described_start_on_plan` proves that `on_plan` holds in a state that is as described, if the description passes the check `layout_fits`. The check compares the description with the plan, which is what `start.c` tells the monitor about its slots. Both come from [`agent.py`](../../sandbox/system/capdl/agent.py), and [`layout.py`](../layout.py) writes them to [`Agentic_Agent_Layout.thy`](../calls/Agentic_Agent_Layout.thy) for the Raspberry Pi 4. Isabelle proves there that they pass, and CI repeats that. A test fails if the file is out of date.
@@ -190,10 +248,29 @@ That `start.c` makes no other calls is a test that compares its text, and not a 
 `agent_at_work` is one kernel state, written out object by object, in which an agent runs and the monitor waits for its request. It shows that no condition rules out an agent, so the theorems say something about systems that have one. It adds these to the kernel’s initial state in l4v:
 
 * An agent that is running. It holds a badged capability to call the monitor (`agent_can_call`), and nothing else in its CNode. Its address space has two page tables and one page that it can read and write.
-* A monitor that waits on the endpoint. Its CNode follows the start-up plan in small: the right to receive on the endpoint, its own thread and CNode, the agent’s thread and CNode, and empty slots.
+* A monitor that waits on the endpoint, with a message buffer. Its CNode follows the start-up plan in small, with a slot of each kind: the right to receive on the endpoint, its own thread and CNode, the agent’s thread, CNode and address space, an endpoint and a notification of a tool, a page, a spare slot, and one that is always empty.
 * A CNode that nobody can use, with the capabilities that start-up leaves behind.
 
-The state is smaller than the sandbox. It has one agent and no tool servers, notifications or devices. The monitor has no address space of its own, and no capability is derived from another. We chose it by hand, and nothing connects it to the state that start-up really leaves.
+The state is smaller than the sandbox. It has one agent and no devices. The tool has an endpoint, a notification and a page, but no thread. The monitor has no address space of its own, and no capability is derived from another. We chose it by hand, and nothing connects it to the state that start-up really leaves.
+
+## An example in which the monitor makes a call
+
+In `agent_at_work` the monitor waits. `monitor_at_work c` is a second state, in which it runs and is about to make the call `c`. It differs from the first in what a request changes:
+
+* The monitor runs, and its endpoint has no queue. The agent is ready to run and waits for its turn.
+* The monitor’s message buffer holds the arguments and capability addresses of `c` that do not fit into registers.
+* When the monitor’s program enters the kernel, its registers hold the rest of the message (`call_context c`).
+
+`monitor_call_witness` proves this for every call `c` that is on the list for the example’s slots. `example_calls` shows that the list has calls of all 14 kinds, such as the mint and the copy that grant a tool. The theorem says that together these hold:
+
+* The run may start or go on from there (`may_go_on`), the slots fit the plan (`on_plan`), and the monitor’s page tables lead only to its own (`own_mappings`). These are the starting conditions of `library_run_keeps_plan`. Those of the theorems about memory and capabilities also name a place or a slot, and `monitor_bounds_witness` has examples of these.
+* The entry passes on the call as libsel4 does (`passes_on`), and the kernel starts from it (`delivered`). So `carries` holds. `no_vcpu_active`, `follows_plan` and `alone` hold too, and `may_do` allows the call.
+
+So no condition of these theorems rules out a monitor that uses its capabilities.
+
+`suspend_step` follows one call to its end. From that state, there is a step of `library_run_keeps_plan` in which the monitor suspends the agent with the capability in slot 3. The agent is running before the step and stopped after it, and the monitor goes on. This shows that such steps exist, so the theorems about runs do speak of them. That every result of the call is like this is proved [separately](#suspending-and-resuming-a-domain).
+
+The agent does not wait for an answer in this state, as it would after a real request. No proof shows that a run leads from `agent_at_work` to `monitor_at_work`.
 
 ## What is not proved
 
@@ -202,7 +279,7 @@ The state is smaller than the sandbox. It has one agent and no tool servers, not
 * **That `start.c` makes only calls on the list.** A test compares its text.
 * **That the kernel starts from the registers and the memory that seL4’s library leaves** (`delivered`). [The table above](#the-message-of-each-call) has its parts. That the library puts the arguments there is proved, for AArch64.
 * **The two proofs meet only in the list.** They share the definition `listed`, but run in separate Isabelle sessions, because they need different versions of some libraries. No single theorem says that the C code keeps the rules.
-* **An example in which the monitor runs and uses a capability.** In the example state the agent runs and the monitor waits. It meets the plan (`on_plan_witness`), but no theorem shows a state in which the monitor’s registers also hold a call (`carries`).
+* **What the monitor’s other calls achieve.** [Suspending and resuming](#suspending-and-resuming-a-domain) have the effect that `THM-17` assumes, and so have the calls that [give and take back grants of tools](#giving-and-taking-back-a-grant). The proofs are not joined with `THM-17` yet ([#123](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/123)). For mapping, unmapping and wiping memory, [the example](#an-example-in-which-the-monitor-makes-a-call) shows only that the conditions can hold. [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) is about what they do.
 * **Everything that the monitor changes.** The [bounds](#what-the-monitors-calls-change) are about memory and the slots of CNodes. They do not say what happens to the registers of threads, to the slots inside threads, or to buffers that the monitor hands out. That the monitor’s page tables lead only to its own (`own_mappings`) is assumed for the start.
 * **That secrets stay secret.** Integrity is about changes, not about reading.
 * **Anything below seL4’s abstract specification.** seL4’s refinement proofs connect that to the C code, and this session does not build them.

@@ -2713,15 +2713,20 @@ definition agent_thread :: obj_ref where "agent_thread = pptr_base + 0x800"
 definition monitor_thread :: obj_ref where "monitor_thread = pptr_base + 0x1000"
 definition endpoint :: obj_ref where "endpoint = pptr_base + 0x20"
 definition agent_cnode :: obj_ref where "agent_cnode = pptr_base + 0x80"
-definition monitor_cnode :: obj_ref where "monitor_cnode = pptr_base + 0x100"
+definition monitor_cnode :: obj_ref where "monitor_cnode = pptr_base + 0x400"
 definition start_cnode :: obj_ref where "start_cnode = pptr_base + 0x200"
 definition agent_table :: obj_ref where "agent_table = pptr_base + 0x4000"
 definition agent_root :: obj_ref where "agent_root = pptr_base + 0x6000"
 definition agent_page :: obj_ref where "agent_page = pptr_base + 0x40000000"
 definition pool :: obj_ref where "pool = pptr_base + 0xA000"
+definition tool_endpoint :: obj_ref where "tool_endpoint = pptr_base + 0x40"
+definition tool_notification :: obj_ref where "tool_notification = pptr_base + 0x60"
+definition monitor_buffer :: obj_ref where "monitor_buffer = pptr_base + 0xB000"
+definition tool_page :: obj_ref where "tool_page = pptr_base + 0xC000"
 
 lemmas places = agent_thread_def monitor_thread_def endpoint_def agent_cnode_def monitor_cnode_def
-  start_cnode_def agent_table_def agent_root_def agent_page_def pool_def pptr_base_num
+  start_cnode_def agent_table_def agent_root_def agent_page_def pool_def
+  tool_endpoint_def tool_notification_def monitor_buffer_def tool_page_def pptr_base_num
 
 text \<open>The agent's address space has number 1. Its page is 1 GB, so that two page tables are enough.\<close>
 
@@ -2734,16 +2739,28 @@ definition page_cap :: cap where
 definition pool_cap :: cap where
   "pool_cap = ArchObjectCap (ASIDPoolCap pool 0)"
 
+text \<open>The monitor's message buffer, and a page of a tool that is not mapped anywhere.\<close>
+
+definition buffer_cap :: cap where
+  "buffer_cap = ArchObjectCap (FrameCap monitor_buffer vm_read_write ARMSmallPage False None)"
+definition tool_page_cap :: cap where
+  "tool_page_cap = ArchObjectCap (FrameCap tool_page vm_read_only ARMSmallPage False None)"
+
 definition agent_caps :: cnode_contents where
   "agent_caps = (empty_cnode 2)([False, False] \<mapsto> EndpointCap endpoint 7
     {AllowWrite, AllowGrantReply})"
 definition monitor_table :: cap where
-  "monitor_table = CNodeCap monitor_cnode 3 (replicate 61 False)"
+  "monitor_table = CNodeCap monitor_cnode 4 (replicate 60 False)"
 definition monitor_caps :: cnode_contents where
-  "monitor_caps = (empty_cnode 3)(
-     [False, False, False] \<mapsto> EndpointCap endpoint 0 {AllowRead},
-     [False, False, True] \<mapsto> ThreadCap monitor_thread, [False, True, False] \<mapsto> monitor_table,
-     [False, True, True] \<mapsto> ThreadCap agent_thread, [True, False, False] \<mapsto> CNodeCap agent_cnode 2 [])"
+  "monitor_caps = (empty_cnode 4)(
+     [False, False, False, False] \<mapsto> EndpointCap endpoint 0 {AllowRead},
+     [False, False, False, True] \<mapsto> ThreadCap monitor_thread,
+     [False, False, True, False] \<mapsto> monitor_table,
+     [False, False, True, True] \<mapsto> ThreadCap agent_thread,
+     [False, True, False, False] \<mapsto> CNodeCap agent_cnode 2 [],
+     [False, True, True, False] \<mapsto> EndpointCap tool_endpoint 0 {AllowWrite, AllowGrantReply},
+     [False, True, True, True] \<mapsto> NotificationCap tool_notification 0 {AllowWrite},
+     [True, False, False, False] \<mapsto> tool_page_cap, [True, False, False, True] \<mapsto> root_cap)"
 definition start_caps :: cnode_contents where
   "start_caps = (empty_cnode 3)(
      [False, False, False] \<mapsto> CNodeCap start_cnode 3 [], [False, False, True] \<mapsto> ThreadCap
@@ -2756,7 +2773,7 @@ definition agent_tcb :: tcb where
      tcb_reply := ReplyCap agent_thread True {AllowGrant, AllowWrite}, tcb_state := Running\<rparr>"
 definition monitor_tcb :: tcb where
   "monitor_tcb = default_tcb 0\<lparr>tcb_ctable := monitor_table,
-     tcb_reply := ReplyCap monitor_thread True {AllowGrant, AllowWrite},
+     tcb_reply := ReplyCap monitor_thread True {AllowGrant, AllowWrite}, tcb_ipcframe := buffer_cap,
      tcb_state := BlockedOnReceive endpoint \<lparr>receiver_can_grant = False\<rparr>\<rparr>"
 
 definition root_table :: pt where
@@ -2770,10 +2787,14 @@ definition pool_entries :: asid_pool where
 definition objects :: kheap where
   "objects = [agent_thread \<mapsto> TCB agent_tcb, monitor_thread \<mapsto> TCB monitor_tcb,
      endpoint \<mapsto> kernel_object.Endpoint (RecvEP [monitor_thread]),
-     agent_cnode \<mapsto> CNode 2 agent_caps, monitor_cnode \<mapsto> CNode 3 monitor_caps,
+     agent_cnode \<mapsto> CNode 2 agent_caps, monitor_cnode \<mapsto> CNode 4 monitor_caps,
      start_cnode \<mapsto> CNode 3 start_caps,
      agent_root \<mapsto> ArchObj (PageTable root_table), agent_table \<mapsto> ArchObj (PageTable second_table),
-     agent_page \<mapsto> ArchObj (DataPage False ARMHugePage), pool \<mapsto> ArchObj (ASIDPool pool_entries)]"
+     agent_page \<mapsto> ArchObj (DataPage False ARMHugePage), pool \<mapsto> ArchObj (ASIDPool pool_entries),
+     tool_endpoint \<mapsto> kernel_object.Endpoint IdleEP,
+     tool_notification \<mapsto> kernel_object.Notification default_notification,
+     monitor_buffer \<mapsto> ArchObj (DataPage False ARMSmallPage),
+     tool_page \<mapsto> ArchObj (DataPage False ARMSmallPage)]"
 
 definition agent_at_work :: det_state where
   "agent_at_work = init_A_st\<lparr>kheap := init_kheap ++ objects, cur_thread := agent_thread,
@@ -2800,11 +2821,12 @@ lemma other_caps:
 
 lemma places_differ:
   "distinct [agent_thread, monitor_thread, endpoint, agent_cnode, monitor_cnode, start_cnode,
-     agent_root, agent_table, agent_page, pool]"
+     agent_root, agent_table, agent_page, pool, tool_endpoint, tool_notification, monitor_buffer,
+     tool_page]"
   by (simp add: places)
 
 lemma places_differ_rev:
-  "distinct [pool, agent_page, agent_table, agent_root, start_cnode, monitor_cnode, agent_cnode,
+  "distinct [tool_page, monitor_buffer, tool_notification, tool_endpoint, pool, agent_page, agent_table, agent_root, start_cnode, monitor_cnode, agent_cnode,
      endpoint, monitor_thread, agent_thread]"
   by (simp add: places)
 
@@ -2816,12 +2838,16 @@ lemma objects_cases:
   | "p = monitor_thread" "ko = TCB monitor_tcb"
   | "p = endpoint" "ko = kernel_object.Endpoint (RecvEP [monitor_thread])"
   | "p = agent_cnode" "ko = CNode 2 agent_caps"
-  | "p = monitor_cnode" "ko = CNode 3 monitor_caps"
+  | "p = monitor_cnode" "ko = CNode 4 monitor_caps"
   | "p = start_cnode" "ko = CNode 3 start_caps"
   | "p = agent_root" "ko = ArchObj (PageTable root_table)"
   | "p = agent_table" "ko = ArchObj (PageTable second_table)"
   | "p = agent_page" "ko = ArchObj (DataPage False ARMHugePage)"
   | "p = pool" "ko = ArchObj (ASIDPool pool_entries)"
+  | "p = tool_endpoint" "ko = kernel_object.Endpoint IdleEP"
+  | "p = tool_notification" "ko = kernel_object.Notification default_notification"
+  | "p = monitor_buffer" "ko = ArchObj (DataPage False ARMSmallPage)"
+  | "p = tool_page" "ko = ArchObj (DataPage False ARMSmallPage)"
   using assms unfolding objects_def by (simp split: if_split_asm)
 
 lemma sizes:
@@ -2829,14 +2855,15 @@ lemma sizes:
   "obj_bits (ArchObj (PageTable root_table)) = 12"
     "obj_bits (ArchObj (PageTable second_table)) = 12"
   "obj_bits (ArchObj (DataPage False ARMHugePage)) = 30" "obj_bits (ArchObj (ASIDPool p)) = 12"
-  "obj_bits (CNode 2 agent_caps) = 7" "obj_bits (CNode 3 monitor_caps) = 8"
+  "obj_bits (CNode 2 agent_caps) = 7" "obj_bits (CNode 4 monitor_caps) = 9"
     "obj_bits (CNode 3 start_caps) = 8"
+  "obj_bits (kernel_object.Notification n) = 5" "obj_bits (ArchObj (DataPage False ARMSmallPage)) = 12"
   by (simp_all add: bit_simps cte_level_bits_def root_table_def second_table_def
         well_formed_cnode_n_def agent_caps_def monitor_caps_def start_caps_def
             Kernel_Config.config_ARM_PA_SIZE_BITS_40_def)
 
 lemma well_formed_caps:
-  "well_formed_cnode_n 2 agent_caps" "well_formed_cnode_n 3 monitor_caps"
+  "well_formed_cnode_n 2 agent_caps" "well_formed_cnode_n 4 monitor_caps"
     "well_formed_cnode_n 3 start_caps"
   by (auto simp: well_formed_cnode_n_def agent_caps_def monitor_caps_def start_caps_def split:
     if_split_asm)
@@ -2884,12 +2911,16 @@ lemma new_objects [simp]:
   "kheap agent_at_work monitor_thread = Some (TCB monitor_tcb)"
   "kheap agent_at_work endpoint = Some (kernel_object.Endpoint (RecvEP [monitor_thread]))"
   "kheap agent_at_work agent_cnode = Some (CNode 2 agent_caps)"
-  "kheap agent_at_work monitor_cnode = Some (CNode 3 monitor_caps)"
+  "kheap agent_at_work monitor_cnode = Some (CNode 4 monitor_caps)"
   "kheap agent_at_work start_cnode = Some (CNode 3 start_caps)"
   "kheap agent_at_work agent_root = Some (ArchObj (PageTable root_table))"
   "kheap agent_at_work agent_table = Some (ArchObj (PageTable second_table))"
   "kheap agent_at_work agent_page = Some (ArchObj (DataPage False ARMHugePage))"
   "kheap agent_at_work pool = Some (ArchObj (ASIDPool pool_entries))"
+  "kheap agent_at_work tool_endpoint = Some (kernel_object.Endpoint IdleEP)"
+  "kheap agent_at_work tool_notification = Some (kernel_object.Notification default_notification)"
+  "kheap agent_at_work monitor_buffer = Some (ArchObj (DataPage False ARMSmallPage))"
+  "kheap agent_at_work tool_page = Some (ArchObj (DataPage False ARMSmallPage))"
   by (simp_all add: agent_at_work_def objects_def map_add_def)
 
 lemma state_simps [simp]:
@@ -2927,11 +2958,16 @@ lemma every_cap:
     (monitor_thread, tcb_cnode_index 0, monitor_table),
     (monitor_thread, tcb_cnode_index 2, ReplyCap monitor_thread True {AllowGrant, AllowWrite}),
     (agent_cnode, [False, False], EndpointCap endpoint 7 {AllowWrite, AllowGrantReply}),
-    (monitor_cnode, [False, False, False], EndpointCap endpoint 0 {AllowRead}),
-    (monitor_cnode, [False, False, True], ThreadCap monitor_thread),
-    (monitor_cnode, [False, True, False], monitor_table),
-    (monitor_cnode, [False, True, True], ThreadCap agent_thread),
-    (monitor_cnode, [True, False, False], CNodeCap agent_cnode 2 []),
+    (monitor_thread, tcb_cnode_index 4, buffer_cap),
+    (monitor_cnode, [False, False, False, False], EndpointCap endpoint 0 {AllowRead}),
+    (monitor_cnode, [False, False, False, True], ThreadCap monitor_thread),
+    (monitor_cnode, [False, False, True, False], monitor_table),
+    (monitor_cnode, [False, False, True, True], ThreadCap agent_thread),
+    (monitor_cnode, [False, True, False, False], CNodeCap agent_cnode 2 []),
+    (monitor_cnode, [False, True, True, False], EndpointCap tool_endpoint 0 {AllowWrite, AllowGrantReply}),
+    (monitor_cnode, [False, True, True, True], NotificationCap tool_notification 0 {AllowWrite}),
+    (monitor_cnode, [True, False, False, False], tool_page_cap),
+    (monitor_cnode, [True, False, False, True], root_cap),
     (start_cnode, [False, False, False], CNodeCap start_cnode 3 []),
     (start_cnode, [False, False, True], ThreadCap monitor_thread),
     (start_cnode, [False, True, False], root_cap), (start_cnode, [False, True, True], table_cap),
@@ -2973,7 +3009,7 @@ lemma has_caps:
     (ReplyCap monitor_thread True {AllowGrant, AllowWrite})"
   "caps_of_state agent_at_work (agent_cnode, [False, False]) = Some
     (EndpointCap endpoint 7 {AllowWrite, AllowGrantReply})"
-  "caps_of_state agent_at_work (monitor_cnode, [False, True, True]) = Some (ThreadCap agent_thread)"
+  "caps_of_state agent_at_work (monitor_cnode, [False, False, True, True]) = Some (ThreadCap agent_thread)"
   "caps_of_state agent_at_work (start_cnode, [False, False, False]) = Some
     (CNodeCap start_cnode 3 [])"
   "caps_of_state agent_at_work (start_cnode, [False, False, True]) = Some
@@ -2982,10 +3018,12 @@ lemma has_caps:
   "caps_of_state agent_at_work (start_cnode, [False, True, True]) = Some table_cap"
   "caps_of_state agent_at_work (start_cnode, [True, False, False]) = Some page_cap"
   "caps_of_state agent_at_work (start_cnode, [True, False, True]) = Some pool_cap"
+  "caps_of_state agent_at_work (monitor_thread, tcb_cnode_index 4) = Some buffer_cap"
   by (simp_all add: tables_of_caps agent_tcb_def monitor_tcb_def tcb_cnode_map_def
         agent_caps_def monitor_caps_def start_caps_def)
 
 lemmas cap_defs = root_cap_def table_cap_def page_cap_def pool_cap_def monitor_table_def
+  buffer_cap_def tool_page_cap_def
 
 subsection \<open>Address translation\<close>
 
@@ -3107,20 +3145,24 @@ subsection \<open>The kernel's invariants hold in it\<close>
 lemma kinds:
   "tcb_at agent_thread agent_at_work" "tcb_at monitor_thread agent_at_work"
     "ep_at endpoint agent_at_work"
-  "cap_table_at 2 agent_cnode agent_at_work" "cap_table_at 3 monitor_cnode agent_at_work"
+  "cap_table_at 2 agent_cnode agent_at_work" "cap_table_at 4 monitor_cnode agent_at_work"
   "cap_table_at 3 start_cnode agent_at_work"
   "vspace_pt_at agent_root agent_at_work" "normal_pt_at agent_table agent_at_work"
   "typ_at (AArch (AUserData ARMHugePage)) agent_page agent_at_work"
     "asid_pool_at pool agent_at_work"
-  by (simp_all add: obj_at_def is_tcb is_ep is_cap_table well_formed_caps root_table_def
+  "ep_at tool_endpoint agent_at_work" "ntfn_at tool_notification agent_at_work"
+  "typ_at (AArch (AUserData ARMSmallPage)) monitor_buffer agent_at_work"
+  "typ_at (AArch (AUserData ARMSmallPage)) tool_page agent_at_work"
+  by (simp_all add: obj_at_def is_tcb is_ep is_ntfn is_cap_table well_formed_caps root_table_def
     second_table_def)
 
 lemma aligned_places:
   "is_aligned agent_thread 11" "is_aligned monitor_thread 11" "is_aligned endpoint 4"
     "is_aligned agent_cnode 7"
-  "is_aligned monitor_cnode 8" "is_aligned start_cnode 8" "is_aligned agent_root 12"
+  "is_aligned monitor_cnode 9" "is_aligned start_cnode 8" "is_aligned agent_root 12"
     "is_aligned agent_table 12"
-  "is_aligned agent_page 30" "is_aligned pool 12"
+  "is_aligned agent_page 30" "is_aligned pool 12" "is_aligned tool_endpoint 4"
+  "is_aligned tool_notification 5" "is_aligned monitor_buffer 12" "is_aligned tool_page 12"
   by (simp_all add: places is_aligned_def)
 
 lemma every_cap_valid:
@@ -3130,7 +3172,7 @@ lemma every_cap_valid:
   by (auto simp: valid_cap_def cap_aligned_def aligned_places kinds cap_defs word_bits_def
     cte_level_bits_def
           bit_simps valid_arch_cap_def wellformed_mapdata_def user_region_def valid_vm_rights_def
-              vm_read_write_def
+              vm_read_write_def vm_read_only_def
           vmsz_aligned_def Kernel_Config.config_ARM_PA_SIZE_BITS_40_def)
 
 lemma threads_valid:
@@ -3139,7 +3181,7 @@ lemma threads_valid:
 proof -
   note caps = every_cap_valid[OF has_caps(1)] every_cap_valid[OF has_caps(2)]
       every_cap_valid[OF has_caps(3)]
-    every_cap_valid[OF has_caps(4)] every_cap_valid[OF has_caps(9)]
+    every_cap_valid[OF has_caps(4)] every_cap_valid[OF has_caps(9)] every_cap_valid[OF has_caps(13)]
   have "is_valid_vtable_root root_cap" by (simp add: is_valid_vtable_root_def root_cap_def)
   with caps show "valid_tcb agent_thread agent_tcb agent_at_work"
       "valid_tcb monitor_thread monitor_tcb agent_at_work"
@@ -3147,7 +3189,7 @@ proof -
       valid_tcb_state_def
           valid_ipc_buffer_cap_def valid_bound_ntfn_def valid_arch_tcb_def default_arch_tcb_def
               kinds word_bits_def
-          is_master_reply_cap_def)
+          is_master_reply_cap_def buffer_cap_def)
 qed
 
 lemma valid_objs: "valid_objs agent_at_work"
@@ -3182,7 +3224,7 @@ proof (intro ballI, clarsimp)
         by (auto simp: valid_obj_def second_table_def wellformed_pte_def valid_pt_range_def
           valid_vm_rights_def vm_read_write_def)
     qed (use h threads_valid well_formed_caps in \<open>simp_all add: valid_obj_def cs valid_ep_def
-        kinds\<close>)
+        valid_ntfn_def default_notification_def valid_bound_tcb_def default_ntfn_def kinds\<close>)
   qed
 qed
 
@@ -3191,17 +3233,17 @@ lemma sorted_wrt_either: "sorted_wrt R xs \<Longrightarrow> x \<in> set xs \<Lon
 
 lemma in_order:
   "sorted_wrt (\<lambda>(p, n) (q, m). p + 2 ^ n - 1 < q)
-     [(endpoint, 4), (agent_cnode, 7), (monitor_cnode, 8), (start_cnode, 8), (agent_thread, 11),
-      (monitor_thread, 11), (agent_table, 12), (agent_root, 12), (pool, 12),
-        (agent_page, 30 :: nat)]"
+     [(endpoint, 4), (tool_endpoint, 4), (tool_notification, 5), (agent_cnode, 7), (start_cnode, 8),
+      (monitor_cnode, 9), (agent_thread, 11), (monitor_thread, 11), (agent_table, 12), (agent_root, 12),
+      (pool, 12), (monitor_buffer, 12), (tool_page, 12), (agent_page, 30 :: nat)]"
   by (simp add: places)
 
 lemma object_in_order:
   assumes "objects p = Some ko"
   shows "(p, obj_bits ko) \<in> set
-     [(endpoint, 4), (agent_cnode, 7), (monitor_cnode, 8), (start_cnode, 8), (agent_thread, 11),
-      (monitor_thread, 11), (agent_table, 12), (agent_root, 12), (pool, 12),
-        (agent_page, 30 :: nat)]"
+     [(endpoint, 4), (tool_endpoint, 4), (tool_notification, 5), (agent_cnode, 7), (start_cnode, 8),
+      (monitor_cnode, 9), (agent_thread, 11), (monitor_thread, 11), (agent_table, 12), (agent_root, 12),
+      (pool, 12), (monitor_buffer, 12), (tool_page, 12), (agent_page, 30 :: nat)]"
   using assms by (cases rule: objects_cases; simp only: sizes; simp)
 
 lemma apart: "pspace_aligned agent_at_work" "pspace_distinct agent_at_work"
@@ -3259,7 +3301,7 @@ proof -
     unfolding if_live_then_nonz_cap_def obj_at_def
     by (auto elim!: heap_cases objects_cases)
        (auto simp: init_kheap_defs global_pt_obj_def live_def hyp_live_def arch_live_def
-         arch_tcb_live_def split: if_split_asm)
+         arch_tcb_live_def default_notification_def default_ntfn_def split: if_split_asm)
 qed
 
 lemma refs:
@@ -3269,7 +3311,7 @@ proof -
       monitor_thread := {(endpoint, TCBBlockedRecv)})"
     by (rule ext)
        (auto simp: state_refs_of_def init_kheap_defs global_pt_obj_def agent_tcb_def monitor_tcb_def
-         default_tcb_def
+         default_tcb_def default_notification_def default_ntfn_def
          elim!: heap_cases objects_cases split: option.split if_split_asm)
   then show "sym_refs (state_refs_of agent_at_work)" by (auto simp: sym_refs_def)
   have "state_hyp_refs_of agent_at_work = (\<lambda>_. {})"
@@ -3356,7 +3398,8 @@ lemma cap_range_window:
   using every_cap[OF assms] place_in_window[of agent_thread] place_in_window[of monitor_thread]
     place_in_window[of endpoint] place_in_window[of agent_cnode] place_in_window[of monitor_cnode]
     place_in_window[of start_cnode] place_in_window[of agent_root] place_in_window[of agent_table]
-    place_in_window[of agent_page] place_in_window[of pool]
+    place_in_window[of agent_page] place_in_window[of pool] place_in_window[of tool_endpoint]
+    place_in_window[of tool_notification] place_in_window[of monitor_buffer] place_in_window[of tool_page]
   by (auto simp: cap_defs cap_range_def objects_def)
 
 lemma global_refs_same: "global_refs agent_at_work = global_refs (init_A_st :: det_state)"
@@ -3569,8 +3612,8 @@ definition belongs_to :: "obj_ref \<Rightarrow> example_party" where
   "belongs_to p =
     (if p \<in> {agent_thread, agent_cnode, agent_root, agent_table} \<union> ptr_range agent_page 30
       then Agent
-     else if p \<in> {monitor_thread, monitor_cnode} then Monitor
-     else if p = endpoint then Channel else Nobody)"
+     else if p \<in> {monitor_thread, monitor_cnode} \<union> ptr_range monitor_buffer 12 then Monitor
+     else if p \<in> {endpoint, tool_endpoint, tool_notification} then Channel else Nobody)"
 
 definition example :: "example_party PAS" where
   "example = \<lparr>pasObjectAbs = belongs_to, pasASIDAbs = \<lambda>asid. if asid = 1 then Agent else Nobody,
@@ -3591,7 +3634,9 @@ lemma who [simp]:
     "belongs_to monitor_thread = Monitor"
   "belongs_to monitor_cnode = Monitor" "belongs_to endpoint = Channel"
     "belongs_to start_cnode = Nobody"
-  "belongs_to pool = Nobody"
+  "belongs_to pool = Nobody" "belongs_to tool_endpoint = Channel"
+  "belongs_to tool_notification = Channel" "belongs_to monitor_buffer = Monitor"
+  "belongs_to tool_page = Nobody"
   by (simp_all add: belongs_to_def ptr_range_def places)
 
 lemma old_belongs: "init_kheap p = Some ko \<Longrightarrow> belongs_to p = Nobody"
@@ -3600,8 +3645,11 @@ proof -
   have "ptr_range agent_page 30 \<subseteq> kernel_window_range"
     using objects_place(2)[of agent_page "ArchObj (DataPage False ARMHugePage)", unfolded sizes]
     by (simp add: objects_def ptr_range_def)
+  moreover have "ptr_range monitor_buffer 12 \<subseteq> kernel_window_range"
+    using objects_place(2)[of monitor_buffer "ArchObj (DataPage False ARMSmallPage)", unfolded sizes]
+    by (simp add: objects_def ptr_range_def)
   moreover have "{agent_thread, agent_cnode, agent_root, agent_table, monitor_thread, monitor_cnode,
-      endpoint}
+      endpoint, tool_endpoint, tool_notification}
       \<subseteq> kernel_window_range"
     by (simp add: place_in_window objects_def)
   ultimately show "belongs_to p = Nobody" using init_place(1)[OF o] unfolding belongs_to_def by auto
@@ -3616,7 +3664,7 @@ proof -
          heap_cases objects_cases)
   moreover have "channels_apart example agent_at_work"
   proof -
-    have "p = endpoint" if "ep_at p agent_at_work \<or> ntfn_at p agent_at_work" for p
+    have "p \<in> {endpoint, tool_endpoint, tool_notification}" if "ep_at p agent_at_work \<or> ntfn_at p agent_at_work" for p
       using that by (auto simp: obj_at_def is_ep_def is_ntfn_def init_kheap_defs global_pt_obj_def
         elim!: heap_cases objects_cases split: if_split_asm)
     moreover have "belongs_to t \<noteq> Channel" if "kheap agent_at_work t = Some (TCB tcb)" for t tcb
@@ -3668,7 +3716,7 @@ theorem may_go_on_witness: "may_go_on example {Agent} ((tc, agent_at_work), User
 
 text \<open>
   The conditions of \<open>monitor_entry_keeps_rules\<close> can hold as well, for an interrupt, a yield and a
-  reply. This does not show a state in which the monitor runs and uses a capability.
+  reply. \<open>Agentic_Monitor_At_Work.thy\<close> has a state in which the monitor runs, for every kind of call.
 \<close>
 
 theorem monitor_entry_witness:

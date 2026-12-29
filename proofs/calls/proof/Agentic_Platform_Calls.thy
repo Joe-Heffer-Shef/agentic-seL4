@@ -472,6 +472,155 @@ theorem platform_always_answers:
   shows "succeeds g t"
   using asked_safe[OF assms(3) serves_safe[OF assms(1,2)]] by (metis holds_top_post_state runs_to.rep_eq succeeds_def)
 
+text \<open>
+  What the core learns from suspending or resuming a domain. The kernel is asked once, about the
+  thread of that domain, and the core gets true exactly if the library returned 0, seL4_NoError.
+  Without such a call the core gets false. \<open>proofs/integrity/Agentic_Suspend.thy\<close> proves that seL4
+  gives this answer, and what the call does.
+\<close>
+
+theorem suspend_tells_core:
+  "agentic_plat_suspend' pd = do {
+     s \<leftarrow> get_state;
+     if pd < 16 \<and> tcbs_' s.[unat pd] \<noteq> 0
+     then do { r \<leftarrow> seL4_TCB_Suspend' (tcbs_' s.[unat pd]); return (if r = 0 then 1 else 0) }
+     else return 0
+   }"
+  unfolding agentic_plat_suspend'_def known_pd'_def seL4_TCB_Suspend'_def
+  by (rule spec_monad_eqI) (auto simp: runs_to_iff slots word_less_nat_alt seL4_NoError_def)
+
+theorem resume_tells_core:
+  "agentic_plat_resume' pd = do {
+     s \<leftarrow> get_state;
+     if pd < 16 \<and> tcbs_' s.[unat pd] \<noteq> 0 \<and> never_resume_' s.[unat pd] = 0
+     then do { r \<leftarrow> seL4_TCB_Resume' (tcbs_' s.[unat pd]); return (if r = 0 then 1 else 0) }
+     else return 0
+   }"
+  unfolding agentic_plat_resume'_def known_pd'_def seL4_TCB_Resume'_def
+  by (rule spec_monad_eqI) (auto simp: runs_to_iff slots word_less_nat_alt seL4_NoError_def)
+
+text \<open>
+  \<open>asks c\<close> makes the call \<open>c\<close> and says whether the answer was 0, which nothing here assumes.
+  \<open>in_turn cs\<close> makes the calls \<open>cs\<close> up to the first that fails, and says whether all worked.
+\<close>
+
+definition asks :: "kernel_call \<Rightarrow> (unit, bool, globals) spec_monad" where
+  "asks c = do { modify (phantom_machine_state_'_update (\<lambda>cs. cs @ [c])); select UNIV }"
+
+primrec in_turn :: "kernel_call list \<Rightarrow> (unit, bool, globals) spec_monad" where
+  "in_turn [] = return True"
+| "in_turn (c # cs) = do { ok \<leftarrow> asks c; if ok then in_turn cs else return False }"
+
+text \<open>
+  The four functions that change a grant of an endpoint, as such lists. The lists are those in
+  \<open>Agentic_Kernel_Calls.thy\<close>. \<open>proofs/integrity/Agentic_Grants.thy\<close> proves what they do to the
+  slots in seL4, both when every call works and when one fails. The core learns that the change was
+  made exactly if every call returned 0.
+\<close>
+
+text \<open>A call returns 0 or an error, and the C code only looks at which of the two it is.\<close>
+
+lemma answers:
+  "(\<forall>r :: 32 signed word. (r \<noteq> 0 \<longrightarrow> X) \<and> (r = 0 \<longrightarrow> Y)) \<longleftrightarrow> X \<and> Y"
+  "(\<forall>r :: 32 signed word. (r = 0 \<longrightarrow> Y) \<and> (r \<noteq> 0 \<longrightarrow> X)) \<longleftrightarrow> X \<and> Y"
+  "(\<forall>r :: 32 signed word. r \<noteq> 0 \<longrightarrow> X) \<longleftrightarrow> X"
+  by (metis zero_neq_one)+
+
+lemmas calls_simps = runs_to_iff slots word_less_nat_alt seL4_NoError_def asks_def Let_def rights_word_def fupdate_def
+  all_bool_eq answers grant_copies_def grant_mint_def grant_end_def grant_cut_def
+  AGENTIC_RIGHT_READ_def AGENTIC_RIGHT_WRITE_def AGENTIC_RIGHT_CALL_def
+  AGENTIC_RIGHT_GRANT_def comp_def
+
+theorem copy_slots_calls:
+  "holder < 16 \<Longrightarrow> copy_endpoint_slots' holder middle sl rights = do {
+     s \<leftarrow> get_state;
+     let c = cspaces_' s.[unat holder] in do {
+       ok \<leftarrow> in_turn (grant_copies 64 (cnode_C c) (first_C c) (bits_C c) middle sl rights);
+       return (if ok then 1 else 0) } }"
+  unfolding copy_endpoint_slots'_def seL4_CNode_Copy'_def call_rights'_def seL4_CapRights_new'_def
+  by (rule spec_monad_eqI) (auto simp: calls_simps)
+
+text \<open>
+  The guard says that there is such an entry in the table of spare slots. That it always holds is
+  part of \<open>platform_always_answers\<close>.
+\<close>
+
+theorem install_tells_core:
+  "holder < 16 \<Longrightarrow> sl \<le> 64 \<Longrightarrow> install_endpoint' holder sl endpoint rights badge = do {
+     s \<leftarrow> get_state;
+     let c = cspaces_' s.[unat holder]; middle = free_slots_' s.[unat (free_count_' s - 1)] in
+     if rights AND 1 \<noteq> 0 \<or> badge = 0 \<or> 256 \<le> badge \<or> cnode_C c = 0 \<or> free_count_' s = 0 then return 0
+     else do {
+       guard (\<lambda>_. unat (free_count_' s - 1) < 64);
+       minted \<leftarrow> asks (grant_mint middle endpoint (ucast badge));
+       if \<not> minted then return 0
+       else do {
+         filled \<leftarrow> in_turn (grant_copies 64 (cnode_C c) (first_C c) (bits_C c) middle sl rights);
+         if filled then do {
+           modify (free_count_'_update (\<lambda>n. n - 1));
+           modify (intermediates_'_update (fupdate (unat holder) (\<lambda>v. Arrays.update v (unat sl) middle)));
+           return 1 }
+         else do {
+           revoked \<leftarrow> asks (Revoke own_cnode middle 64);
+           deleted \<leftarrow> if revoked then asks (Delete own_cnode middle 64)
+             else do {
+               modify (never_resume_'_update (\<lambda>v. Arrays.update v (unat holder) 1));
+               _ \<leftarrow> agentic_plat_suspend' holder;
+               return False };
+           if deleted then return 0
+           else do { modify (free_count_'_update (\<lambda>n. n - 1)); return 0 } } } } }"
+  unfolding install_endpoint'_def copy_slots_calls seL4_CNode_Mint'_def seL4_CNode_Revoke'_def seL4_CNode_Delete'_def
+    call_rights'_def seL4_CapRights_new'_def agentic_plat_suspend'_def
+  by (rule spec_monad_eqI) (auto simp: calls_simps word_le_nat_alt)
+
+theorem revoke_tells_core:
+  "holder < 16 \<Longrightarrow> sl \<le> 64 \<Longrightarrow> revoke_endpoint' holder sl = do {
+     s \<leftarrow> get_state;
+     let middle = intermediates_' s.[unat holder].[unat sl] in do {
+       ok \<leftarrow> in_turn (grant_end middle);
+       if ok then do {
+         modify (intermediates_'_update (fupdate (unat holder) (\<lambda>v. Arrays.update v (unat sl) 0)));
+         agentic_plat_add_slot' middle;
+         return 1 }
+       else return 0 } }"
+  unfolding revoke_endpoint'_def seL4_CNode_Revoke'_def seL4_CNode_Delete'_def
+  by (rule spec_monad_eqI) (auto simp: calls_simps word_le_nat_alt)
+
+theorem replace_tells_core:
+  "holder < 16 \<Longrightarrow> sl \<le> 64 \<Longrightarrow> replace_endpoint' holder sl rights all = do {
+     s \<leftarrow> get_state;
+     let c = cspaces_' s.[unat holder]; middle = intermediates_' s.[unat holder].[unat sl] in
+     if rights AND 9 \<noteq> 0 \<or> cnode_C c = 0 then return 0
+     else do {
+       ok \<leftarrow> in_turn ((if all \<noteq> 0 then [Revoke own_cnode middle 64] else grant_cut 64 (cnode_C c) (first_C c) (bits_C c) sl)
+         @ grant_copies 64 (cnode_C c) (first_C c) (bits_C c) middle sl rights);
+       return (if ok then 1 else 0) } }"
+  unfolding replace_endpoint'_def seL4_CNode_Copy'_def seL4_CNode_Revoke'_def seL4_CNode_Delete'_def copy_endpoint_slots'_def
+    call_rights'_def seL4_CapRights_new'_def
+  by (rule spec_monad_eqI) (auto simp: calls_simps word_le_nat_alt)
+
+
+text \<open>
+  The core calls these functions through the four in \<open>platform.h\<close>. For a slot in range, and a grant
+  of a tool, each of the four does exactly what the function above does.
+\<close>
+
+theorem core_reaches_these:
+  assumes "holder < 16" "sl \<le> 64"
+  shows "ob < 32 \<Longrightarrow> rights AND 8 = 0 \<Longrightarrow> cptr_C (endpoints_' s.[unat ob]) \<noteq> 0 \<Longrightarrow>
+      agentic_plat_install' holder sl ob rights badge \<bullet> s \<lbrace>Q\<rbrace>
+        \<longleftrightarrow> install_endpoint' holder sl (cptr_C (endpoints_' s.[unat ob])) rights badge \<bullet> s \<lbrace>Q\<rbrace>"
+    and "intermediates_' s.[unat holder].[unat sl] \<noteq> 0 \<Longrightarrow>
+      agentic_plat_revoke' holder sl \<bullet> s \<lbrace>Q\<rbrace> \<longleftrightarrow> revoke_endpoint' holder sl \<bullet> s \<lbrace>Q\<rbrace>"
+    and "intermediates_' s.[unat holder].[unat sl] \<noteq> 0 \<Longrightarrow>
+      agentic_plat_narrow' holder sl rights \<bullet> s \<lbrace>Q\<rbrace> \<longleftrightarrow> replace_endpoint' holder sl rights 1 \<bullet> s \<lbrace>Q\<rbrace>"
+    and "intermediates_' s.[unat holder].[unat sl] \<noteq> 0 \<Longrightarrow>
+      agentic_plat_cut_off' holder sl rights \<bullet> s \<lbrace>Q\<rbrace> \<longleftrightarrow> replace_endpoint' holder sl rights 0 \<bullet> s \<lbrace>Q\<rbrace>"
+  using assms
+  unfolding agentic_plat_install'_def agentic_plat_revoke'_def agentic_plat_narrow'_def agentic_plat_cut_off'_def
+    replace_rights'_def known_slot'_def known_pd'_def known_object'_def
+  by (simp_all add: runs_to_iff slots word_less_nat_alt word_le_nat_alt AGENTIC_RIGHT_GRANT_def)
+
 text \<open>Tables that are not filled in yet fit every plan. C starts with these.\<close>
 
 definition blank :: "globals \<Rightarrow> bool" where
