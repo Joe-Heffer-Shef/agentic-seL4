@@ -380,7 +380,7 @@ This list is for the image that runs an agent, from start-up to seL4’s abstrac
 | What | Where it appears | Where it is dealt with |
 | --- | --- | --- |
 | `messages_follow`, `programs_follow` and `asking_keeps_contents` | Hypotheses of `THM-18` and `sel4_contents_follow` | [#121](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/121), [#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122) |
-| The start: when the monitor starts to wait, the kernel’s state shows what the core is told | `stands` in `real_run`. For `sel4` it includes the kernel’s invariants, `set_apart` and the plan of the slots (`in_place`), that the monitor holds each domain’s thread (`threads_held`), and that no party can reach a shared page that is not shared with it (`unshared`) | The plan is [proved](../../proofs/integrity/README.md#the-monitors-slots-at-the-start) if the loader does what the description says. The rest is supported by [tests](../../proofs/integrity/README.md#plain-conditions) ([#90](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/90)) |
+| The start: when the monitor starts to wait, the kernel’s state shows what the core is told | `stands` in `real_run`. For `sel4` it includes the kernel’s invariants, `set_apart` and the plan of the slots (`in_place`), that the monitor holds each domain’s thread (`threads_held`), and that no party can reach a shared page that is not shared with it (`unshared`) | The plan, the kernel’s invariants and `set_apart` are [proved](../../proofs/integrity/README.md#from-boot) if the kernel’s own start-up code leaves its invariants true and the loader does what the description says. `threads_held` is supported by [tests](../../proofs/integrity/README.md#plain-conditions). `unshared` is what the image’s description says |
 | A request’s effect on the platform is that of a list of platform calls, and the kernel carries out such a list | `real_step`. That a list with this effect exists is proved from the C code. That it is the list the C code makes is not stated | By reading [`Agentic_C_Monitor.thy`](../../proofs/refinement/Agentic_C_Monitor.thy), which gives each platform function its effect |
 | `platform_sel4.c` makes the calls in `sel4_does`, and libsel4’s calls reach the kernel unchanged (`delivered`) | The definition of `sel4` | [`proofs/calls/`](../../proofs/calls/README.md) for the C code. `delivered` is about assembly, the processor and the monitor’s page tables |
 | During a platform call no other program runs, except while the monitor asks a server. The monitor’s own program writes to a shared page only to wipe it | The definition of `sel4_memory` | The monitor has the highest priority on one core. The [C proof](../../proofs/calls/README.md#what-is-proved) covers its writes, at the monitor’s own addresses |
@@ -443,6 +443,27 @@ Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, t
   * `seL4`: `6afa59fbcddffdb7029ab5559c10a0cad5caaa74`
 
   `make test` fails if the kernel pin in [`sel4/tutorials-manifest.xml`](../../sel4/tutorials-manifest.xml) or `hpc/stanage/env.sh` differs from this `seL4` commit, or the `l4v` pin in `proofs/docker/Dockerfile` differs from this `l4v` commit. Move these pins together, to a set taken from the verification manifest. The check reads only this repository: it does not run the `l4v` proofs or ask whether upstream has moved on.
+
+### What is assumed about the running system
+
+`outside_step` covers everything that happens between two requests. Its parts have separate owners:
+
+| Part | What is assumed |
+| --- | --- |
+| Agents | Nothing about their code. An agent is any program that acts on what it has been told and what it holds (`c_outside`) |
+| The kernel | It lets a domain do only what [`Agentic_C_Outside.thy`](../../proofs/refinement/README.md#between-requests) says (`c_slot`, `dom_does`, `c_silent`). `THM-18` [names the parts](#how-the-two-sides-are-joined) that are proved from seL4’s specification. That programs change memory and messages only like this is not ([#121](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/121)) |
+| Tool servers that are not trusted | Nothing about their code. Each may be any program that reads whatever its tool’s label covers |
+| Trusted servers | The sanitiser passes on only what its filter lets through, and `credential-store` puts secrets only into its labelled buffers. No proof covers their code yet ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)) |
+
+seL4’s own theorems support the kernel’s part only in places. Its [integrity theorem](../../proofs/integrity/README.md) holds while permissions change, and limits what a domain can change. It says nothing about reading. seL4’s confidentiality theorem [does not apply to this system](../literature/reports/2026-12-27-p3-automated-review.md).
+
+[A longer list](#everything-that-is-still-assumed) has every assumption of `THM-18`. No proof here covers what lies below:
+
+* **Start-up.** The kernel’s start-up code has to leave the kernel’s invariants true, and seL4’s loader has to leave the state that the image’s description says. [What follows from both](../../proofs/integrity/README.md#from-boot) is proved. The [set-up in `core.c`](../../proofs/refinement/README.md#the-start-in-the-model) and [`start.c`](../../proofs/calls/README.md#what-the-start-does) have proofs too.
+* **The compiler and assembly on AArch64.** The proofs about C code assume that the compiler keeps its meaning. The kernel’s entry and exit code, and the instruction with which a program enters the kernel, are assembly.
+* **Devices with direct memory access.** The model of the hardware has none. A device that writes to memory by itself could change anything.
+* **Timing.** No theorem mentions time, so timing channels remain.
+* **x86-64.** seL4 has no proof of integrity for it, so [no theorem about the kernel](../../proofs/integrity/README.md#what-is-not-proved) covers the x86-64 images.
 
 ### Whether a run fits
 

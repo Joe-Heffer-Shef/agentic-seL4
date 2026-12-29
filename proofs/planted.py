@@ -380,14 +380,13 @@ def prepare_calls(directory: Path, data: dict, calls: Path = CALLS, sandbox: Pat
         shutil.copytree(calls / "c-include", target / "c-include")
         shutil.copytree(calls / "libsel4", target / "libsel4")
         shutil.copytree(calls.parent / "refinement" / "c-include", target / "refinement" / "c-include")
-        for part in ("monitor/src", "monitor/include", "tools/include", "tests/kernel"):
+        for part in ("monitor/src", "monitor/include", "system/src", "system/include", "tools/include", "tests/kernel"):
             shutil.copytree(sandbox / part, target / "sandbox" / part)
         for file, edits in edits_by_file(entry).items() if entry else ():
-            path = target / "sandbox" / "monitor" / "src" / file
-            if file == "libsel4.c":
-                path = target / "libsel4" / file
+            places = {"libsel4.c": target / "libsel4", "start.c": target / "sandbox" / "system" / "src"}
+            path = places.get(file, target / "sandbox" / "monitor" / "src") / file
             if not path.is_file():
-                raise PlantError(f"{name}: no file {file} in sandbox/monitor/src/")
+                raise PlantError(f"{name}: no file {file} in {path.parent.relative_to(target)}/")
             path.write_text(plant(path.read_text(encoding="utf-8"), entry, edits), encoding="utf-8")
         needed = frozenset().union(*(_theory_imports(t, flat) for t in listed))
         sources = {t: (flat / f"{t}.thy").read_text(encoding="utf-8") for t in sorted(needed)}
