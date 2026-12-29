@@ -1,13 +1,13 @@
 (*
  * The same for the theorems about the C monitor as Agentic_Checks.thy for the others: it restates
- * THM-11, THM-16 and THM-17 and their witnesses in full, and shows that each is false without any
+ * THM-11, THM-16, THM-17 and THM-18 and their witnesses in full, and shows that each is false without any
  * one of its hypotheses.
  *
  * proofs/audit.py requires all of these. Change the statements only with human review.
  *)
 
 theory Agentic_C_Checks
-  imports Agentic_C_Refinement
+  imports Agentic_C_Kernel
 begin
 
 setup \<open>Cached_Theory_Simproc.init_thy\<close>
@@ -444,6 +444,482 @@ proof
   from c_low_recv[OF this w_end_low[OF n]] show False using w_reports_c(3)[OF n c] w_reports_c(3)[OF n c'] by simp
 qed
 
+section \<open>THM-18\<close>
+
+lemma check_kernel_confidentiality:
+  fixes i :: system and ker :: "'k c_kernel" and prog :: "pd_id \<Rightarrow> program" and es :: "sys_event list" and v v' :: secrets
+    and c c' :: c_state and k k' :: 'k and L :: label and pool :: nat
+  assumes "stops_follow ker" and "tools_follow ker" and "memory_follows ker" and "contents_follow ker" and "messages_follow ker"
+    and "programs_follow i ker prog"
+    and "tight_config (config_of i)"
+    and "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v))"
+    and "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v'))"
+    and "real_run i ker prog es v c k"
+    and "real_run i ker prog es v' c' k'"
+    and "ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v'))"
+    and "releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))"
+  shows "stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'"
+  by (fact kernel_confidentiality[OF assms])+
+
+lemma check_kernel_confidentiality_nonvacuous:
+  "\<exists>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k' p. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and>
+    contents_follow ker \<and> messages_follow ker \<and> programs_follow i ker prog \<and> tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and> real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v')) \<and>
+    c_seen c p \<noteq> c_seen c' p"
+  by (fact kernel_confidentiality_nonvacuous)
+
+text \<open>
+  Without one of the first six, take the kernel that fails only that condition. Its final state is then not what the C proof says of it.
+  For the others, take the kernel that meets all six, and the example that shows that THM-17 needs the same hypothesis.
+\<close>
+
+lemma w_grant_fits: "run_fits (w_config False) (limits_of (w_sys 2) 1) prog [Ask (SGrant ''d1'' ''o'' {Read})] (w_boot d)"
+proof -
+  have n: "(2 :: 32 word) = (if False then 3 else 2)" by simp
+  have "badged (w_boot d) = {}" "y_next (w_boot d) ''d1'' = 1" by (auto simp: badged_def w_boot_def yboot_def)
+  then show ?thesis using w_limits[OF n, of 1] by (simp add: has_room_def mappable_def del: ystep.simps)
+qed
+
+lemma needed_stops:
+  "\<not> (\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'))"
+proof
+  assume all: "\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c')"
+  let ?i = "w_sys 2" and ?v = "w_data ''0''"
+  let ?ker = "mirror ?i (w_reports id) 1"
+  have n: "(2 :: 32 word) = (if False then 3 else 2)" by simp
+  obtain c where c: "boots ?i ?v c" "\<not> stands ?ker (mirror_of 1 c) c" using w_boots_stopped by blast
+  have r: "real_run ?i ?ker (w_reports id) [] ?v c (mirror_of 1 c)" using mirror_idle[OF c(1)] by simp
+  have "stands ?ker (mirror_of 1 c) c"
+    by (rule conjunct1[OF all[rule_format, where ker = ?ker and i = ?i and pool = 1 and prog = "w_reports id" and es = "[]" and v = ?v and v' = ?v and c = c and k = "mirror_of 1 c" and c' = c and k' = "mirror_of 1 c" and L = "{}"]], unfold w_sys_see[OF n] run_fits.simps,
+        intro conjI w_tight TrueI r ylow_refl refl mirror_follows; simp)
+  then show False using c(2) by blast
+qed
+
+lemma needed_tools:
+  "\<not> (\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'))"
+proof
+  assume all: "\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c')"
+  let ?i = "w_sys 2" and ?v = "w_data ''0''"
+  let ?ker = "mirror ?i (w_reports id) 2"
+  have n: "(2 :: 32 word) = (if False then 3 else 2)" by simp
+  obtain c where c: "boots ?i ?v c" using w_boots by blast
+  have r: "real_run ?i ?ker (w_reports id) [] ?v c (mirror_of 1 c)" using mirror_idle[OF c] by simp
+  have "stands ?ker (mirror_of 1 c) c"
+    by (rule conjunct1[OF all[rule_format, where ker = ?ker and i = ?i and pool = 1 and prog = "w_reports id" and es = "[]" and v = ?v and v' = ?v and c = c and k = "mirror_of 1 c" and c' = c and k' = "mirror_of 1 c" and L = "{}"]], unfold w_sys_see[OF n] run_fits.simps,
+        intro conjI w_tight TrueI r ylow_refl refl mirror_follows; simp)
+  then show False using mirror_falls[of 2] by simp
+qed
+
+lemma needed_memory:
+  "\<not> (\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'))"
+proof
+  assume all: "\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c')"
+  let ?i = "w_sys 2" and ?v = "w_data ''0''"
+  let ?ker = "mirror ?i (w_reports id) 3"
+  have n: "(2 :: 32 word) = (if False then 3 else 2)" by simp
+  obtain c where c: "boots ?i ?v c" using w_boots by blast
+  have r: "real_run ?i ?ker (w_reports id) [] ?v c (mirror_of 1 c)" using mirror_idle[OF c] by simp
+  have "stands ?ker (mirror_of 1 c) c"
+    by (rule conjunct1[OF all[rule_format, where ker = ?ker and i = ?i and pool = 1 and prog = "w_reports id" and es = "[]" and v = ?v and v' = ?v and c = c and k = "mirror_of 1 c" and c' = c and k' = "mirror_of 1 c" and L = "{}"]], unfold w_sys_see[OF n] run_fits.simps,
+        intro conjI w_tight TrueI r ylow_refl refl mirror_follows; simp)
+  then show False using mirror_falls[of 3] by simp
+qed
+
+lemma needed_contents:
+  "\<not> (\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'))"
+proof
+  assume all: "\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c')"
+  let ?i = "w_sys 2" and ?es = "[Ask (SGrant ''d1'' ''o'' {Read})]" and ?v = "w_data ''0''"
+  let ?ker = "mirror ?i (w_reports id) 4"
+  have n: "(2 :: 32 word) = (if False then 3 else 2)" by simp
+  obtain c where c: "c_run ?i c_works (w_reports id) ?es ?v c" using w_run by blast
+  have r: "real_run ?i ?ker (w_reports id) ?es ?v c (mirror_of 1 c)" using mirror_run[OF c, of 4] by (simp add: by_monitor_def)
+  have "stands ?ker (mirror_of 1 c) c"
+    by (rule conjunct1[OF all[rule_format, where ker = ?ker and i = ?i and pool = 1 and prog = "w_reports id" and es = ?es and v = ?v and v' = ?v and c = c and k = "mirror_of 1 c" and c' = c and k' = "mirror_of 1 c" and L = "{}"]], unfold w_sys_see[OF n],
+        intro conjI w_tight w_grant_fits r ylow_refl refl mirror_follows; simp)
+  then show False using mirror_falls[of 4] by simp
+qed
+
+lemma needed_messages:
+  "\<not> (\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'))"
+proof
+  assume all: "\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c')"
+  let ?i = "w_sys 2" and ?es = "[Ask (SGrant ''d1'' ''o'' {Read})]" and ?v = "w_data ''0''"
+  let ?ker = "mirror ?i (w_reports id) 5"
+  have n: "(2 :: 32 word) = (if False then 3 else 2)" by simp
+  obtain c where c: "c_run ?i c_works (w_reports id) ?es ?v c" using w_run by blast
+  have r: "real_run ?i ?ker (w_reports id) ?es ?v c (mirror_of 1 c)" using mirror_run[OF c, of 5] by (simp add: by_monitor_def)
+  have "stands ?ker (mirror_of 1 c) c"
+    by (rule conjunct1[OF all[rule_format, where ker = ?ker and i = ?i and pool = 1 and prog = "w_reports id" and es = ?es and v = ?v and v' = ?v and c = c and k = "mirror_of 1 c" and c' = c and k' = "mirror_of 1 c" and L = "{}"]], unfold w_sys_see[OF n],
+        intro conjI w_tight w_grant_fits r ylow_refl refl mirror_follows; simp)
+  then show False using mirror_falls[of 5] by simp
+qed
+
+lemma needed_programs:
+  "\<not> (\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and>
+    messages_follow ker \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'))"
+proof
+  assume all: "\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and>
+    messages_follow ker \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c')"
+  let ?i = "w_sys 2" and ?v = "w_data ''0''"
+  let ?ker = "mirror ?i (w_reports id) 6"
+  have n: "(2 :: 32 word) = (if False then 3 else 2)" by simp
+  obtain c where c: "boots ?i ?v c" using w_boots by blast
+  have r: "real_run ?i ?ker (w_reports id) [] ?v c (mirror_of 1 c)" using mirror_idle[OF c] by simp
+  have "stands ?ker (mirror_of 1 c) c"
+    by (rule conjunct1[OF all[rule_format, where ker = ?ker and i = ?i and pool = 1 and prog = "w_reports id" and es = "[]" and v = ?v and v' = ?v and c = c and k = "mirror_of 1 c" and c' = c and k' = "mirror_of 1 c" and L = "{}"]], unfold w_sys_see[OF n] run_fits.simps,
+        intro conjI w_tight TrueI r ylow_refl refl mirror_follows; simp)
+  then show False using mirror_falls[of 6] by simp
+qed
+
+lemma needed_kernel_tight:
+  "\<not> (\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'))"
+proof
+  assume all: "\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c')"
+  show False
+  proof (rule notE[OF needed_tight], intro allI impI, elim conjE)
+    fix i L pool prog es v v' c c'
+    let ?ker = "mirror i prog 0"
+    assume a: "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v))" "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v'))" "c_run i c_works prog es v c" "c_run i c_works prog es v' c'" "ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v'))" "releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))"
+    have f: "stops_follow ?ker" "tools_follow ?ker" "memory_follows ?ker" "contents_follow ?ker" "messages_follow ?ker" "programs_follow i ?ker prog"
+      by (simp_all add: mirror_follows)
+    have r: "real_run i ?ker prog es w d (mirror_of 0 d)" if "c_run i c_works prog es w d" for w d using mirror_run[OF that, of 0] by simp
+    show "c_low i L c = c_low i L c'"
+      using all[rule_format, where ker = ?ker and i = i and pool = pool and prog = prog and es = es and v = v and v' = v' and c = c
+          and k = "mirror_of 0 c" and c' = c' and k' = "mirror_of 0 c'" and L = L] f a r by blast
+  qed
+qed
+
+lemma needed_kernel_fits_s:
+  "\<not> (\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'))"
+proof
+  assume all: "\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c')"
+  show False
+  proof (rule notE[OF needed_fits_s], intro allI impI, elim conjE)
+    fix i L pool prog es v v' c c'
+    let ?ker = "mirror i prog 0"
+    assume a: "tight_config (config_of i)" "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v'))" "c_run i c_works prog es v c" "c_run i c_works prog es v' c'" "ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v'))" "releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))"
+    have f: "stops_follow ?ker" "tools_follow ?ker" "memory_follows ?ker" "contents_follow ?ker" "messages_follow ?ker" "programs_follow i ?ker prog"
+      by (simp_all add: mirror_follows)
+    have r: "real_run i ?ker prog es w d (mirror_of 0 d)" if "c_run i c_works prog es w d" for w d using mirror_run[OF that, of 0] by simp
+    show "c_low i L c = c_low i L c'"
+      using all[rule_format, where ker = ?ker and i = i and pool = pool and prog = prog and es = es and v = v and v' = v' and c = c
+          and k = "mirror_of 0 c" and c' = c' and k' = "mirror_of 0 c'" and L = L] f a r by blast
+  qed
+qed
+
+lemma needed_kernel_fits_t:
+  "\<not> (\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'))"
+proof
+  assume all: "\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c')"
+  show False
+  proof (rule notE[OF needed_fits_t], intro allI impI, elim conjE)
+    fix i L pool prog es v v' c c'
+    let ?ker = "mirror i prog 0"
+    assume a: "tight_config (config_of i)" "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v))" "c_run i c_works prog es v c" "c_run i c_works prog es v' c'" "ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v'))" "releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))"
+    have f: "stops_follow ?ker" "tools_follow ?ker" "memory_follows ?ker" "contents_follow ?ker" "messages_follow ?ker" "programs_follow i ?ker prog"
+      by (simp_all add: mirror_follows)
+    have r: "real_run i ?ker prog es w d (mirror_of 0 d)" if "c_run i c_works prog es w d" for w d using mirror_run[OF that, of 0] by simp
+    show "c_low i L c = c_low i L c'"
+      using all[rule_format, where ker = ?ker and i = i and pool = pool and prog = prog and es = es and v = v and v' = v' and c = c
+          and k = "mirror_of 0 c" and c' = c' and k' = "mirror_of 0 c'" and L = L] f a r by blast
+  qed
+qed
+
+lemma needed_real_run_s:
+  "\<not> (\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'))"
+proof
+  assume all: "\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c')"
+  show False
+  proof (rule notE[OF needed_run_s], intro allI impI, elim conjE)
+    fix i L pool prog es v v' c c'
+    let ?ker = "mirror i prog 0"
+    assume a: "tight_config (config_of i)" "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v))" "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v'))" "c_run i c_works prog es v' c'" "ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v'))" "releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))"
+    have f: "stops_follow ?ker" "tools_follow ?ker" "memory_follows ?ker" "contents_follow ?ker" "messages_follow ?ker" "programs_follow i ?ker prog"
+      by (simp_all add: mirror_follows)
+    have r: "real_run i ?ker prog es w d (mirror_of 0 d)" if "c_run i c_works prog es w d" for w d using mirror_run[OF that, of 0] by simp
+    show "c_low i L c = c_low i L c'"
+      using all[rule_format, where ker = ?ker and i = i and pool = pool and prog = prog and es = es and v = v and v' = v' and c = c
+          and k = "mirror_of 0 c" and c' = c' and k' = "mirror_of 0 c'" and L = L] f a r by blast
+  qed
+qed
+
+lemma needed_real_run_t:
+  "\<not> (\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'))"
+proof
+  assume all: "\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c')"
+  show False
+  proof (rule notE[OF needed_run_t], intro allI impI, elim conjE)
+    fix i L pool prog es v v' c c'
+    let ?ker = "mirror i prog 0"
+    assume a: "tight_config (config_of i)" "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v))" "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v'))" "c_run i c_works prog es v c" "ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v'))" "releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))"
+    have f: "stops_follow ?ker" "tools_follow ?ker" "memory_follows ?ker" "contents_follow ?ker" "messages_follow ?ker" "programs_follow i ?ker prog"
+      by (simp_all add: mirror_follows)
+    have r: "real_run i ?ker prog es w d (mirror_of 0 d)" if "c_run i c_works prog es w d" for w d using mirror_run[OF that, of 0] by simp
+    show "c_low i L c = c_low i L c'"
+      using all[rule_format, where ker = ?ker and i = i and pool = pool and prog = prog and es = es and v = v and v' = v' and c = c
+          and k = "mirror_of 0 c" and c' = c' and k' = "mirror_of 0 c'" and L = L] f a r by blast
+  qed
+qed
+
+lemma needed_kernel_low:
+  "\<not> (\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'))"
+proof
+  assume all: "\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    (releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c')"
+  show False
+  proof (rule notE[OF needed_low], intro allI impI, elim conjE)
+    fix i L pool prog es v v' c c'
+    let ?ker = "mirror i prog 0"
+    assume a: "tight_config (config_of i)" "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v))" "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v'))" "c_run i c_works prog es v c" "c_run i c_works prog es v' c'" "releases (config_of i) L prog es (see_run (model_of i v)) = releases (config_of i) L prog es (see_run (model_of i v'))"
+    have f: "stops_follow ?ker" "tools_follow ?ker" "memory_follows ?ker" "contents_follow ?ker" "messages_follow ?ker" "programs_follow i ?ker prog"
+      by (simp_all add: mirror_follows)
+    have r: "real_run i ?ker prog es w d (mirror_of 0 d)" if "c_run i c_works prog es w d" for w d using mirror_run[OF that, of 0] by simp
+    show "c_low i L c = c_low i L c'"
+      using all[rule_format, where ker = ?ker and i = i and pool = pool and prog = prog and es = es and v = v and v' = v' and c = c
+          and k = "mirror_of 0 c" and c' = c' and k' = "mirror_of 0 c'" and L = L] f a r by blast
+  qed
+qed
+
+lemma needed_kernel_releases:
+  "\<not> (\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c'))"
+proof
+  assume all: "\<forall>i (ker :: mirrored c_kernel) L pool prog es v v' c c' k k'. stops_follow ker \<and> tools_follow ker \<and> memory_follows ker \<and> contents_follow ker \<and> messages_follow ker \<and>
+    programs_follow i ker prog \<and>
+    tight_config (config_of i) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v)) \<and>
+    run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v')) \<and>
+    real_run i ker prog es v c k \<and>
+    real_run i ker prog es v' c' k' \<and>
+    ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v')) \<longrightarrow>
+    (stands ker k c \<and> stands ker k' c' \<and> c_low i L c = c_low i L c')"
+  show False
+  proof (rule notE[OF needed_releases], intro allI impI, elim conjE)
+    fix i L pool prog es v v' c c'
+    let ?ker = "mirror i prog 0"
+    assume a: "tight_config (config_of i)" "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v))" "run_fits (config_of i) (limits_of i pool) prog es (see_run (model_of i v'))" "c_run i c_works prog es v c" "c_run i c_works prog es v' c'" "ylow (config_of i) L (see_run (model_of i v)) (see_run (model_of i v'))"
+    have f: "stops_follow ?ker" "tools_follow ?ker" "memory_follows ?ker" "contents_follow ?ker" "messages_follow ?ker" "programs_follow i ?ker prog"
+      by (simp_all add: mirror_follows)
+    have r: "real_run i ?ker prog es w d (mirror_of 0 d)" if "c_run i c_works prog es w d" for w d using mirror_run[OF that, of 0] by simp
+    show "c_low i L c = c_low i L c'"
+      using all[rule_format, where ker = ?ker and i = i and pool = pool and prog = prog and es = es and v = v and v' = v' and c = c
+          and k = "mirror_of 0 c" and c' = c' and k' = "mirror_of 0 c'" and L = L] f a r by blast
+  qed
+qed
+
 section \<open>No oracles\<close>
 
 text \<open>
@@ -455,7 +931,8 @@ ML \<open>
   val checked =
     @{thms check_c_monitor_refinement check_c_monitor_refinement_nonvacuous needed_fits needed_run
       check_c_monitor_confined check_c_monitor_confined_nonvacuous needed_confined_run needed_usable needed_outbound
-      check_c_monitor_confidentiality check_c_monitor_confidentiality_nonvacuous needed_tight needed_fits_s needed_fits_t needed_run_s needed_run_t needed_low needed_releases};
+      check_c_monitor_confidentiality check_c_monitor_confidentiality_nonvacuous needed_tight needed_fits_s needed_fits_t needed_run_s needed_run_t needed_low needed_releases
+      check_kernel_confidentiality check_kernel_confidentiality_nonvacuous needed_stops needed_tools needed_memory needed_contents needed_messages needed_programs needed_kernel_tight needed_kernel_fits_s needed_kernel_fits_t needed_real_run_s needed_real_run_t needed_kernel_low needed_kernel_releases};
   val _ =
     (case Thm_Deps.all_oracles checked of
       [] => writeln ("No oracles in " ^ string_of_int (length checked) ^ " checked facts")
@@ -605,7 +1082,11 @@ ML \<open>
   check_statement "THM-17"
     @{thms c_monitor_confidentiality}
     @{thms c_monitor_confidentiality_nonvacuous}
-    @{thms needed_tight needed_fits_s needed_fits_t needed_run_s needed_run_t needed_low needed_releases}
+    @{thms needed_tight needed_fits_s needed_fits_t needed_run_s needed_run_t needed_low needed_releases};
+  check_statement "THM-18"
+    @{thms kernel_confidentiality}
+    @{thms kernel_confidentiality_nonvacuous}
+    @{thms needed_stops needed_tools needed_memory needed_contents needed_messages needed_programs needed_kernel_tight needed_kernel_fits_s needed_kernel_fits_t needed_real_run_s needed_real_run_t needed_kernel_low needed_kernel_releases}
 \<close>
 
 end
