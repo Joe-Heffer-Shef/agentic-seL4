@@ -1049,6 +1049,9 @@ unbundle bit_operations_syntax
 [Agentic_C_Requests]
 setup \<open>Cached_Theory_Simproc.init_thy\<close>
 
+[Agentic_C_Calls]
+setup \<open>Cached_Theory_Simproc.init_thy\<close>
+
 [Agentic_C_Outcomes]
 setup \<open>Cached_Theory_Simproc.init_thy\<close>
 

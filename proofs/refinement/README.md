@@ -1,6 +1,6 @@
 # Refinement to the C monitor
 
-The proofs of `THM-11`, `THM-16` and `THM-17`: the monitor’s C code does what the abstract model says, so [the model’s theorems hold for it](#the-main-theorems). It covers [`core.c`](../../sandbox/monitor/src/core.c), which makes every policy decision and contains no kernel calls.
+The proofs of `THM-11`, `THM-16`, `THM-17` and `THM-18`: the monitor’s C code does what the abstract model says, so [the model’s theorems hold for it](#the-main-theorems). It covers [`core.c`](../../sandbox/monitor/src/core.c), which makes every policy decision and contains no kernel calls.
 
 They are audited in the [same way](../../docs/spec/proofs.md#axiom-discipline-and-non-vacuity-c8-s7) as the theorems about the model. Isabelle cannot say whether the definitions mean what we intend, so [a person has to check those](#definitions-that-a-person-has-to-check).
 
@@ -330,6 +330,12 @@ They say nothing about timing, or about what a failed call tells anyone.
 
 Each theorem has a witness (`…_nonvacuous`), a run that meets its assumptions. The supervisor lets a domain read a labelled buffer, and the domain reads it and sends a message to a sanitiser. For `THM-17`, two such runs have different secrets. `Agentic_C_Checks.thy` has a counterexample for each hypothesis, twelve in all: without it, the theorem is false.
 
+### With the kernel
+
+`kernel_confidentiality` (`THM-18`) is `THM-17` for runs in which the C monitor and a kernel move together. It takes any kernel that meets the six conditions in [`Agentic_Kernel_View.thy`](../theories/Agentic_Kernel_View.thy) and `Agentic_C_Kernel.thy`, in place of the assumption that platform calls do what `Agentic_C_Plat.thy` says. It adds that the kernel’s state shows what the C proof says of it at the end of each run. [The specification](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) says which conditions are proved of seL4, and lists everything that is still assumed.
+
+`Agentic_C_Calls.thy` connects the two descriptions of the platform. It proves that each function in `Agentic_C_Plat.thy` has the effect that `plat_effect` gives its call (`shown_of_calls`), and `Agentic_C_Outcomes.thy` proves that, if no call fails, a request changes the platform as some list of calls would (`fixed`).
+
 ### Definitions that a person has to check
 
 [`proofs/statements/`](../statements/) lists every definition behind each theorem. Most describe the model and are shared with the other theorems. These are the ones that connect it to the C code and the system:
@@ -338,7 +344,8 @@ Each theorem has a witness (`…_nonvacuous`), a run that meets its assumptions.
 * [the monitor](#a-step-of-the-monitor): `c_step`, `c_limits`, and what is read from the C state
 * [the start](#the-start-in-the-model): `c_starts`, `c_boot` and `c_config`
 * [everything else](#between-requests): `c_outside` and `c_silent`
-* whole runs: `system`, `c_run` and `c_usable` in `Agentic_C_Runs.thy`, and `c_shows` and `c_low` in `Agentic_C_Refinement.thy`.
+* whole runs: `system`, `c_run` and `c_usable` in `Agentic_C_Runs.thy`, and `c_shows` and `c_low` in `Agentic_C_Refinement.thy`
+* [with the kernel](#with-the-kernel): `Agentic_Kernel_View.thy`, `shown_of` in `Agentic_C_Calls.thy`, and `stands`, `programs_follow` and `real_run` in `Agentic_C_Kernel.thy`.
 
 ## When a platform call fails
 

@@ -20,7 +20,7 @@ The first release: a prototype sandbox for AI agents on the seL4 microkernel, wi
 | --- | --- |
 | Does it contain a hostile agent? | 21 of our own 24 test attacks were contained on seL4 in QEMU. The other three are [known limits](#known-limits) |
 | Can an agent still do its work? | Two small models did the task in 81% and 82% of runs, against 98% and 91% without the policy |
-| Is it proved? | All 17 planned theorems are proved in Isabelle/HOL, with no gaps (`sorry`) and no axioms of our own |
+| Is it proved? | All 18 planned theorems are proved in Isabelle/HOL, with no gaps (`sorry`) and no axioms of our own |
 
 The [progress report](docs/project/progress.md) has the details.
 
@@ -33,7 +33,7 @@ The [progress report](docs/project/progress.md) has the details.
 
 ### What is assumed
 
-* **The kernel does what the confidentiality proof expects.** This is the largest gap. We prove it from seL4’s own specification for the calls that stop and restart an agent, and for those that give and take back a tool. For shared memory, tool servers and what an agent can do between requests, it is assumed ([assumptions](proofs/refinement/README.md#what-the-proof-assumes-about-the-platform)). The proofs are also not yet joined into one theorem ([#123](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/123)).
+* **The kernel does what the confidentiality proof expects.** This is the largest gap. We prove it from seL4’s own specification for the calls that stop and restart an agent, and for those that give and take back a tool. For shared memory, tool servers and what an agent can do between requests, it is assumed ([assumptions](proofs/refinement/README.md#what-the-proof-assumes-about-the-platform)). One theorem (`THM-18`) joins these proofs, with [each part that is assumed](docs/spec/proofs.md#everything-that-is-still-assumed) as a named condition. No session applies it to seL4’s specification, so a reader has to check that the two sides mean the same.
 * **seL4’s loader builds the system as described.** This includes the page tables, which decide what memory each program can reach. The loader has no proof.
 * **The sanitiser lets through only what it should.** The proofs do not judge its choices.
 * **The tools are right.** This includes Isabelle, AutoCorres2 (which reads the C code into Isabelle) and the C compiler. Isabelle2025-2 has known soundness bugs, so we check every proof again with [a patched copy](docs/spec/proofs.md#soundness-bugs-in-isabelle2025-2). It accepts them all.
