@@ -18,6 +18,11 @@ lemmas platform_results =
   platform_sel4_global_addresses.platform_witness
   platform_sel4_global_addresses.suspend_tells_core
   platform_sel4_global_addresses.resume_tells_core
+  platform_sel4_global_addresses.copy_slots_calls
+  platform_sel4_global_addresses.install_tells_core
+  platform_sel4_global_addresses.revoke_tells_core
+  platform_sel4_global_addresses.replace_tells_core
+  platform_sel4_global_addresses.core_reaches_these
   platform_sel4_global_addresses.blank_fits
 
 lemmas serve_results =
