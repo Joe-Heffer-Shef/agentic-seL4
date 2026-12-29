@@ -875,7 +875,8 @@ text \<open>
   \<open>placed s access\<close> says that the kernel's tables give exactly the access that \<open>access\<close> says, which is
   \<open>plat_access\<close> in \<open>Agentic_C_Plat.thy\<close>. A domain with no access to an object has no address that
   leads to its page. A domain with access has one page of addresses that leads there, with the
-  rights that \<open>access\<close> names.
+  rights that \<open>access\<close> names. A domain for which the monitor has no capability to the page has no address for it either
+  (\<open>unshared\<close>).
 \<close>
 
 definition space_held :: "det_state \<Rightarrow> 'd \<Rightarrow> bool" where
@@ -893,9 +894,13 @@ definition access_shown :: "(vspace_ref \<Rightarrow> page option) \<Rightarrow>
      (\<forall>x R. reaches (shows x) q x R \<longrightarrow> r \<noteq> 0 \<and> same_page ARMSmallPage x va)
    \<and> (r \<noteq> 0 \<longrightarrow> (\<forall>x. same_page ARMSmallPage x va \<longrightarrow> (\<exists>attrs. shows x = Some (addrFromPPtr q, pageBits, attrs, page_access r))))"
 
+definition unshared :: "det_state \<Rightarrow> bool" where
+  "unshared s \<longleftrightarrow> (\<forall>ob \<in> fst ` shared. \<forall>d x R. (ob, d) \<notin> shared \<longrightarrow> \<not> reaches (space_shows s (number d) x) (page ob) x R)"
+
 definition placed :: "det_state \<Rightarrow> (32 word \<Rightarrow> 'd \<Rightarrow> 32 word) \<Rightarrow> bool" where
   "placed s access \<longleftrightarrow> (\<forall>d. space_held s d)
-     \<and> (\<forall>(ob, d) \<in> shared. frame_held s ob d (access ob d) \<and> access_shown (space_shows s (number d)) (page ob) (at ob d) (access ob d))"
+     \<and> (\<forall>(ob, d) \<in> shared. frame_held s ob d (access ob d) \<and> access_shown (space_shows s (number d)) (page ob) (at ob d) (access ob d))
+     \<and> unshared s"
 
 definition pages_in_place :: "det_state global_state \<Rightarrow> (32 word \<Rightarrow> 'd \<Rightarrow> 32 word) \<Rightarrow> bool" where
   "pages_in_place g access \<longleftrightarrow> may_go_on aag U g \<and> on_plan aag U use cn bits mt (snd (fst g)) \<and> placed (snd (fst g)) access"
@@ -1123,8 +1128,17 @@ proof -
   qed
   show ?thesis
     unfolding placed_def
-  proof (intro conjI allI ballI, use held assms(1) placed_def in blast, clarify)
-    fix ob d assume i: "(ob, d) \<in> shared"
+  proof (intro conjI allI ballI, use held assms(1) placed_def in blast)
+    have "space_shows s (number d) = space_shows st (number d)" for d
+      using assms unfolding same_spaces_def placed_def by blast
+    then show "unshared s" using assms(1) unfolding placed_def unshared_def by simp
+  next
+    fix y assume "y \<in> shared"
+    moreover obtain ob d where y: "y = (ob, d)" by (cases y)
+    ultimately have i: "(ob, d) \<in> shared" by simp
+    show "case y of (ob, d) \<Rightarrow> frame_held s ob d (access ob d) \<and> access_shown (space_shows s (number d)) (page ob) (at ob d) (access ob d)"
+      unfolding y prod.case
+    proof -
     have old: "space_held st d" "frame_held st ob d (access ob d)"
         "access_shown (space_shows st (number d)) (page ob) (at ob d) (access ob d)"
       using assms(1) i unfolding placed_def by blast+
@@ -1132,6 +1146,7 @@ proof -
     moreover have "frame_held s ob d (access ob d)" using assms(2) old(2) unfolding same_spaces_def frame_held_def by blast
     ultimately show "frame_held s ob d (access ob d) \<and> access_shown (space_shows s (number d)) (page ob) (at ob d) (access ob d)"
       using old(3) by simp
+    qed
   qed
 qed
 
@@ -1463,6 +1478,29 @@ next
   qed
 qed
 
+text \<open>A page that a domain does not share stays out of its space, whichever shared page is mapped or unmapped.\<close>
+
+lemma with_page_unshared:
+  assumes old: "unshared st" and i: "(ob, d) \<in> shared" and al: "is_aligned (page ob) pageBits"
+    and new: "space_shows s = with_page (number d) (at ob d) ARMSmallPage (addrFromPPtr (page ob), pageBits, attrs, R) (space_shows st)"
+  shows "unshared s"
+  unfolding unshared_def
+proof (intro ballI allI impI notI)
+  fix ob' d' x R' assume o: "ob' \<in> fst ` shared" "(ob', d') \<notin> shared" and r: "reaches (space_shows s (number d') x) (page ob') x R'"
+  have no: "\<not> reaches (space_shows st (number d') x) (page ob') x R'" using old o unfolding unshared_def by blast
+  then have d: "d' = d" and x: "same_small x (at ob d)"
+    using r numbers unfolding new with_page_def by (auto dest: injD split: if_splits)
+  then have "page ob' = page ob" using r reaches_page[OF al] unfolding new with_page_def by auto
+  moreover obtain d2 where "(ob', d2) \<in> shared" using o(1) by force
+  ultimately have "ob' = ob" using own_page[OF _ i] by blast
+  then show False using o(2) i d by simp
+qed
+
+lemma without_page_unshared:
+  assumes old: "unshared st" and new: "space_shows s = without_page q ARMSmallPage m (space_shows st)"
+  shows "unshared s"
+  using old unfolding unshared_def new by (auto simp: without_page_def reaches_def leads_def split: if_splits option.splits)
+
 text \<open>The other parts of \<open>placed\<close> after a call that changes only the capability to one frame.\<close>
 
 lemma placed_after:
@@ -1476,6 +1514,7 @@ lemma placed_after:
     and shows_new: "access_shown (space_shows s (number d)) (page ob) (at ob d) r"
     and shows_old: "\<And>ob' d'. (ob', d') \<in> shared \<Longrightarrow> (ob', d') \<noteq> (ob, d)
         \<Longrightarrow> access_shown (space_shows s (number d')) (page ob') (at ob' d') (access ob' d')"
+    and none: "unshared s"
   shows "placed s (access(ob := (access ob)(d := r)))"
 proof -
   have p: "slots_planned aag U (channels aag U st) use cn bits mt st" using plan unfolding on_plan_def by blast
@@ -1508,6 +1547,8 @@ proof -
       using h unfolding space_held_def nodes by blast+
     moreover have "roots s (number d') = Some pt" using fun_cong[OF roots, of "number d'"] q(2) by simp
     ultimately show "space_held s d'" unfolding space_held_def by auto
+  next
+    show "unshared s" by (rule none)
   next
     fix x assume x: "x \<in> shared"
     obtain ob' d' where x': "x = (ob', d')" by (cases x)
@@ -1669,6 +1710,7 @@ proof -
       show "access_shown (space_shows ?s (number d')) (page ob') (at ob' d') (access ob' d')"
         if "(ob', d') \<in> shared" "(ob', d') \<noteq> (ob, d)" for ob' d'
         unfolding shows' by (rule with_page_shown[where f="space_shows s1", OF that(1) i that(2) al views[OF that(1)]])
+      show "unshared ?s" by (rule with_page_unshared[OF _ i al shows']) (use e(4) in \<open>simp add: placed_def\<close>)
     qed
     then show ?thesis using True after by (simp add: pages_in_place_def)
   qed
@@ -1702,6 +1744,7 @@ proof -
     show "access_shown (space_shows ?s (number d')) (page ob') (at ob' d') (access ob' d')"
       if "(ob', d') \<in> shared" "(ob', d') \<noteq> (ob, d)" for ob' d'
       unfolding m(3) by (rule without_page_shown[where f="space_shows s1", OF that(1) i that(2) views[OF that(1)]])
+    show "unshared ?s" by (rule without_page_unshared[OF _ m(3)]) (use e(4) in \<open>simp add: placed_def\<close>)
   qed
   then show ?thesis using m(1) after by (simp add: pages_in_place_def)
 qed
@@ -1907,6 +1950,7 @@ proof -
     unfolding ex.placed_def
   proof (intro conjI allI ballI)
     show "ex.space_held (monitor_at_work c) d" for d by (rule space)
+    show "ex.unshared (monitor_at_work c)" by (simp add: ex.unshared_def)
   next
     fix x :: "32 word \<times> unit" assume "x \<in> {(ob, ())}"
     then have x: "x = (ob, ())" by simp

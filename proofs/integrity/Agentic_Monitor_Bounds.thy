@@ -774,7 +774,7 @@ context Arch begin
 
 lemma page_within:
   assumes "\<forall>slot. frame_slot j = Some slot \<longrightarrow> fst slot = cn \<and> (\<exists>c. caps_of_state s slot = Some c \<and> page_from c slot j)"
-    and V: "\<And>x y. (pasObjectAbs aag cn, Types.Write, y) \<in> authority aag s \<Longrightarrow> (x, y) \<notin> V"
+    and V: "\<And>x y. (pasObjectAbs aag cn, Types.Write, y) \<in> authority aag s \<Longrightarrow> (x, Types.Write, y) \<notin> V"
   shows "writes_within aag V j"
 proof (cases j)
   case (PageMap cap slot x)
@@ -796,7 +796,7 @@ end
 
 context
   fixes aag :: "'a PAS" and U :: "'a set" and use :: "cptr \<Rightarrow> slot_use" and cn :: obj_ref and bits :: nat
-    and mt :: obj_ref and st :: det_state and ev :: event and r s and u and V :: "('a \<times> 'a) set"
+    and mt :: obj_ref and st :: det_state and ev :: event and r s and u and V :: "('a \<times> Types.auth \<times> 'a) set"
   assumes u: "u \<in> U" and run: "may_run aag U st" and plan: "on_plan aag U use cn bits mt st"
     and step: "(r, s) \<in> fst (call_kernel ev st)" and running: "ev \<noteq> event.Interrupt \<longrightarrow> ct_running st"
     and ct: "ct_running st \<Longrightarrow> cur_thread st = mt" and vcpu: "no_vcpu_active (arch_state st)"
@@ -830,26 +830,41 @@ qed
 
 text \<open>
   The monitor asks only for pages that it holds a capability to. So a new mapping gives no right to
-  write to anything that the monitor could not already write to.
+  write to anything that the monitor could not already write to. In the same way, a copy gives no
+  right to send to an endpoint unless the monitor has that right.
 \<close>
 
 lemma request_is_within:
   assumes "planned_request aag U C use cn bits i st"
-    and V: "\<And>x y. (pasObjectAbs aag cn, Types.Write, y) \<in> authority aag st \<Longrightarrow> (x, y) \<notin> V"
+    and V: "\<And>x y. (pasObjectAbs aag cn, Types.Write, y) \<in> authority aag st \<Longrightarrow> (x, Types.Write, y) \<notin> V"
+      "\<And>x y. (pasObjectAbs aag cn, Types.SyncSend, y) \<in> authority aag st \<Longrightarrow> (x, Types.SyncSend, y) \<notin> V"
   shows "request_within aag V i"
   unfolding request_within_def
-proof (intro allI impI)
+proof (intro conjI allI impI)
+  fix cap src dest assume i: "i = InvokeCNode (InsertCall cap src dest)"
+  obtain old R where old: "fst src = cn" "caps_of_state st src = Some old" "copy_of old R cap"
+    using assms(1) unfolding i planned_request_def by auto
+  have own: "(pasObjectAbs aag cn, a, pasObjectAbs aag x) \<in> authority aag st"
+    if "x \<in> obj_refs_ac old" "a \<in> cap_auth_conferred old" for a x
+    by (rule held[where i="snd src", OF _ that]) (use old(1,2) in auto)
+  have less: "x \<in> obj_refs_ac old \<and> a \<in> cap_auth_conferred old"
+    if "x \<in> obj_refs_ac cap" "a \<in> cap_auth_conferred cap" for a x
+    using old(3) that unfolding copy_of_def
+    by (auto simp: cap_auth_conferred_def cap_rights_to_auth_def split: if_split_asm)
+  show "Arch.cap_within aag V (pasObjectAbs aag (fst dest)) cap"
+    using V own less unfolding Arch.cap_within_def by blast
+next
   fix j assume i: "i = InvokeArchObject (AARCH64_A.InvokePage j)"
   have held: "\<forall>slot. Arch.frame_slot j = Some slot
       \<longrightarrow> fst slot = cn \<and> (\<exists>c. caps_of_state st slot = Some c \<and> Arch.page_from c slot j)"
     using assms(1) unfolding i Arch.planned_page .
   show "Arch.writes_within aag V j"
-    by (rule Arch.page_within[OF held V])
+    by (rule Arch.page_within[OF held V(1)])
 qed
 
 text \<open>
   The first result. One kernel entry of the monitor changes no memory outside the message buffers
-  of the threads, and gives nobody a new right to write that \<open>V\<close> rules out.
+  of the threads, and gives nobody a new right to write or to send that \<open>V\<close> rules out.
 \<close>
 
 lemma monitor_entry_calm:
@@ -876,11 +891,12 @@ proof (rule call_calm[OF _ step])
   qed
 qed
 
-lemma monitor_entry_no_new_write:
-  assumes "\<And>v. (v, v) \<notin> V" "\<And>x y. (x, Types.Write, y) \<in> authority aag st \<Longrightarrow> (x, y) \<notin> V"
-    and "\<And>x y. (pasObjectAbs aag cn, Types.Write, y) \<in> authority aag st \<Longrightarrow> (x, y) \<notin> V"
-    and "(x, Types.Write, y) \<in> authority aag s"
-  shows "(x, y) \<notin> V"
+lemma monitor_entry_within:
+  assumes "\<And>v a. (v, a, v) \<notin> V" "\<And>x a y. (x, a, y) \<in> authority aag st \<Longrightarrow> keeps_out V x a y"
+    and "\<And>x y. (pasObjectAbs aag cn, Types.Write, y) \<in> authority aag st \<Longrightarrow> (x, Types.Write, y) \<notin> V"
+      "\<And>x y. (pasObjectAbs aag cn, Types.SyncSend, y) \<in> authority aag st \<Longrightarrow> (x, Types.SyncSend, y) \<notin> V"
+    and "(x, a, y) \<in> authority aag s"
+  shows "keeps_out V x a y"
 proof -
   have L: "pas_refined (limits aag U C V u) st"
     using may_run_limits[OF run u] assms(2)
@@ -890,10 +906,10 @@ proof -
   proof -
     obtain c where c: "ev = call_event c" "listed use c" "carries c st" using ev e by auto
     have "has_message c \<and> c \<noteq> Yield" using e unfolding c(1) has_message_def by (cases c) auto
-    then show ?thesis using request_is_within[OF entry_request(2)[OF c] assms(3)] that(2) by blast
+    then show ?thesis using request_is_within[OF entry_request(2)[OF c] assms(3,4)] that(2) by blast
   qed
   from entry_keeps_limits[OF u entry_facts(5) assms(1) L entry_facts(1,4,3) vcpu may within step]
-  show ?thesis using assms(4) unfolding limits_refined[OF u entry_facts(5) assms(1)] by blast
+  show ?thesis using assms(5) unfolding limits_refined[OF u entry_facts(5) assms(1)] by blast
 qed
 
 end
@@ -1145,9 +1161,9 @@ proof -
     have run1: "may_run aag U s1" using saved(1) by blast
     note facts = u run1 saved(2) enter(5) run conjunct1[OF now] conjunct2[OF now]
     have c2: "calm aag ?me p m s'" by (rule monitor_entry_calm[OF facts c1])
-    let ?V = "W \<times> {pasObjectAbs aag p}"
-    have "(x, y) \<notin> ?V" if "(x, Types.Write, y) \<in> authority aag s'" for x y
-      by (rule monitor_entry_no_new_write[OF facts _ _ _ that]) (use p1 W(2) in \<open>auto simp: out_of_reach_def\<close>)
+    let ?V = "W \<times> {Types.Write} \<times> {pasObjectAbs aag p}"
+    have "keeps_out ?V x a y" if "(x, a, y) \<in> authority aag s'" for x a y
+      by (rule monitor_entry_within[OF facts _ _ _ _ that]) (use p1 W(2) in \<open>auto simp: out_of_reach_def\<close>)
     then have "out_of_reach aag W s' p" using c2 p unfolding out_of_reach_def calm_parts by blast
     then show ?thesis using c2 by blast
   next
