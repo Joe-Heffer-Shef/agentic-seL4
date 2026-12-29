@@ -29,11 +29,12 @@ The [progress report](docs/project/progress.md) has the details.
 * **The policy keeps secrets.** What an observer sees does not depend on data above its level, except through what a sanitiser releases. This holds while permissions change, and whatever the agent does ([`THM-09`](docs/spec/proofs.md#end-to-end-confidentiality-thm-09)).
 * **The monitor’s C code follows the policy.** The same result holds for the C code that makes the decisions (`THM-17`), in the image that runs an agent.
 * **Untrusted programs cannot tamper through the kernel.** seL4’s own integrity rules hold over whole runs, including the monitor’s kernel calls, if the system starts as described ([integrity proofs](proofs/integrity/README.md)).
+* **The monitor’s kernel calls for one agent leave the others alone.** They do not change another domain’s private memory, or the capabilities it holds apart from a few listed exceptions ([bounds](proofs/integrity/README.md#what-the-monitors-calls-change)).
 
 ### What is assumed
 
 * **Each kernel call has the effect that the monitor intends.** This is the largest gap. We prove that the calls keep seL4’s integrity rules, but not that they do what the confidentiality proof needs ([assumptions](proofs/refinement/README.md#what-the-proof-assumes-about-the-platform)).
-* **seL4’s loader builds the system as described.** The loader has no proof.
+* **seL4’s loader builds the system as described.** This includes the page tables, which decide what memory each program can reach. The loader has no proof.
 * **The sanitiser lets through only what it should.** The proofs do not judge its choices.
 * **The tools are right.** This includes Isabelle, AutoCorres2 (which reads the C code into Isabelle) and the C compiler. Isabelle2025-2 has known soundness bugs, so we check every proof again with [a patched copy](docs/spec/proofs.md#soundness-bugs-in-isabelle2025-2). It accepts them all.
 * **Our checks on the proofs are sound.** AI agents wrote many of the proofs, so an audit rejects ways to fake one. An AI agent has reviewed the audit’s most sensitive parts, but [no person has](docs/spec/proofs.md#who-has-reviewed-the-ml).
