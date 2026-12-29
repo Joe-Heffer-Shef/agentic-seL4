@@ -35,6 +35,8 @@ flowchart LR
 | Port a tool | Set the tool’s status, once a scenario exercises it on seL4 |
 | Add an agent-escape scenario | Add a file under `evaluation/scenarios/`; see [`evaluation/README.md`](../../evaluation/README.md) |
 | Update a theorem’s proof status | Update `[[theorem]]` in the register (and add a provenance TOML for AI-generated proofs); run `make audit-proofs` |
+| Record that a condition of `THM-18` is proved of seL4 | Nothing by hand: `make progress` finds the theorem in `proofs/integrity/` |
+| Record an expert review or a real-world test | Set its `[[outside_check]]` entry to `done`, with `evidence` |
 | Record a benchmark or baseline result | Add a `[[measurement]]` entry |
 | Record a red-team finding | Add a `[[redteam_issue]]` entry and name the scenario that reproduces it. `make progress` fails if that scenario does not exist |
 | Mark a criterion met | Change its `status`, citing the evidence in `note` |
