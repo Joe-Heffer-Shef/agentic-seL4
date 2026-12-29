@@ -16,3 +16,4 @@ session Agentic_seL4_Integrity = Access +
     Agentic_Start_Up
     Agentic_Suspend
     Agentic_Grants
+    Agentic_Domains

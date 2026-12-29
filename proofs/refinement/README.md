@@ -280,7 +280,7 @@ The rest of `start.c` is not proved. It makes kernel calls, which these proofs d
 
 Between requests, agents and tool servers use what the monitor gave them, and seL4 decides what they can do with it. `core.c` contains none of this. `Agentic_C_Outside.thy` therefore says what is assumed, about the same state as the proofs about `core.c`, and proves that these assumptions are what the model needs.
 
-These definitions are the assumptions. A person has to check that seL4 and our programs behave like this:
+These definitions are the assumptions. [`proofs/integrity/`](../integrity/README.md#what-a-domain-can-do-between-requests) proves of seL4’s abstract specification what `c_slot`, `dom_does` and `c_silent` say about the kernel, and lists what is left. The two proofs are in separate sessions, so a person has to check that they say the same ([#123](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/123)), and that our programs behave like this:
 
 | Definition | What it assumes |
 | --- | --- |
@@ -299,9 +299,19 @@ From these it is proved that:
 
 These assumptions are not part of any definition. The [main theorems](#the-main-theorems) rest on them as well:
 
-* **Only the supervisor sends requests.** It alone starts with a capability to the monitor’s endpoint, and nobody can pass that capability on. The proofs treat every message as the supervisor’s.
+* **Only the supervisor sends requests.** The proofs treat every message as the supervisor’s. seL4 [keeps it so](../integrity/README.md#what-a-domain-can-do-between-requests) if the supervisor alone can send to the monitor’s endpoint at the start (`only_the_supervisor_sends`). The description of the agent’s image gives nobody else that capability.
 * **No domain runs out of slots.** A domain can be issued at most 64 capabilities in its lifetime ([#79](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/79)). A run that needs more does not fit the limits, so only the result about failures covers it.
-* **Each action is one step.** seL4 does not promise this for shared memory. A client can read a buffer while its server is still writing to it.
+* **Each action is one step.** For a request to the kernel this is so, because seL4 handles one request at a time. For [shared memory](#shared-memory) it needs an argument.
+
+### Shared memory
+
+In the model a domain reads or writes a whole buffer in one step. A program reads and writes a few bytes at a time, and a client can read a buffer while its server is still writing to it. We keep the model, because every small access is already one of its steps:
+
+* **A small read** is a read of the whole buffer by a program that uses only part of the answer. The model tells the domain more than it looked at, which is safe.
+* **A small write** is a read of the buffer, and then a write of the same contents with that part changed. `small_write` proves that these two steps have this effect. The domain needs both rights for it, and the platform layer [refuses `write` without `read`](../../docs/spec/sandbox.md#rights-on-sel4) on a buffer.
+* **A tool server’s small write** is one step of the model (`VFill`), because a server’s program sees its buffers before it acts.
+
+So a run with small accesses is a run of the model with more steps, and the theorems hold for a buffer that is half written. The argument needs small accesses to happen one after another. They do on one processor, and the [system has one core](../../docs/spec/sandbox.md). With more processors, a processor’s rules for the order of memory accesses would matter. No proof covers that, or connects a program’s instructions with these steps.
 
 ## The main theorems
 

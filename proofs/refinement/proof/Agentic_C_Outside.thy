@@ -137,6 +137,31 @@ definition c_outside :: "Agentic_Flow_System.config \<Rightarrow> c_cfg \<Righta
 lemma c_outside_some: "\<not> by_monitor e \<Longrightarrow> \<exists>c'. c_outside g cf m prog e c c'"
   by (cases e) (simp_all add: c_outside_def by_monitor_def)
 
+section \<open>Reading and writing part of a buffer\<close>
+
+text \<open>
+  \<open>dom_does\<close> reads or writes a whole buffer at once, but a program reads and writes a few bytes at a time.
+  One processor runs one of these small accesses after another, so each is a step of its own, and
+  other parties may come in between. Each small access is already covered. A small read is \<open>DRead\<close> by a
+  program that uses only part of the answer. A small write is \<open>DRead\<close> and then \<open>DWrite\<close> of the same
+  contents with that part changed, which is what \<open>f\<close> does below. The program can choose this
+  \<open>DWrite\<close>, since it may depend on all that the domain has seen. It needs both rights, and the
+  monitor's kernel calls refuse a buffer with write and without read. A tool server sees its
+  buffers before it acts, so it does the same with one \<open>VFill\<close>.
+\<close>
+
+theorem small_write:
+  assumes slot: "c_slot cf m c p k = Some (ob, r, b)" "Read \<in> bits_to_rights r" "Write \<in> bits_to_rights r" "is_mem g (c_obj_name cf ob)"
+  defines "old \<equiv> plat_contents (c_plat c) ob"
+  shows "dom_does g cf m p (DWrite k (f old)) (dom_does g cf m p (DRead k) c)
+    = tells {p} Done (on_plat (set_contents ob (f old)) (tells {p} (Data [old]) c))"
+proof -
+  let ?c = "tells {p} (Data [old]) c"
+  have "dom_does g cf m p (DRead k) c = ?c" using slot by (simp add: old_def)
+  moreover have "c_slot cf m ?c p k = c_slot cf m c p k" by (simp add: c_slot_def c_pd_def tells_def)
+  ultimately show ?thesis using slot by simp
+qed
+
 section \<open>What they see is what the model shows them\<close>
 
 lemma c_ob_cases:
