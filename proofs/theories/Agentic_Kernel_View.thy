@@ -72,6 +72,36 @@ fun plat_effect :: "('n :: zero) plat_call \<Rightarrow> 'n shown \<Rightarrow> 
      s_queue := (s_queue s)(x := if drain then without_badge b (s_queue s x) else s_queue s x),
      s_inflight := (s_inflight s)(x := if abort then without_badge b (s_inflight s x) else s_inflight s x)\<rparr>"
 
+section \<open>What a domain can do between two requests\<close>
+
+text \<open>
+  A domain acts through its grants, and each action changes at most one thing that a state shows. It
+  writes to a buffer or store, or leaves a message for a tool. seL4 puts the badge of the grant on that message. The message waits
+  in the queue if the domain only sends it, and in \<open>s_inflight\<close> if the domain waits for an answer.
+
+  \<open>domain_changes R d name s s'\<close> says that one action of the domain with number \<open>d\<close> can change \<open>s\<close> to \<open>s'\<close>. \<open>R\<close> says
+  which objects are tools and which are memory, what the bits of a right mean, and which slots a domain has.
+  \<open>proofs/refinement/\<close> shows that a domain in the C proof can change exactly this. \<open>proofs/integrity/\<close> shows that a domain on seL4
+  can leave no message but these.
+\<close>
+
+record 'n domain_rules =
+  r_tool :: "'n \<Rightarrow> bool"
+  r_memory :: "'n \<Rightarrow> bool"
+  r_writes :: "'n \<Rightarrow> bool"
+  r_calls :: "'n \<Rightarrow> bool"
+  r_slot :: "'n \<Rightarrow> bool"
+  r_number :: "'n \<Rightarrow> nat"     \<comment> \<open>the number that a badge stands for\<close>
+
+inductive domain_changes :: "('n :: zero) domain_rules \<Rightarrow> 'n \<Rightarrow> string \<Rightarrow> 'n shown \<Rightarrow> 'n shown \<Rightarrow> bool" for R d name s where
+  domain_nothing: "domain_changes R d name s s"
+| domain_writes: "s_grants s d k = Some (x, r, b) \<Longrightarrow> r_slot R k \<Longrightarrow> r_memory R x \<Longrightarrow> r_writes R r
+    \<Longrightarrow> domain_changes R d name s (s\<lparr>s_contents := (s_contents s)(x := t)\<rparr>)"
+| domain_sends: "s_grants s d k = Some (x, r, b) \<Longrightarrow> r_slot R k \<Longrightarrow> r_tool R x \<Longrightarrow> r_writes R r \<Longrightarrow> b \<noteq> 0
+    \<Longrightarrow> domain_changes R d name s (s\<lparr>s_queue := (s_queue s)(x := s_queue s x @ [(r_number R b, name, t)])\<rparr>)"
+| domain_calls: "s_grants s d k = Some (x, r, b) \<Longrightarrow> r_slot R k \<Longrightarrow> r_tool R x \<Longrightarrow> r_calls R r \<Longrightarrow> b \<noteq> 0
+    \<Longrightarrow> domain_changes R d name s (s\<lparr>s_inflight := (s_inflight s)(x := s_inflight s x @ [(r_number R b, name, t)])\<rparr>)"
+
 section \<open>A kernel\<close>
 
 text \<open>

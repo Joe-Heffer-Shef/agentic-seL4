@@ -18,3 +18,4 @@ session Agentic_seL4_Integrity = Access +
     Agentic_Grants
     Agentic_Domains
     Agentic_Kernel_Shows
+    Agentic_Domain_Shows

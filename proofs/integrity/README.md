@@ -19,6 +19,8 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `Agentic_Suspend.thy` | The theorems about [suspending and resuming a domain](#suspending-and-resuming-a-domain) |
 | `Agentic_Grants.thy` | The theorems about [giving and taking back a grant](#giving-and-taking-back-a-grant) |
 | `Agentic_Domains.thy` | The theorems about [what a domain can do between requests](#what-a-domain-can-do-between-requests) |
+| `Agentic_Kernel_Shows.thy` | [What seL4 shows the monitor](#what-sel4-shows-the-monitor), for `THM-18` |
+| `Agentic_Domain_Shows.thy` | The theorems about [messages and grants](#messages-and-grants) |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 
 ## What is proved
@@ -222,6 +224,25 @@ These parts are still assumed, for the reasons given:
 * **What a call to the kernel tells a domain** besides messages and badges. An error, for example, can say that a slot is empty. `dom_does` gives a domain its own slots, so this adds nothing about its own CNode. Timing is out of scope.
 * **No domain has a virtual processor** (`no_vcpu_active`). The descriptions create none.
 * **When a message leaves a queue.** In the model, taking a message and answering it are separate steps of the server. In seL4 a server can answer one call and wait for the next in one request. `domain_request` covers both parts of it, and the model takes two steps.
+
+#### Messages and grants
+
+`Agentic_Domain_Shows.thy` says the same about messages in the words of the C proof. `domain_changes`, in [`Agentic_Kernel_View.thy`](../theories/Agentic_Kernel_View.thy), lists what one action of a domain can change: nothing, the contents of a buffer or store, or one more message for a tool. A message needs a grant of that tool with the right for it, and carries the badge of that grant. Both sessions import this definition:
+
+| Session | What is proved | Theorem |
+| --- | --- | --- |
+| `proofs/refinement/` | A domain in the C proof makes only these changes, and only while it runs. For each of them there is a program that makes it | `c_domain_changes`, `c_domain_can` |
+| Here | Every message that waits at a tool’s endpoint is one that the core knows of (`shows_messages`). After any step of an untrusted party this still holds, once the core’s record has changed as `domain_changes` allows for one domain that is not stopped. The same holds over any number of such steps | `domain_changes_follow`, `domain_changes_run` |
+
+So seL4 lets a domain leave no message that the C proof does not allow for. `queued_step` is the main step: while a message waits, nobody changes it, although seL4 keeps it only in the sender’s registers.
+
+`shows_messages` includes two conditions on the start, which no such step changes. A domain has a capability to send to a tool only in its slots for grants (`only_by_grant`), and no other untrusted party can send to a tool (`others_cannot_send`). `domain_changes_witness` shows that the example state meets the conditions.
+
+These parts are not covered:
+
+* **The monitor’s own steps.** A call that suspends a domain, for example, removes its waiting message. The core’s record may then list a message that is gone, which `shows_messages` permits.
+* **What a server does with a message** ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)).
+* **The contents of buffers and stores** ([#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120)).
 
 ### What seL4 shows the monitor
 

@@ -43,6 +43,7 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Start.thy` | `agentic_set_up`, which does the whole set-up [from a table](#setting-up-from-a-table) |
 | `Agentic_C_Boot.thy` | The states in which the monitor starts stand for [a model booted with the same table](#the-start-in-the-model) |
 | `Agentic_C_Outside.thy` | [What agents, tool servers and seL4 are assumed to do](#between-requests), and a proof that the model takes the same step |
+| `Agentic_C_Domains.thy` | [What a domain can change](#between-requests), in the words of the proof about seL4 |
 | `Agentic_C_Runs.thy` | Whole runs of the C monitor, and a proof that it meets the assumptions of `Agentic_Refinement.thy` |
 | `Agentic_C_Example.thy` | A small system and what its runs do, for the witnesses and counterexamples |
 | `Agentic_C_Refinement.thy` | [The three theorems](#the-main-theorems), which join all of the above, with their witnesses |
@@ -296,6 +297,7 @@ From these it is proved that:
 * the model takes the same step (`c_outside_step`), if the step fits the model’s limits. An agent’s attempt to copy a capability does not fit, unless it asks for no rights
 * the monitor’s safety invariant is kept, even after a platform call has failed (`c_outside_safe`)
 * steps that the model does not have change nothing that it describes (`c_silent_step`, `c_silent_safe`)
+* a domain changes exactly what `domain_changes` in [`Agentic_Kernel_View.thy`](../theories/Agentic_Kernel_View.thy) lists (`c_domain_changes`, `c_domain_can`). `proofs/integrity/` proves that seL4 lets a domain leave [no other message](../integrity/README.md#messages-and-grants)
 
 These assumptions are not part of any definition. The [main theorems](#the-main-theorems) rest on them as well:
 
