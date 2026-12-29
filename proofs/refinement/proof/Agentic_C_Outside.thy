@@ -158,7 +158,9 @@ theorem small_write:
 proof -
   let ?c = "tells {p} (Data [old]) c"
   have "dom_does g cf m p (DRead k) c = ?c" using slot by (simp add: old_def)
-  moreover have "c_slot cf m ?c p k = c_slot cf m c p k" by (simp add: c_slot_def c_pd_def tells_def)
+  moreover have same: "c_mem ?c = c_mem c" "c_plat ?c = c_plat c" by (simp_all add: tells_def)
+  then have "c_pd cf m ?c p = c_pd cf m c p" by (simp only: c_pd_def)
+  then have "c_slot cf m ?c p k = c_slot cf m c p k" by (simp only: c_slot_def same)
   ultimately show ?thesis using slot by simp
 qed
 
