@@ -17,8 +17,11 @@ session Agentic_seL4_Integrity = Access +
     Agentic_From_Boot
     Agentic_Suspend
     Agentic_Grants
+    Agentic_Domains
     Agentic_Call_Again
     Agentic_Page_Calls
     Agentic_Memory
     Agentic_Kernel_Shows
+    Agentic_Domain_Shows
     Agentic_Memory_Shows
+    Agentic_Programs_Show
