@@ -1,7 +1,7 @@
 name: Kernel call proofs
 
 # Called by ci.yml when scripts/ci_plan.py says so: when platform_sel4.c, serve.c, a header
-# they include or the proofs in proofs/calls/ change.
+# they include, the pinned version of seL4 or the proofs in proofs/calls/ change.
 on:
   workflow_call:
   workflow_dispatch:
@@ -10,6 +10,20 @@ permissions:
   contents: read
 
 jobs:
+  library:
+    name: Compare the C code of libsel4 with the pinned release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Extract the functions that the monitor uses again
+        run: python3 proofs/libsel4.py
+
   check:
     name: Build Agentic_seL4_Kernel_Calls (AutoCorres2)
     runs-on: ubuntu-latest

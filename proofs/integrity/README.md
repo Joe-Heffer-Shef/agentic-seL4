@@ -37,6 +37,8 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `listed_call_keeps_rules` | So the rules still hold after any call on the list |
 | `listed_run_keeps_rules` | They also hold after any run in which untrusted parties and the monitor take turns, if the monitor enters the kernel only for calls on the list and interrupts |
 | `planned_run_keeps_plan` | Over such a run, the monitor’s slots [always hold what start-up planned](#the-monitors-slots-over-a-whole-run), if they do at the start. The rules hold too, and nothing is assumed about the slots in between |
+| `passed_on_call_carries` | If seL4’s library passes a call on, and the kernel starts from the registers and memory that it left, then `carries` holds, and the kernel handles the right kind of system call |
+| `library_run_keeps_plan` | So `planned_run_keeps_plan` holds [without assuming `carries`](#the-message-of-each-call), for a monitor that enters the kernel through seL4’s library |
 | `planned_run_follows_plan` | So `follows_plan` and `alone`, which `listed_call_may_do` asks for, hold at each of the monitor’s turns |
 | `described_start_on_plan` | If the kernel’s state at the start is [as the image’s description says](#the-monitors-slots-at-the-start), the slots fit the plan. This holds for every description that passes a check, `layout_fits` |
 | `agent_start_on_plan`, `agent_image_keeps_plan` | The description of the image that runs an agent passes it. So in that image the slots fit the plan from the start, through the calls that `start.c` makes, and over any run after that |
@@ -87,7 +89,7 @@ A channel is a trusted party that does not hold the grant right to itself, such 
 
 | Condition | Meaning | Support |
 | --- | --- | --- |
-| `carries c` | The monitor’s registers and message buffer hold the message `sends c`: the capability’s address, the kind of request and the arguments, in the places where the kernel looks for them | seL4’s own library (libsel4) puts them there. [Compared by running it](#the-message-of-each-call), and not proved |
+| `carries c` | The monitor’s registers and message buffer hold the message `sends c`: the capability’s address, the kind of request and the arguments, in the places where the kernel looks for them. A yield has no message | seL4’s own library (libsel4) puts them there. [Proved from its C code](#the-message-of-each-call), if the kernel starts from the registers and memory that the library leaves |
 | `follows_plan` | The monitor’s CSpace is one CNode with a zero guard. Each slot holds the kind of capability that the plan `slot_use` gives it: a thread of an untrusted party, a CNode, a channel, a page, and so on. A slot for grants in a domain’s CNode is empty, or holds a capability to an endpoint or notification | [Proved for the start](#the-monitors-slots-at-the-start), if the loader does what the description says. That it stays so is [proved](#the-monitors-slots-over-a-whole-run) |
 | `alone` | No other thread belongs to the monitor’s party | The monitor has one thread. That it stays so is proved with the slots |
 | `authority aag st ⊆ harmless …` | The three rules | Part of `may_run` |
@@ -105,7 +107,7 @@ The monitor’s own calls change its spare slots, the slots for grants in the do
 | `only_channels` | The CNodes of a domain that gets grants hold only endpoints without the grant right, and notifications. So neither a CNode nor a thread that the domain could change is within its reach | The same |
 | `apart` | No endpoint or notification that the plan needs was derived from a slot that is spare, belongs to a thread, or belongs to an untrusted party | The same. The loader makes every capability from its own |
 
-At each entry of the monitor, three things are still assumed: `carries`, that the thread that runs is the monitor’s, and `no_vcpu_active`.
+At each entry of the monitor, three things are still assumed: `carries`, which [follows from the library’s C code](#the-message-of-each-call), that the thread that runs is the monitor’s, and `no_vcpu_active`.
 
 The theorem allows for untrusted parties and the monitor, and nobody else. In the images that test the sandbox, the supervisor or the scenario’s driver also holds capabilities to other domains’ CNodes or threads, so that it can run its tests. The plan does not allow that, so those images are not covered. In the image that runs an agent, nobody but the monitor has them.
 
@@ -133,7 +135,18 @@ That `start.c` makes no other calls is a test that compares its text, and not a 
 
 ### The message of each call
 
-`sends` in [`Agentic_Kernel_Calls.thy`](../calls/Agentic_Kernel_Calls.thy) says what each call puts into the message. On 28 December 2026 we compiled libsel4’s own functions at the pinned commit, for the verified configuration. Only the instruction that enters the kernel was replaced, by code that prints what it was given. All 13 kinds of call that `platform_sel4.c` and `serve.c` make matched `sends`: the system call, the address, the number of the request, the further capabilities, and the order of the arguments. This ran one example of each, by hand, and CI does not repeat it. Reading registers, which only `start.c` does, was compared by reading the source. The numbers for mapping and unmapping depend on the kernel’s configuration.
+`sends` in [`Agentic_Kernel_Calls.thy`](../calls/Agentic_Kernel_Calls.thy) says what each call puts into the message. The numbers for mapping and unmapping depend on the kernel’s configuration. The argument that this is what the kernel reads has two parts:
+
+1. **What the library leaves.** [`proofs/calls/`](../calls/README.md#sel4s-library) proves, from the C code of libsel4 at the pinned commit, that each function enters the kernel once, with registers and memory that hold the call (`passes_on`). This is for all arguments, and for all 14 functions that the monitor uses.
+2. **What the kernel finds.** `passed_on_call_carries` proves `carries` from that, if the entry is `delivered`. `library_run_keeps_plan` is the result for whole runs.
+
+`delivered` is assumed. It says that nothing is lost on the way into the kernel:
+
+| Part | Why it is assumed |
+| --- | --- |
+| The registers that the kernel saved for the thread are the ones that the program had | It is about the processor and the first instructions of the kernel, which are assembly |
+| The number in register x7 selects the kernel’s system call. `syscall_number` lists the numbers | The kernel’s C code does this before l4v’s model starts. We compared the numbers with `syscall.h` by hand |
+| The message buffer that the kernel finds for the thread is the memory that the program sees at `ubuf`, the library’s address for it | It depends on the monitor’s page tables, and on the loader giving the same page to the kernel and to the program |
 
 ## Plain conditions
 
@@ -162,7 +175,7 @@ The state is smaller than the sandbox. It has one agent and no tool servers, not
 * **That the sandbox keeps the rules when it starts.** That would need `set_apart` and the kernel’s invariants for the state that start-up leaves. The kernel’s list, which `make sandbox-capabilities` tests on x86-64 and on AArch64, comes from debug kernels, and no proof connects it to that state.
 * **That the loader does what the description says** (`as_described`). The monitor’s slots fit the plan if it does, which is [proved](#the-monitors-slots-at-the-start) for the image that runs an agent. seL4’s loader is a C program without a proof.
 * **That `start.c` makes only calls on the list.** A test compares its text.
-* **That libsel4 puts the arguments into the right registers** (`carries`), for every value. It was [run on examples](#the-message-of-each-call). `proofs/calls/` treats a kernel call as one step and does not look inside it.
+* **That the kernel starts from the registers and the memory that seL4’s library leaves** (`delivered`). [The table above](#the-message-of-each-call) has its parts. That the library puts the arguments there is proved, for AArch64.
 * **The two proofs meet only in the list.** They share the definition `listed`, but run in separate Isabelle sessions, because they need different versions of some libraries. No single theorem says that the C code keeps the rules.
 * **An example in which the monitor runs and uses a capability.** In the example state the agent runs and the monitor waits. It meets the plan (`on_plan_witness`), but no theorem shows a state in which the monitor’s registers also hold a call (`carries`).
 * **What the monitor changes.** The theorems about the monitor say that the rules still hold. They do not bound which memory and capabilities its calls change, so `run_memory_unchanged` and `run_capabilities_unchanged` still stop at the monitor’s next turn.

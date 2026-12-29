@@ -4,7 +4,7 @@
  *)
 
 theory Agentic_Call_Checks
-  imports Agentic_Platform_Calls Agentic_Serve_Calls
+  imports Agentic_Platform_Calls Agentic_Serve_Calls Agentic_Library_Calls
 begin
 
 lemmas platform_results =
@@ -19,9 +19,26 @@ lemmas serve_results =
   serve_global_addresses.serve_always_answers
   serve_global_addresses.serve_starts
 
+lemmas library_results =
+  libsel4_global_addresses.signal_passes
+  libsel4_global_addresses.yield_passes
+  libsel4_global_addresses.mint_passes
+  libsel4_global_addresses.copy_passes
+  libsel4_global_addresses.revoke_passes
+  libsel4_global_addresses.delete_passes
+  libsel4_global_addresses.suspend_passes
+  libsel4_global_addresses.resume_passes
+  libsel4_global_addresses.set_priority_passes
+  libsel4_global_addresses.map_passes
+  libsel4_global_addresses.unmap_passes
+  libsel4_global_addresses.recv_passes
+  libsel4_global_addresses.reply_recv_passes
+  libsel4_global_addresses.read_registers_passes
+  libsel4_global_addresses.library_witness
+
 ML \<open>
   val checked =
-    @{thms platform_results serve_results};
+    @{thms platform_results serve_results library_results};
   val _ =
     (case Thm_Deps.all_oracles checked of
       [] => writeln ("No oracles in " ^ string_of_int (length checked) ^ " checked facts")

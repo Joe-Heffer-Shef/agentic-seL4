@@ -20,7 +20,7 @@ text \<open>
   The kernel reads the address of the capability, the word about the message, and the first four
   arguments from registers. It reads the other arguments and the addresses of further capabilities
   from the thread's message buffer, if it has one. \<open>carries\<close> says that these hold the message that
-  \<open>sends\<close> describes.
+  \<open>sends\<close> describes. A yield has no message, and seL4's library leaves the registers as they are.
 \<close>
 
 definition register_of :: "det_state \<Rightarrow> register \<Rightarrow> machine_word" where
@@ -33,7 +33,7 @@ definition buffer_word :: "det_state \<Rightarrow> obj_ref \<Rightarrow> nat \<R
   "buffer_word s buf n = word_at s (buf + of_nat (n * word_size))"
 
 definition carries :: "kernel_call \<Rightarrow> det_state \<Rightarrow> bool" where
-  "carries c s \<longleftrightarrow> (case sends c of (address, kind, caps, args) \<Rightarrow>
+  "carries c s \<longleftrightarrow> c = Yield \<or> (case sends c of (address, kind, caps, args) \<Rightarrow>
      register_of s AARCH64_A.cap_register = address
    \<and> ((\<exists>e. c = Recv e) \<or> (\<exists>e info. c = ReplyRecv e info)
       \<or> register_of s AARCH64_A.msg_info_register = message_word kind caps args
@@ -700,7 +700,7 @@ proof -
 qed
 
 definition has_message :: "kernel_call \<Rightarrow> bool" where
-  "has_message c \<longleftrightarrow> (\<forall>e info. c \<noteq> Recv e \<and> c \<noteq> ReplyRecv e info)"
+  "has_message c \<longleftrightarrow> (\<forall>e info. c \<noteq> Yield \<and> c \<noteq> Recv e \<and> c \<noteq> ReplyRecv e info)"
 
 lemma request_found:
   assumes own: "caps_of_state st (cur_thread st, tcb_cnode_index 0) = Some (own_cspace cn bits)"
@@ -1427,6 +1427,78 @@ next
   next
     assume "(g1, g2) \<in> listed_step aag untrusted use cn bits"
     from monitor_step_goes_on[OF listed_step_allowed[OF this step.IH assms(3)] step.IH assms(3)] show ?thesis .
+  qed
+qed
+
+section \<open>The registers that seL4's library sets\<close>
+
+text \<open>
+  \<open>proofs/calls/proof/Agentic_Library_Calls.thy\<close> proves from the C code of seL4's library that each
+  call enters the kernel once, with an entry that \<open>passes_on\<close> the call. An entry has the values of the
+  registers and of the program's memory. \<open>delivered\<close> says that the kernel starts from the same values:
+  the thread's saved registers are those of the entry, the event is the one with the number in x7,
+  and the message buffer that the kernel finds for the thread holds the words that the program has
+  at its own address for the buffer, \<open>ubuf\<close>. That is about the hardware, the first instructions of the
+  kernel and the thread's page tables, and is assumed.
+\<close>
+
+fun syscall_number :: "syscall \<Rightarrow> 64 word" where
+  "syscall_number SysCall = - 1"
+| "syscall_number SysReplyRecv = - 2"
+| "syscall_number SysSend = - 3"
+| "syscall_number SysNBSend = - 4"
+| "syscall_number SysRecv = - 5"
+| "syscall_number SysReply = - 6"
+| "syscall_number SysYield = - 7"
+| "syscall_number SysNBRecv = - 8"
+
+definition delivered :: "kernel_entry \<Rightarrow> machine_word \<Rightarrow> event \<Rightarrow> det_state \<Rightarrow> bool" where
+  "delivered e ubuf ev s \<longleftrightarrow> (\<exists>number. ev = SyscallEvent number \<and> syscall_number number = entry_number e)
+     \<and> map (register_of s) (AARCH64_A.cap_register # AARCH64_A.msg_info_register # AARCH64_A.msg_registers)
+         = entry_registers e
+     \<and> (\<forall>buf. (Some buf, s) \<in> fst (AARCH64_A.lookup_ipc_buffer False (cur_thread s) s) \<longrightarrow>
+          (\<forall>n < 128. buffer_word s buf n = nth_word (entry_memory e) ubuf n))"
+
+lemma message_fits:
+  assumes "sends c = (address, kind, caps, args)"
+  shows "length caps \<le> 1" "length args \<le> 6"
+  using assms by (cases c; auto)+
+
+theorem passed_on_call_carries:
+  assumes passed: "passes_on c ubuf e" and there: "delivered e ubuf ev s"
+  shows "ev = call_event c" and "carries c s"
+proof -
+  obtain number where ev: "ev = SyscallEvent number" "syscall_number number = call_number c"
+    using passed there unfolding passes_on_def delivered_def by auto
+  then show "ev = call_event c" by (cases c; cases number; simp)
+  obtain address kind caps args where c: "sends c = (address, kind, caps, args)" by (metis prod.exhaust)
+  note few = message_fits[OF c]
+  have regs: "register_of s AARCH64_A.cap_register = entry_registers e ! 0"
+      "register_of s AARCH64_A.msg_info_register = entry_registers e ! 1"
+    using there unfolding delivered_def by (metis (no_types, lifting) list.simps(9) nth_Cons_0 nth_Cons_Suc One_nat_def)+
+  have four: "length AARCH64_A.msg_registers = 4"
+    using passed arg_cong[where f=length, OF conjunct1[OF conjunct2[OF there[unfolded delivered_def]]]]
+    unfolding passes_on_def by simp
+  have msg: "register_of s (AARCH64_A.msg_registers ! i) = entry_registers e ! (2 + i)" if "i < 4" for i
+    using there that four unfolding delivered_def
+    by (metis (no_types, lifting) add_2_eq_Suc list.simps(9) nth_Cons_Suc nth_map)
+  have buf: "buffer_word s buf n = nth_word (entry_memory e) ubuf n"
+    if "(Some buf, s) \<in> fst (AARCH64_A.lookup_ipc_buffer False (cur_thread s) s)" "n < 128" for buf n
+    using there that unfolding delivered_def by blast
+  show "carries c s"
+  proof (cases "has_message c")
+    case True
+    then have p: "entry_registers e ! 0 = address" "entry_registers e ! 1 = message_word kind caps args"
+        "\<And>i. i < length args \<Longrightarrow> i < 4 \<Longrightarrow> entry_registers e ! (2 + i) = args ! i"
+        "\<And>i. i < length args \<Longrightarrow> 4 \<le> i \<Longrightarrow> nth_word (entry_memory e) ubuf (i + 1) = args ! i"
+        "\<And>i. i < length caps \<Longrightarrow> nth_word (entry_memory e) ubuf (122 + i) = caps ! i"
+      using passed c unfolding passes_on_def has_message_def by (cases c; auto)+
+    show ?thesis unfolding carries_def c prod.case
+      using few p by (auto simp: regs msg buf buffer_cptr_index_def msg_max_length_def)
+  next
+    case False
+    then show ?thesis using passed c unfolding passes_on_def has_message_def carries_def
+      by (cases c) (auto simp: regs)
   qed
 qed
 

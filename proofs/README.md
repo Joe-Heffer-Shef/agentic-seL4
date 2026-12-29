@@ -33,7 +33,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | [`afp/`](afp/README.md) | `THM-09` and the run bound of `THM-08` as instances of the AFP’s bounded-deducibility security | Working; the only session that imports it |
 | [`integrity/`](integrity/README.md) | seL4’s own integrity theorem, applied to the policy in `Agentic_Integrity_Policy.thy` | Working; the only session that imports l4v; not run by CI |
 | [`refinement/`](refinement/README.md) | Proofs about the monitor’s C code, abstracted by AutoCorres2 (`THM-11`, `THM-16`, `THM-17`), with checks like those of `Agentic_Checks.thy` | Proved from [stated assumptions](refinement/README.md#the-main-theorems) |
-| [`calls/`](calls/README.md) | Which kernel calls the monitor’s C code makes, from the code as AutoCorres2 reads it. Not a registered theorem | Proved for any requests; [what is only tested](calls/README.md#what-is-tested-and-not-proved) |
+| [`calls/`](calls/README.md) | Which kernel calls the monitor’s C code makes, from the code as AutoCorres2 reads it, and that seL4’s library passes them on. Not a registered theorem | Proved for any requests; [what is only tested](calls/README.md#what-is-tested-and-not-proved) |
 | `unifier/` | Isabelle with later soundness fixes to its kernel, and a type check on what the kernel takes from the unifier ([why](../docs/spec/proofs.md#soundness-bugs-in-isabelle2025-2)) | Working; CI checks the proofs with it each night |
 | `crosscheck_scenarios.py`, `crosscheck_generate.py` | Comparison of the exported semantics with [`sandbox/model`](../sandbox/model), and its random scenarios | Working |
 | `crosscheck_cases/`, `crosscheck_planted.toml` | Extra edge-case scenarios, and deliberate errors that the comparison must catch | Working |
@@ -43,6 +43,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `prover/` | Snippet checker, premise search, proof orchestrator, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses, session membership, statements, hypotheses and provenance | Working |
 | `ml_guard.py` | The part of the audit that rejects ML in theories, apart from reviewed blocks | Working |
+| `libsel4.py` | Copies the functions of seL4’s library that the monitor uses into one C file for the proofs (`calls/libsel4/libsel4.c`), or checks that the file is up to date. Needs Docker | Working |
 | `layout.py` | Writes the description of the agent’s image, and the plan for the monitor’s slots, as an Isabelle theory (`calls/Agentic_Agent_Layout.thy`), or checks that the theory is up to date | Working |
 | `lint.py` | Style check: the source-level rules of the AFP, and warnings about unused lemmas | Working |
 | `tests/` | Unit tests for `audit.py`, `ml_guard.py`, `layout.py`, `lint.py`, `crosscheck_scenarios.py`, `planted.py` and `prover/` | Working |
@@ -63,7 +64,7 @@ make check-skeleton                 # check the proof skeleton, where sorry is a
 make check-afp                      # check the run bound of THM-08 against the AFP’s definition (afp/README.md)
 make check-refinement               # check the C refinement proofs, which need AutoCorres2 (refinement/README.md)
 make check-calls                    # check which kernel calls the monitor’s C code makes (calls/README.md)
-make check-planted-calls            # plant errors in that code (about 15 minutes)
+make check-planted-calls            # plant errors in that code (about 20 minutes)
 make check-integrity                # check what seL4’s integrity theorem says of the sandbox, which needs l4v (integrity/README.md)
 make check-unifier                  # check all of these again in an Isabelle with later soundness fixes to its kernel (needs Docker, slow)
 python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals
