@@ -380,17 +380,17 @@ def prepare_calls(directory: Path, data: dict, calls: Path = CALLS, sandbox: Pat
         shutil.copytree(calls / "c-include", target / "c-include")
         shutil.copytree(calls / "libsel4", target / "libsel4")
         shutil.copytree(calls.parent / "refinement" / "c-include", target / "refinement" / "c-include")
-        for part in ("monitor/src", "monitor/include", "tools", "tests/kernel"):
+        for part in ("monitor/src", "monitor/include", "system/src", "system/include", "tools", "tests/kernel"):
             shutil.copytree(sandbox / part, target / "sandbox" / part)
         for path in calls.glob("*.c"):
             source = path.read_text(encoding="utf-8").replace('"../../sandbox/', '"sandbox/')
             (target / path.name).write_text(source, encoding="utf-8")
         for file, edits in edits_by_file(entry).items() if entry else ():
-            path = target / "sandbox" / ("tools" if "/" in file else "monitor/src") / file
-            if file == "libsel4.c":
-                path = target / "libsel4" / file
+            places = {"libsel4.c": target / "libsel4", "start.c": target / "sandbox" / "system" / "src"}
+            source = target / "sandbox" / ("tools" if "/" in file else "monitor/src")
+            path = places.get(file, source) / file
             if not path.is_file():
-                raise PlantError(f"{name}: no file {file} in sandbox/monitor/src/ or sandbox/tools/")
+                raise PlantError(f"{name}: no file {file} in {path.parent.relative_to(target)}/")
             path.write_text(plant(path.read_text(encoding="utf-8"), entry, edits), encoding="utf-8")
         needed = frozenset().union(*(_theory_imports(t, flat) for t in listed))
         sources = {t: (flat / f"{t}.thy").read_text(encoding="utf-8") for t in sorted(needed)}

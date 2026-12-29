@@ -1,6 +1,6 @@
 # The monitor’s kernel calls
 
-The proof that the monitor’s C code makes only the kernel calls on a [stated list](#the-list), whatever it is asked and whichever calls fail. It covers the two C files of the monitor that make kernel calls, [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c) and [`serve.c`](../../sandbox/monitor/src/serve.c). The [refinement proofs](../refinement/README.md) are about `core.c`, which makes none.
+The proof that the monitor’s C code makes only the kernel calls on a [stated list](#the-list), whatever it is asked and whichever calls fail. It covers the three C files that make the monitor’s kernel calls: [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c), [`serve.c`](../../sandbox/monitor/src/serve.c), and [`start.c`](../../sandbox/system/src/start.c), which runs before the first request. The [refinement proofs](../refinement/README.md) are about `core.c`, which makes none.
 
 It also covers the next step down: [seL4’s own library](#sel4s-library) turns each of these calls into the registers and memory that the kernel reads. The same tools prove what the code of the [tool servers that we trust](#the-tool-servers) does.
 
@@ -16,13 +16,14 @@ This uses the same tools and cache as the [refinement proofs](../refinement/READ
 | File | Contents |
 | --- | --- |
 | `Agentic_Kernel_Calls.thy` | The kinds of call, the plan for the monitor’s slots, the list (`listed`), the message that each call sends to seL4 (`sends`), and what a program hands over when it enters the kernel (`passes_on`). `proofs/integrity/` uses this theory too, so it imports no library |
-| `Agentic_Layout.thy` | What a description of an image says about each slot, and the check that it fits the plan (`layout_fits`). `proofs/integrity/` proves [what follows from it](../integrity/README.md#the-monitors-slots-at-the-start) |
+| `Agentic_Layout.thy` | What a description of an image says about each slot, and the check that it fits the plan (`layout_fits`). `proofs/integrity/` proves [what follows from it](../integrity/README.md#the-monitors-slots-at-the-start). It also has the check that the domains are kept apart (`layout_apart`) |
 | `Agentic_Agent_Layout.thy` | The description of the image that runs an agent, and the proof that it passes. [`layout.py`](../layout.py) writes this file |
-| `Agentic_Platform_C.thy`, `Agentic_Serve_C.thy` | Read the two C files with AutoCorres2, and say what a kernel call does |
+| `Agentic_Platform_C.thy`, `Agentic_Serve_C.thy`, `Agentic_Start_C.thy` | Read the three C files with AutoCorres2, and say what a kernel call does |
 | `libsel4/libsel4.c` | The functions of seL4’s library that the monitor uses. [`libsel4.py`](../libsel4.py) writes this file |
 | `Agentic_Library_C.thy` | Reads that file, and says what the instruction that enters the kernel does |
 | `proof/Agentic_Platform_Calls.thy` | The proof for `platform_sel4.c` |
 | `proof/Agentic_Serve_Calls.thy` | The proof for `serve.c` |
+| `proof/Agentic_Start_Calls.thy` | The proof for `start.c` |
 | `proof/Agentic_Library_Calls.thy` | The proof for seL4’s library |
 | `proof/Agentic_Call_Checks.thy` | Checks that the results depend on no oracle, and so on no `sorry`. `proofs/audit.py` checks that it covers every theorem here |
 | `Agentic_Tool_Contracts.thy` | What we rely on in the sanitiser and `credential-store`, without any C: the filter, the quota, and what each request asks for |
@@ -30,7 +31,7 @@ This uses the same tools and cache as the [refinement proofs](../refinement/READ
 | `Agentic_Dispatch_C.thy`, `Agentic_Sanitiser_C.thy`, `Agentic_Credentials_C.thy` | Read these files with AutoCorres2, and say what the functions outside them do |
 | `Agentic_Tool_Memory.thy` | How a write changes what is read from memory |
 | `proof/Agentic_Clean_Up.thy`, `proof/Agentic_Sanitiser.thy`, `proof/Agentic_Credentials.thy` | The [proofs about the tool servers](#the-tool-servers) |
-| `c-include/` | Small versions of two headers that the C parser cannot read |
+| `c-include/` | Small versions of headers that the C parser cannot read |
 
 ## The list
 
@@ -69,10 +70,26 @@ A spare slot is empty, or holds the monitor’s own copy of a capability to a to
 | `wipe_fills_page` | `agentic_plat_wipe` sets all 4,096 bytes of the page to zero through the monitor’s own view of it, changes no other memory, and makes no kernel call |
 | `serve_makes_listed_calls`, `serve_calls_are_listed` | After any number of requests, `serve.c` itself has waited once on the control endpoint and then answered there once for each request. No answer passes a capability |
 | `serve_always_answers` | Each turn of its loop ends, without undefined behaviour, if `agentic_dispatch` does |
+| `start_makes_listed_calls` | `start.c` [makes only calls on the list](#what-the-start-does), tells the monitor only what fits the plan, and then begins to serve requests |
+| `start_witness` | Once the linker has placed the two global objects, the other conditions of `start_makes_listed_calls` can hold together, with space left on the stack |
 
 The theorems assume little about seL4. A kernel call is added to a record and returns any result, so failures are covered. When a call lets other programs run (signal, yield, wait), and between two requests, all of the monitor’s ordinary memory may change. The tables with the slot numbers may not. They are C variables whose address the code never takes, so C has no pointer that could change them. No other program can write to the monitor’s memory for them.
 
 They also share three assumptions that AutoCorres2 puts on every C file, in the locale `<file>_global_addresses`: no function has the address 0, no two functions have the same address, and the global variables are not in the region for the stack. AutoCorres2 leaves these addresses and regions open, so nothing contradicts the assumptions, and a linked program meets them. Isabelle does not check that they can hold together, because the witnesses above are inside the same locale.
+
+## What the start does
+
+`start.c` is the monitor’s program from its first instruction in C to the loop that serves requests. `start_makes_listed_calls` says that, from any state in which its tables fit the plan:
+
+* It ends without undefined behaviour, and the last thing it does is to call `agentic_serve` on the control endpoint. That call never returns in the program. In the proof it may.
+* Every kernel call that it makes itself is on the list. It copies from a slot that is always empty, to count the slots that are full, and it reads the registers of domains.
+* Everything that it tells the monitor about a slot fits the plan. This is what `platform_makes_listed_calls` asks of the start (`told`).
+
+This holds whichever kernel calls fail. In the program, some failures end the monitor. In the proof the code goes on, so what it would do next is covered too.
+
+The conditions are that the linker places the two global objects of `start.c` where C allows (`ready`), and that the tables fit (`tables_fit`): each number in the tables that `agentic_start` points to names a slot of the right kind, and the pointers are valid. The tables must not be in the free part of the stack. For the image that runs an agent, Isabelle checks that the numbers fit the plan (`agent_layout_fits`), from the same description that the tables are written from. No proof connects the text of the tables with the description. A [test](#what-is-tested-and-not-proved) does.
+
+The functions that `start.c` calls in other files may write anywhere in memory except to these tables, which are constants. Of these functions, `agentic_set_up` has [proofs of its own](../refinement/README.md#the-start-in-the-model), and `agentic_console_open` sets up the serial port. The macro that prints a line is left out.
 
 ## seL4’s library
 
@@ -120,11 +137,10 @@ These parts of the servers are only tested, by [`test_tools.py`](../../sandbox/t
 
 ## What is tested, and not proved
 
-* **What the start tells the monitor fits a plan.** The theorem asks this of each call to the set-up functions in [`serve.h`](../../sandbox/monitor/include/agentic/serve.h) (`told`). `test_capdl_description.py` checks it for the description of every image: each number that `start.c` passes on names a slot with a capability of the right kind, and the spare slots start empty. The proofs do not cover `start.c`. For the image that runs an agent, Isabelle also checks that these numbers fit the description (`agent_layout_fits`).
-* **The calls that `start.c` makes itself are on the list.** It looks at its own slots with copies that cannot succeed, and reads the registers of domains. `proofs/tests/test_calls.py` compares the text of these calls.
-* **The proofs cover every function.** `proofs/tests/test_calls.py` compares the requests in the theorem with the functions in `platform.h` and `serve.h`, and checks that no other C file of the monitor makes kernel calls.
+* **What the start tells the monitor fits a plan.** The theorem asks this of each call to the set-up functions in [`serve.h`](../../sandbox/monitor/include/agentic/serve.h) (`told`). `test_capdl_description.py` checks it for the description of every image: each number that `start.c` passes on names a slot with a capability of the right kind, and the spare slots start empty. For the image that runs an agent, Isabelle also checks that these numbers fit the description (`agent_layout_fits`).
+* **The proofs cover every function.** `proofs/tests/test_calls.py` compares the requests in the theorem with the functions in `platform.h` and `serve.h`, and checks that no other C file of the monitor, and no function that `start.c` calls, makes kernel calls without a proof.
 * **The proofs about the monitor and about the library are about the same functions.** The first read a small header of ours, and the second seL4’s code. `proofs/tests/test_calls.py` compares the types of each function’s arguments, and checks that every function has a theorem.
-* **The proofs notice a wrong call.** `make check-planted-calls` plants fourteen errors in the C code, such as a copy with the grant right, a call on the wrong slot or two arguments in each other’s registers, and requires a named lemma to fail for each. CI runs it with the proofs. Five more are in the code of the tool servers.
+* **The proofs notice a wrong call.** `make check-planted-calls` plants seventeen errors in the C code, such as a copy with the grant right, a call on the wrong slot or two arguments in each other’s registers, and requires a named lemma to fail for each. CI runs it with the proofs. Five more are in the code of the tool servers.
 
 ## What is not proved
 

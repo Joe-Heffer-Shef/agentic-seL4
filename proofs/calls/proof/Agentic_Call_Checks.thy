@@ -9,6 +9,7 @@ theory Agentic_Call_Checks
     Agentic_seL4_Platform_C.Agentic_Agent_Layout
     Agentic_Platform_Calls
     Agentic_Serve_Calls
+    Agentic_Start_Calls
     Agentic_Library_Calls
     Agentic_Clean_Up
     Agentic_Sanitiser
@@ -43,6 +44,10 @@ lemmas serve_results =
   serve_global_addresses.serve_calls_are_listed
   serve_global_addresses.serve_always_answers
   serve_global_addresses.serve_starts
+
+lemmas start_results =
+  start_global_addresses.start_makes_listed_calls
+  start_global_addresses.start_witness
 
 lemmas library_results =
   libsel4_global_addresses.signal_passes
@@ -84,7 +89,7 @@ lemmas credentials_results =
 
 ML \<open>
   val checked =
-    @{thms agent_layout_fits platform_results serve_results library_results
+    @{thms agent_layout_fits agent_layout_apart platform_results serve_results start_results library_results
       shared_tool_results sanitiser_results credentials_results};
   val _ =
     (case Thm_Deps.all_oracles checked of

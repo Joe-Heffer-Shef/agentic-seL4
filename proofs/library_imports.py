@@ -54,6 +54,7 @@ SESSIONS = {
             "Agentic_Monitor_Bounds": "Agentic_Monitor_Plan",
             "Agentic_Monitor_At_Work": "Agentic_Monitor_Bounds",
             "Agentic_Start_Up": "Agentic_Monitor_Plan ../calls/Agentic_Agent_Layout",
+            "Agentic_From_Boot": "Agentic_Monitor_At_Work Agentic_Start_Up",
             "Agentic_Suspend": "Agentic_Monitor_At_Work",
             "Agentic_Grants": "Agentic_Suspend",
             "Agentic_Call_Again": "Agentic_Suspend",
@@ -64,8 +65,8 @@ SESSIONS = {
         },
         root="session Agentic_seL4_Integrity = Access + description options [timeout = 1800] "
         "sessions Agentic_seL4 directories ../calls theories Agentic_Integrity Agentic_Monitor_Calls "
-        "Agentic_Monitor_Plan Agentic_Monitor_Bounds Agentic_Monitor_At_Work Agentic_Start_Up Agentic_Suspend "
-        "Agentic_Grants Agentic_Call_Again Agentic_Page_Calls Agentic_Memory Agentic_Kernel_Shows "
+        "Agentic_Monitor_Plan Agentic_Monitor_Bounds Agentic_Monitor_At_Work Agentic_Start_Up Agentic_From_Boot "
+        "Agentic_Suspend Agentic_Grants Agentic_Call_Again Agentic_Page_Calls Agentic_Memory Agentic_Kernel_Shows "
         "Agentic_Memory_Shows",
     ),
     "calls": Session(
@@ -75,6 +76,7 @@ SESSIONS = {
             "Agentic_Agent_Layout": "Agentic_Layout",
             "Agentic_Platform_C": "Agentic_Kernel_Calls AutoCorres2_Main.AutoCorres_Main",
             "Agentic_Serve_C": "Agentic_Kernel_Calls AutoCorres2_Main.AutoCorres_Main",
+            "Agentic_Start_C": "Agentic_Kernel_Calls AutoCorres2_Main.AutoCorres_Main",
             "Agentic_Library_C": "Agentic_Kernel_Calls AutoCorres2_Main.AutoCorres_Main",
             "Agentic_Tool_Contracts": "HOL-Library.Word",
             "Agentic_Tool_Memory": "AutoCorres2_Main.AutoCorres_Main",
@@ -83,6 +85,7 @@ SESSIONS = {
             "Agentic_Credentials_C": "AutoCorres2_Main.AutoCorres_Main",
             "proof/Agentic_Platform_Calls": "Agentic_seL4_Platform_C.Agentic_Platform_C",
             "proof/Agentic_Serve_Calls": "Agentic_seL4_Platform_C.Agentic_Serve_C",
+            "proof/Agentic_Start_Calls": "Agentic_seL4_Platform_C.Agentic_Start_C",
             "proof/Agentic_Library_Calls": "Agentic_seL4_Platform_C.Agentic_Library_C",
             "proof/Agentic_Clean_Up": "Agentic_seL4_Platform_C.Agentic_Dispatch_C "
             "Agentic_seL4_Platform_C.Agentic_Tool_Memory",
@@ -91,18 +94,24 @@ SESSIONS = {
             "proof/Agentic_Credentials": "Agentic_seL4_Platform_C.Agentic_Credentials_C "
             "Agentic_seL4_Platform_C.Agentic_Tool_Contracts Agentic_seL4_Platform_C.Agentic_Tool_Memory",
             "proof/Agentic_Call_Checks": "Agentic_seL4_Platform_C.Agentic_Agent_Layout "
-            "Agentic_Platform_Calls Agentic_Serve_Calls Agentic_Library_Calls "
+            "Agentic_Platform_Calls Agentic_Serve_Calls Agentic_Start_Calls Agentic_Library_Calls "
             "Agentic_Clean_Up Agentic_Sanitiser Agentic_Credentials",
         },
         root="session Agentic_seL4_Platform_C = AutoCorres2_Main + description options [timeout = 1200] "
-        "theories Agentic_Agent_Layout Agentic_Platform_C Agentic_Serve_C Agentic_Library_C "
+        "theories Agentic_Agent_Layout Agentic_Platform_C Agentic_Serve_C Agentic_Start_C Agentic_Library_C "
         "Agentic_Tool_Contracts Agentic_Tool_Memory Agentic_Dispatch_C Agentic_Sanitiser_C Agentic_Credentials_C "
         "session Agentic_seL4_Kernel_Calls in proof = Agentic_seL4_Platform_C + description "
-        "options [timeout = 1200] theories Agentic_Platform_Calls Agentic_Serve_Calls "
+        "options [timeout = 1200] theories Agentic_Platform_Calls Agentic_Serve_Calls Agentic_Start_Calls "
         "Agentic_Library_Calls Agentic_Clean_Up Agentic_Sanitiser Agentic_Credentials Agentic_Call_Checks",
         other_files=(
-            "c-include/stddef.h", "c-include/utils/util.h", "libsel4/libsel4.c",
-            "any_tool.c", "sanitiser.c", "credential_store.c",
+            "any_tool.c",
+            "c-include/sel4utils/util.h",
+            "c-include/stddef.h",
+            "c-include/stdio.h",
+            "c-include/utils/util.h",
+            "credential_store.c",
+            "libsel4/libsel4.c",
+            "sanitiser.c",
         ),
         c_proofs=True,
     ),

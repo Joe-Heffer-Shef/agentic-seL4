@@ -131,7 +131,7 @@ status = "not-started"
 id = "S6"
 title = "A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation"
 objectives = ["O6", "O7", "O8", "O9"]
-metrics = ["V1", "V2", "V5"]
+metrics = ["V1", "V2", "V5", "V7", "V8"]
 status = "in-progress"
 note = "THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. THM-18 joins it with the kernel, for any kernel that meets six conditions. Not met yet: four of the six are proved of seL4’s specification, for suspending, resuming, grants of tools and memory, if the TLB and caches work and a server that the monitor asks leaves shared pages alone. Those about messages and programs are assumed (#121, #122), and the two proofs share definitions but no session (#123). THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100, #101)."
 
@@ -139,7 +139,7 @@ note = "THM-09 is the confidentiality theorem, and THM-17 proves it for the moni
 id = "S7"
 title = "No new axioms are added, and each new dynamic-policy theorem has a non-vacuity witness"
 objectives = ["O7", "O8"]
-metrics = ["V3", "V4"]
+metrics = ["V3", "V4", "V8"]
 status = "in-progress"
 note = "Holds for every theorem so far, and CI checks it on each change. Not met yet: more theorems may follow, and an Isabelle expert has still to review the checks themselves (#104)."
 
@@ -298,6 +298,20 @@ group = "Proof progress"
 name = "Lag behind upstream l4v, in commits or releases"
 source = "manual"
 target = "Tracked; aligned with post-September 2026 l4v architecture split"
+
+[[metric]]
+id = "V7"
+group = "Proof progress"
+name = "Conditions of the joined theorem (THM-18) that are proved of seL4’s specification"
+source = "auto:conditions"
+target = "All six"
+
+[[metric]]
+id = "V8"
+group = "Proof progress"
+name = "Reviews by a person of the definitions and assumptions behind the proofs"
+source = "auto:reviews"
+target = "All of them, each by a named person"
 
 [[metric]]
 id = "AI1"
@@ -827,3 +841,121 @@ source = "benchmarks/results/proving/2026-12-26-holdout-open-weights/qwen3.8-27b
 # fixed = "2027-05-09"        # omit while open
 # scenario = "RC-005"         # scenario added to the suite for it
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# What stands between the proofs and seL4: the conditions of THM-18 on the
+# kernel. progress.py finds which are proved, by reading proofs/integrity/.
+# ---------------------------------------------------------------------------
+
+[[condition]]
+name = "stops_follow"
+summary = "A domain that the monitor stopped stays stopped"
+issue = 120
+
+[[condition]]
+name = "tools_follow"
+summary = "Grants of tools are what the monitor made them"
+issue = 119
+
+[[condition]]
+name = "memory_follows"
+summary = "Access to shared memory is what the monitor made it"
+issue = 120
+
+[[condition]]
+name = "contents_follow"
+summary = "Wiping empties a buffer, and no other call changes one"
+issue = 120
+
+[[condition]]
+name = "messages_follow"
+summary = "Clean-up drops the messages of the client that lost access"
+issue = 122
+
+[[condition]]
+name = "programs_follow"
+summary = "Agents and tool servers can do only what the model allows"
+issue = 121
+
+# ---------------------------------------------------------------------------
+# Checks that the project's own tests and proofs cannot replace. `kind` is
+# review (a person reads definitions and assumptions) or trial (a test in real
+# conditions). To set one to done, give `evidence`: who did it, and a link.
+# ---------------------------------------------------------------------------
+
+[[outside_check]]
+id = "review-messages"
+kind = "review"
+title = "What the monitor’s messages mean"
+issue = 78
+status = "open"
+
+[[outside_check]]
+id = "review-c-definitions"
+kind = "review"
+title = "The definitions that the C proofs rest on"
+issue = 92
+status = "open"
+
+[[outside_check]]
+id = "review-sel4"
+kind = "review"
+title = "What the proofs assume about seL4"
+issue = 100
+status = "open"
+
+[[outside_check]]
+id = "review-information-flow"
+kind = "review"
+title = "Whether the confidentiality theorem says what we claim"
+issue = 101
+status = "open"
+
+[[outside_check]]
+id = "review-integrity"
+kind = "review"
+title = "How seL4’s integrity theorem is used"
+issue = 102
+status = "open"
+
+[[outside_check]]
+id = "review-kernel-calls"
+kind = "review"
+title = "The monitor’s kernel calls against what the integrity proof allows"
+issue = 103
+status = "open"
+
+[[outside_check]]
+id = "review-isabelle"
+kind = "review"
+title = "Whether a false or empty theorem could pass the checks"
+issue = 104
+status = "open"
+
+[[outside_check]]
+id = "review-cryptography"
+kind = "review"
+title = "TLS settings and random numbers"
+issue = 105
+status = "open"
+
+[[outside_check]]
+id = "trial-hardware"
+kind = "trial"
+title = "Run on a real board, with latency and overhead measured"
+issue = 56
+status = "open"
+
+[[outside_check]]
+id = "trial-outside-attackers"
+kind = "trial"
+title = "Attack by people outside the project"
+issue = 57
+status = "open"
+
+[[outside_check]]
+id = "trial-containers"
+kind = "trial"
+title = "An attack that beats a container and fails on seL4"
+issue = 57
+status = "open"

@@ -69,6 +69,11 @@ TCB_SUFFIXES = (".c", ".h", ".S", ".rs")
 LAYERS = ("design", "model", "sel4", "proof")
 WORK_STATUS = ("planned", "in-progress", "done")
 CRITERION_STATUS = ("not-started", "in-progress", "met")
+CHECK_KINDS = ("review", "trial")
+CHECK_STATUS = ("open", "done")
+# The theorem that joins the C code with the kernel, and where its conditions are proved of seL4.
+JOINED_THEOREM = "THM-18"
+KERNEL_PROOFS = ROOT / "proofs" / "integrity"
 
 
 class PlanError(Exception):
@@ -78,6 +83,33 @@ class PlanError(Exception):
 def load_plan(path: Path = PLAN) -> dict:
     with open(path, "rb") as f:
         return tomllib.load(f)
+
+
+def check_conditions(plan: dict) -> list[str]:
+    """The [[condition]] entries have to be the conditions that the joined theorem puts on the kernel."""
+    listed = sorted(c["name"] for c in plan.get("condition", []))
+    joined = next((t for t in plan.get("theorem", []) if t["id"] == JOINED_THEOREM), {})
+    needed = sorted(h.split()[0] for h in joined.get("hypotheses", {}) if re.match(r"\w+_follows? ", h))
+    return [] if listed == needed else [f"conditions {listed} differ from those of {JOINED_THEOREM}, {needed}"]
+
+
+def proved_conditions(names: list[str], directory: Path = KERNEL_PROOFS) -> dict[str, tuple[str, list[str]]]:
+    """The theorem that proves each condition of seL4, and what that theorem assumes.
+
+    A proof is a theorem such as `"stops_follow sel4"`. The theories define more than one kernel from
+    seL4's specification. The joined theorem needs one kernel that meets every condition, so this
+    returns the conditions of the kernel for which most are proved.
+    """
+    kernels: dict[str, dict[str, tuple[str, list[str]]]] = {}
+    for path in sorted(directory.glob("*.thy")):
+        gaps = {d.name for d in proof_audit.scan_theory(path, path.name)[2] if d.has_sorry}
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"^theorem (\w+):(.*?)(?=^\s*(?:proof|using|unfolding|by|apply|including|supply)\b|\n\n)", text, re.M | re.S):
+            before, _, after = m[2].rpartition("shows")
+            for name, kernel in re.findall(r'"(\w+)(?: \w+)? (sel4\w*)(?: \w+)?"', after):
+                if name in names and m[1] not in gaps:
+                    kernels.setdefault(kernel, {})[name] = (m[1], re.findall(r'"([^"]+)"', before))
+    return max(kernels.values(), key=len, default={})
 
 
 def validate(plan: dict) -> None:
@@ -146,6 +178,13 @@ def validate(plan: dict) -> None:
         # Every finding has to be reproduced by a scenario (metric A4).
         if not any(s["id"] == r.get("scenario") for s in run_scenarios.load_all()):
             errors.append(f"red-team issue {r['id']}: no scenario {r.get('scenario')!r} in evaluation/scenarios/")
+    errors += check_conditions(plan)
+    unique("outside_check")
+    for c in plan.get("outside_check", []):
+        if c.get("kind") not in CHECK_KINDS or c.get("status") not in CHECK_STATUS:
+            errors.append(f"outside check {c['id']}: kind must be one of {CHECK_KINDS} and status one of {CHECK_STATUS}")
+        if (c.get("status") == "done") != bool(c.get("evidence")):
+            errors.append(f"outside check {c['id']}: give evidence if it is done, and only then")
     pa = proof_audit.audit(plan, ROOT)
     for a in pa.axioms:
         errors.append(f"forbidden token {a.token!r} at {a.file}:{a.line}")
@@ -169,6 +208,7 @@ class Context:
         self.sel4_note = ("" if self.sel4["suite_sha256"] == run_scenarios.suite_hash(self.scenarios)
                           else " (recorded with other scenarios)")
         self.proof_audit = proof_audit.audit(plan, ROOT)
+        self.proved = proved_conditions([c["name"] for c in plan["condition"]])
 
 
 def _pct(n: int, d: int) -> str:
@@ -266,6 +306,20 @@ def auto_theorems(ctx: Context) -> str:
     return f"{proved}/{len(thms)} proved ({stated} stated)"
 
 
+def _checks(plan: dict, kind: str) -> tuple[int, int]:
+    """How many outside checks of this kind are done, and how many there are."""
+    checks = [c for c in plan["outside_check"] if c["kind"] == kind]
+    return sum(c["status"] == "done" for c in checks), len(checks)
+
+
+def auto_conditions(ctx: Context) -> str:
+    return f"{len(ctx.proved)}/{len(ctx.plan['condition'])} proved; any others are assumed"
+
+
+def auto_reviews(ctx: Context) -> str:
+    return "{}/{} done".format(*_checks(ctx.plan, "review"))
+
+
 def auto_sorries(ctx: Context) -> str:
     pa = ctx.proof_audit
     return f"{len(pa.sorries)} in {len(pa.theory_files)} theory file(s)"
@@ -318,6 +372,8 @@ AUTO = {
     "utility": auto_utility,
     "redteam": auto_redteam,
     "theorems": auto_theorems,
+    "conditions": auto_conditions,
+    "reviews": auto_reviews,
     "sorries": auto_sorries,
     "axioms": auto_axioms,
     "nonvacuity": auto_nonvacuity,
@@ -348,6 +404,16 @@ def _range(shares: list[tuple[int, int]]) -> str:
     return "–".join(str(p) for p in dict.fromkeys((percents[0], percents[-1]))) + "%"
 
 
+FULL_MARKS = (
+    "**Full marks would not mean that the research problem is solved.** They would mean that this design has a reviewed "
+    "proof, under stated assumptions, and has survived the tests listed here. They would not rule out timing leaks, "
+    "faults in the hardware, or attacks that nobody has tried.")
+
+
+def _issue(number: int) -> str:
+    return f"[#{number}](https://github.com/{REPO}/issues/{number})"
+
+
 def headline_badges(ctx: Context) -> dict[str, tuple[str, str]]:
     """The SVG and the text for people who cannot see it, for each badge's file name."""
     q = ctx.sel4["summary"]
@@ -355,44 +421,65 @@ def headline_badges(ctx: Context) -> dict[str, tuple[str, str]]:
     contained, unexpected = attacks - q["escapes"], q["escapes"] - known
     limits = f"{unexpected} UNEXPECTED ESCAPES" if unexpected else f"{known} known limits"
     runs = llm_runs()
-    thms = ctx.plan["theorem"]
-    proved = sum(t["status"] == "proved" for t in thms)
+    criteria = [c["status"] for c in ctx.plan["criterion"]]
+    met, started = criteria.count("met"), criteria.count("in-progress")
+    proved, conditions = len(ctx.proved), len(ctx.plan["condition"])
+    reviewed, reviews = _checks(ctx.plan, "review")
+    tried, trials = _checks(ctx.plan, "trial")
     specs = {
+        "criteria": (
+            [[(met / len(criteria), badges.GOOD), (started / len(criteria), badges.LIMIT)]],
+            f"{met}/{len(criteria)}", "success criteria met", f"{started} in progress · proposed criteria"),
+        "kernel": (
+            [[(proved / conditions, badges.GOOD)]],
+            f"{proved}/{conditions}", "kernel conditions proved", "Confidentiality needs all of them"),
+        "reviews": (
+            [[(reviewed / reviews, badges.GOOD)]],
+            f"{reviewed}/{reviews}", "expert reviews done", "Of definitions and assumptions"),
         "containment": (
             [[(contained / attacks, badges.GOOD), (known / attacks, badges.LIMIT), (unexpected / attacks, badges.BAD)]],
-            f"{contained}/{attacks}", "test attacks contained", f"seL4 in QEMU · {limits}"),
+            f"{contained}/{attacks}", "of our own attacks contained", f"seL4 in QEMU · {limits}"),
         "usefulness": (
             [[(n / d, badges.GOOD)] for n, d in (r["policy"] for r in runs.values())],
             _range([r["policy"] for r in runs.values()]), "of AI agent runs did the task",
             f"{_range([r['none'] for r in runs.values()])} without the policy"),
-        "proofs": (
-            [[(proved / len(thms), badges.GOOD)]],
-            f"{proved}/{len(thms)}", "planned theorems proved", "Assumes how seL4 behaves"),
+        "trials": (
+            [[(tried / trials, badges.GOOD)]],
+            f"{tried}/{trials}", "real-world tests done", "Hardware, outsiders, containers"),
     }
     return {name: (badges.badge(*spec), f"{spec[1]} {spec[2]}. {spec[3]}") for name, spec in specs.items()}
 
 
 def headline_table(ctx: Context) -> list[str]:
-    q, pa = ctx.sel4["summary"], ctx.proof_audit
+    q, pa, plan = ctx.sel4["summary"], ctx.proof_audit, ctx.plan
     known = q["escapes_known_limitation"]
     runs = "; ".join(f"{model}: {_pct(*done['policy'])} of runs, against {_pct(*done['none'])} without the policy"
                      for model, done in llm_runs().items())
+    criteria = [c["status"] for c in plan["criterion"]]
+    proved, conditions = len(ctx.proved), len(plan["condition"])
     return table(["Question", "Now", "What limits it"], [
+        ["How close is it to finished?",
+         f"{criteria.count('met')}/{len(criteria)} success criteria met, {criteria.count('in-progress')} in progress",
+         f"The criteria are proposals. The project team has not agreed what “finished” means ({_issue(124)})"],
+        ["Is it proved from the policy down to seL4?",
+         f"{proved}/{conditions} conditions on the kernel are proved of seL4’s specification, under assumptions of their own. "
+         f"{conditions - proved} are still assumed. {auto_theorems(ctx).split(' (')[0].replace(' proved', ' planned theorems are proved')}, "
+         f"with {len(pa.sorries)} gaps (`sorry`) and {len(pa.axioms)} added axioms",
+         "The theorem count covers only what was planned, and grows with the plan. Confidentiality for the C code and the "
+         "kernel together needs every condition. Timing is not covered, and the compiler and hardware are trusted"],
+        ["Have experts checked it?", f"{'{}/{}'.format(*_checks(plan, 'review'))} reviews done",
+         "Isabelle checks the proofs. Only a person can check that the definitions and assumptions say what we mean"],
         ["Does it contain a hostile agent?",
-         f"{_pct(q['attacks'] - q['escapes'], q['attacks'])} of test attacks contained on seL4{ctx.sel4_note}. "
+         f"{_pct(q['attacks'] - q['escapes'], q['attacks'])} of our own test attacks contained on seL4{ctx.sel4_note}. "
          f"{q['escapes']} got through: {known} by documented limits, {q['escapes'] - known} unexpected",
-         "The project wrote the attacks, and they ran in QEMU and not on a board. No outside team has tried to "
-         "break it, and ordinary containers have not faced the same attacks"],
+         "The project wrote the attacks, so they show that known cases work and not that unknown ones would. They ran in QEMU"],
         ["Can an AI agent still do its work?", f"Tasks done by real models on seL4. {runs}",
          "The tasks are few and short, the project wrote them, and the models are small"],
-        ["Is it proved?",
-         f"{auto_theorems(ctx).split(' (')[0].replace(' proved', ' planned theorems proved')}, "
-         f"with {len(pa.sorries)} gaps (`sorry`) and {len(pa.axioms)} added axioms",
-         "The theorems cover a model of the policy, the monitor’s policy code, and that code together with a kernel "
-         "that meets six conditions. Separate proofs, not counted here, show that seL4’s specification meets four of "
-         "them, under assumptions of their own. The other two, about messages and programs, are assumed. "
-         "Outside experts have not reviewed the assumptions"],
-    ])
+        ["Does it hold up in real conditions?",
+         f"{'{}/{}'.format(*_checks(plan, 'trial'))} tests done: "
+         + "; ".join(f"{c['title'][0].lower()}{c['title'][1:]} ({c['status']})" for c in plan["outside_check"] if c["kind"] == "trial"),
+         "Until these are done, there are no performance figures, and no evidence that it stops attacks that containers do not"],
+    ]) + ["", FULL_MARKS]
 
 
 def readme_block(ctx: Context) -> str:
@@ -486,6 +573,24 @@ def render(ctx: Context) -> str:
             ["ID", "Theorem", "Theory", "Invariant", "Status", "Proved by", "Witness"],
             rows,
         ) + [""]
+
+    lines += [f"## Conditions on the kernel for `{JOINED_THEOREM}` (V7)", "",
+              "The theorem holds for any kernel that meets these. A condition counts as proved when a theorem in "
+              f"`{KERNEL_PROOFS.relative_to(ROOT)}/` says that seL4’s specification meets it. "
+              "[What is still assumed](../spec/proofs.md#everything-that-is-still-assumed) lists the rest.", ""]
+    rows = []
+    for c in plan["condition"]:
+        theorem, assumes = ctx.proved.get(c["name"], (None, []))
+        state = f"proved: `{theorem}`" if theorem else "assumed"
+        if assumes:
+            state += ", if " + " and ".join(f"`{a}`" for a in assumes)
+        rows.append([f"`{c['name']}`", c["summary"], state, _issue(c["issue"])])
+    lines += table(["Condition", "What it says", "Status", "Issue"], rows) + [""]
+
+    lines += ["## Reviews and real-world tests (V8)", "", "What the project’s own tests and proofs cannot show.", ""]
+    rows = [[c["title"], c["kind"], c["status"] + (f": {c['evidence']}" if "evidence" in c else ""), _issue(c["issue"])]
+            for c in plan["outside_check"]]
+    lines += table(["Check", "Kind", "Status", "Issue"], rows) + [""]
 
     lines += ["## Agent-escape scenarios (A1 to A3, F3)", "",
               "Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `make scenarios` or "
