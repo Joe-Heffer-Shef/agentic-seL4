@@ -26,7 +26,7 @@ from typing import Mapping
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
-REPO_URL = "https://github.com/Joe-Heffer/agentic-seL4"
+REPO_URL = "https://github.com/Joe-Heffer-Shef/agentic-seL4"
 DEFAULT_BRANCH = "main"
 DEFAULT_STAGE_DIR = ROOT / ".docs-build" / "src"
 DEFAULT_SITE_DIR = ROOT / "site"

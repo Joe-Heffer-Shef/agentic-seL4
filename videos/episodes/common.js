@@ -36,5 +36,5 @@ export function closing(S, t, n) {
   S.clear(t);
   const last = n === 6;
   S.text(960, 470, last ? 'Read the code and the proofs' : `Next: ${TITLES[n]}`, 96, { weight: 800 }).fade(t + 0.35);
-  S.text(960, 610, 'github.com/Joe-Heffer/agentic-seL4', 46, { fill: C.monitor }).fade(t + 0.35);
+  S.text(960, 610, 'github.com/Joe-Heffer-Shef/agentic-seL4', 46, { fill: C.monitor }).fade(t + 0.35);
 }

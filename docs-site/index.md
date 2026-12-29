@@ -25,7 +25,7 @@ hide:
     <a class="md-button md-button--primary" href="docs/getting-started/">Get started</a>
     <a class="md-button md-button--secondary" href="videos/">Watch the primer</a>
     <a class="md-button md-button--secondary" href="docs/">Browse learning path</a>
-    <a class="md-button md-button--secondary" href="https://github.com/Joe-Heffer/agentic-seL4">View on GitHub</a>
+    <a class="md-button md-button--secondary" href="https://github.com/Joe-Heffer-Shef/agentic-seL4">View on GitHub</a>
   </div>
 </div>
 

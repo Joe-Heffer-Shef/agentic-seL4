@@ -4,7 +4,7 @@ Six short videos that explain the ideas behind this repository and how it applie
 
 Each video answers one question and ends where the next begins, so they work best in order.
 
-<!-- players -->[Watch them on the documentation site](https://joe-heffer.github.io/agentic-seL4/videos/).<!-- /players -->
+<!-- players -->[Watch them on the documentation site](https://joe-heffer-shef.github.io/agentic-seL4/videos/).<!-- /players -->
 
 | Part | Title | Question | Ideas introduced | Read next | Length |
 | --- | --- | --- | --- | --- | --- |
@@ -40,6 +40,8 @@ The same picture always means the same thing.
 The narration and the drawing for each part are together in [`episodes/`](episodes/). Each beat has the words (`say`) and a function that draws them, timed by phrase: `b.at('cuts off')` is the moment that phrase is spoken. If the words change, the timing follows.
 
 Part 6 quotes figures from [`progress.md`](../docs/project/progress.md) as of December 2026. Nothing checks them automatically. Update `episodes/6.js` when the number of scenarios or proved theorems changes.
+
+The published videos end with the address of the [earlier repository](https://github.com/Joe-Heffer/agentic-seL4). The source has the current address, which will appear when they are next rendered.
 
 ```sh
 ./setup.sh                                                      # once: font, Python packages and offline voice
