@@ -24,7 +24,7 @@ This uses the same tools and cache as the [refinement proofs](../refinement/READ
 | `proof/Agentic_Platform_Calls.thy` | The proof for `platform_sel4.c` |
 | `proof/Agentic_Serve_Calls.thy` | The proof for `serve.c` |
 | `proof/Agentic_Library_Calls.thy` | The proof for seL4’s library |
-| `proof/Agentic_Call_Checks.thy` | Checks that the results depend on no oracle, and so on no `sorry` |
+| `proof/Agentic_Call_Checks.thy` | Checks that the results depend on no oracle, and so on no `sorry`. `proofs/audit.py` checks that it covers every theorem here |
 | `c-include/` | Small versions of two headers that the C parser cannot read |
 
 ## The list
@@ -59,6 +59,8 @@ A spare slot is empty, or holds the monitor’s own copy of a capability to a to
 | `serve_always_answers` | Each turn of its loop ends, without undefined behaviour, if `agentic_dispatch` does |
 
 The theorems assume little about seL4. A kernel call is added to a record and returns any result, so failures are covered. When a call lets other programs run (signal, yield, wait), and between two requests, all of the monitor’s ordinary memory may change. The tables with the slot numbers may not. They are C variables whose address the code never takes, so C has no pointer that could change them. No other program can write to the monitor’s memory for them.
+
+They also share three assumptions that AutoCorres2 puts on every C file, in the locale `<file>_global_addresses`: no function has the address 0, no two functions have the same address, and the global variables are not in the region for the stack. AutoCorres2 leaves these addresses and regions open, so nothing contradicts the assumptions, and a linked program meets them. Isabelle does not check that they can hold together, because the witnesses above are inside the same locale.
 
 ## seL4’s library
 
