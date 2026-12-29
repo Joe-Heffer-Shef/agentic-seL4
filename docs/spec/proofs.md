@@ -373,6 +373,27 @@ Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, t
 
   `make test` fails if the kernel pin in [`sel4/tutorials-manifest.xml`](../../sel4/tutorials-manifest.xml) or `hpc/stanage/env.sh` differs from this `seL4` commit, or the `l4v` pin in `proofs/docker/Dockerfile` differs from this `l4v` commit. Move these pins together, to a set taken from the verification manifest. The check reads only this repository: it does not run the `l4v` proofs or ask whether upstream has moved on.
 
+### What is assumed about the running system
+
+`outside_step` covers everything that happens between two requests. Its parts have separate owners:
+
+| Part | What is assumed |
+| --- | --- |
+| Agents | Nothing about their code. An agent is any program that acts on what it has been told and what it holds (`c_outside`) |
+| The kernel | It lets a domain do only what [`Agentic_C_Outside.thy`](../../proofs/refinement/README.md#between-requests) says (`c_slot`, `dom_does`, `c_silent`). No proof connects this to seL4’s specification yet ([#121](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/121)) |
+| Tool servers that are not trusted | Nothing about their code. Each may be any program that reads whatever its tool’s label covers |
+| Trusted servers | The sanitiser passes on only what its filter lets through, and `credential-store` puts secrets only into its labelled buffers. No proof covers their code yet ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)) |
+
+seL4’s own theorems support the kernel’s part only in places. Its [integrity theorem](../../proofs/integrity/README.md) holds while permissions change, and limits what a domain can change. It says nothing about reading. seL4’s confidentiality theorem [does not apply to this system](../literature/reports/2026-12-27-p3-automated-review.md).
+
+No proof here covers what lies below:
+
+* **Start-up.** The kernel’s start-up code has to leave the kernel’s invariants true, and seL4’s loader has to leave the state that the image’s description says. [What follows from both](../../proofs/integrity/README.md#from-boot) is proved. The [set-up in `core.c`](../../proofs/refinement/README.md#the-start-in-the-model) and [`start.c`](../../proofs/calls/README.md#what-the-start-does) have proofs too.
+* **The compiler and assembly on AArch64.** The proofs about C code assume that the compiler keeps its meaning. The kernel’s entry and exit code, and the instruction with which a program enters the kernel, are assembly.
+* **Devices with direct memory access.** The model of the hardware has none. A device that writes to memory by itself could change anything.
+* **Timing.** No theorem mentions time, so timing channels remain.
+* **x86-64.** seL4 has no proof of integrity for it, so [no theorem about the kernel](../../proofs/integrity/README.md#what-is-not-proved) covers the x86-64 images.
+
 ### Whether a run fits
 
 `THM-17` compares two runs with different secrets, and assumes that both stay within the limits. If no agent tries to copy a capability, it is enough to know this of one run (`run_fits_same`). The limits concern what is held, and that does not depend on data. `authority_ignores_data` proves this for the model, for any requests that do not give out `grant`, any tool servers, and any agents that never copy a capability:

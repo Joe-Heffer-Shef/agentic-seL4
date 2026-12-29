@@ -338,7 +338,8 @@ theorem monitor_at_work_on_plan:
 
 lemma monitor_at_work_home: "own_mappings example Monitor (monitor_at_work c)"
 proof -
-  have "own_root example Monitor (tcb_vtable monitor_tcb)" by (simp add: own_root_def monitor_tcb_def default_tcb_def)
+  have "own_root example Monitor (tcb_vtable monitor_tcb)" "no_vcpu monitor_tcb"
+    by (simp_all add: own_root_def no_vcpu_def monitor_tcb_def default_tcb_def default_arch_tcb_def)
   then show ?thesis using example_home unfolding own_mappings_def
     by (auto simp: monitor_running_def split: if_split_asm)
 qed

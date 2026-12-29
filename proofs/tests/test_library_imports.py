@@ -197,7 +197,7 @@ class CallsTests(SessionTests, unittest.TestCase):
         ),
         (
             "proof/Agentic_Call_Checks.thy",
-            "@{thms agent_layout_fits platform_results serve_results library_results}",
+            "@{thms agent_layout_fits agent_layout_apart platform_results serve_results start_results library_results}",
             "@{thms TrueI}",
             "does not check platform_makes_listed_calls for oracles",
         ),

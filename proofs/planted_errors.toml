@@ -1188,6 +1188,30 @@ replace = "seL4_MessageInfo_new(0, 0, 1, 2)"
 caught_by = "answer_calls"
 
 [[calls]]
+id = "start_suspends"
+description = "The start suspends each domain while it reads its registers"
+file = "start.c"
+find = "seL4_TCB_ReadRegisters(d->thread, false, 0, 1, &regs)"
+replace = "seL4_TCB_ReadRegisters(d->thread, true, 0, 1, &regs)"
+caught_by = "check_nothing_ran_on_track"
+
+[[calls]]
+id = "start_copies_grant_slot"
+description = "The start counts full slots with copies that can succeed"
+file = "start.c"
+find = "seL4_CapNull, seL4_WordBits, seL4_NoRights)"
+replace = "agentic_start.first_grant_slot, seL4_WordBits, seL4_NoRights)"
+caught_by = "count_slots_on_track"
+
+[[calls]]
+id = "start_wrong_thread"
+description = "The start tells the monitor that a domain's CNode is its thread"
+file = "start.c"
+find = "agentic_plat_set_tcb(pd, d->thread)"
+replace = "agentic_plat_set_tcb(pd, d->cnode)"
+caught_by = "name_capabilities_on_track"
+
+[[calls]]
 id = "library_registers"
 description = "seL4's library puts two arguments of a call into each other's registers"
 file = "libsel4.c"

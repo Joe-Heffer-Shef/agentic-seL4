@@ -9,6 +9,7 @@ theory Agentic_Call_Checks
     Agentic_seL4_Platform_C.Agentic_Agent_Layout
     Agentic_Platform_Calls
     Agentic_Serve_Calls
+    Agentic_Start_Calls
     Agentic_Library_Calls
 begin
 
@@ -32,6 +33,10 @@ lemmas serve_results =
   serve_global_addresses.serve_always_answers
   serve_global_addresses.serve_starts
 
+lemmas start_results =
+  start_global_addresses.start_makes_listed_calls
+  start_global_addresses.start_witness
+
 lemmas library_results =
   libsel4_global_addresses.signal_passes
   libsel4_global_addresses.yield_passes
@@ -51,7 +56,7 @@ lemmas library_results =
 
 ML \<open>
   val checked =
-    @{thms agent_layout_fits platform_results serve_results library_results};
+    @{thms agent_layout_fits agent_layout_apart platform_results serve_results start_results library_results};
   val _ =
     (case Thm_Deps.all_oracles checked of
       [] => writeln ("No oracles in " ^ string_of_int (length checked) ^ " checked facts")

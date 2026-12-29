@@ -21,6 +21,7 @@ text \<open>
   memory at \<open>p\<close> holds \<open>m\<close>, that \<open>p\<close> is in no thread's message buffer, and that the page tables of
   \<open>me\<close> lead only to its own page tables. The kernel writes to memory only when it passes on a
   message, so its calls keep \<open>calm\<close>. Each part is about one object at a time (\<open>calm_object\<close>).
+  \<open>calm\<close> also says that no thread of \<open>me\<close> has a virtual processor.
 \<close>
 
 definition buffer_in :: "cap \<Rightarrow> obj_ref \<Rightarrow> obj_ref set" where
@@ -44,15 +45,31 @@ definition message_buffer :: "tcb \<Rightarrow> obj_ref set" where
 definition own_root :: "'a PAS \<Rightarrow> 'a \<Rightarrow> cap \<Rightarrow> bool" where
   "own_root aag me c \<longleftrightarrow> (\<forall>r k d. c = ArchObjectCap (AARCH64_A.PageTableCap r k d) \<longrightarrow> pasObjectAbs aag r = me)"
 
-text \<open>\<open>leads_home\<close> says that an object of \<open>me\<close> does not lead to page tables of anyone else.\<close>
+definition no_vcpu :: "tcb \<Rightarrow> bool" where
+  "no_vcpu tcb \<longleftrightarrow> AARCH64_A.tcb_vcpu (tcb_arch tcb) = None"
+
+lemma no_vcpu_simps [simp]:
+  "no_vcpu (tcb\<lparr>tcb_ctable := c\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_vtable := c\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_reply := c\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_caller := c\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_ipcframe := c\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_state := x\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_fault_handler := y\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_ipc_buffer := z\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_fault := f\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_bound_notification := n\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_mcpriority := p\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_priority := p\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_time_slice := k\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_domain := d\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_arch := arch_tcb_context_set r (tcb_arch tcb)\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_arch := arch_tcb_set_registers q (tcb_arch tcb)\<rparr>) = no_vcpu tcb"
+  by (simp_all add: no_vcpu_def AARCH64_A.arch_tcb_context_set_def AARCH64_A.arch_tcb_set_registers_def)
+
+text \<open>\<open>leads_home\<close> says that an object of \<open>me\<close> does not lead to page tables of anyone else, and is
+  not a thread with a virtual processor.\<close>
 
 definition leads_home :: "'a PAS \<Rightarrow> 'a \<Rightarrow> kernel_object \<Rightarrow> bool" where
-  "leads_home aag me ko \<longleftrightarrow> (\<forall>tcb. ko = TCB tcb \<longrightarrow> own_root aag me (tcb_vtable tcb))
+  "leads_home aag me ko \<longleftrightarrow> (\<forall>tcb. ko = TCB tcb \<longrightarrow> own_root aag me (tcb_vtable tcb) \<and> no_vcpu tcb)
      \<and> (\<forall>pt n. ko = ArchObj (AARCH64_A.PageTable pt) \<and> Arch.entry_in (AARCH64_A.PageTablePTE n) pt
           \<longrightarrow> pasObjectAbs aag (ptrFromPAddr (AARCH64_A.paddr_from_ppn n)) = me)"
 
 lemma leads_home_simps [simp]:
-  "leads_home aag me (TCB tcb) = own_root aag me (tcb_vtable tcb)" "leads_home aag me (CNode k c)"
+  "leads_home aag me (TCB tcb) = (own_root aag me (tcb_vtable tcb) \<and> no_vcpu tcb)" "leads_home aag me (CNode k c)"
   "leads_home aag me (kernel_object.Endpoint e)" "leads_home aag me (kernel_object.Notification f)"
   by (simp_all add: leads_home_def)
 
@@ -72,7 +89,7 @@ definition calm_object :: "'a PAS \<Rightarrow> 'a \<Rightarrow> obj_ref \<Right
 
 lemma calm_object_simps [simp]:
   "calm_object aag me p x (TCB tcb) = (p \<notin> message_buffer tcb
-     \<and> (pasObjectAbs aag x = me \<longrightarrow> own_root aag me (tcb_vtable tcb)))"
+     \<and> (pasObjectAbs aag x = me \<longrightarrow> own_root aag me (tcb_vtable tcb) \<and> no_vcpu tcb))"
   "calm_object aag me p x (CNode k c)" "calm_object aag me p x (kernel_object.Endpoint e)"
   "calm_object aag me p x (kernel_object.Notification f)"
   by (simp_all add: calm_object_def)
@@ -137,7 +154,8 @@ lemma calm_thread: "calm aag me p m s \<Longrightarrow> kheap s t = Some (TCB tc
   unfolding calm_def by blast
 
 lemma thread_set_calm:
-  assumes "\<And>tcb. tcb_ipcframe (f tcb) = tcb_ipcframe tcb \<and> tcb_ipc_buffer (f tcb) = tcb_ipc_buffer tcb \<and> tcb_vtable (f tcb) = tcb_vtable tcb"
+  assumes "\<And>tcb. tcb_ipcframe (f tcb) = tcb_ipcframe tcb \<and> tcb_ipc_buffer (f tcb) = tcb_ipc_buffer tcb \<and> tcb_vtable (f tcb) = tcb_vtable tcb
+    \<and> no_vcpu (f tcb) = no_vcpu tcb"
   shows "thread_set f t \<lbrace>calm aag me p m\<rbrace>"
   unfolding thread_set_def
   apply (wpsimp wp: set_object_calm)
@@ -153,7 +171,8 @@ lemma plain_sets_calm [wp]:
   "thread_set_domain t d \<lbrace>calm aag me p m\<rbrace>"
 proof -
   have tcb: "\<lbrace>\<lambda>s. calm aag me p m s \<and> (\<exists>tcb. get_tcb t s = Some tcb \<and> tcb_ipcframe tcb' = tcb_ipcframe tcb
-      \<and> tcb_ipc_buffer tcb' = tcb_ipc_buffer tcb \<and> tcb_vtable tcb' = tcb_vtable tcb)\<rbrace>
+      \<and> tcb_ipc_buffer tcb' = tcb_ipc_buffer tcb \<and> tcb_vtable tcb' = tcb_vtable tcb
+      \<and> no_vcpu tcb' = no_vcpu tcb)\<rbrace>
     set_object t (TCB tcb') \<lbrace>\<lambda>_. calm aag me p m\<rbrace>" for tcb'
     apply (rule hoare_weaken_pre, rule set_object_calm)
     apply (elim conjE exE, drule get_tcb_SomeD, frule(1) calm_thread)
@@ -240,11 +259,12 @@ lemma caller_calm [wp]: "setup_caller_cap q r g \<lbrace>calm aag me p m\<rbrace
 
 context Arch begin
 
-lemma arch_thread_set_calm [wp]: "arch_thread_set g t \<lbrace>calm aag me p m\<rbrace>"
+lemma arch_thread_set_calm [wp]:
+  "\<lbrace>calm aag me p m and K (\<forall>a. tcb_vcpu a = None \<longrightarrow> tcb_vcpu (g a) = None)\<rbrace> arch_thread_set g t \<lbrace>\<lambda>_. calm aag me p m\<rbrace>"
   unfolding arch_thread_set_def
   apply (wpsimp wp: set_object_calm)
   apply (drule get_tcb_SomeD, drule(1) calm_thread)
-  by (simp add: message_buffer_def)
+  by (simp add: message_buffer_def no_vcpu_def)
 
 lemma set_vcpu_calm [wp]: "set_vcpu v x \<lbrace>calm aag me p m\<rbrace>"
   unfolding set_vcpu_def by (wpsimp wp: set_object_calm)
@@ -881,8 +901,9 @@ end
 section \<open>Page tables of the monitor\<close>
 
 text \<open>
-  \<open>own_mappings\<close> is the part of \<open>calm\<close> about page tables. It keeps the monitor's own program away from
-  memory that it has no right to write to.
+  \<open>own_mappings\<close> is the part of \<open>calm\<close> about page tables and virtual processors. It keeps the
+  monitor's own program away from memory that it has no right to write to. \<open>Agentic_From_Boot\<close> uses
+  the part about virtual processors.
 \<close>
 
 definition own_mappings :: "'a PAS \<Rightarrow> 'a \<Rightarrow> det_state \<Rightarrow> bool" where
@@ -1038,6 +1059,42 @@ lemma fewer_may_go_on: "may_go_on aag U g \<Longrightarrow> R \<subseteq> U \<Lo
 lemma fewer_step: "R \<subseteq> U \<Longrightarrow> untrusted_step aag R \<subseteq> untrusted_step aag U"
   unfolding untrusted_step_def by auto
 
+lemma machine_home: "only_machine st s \<Longrightarrow> own_mappings aag me s = own_mappings aag me st"
+  unfolding only_machine_def own_mappings_def by auto
+
+lemma saved_home:
+  assumes "(r, s) \<in> fst (save_registers tc t st)" "own_mappings aag me st"
+  shows "own_mappings aag me s"
+  using registers_saved[OF assms(1)] assms(2) unfolding own_mappings_def by (fastforce split: if_split_asm)
+
+lemma untrusted_step_home:
+  assumes step: "(g, g') \<in> untrusted_step aag R" and go: "may_go_on aag R g" and me: "me \<notin> R"
+    and home: "own_mappings aag me (snd (fst g))"
+  shows "own_mappings aag me (snd (fst g'))"
+proof -
+  obtain tc s k e tc' s' k' e' where g: "g = ((tc, s), k, e)" "g' = ((tc', s'), k', e')" by (metis prod.exhaust)
+  note c = home[unfolded g fst_conv snd_conv]
+  have "own_mappings aag me s'"
+    using step[unfolded g] go[unfolded g]
+  proof (cases rule: step_cases)
+    case (enter u ev s1 r r1)
+    have "integrity (for_state (running aag u) s1) {} s1 s'"
+      using use_valid[OF enter(3) kernel_entry_integrity] may_run_may_enter[OF enter(4,1,5)] by blast
+    then have "own_mappings (for_state (running aag u) s1) me s'"
+      by (rule home_kept) (use enter(1) me saved_home[OF enter(2) c] in \<open>auto simp: home_same\<close>)
+    then show ?thesis by (simp add: home_same)
+  next
+    case (compute u uop r)
+    have "only_machine s s'" by (rule use_valid[OF compute(4) program_only_machine]) (rule only_machine_refl)
+    then show ?thesis using machine_home c by blast
+  next
+    case (interrupt r)
+    have "only_machine s s'" by (rule use_valid[OF interrupt(1) irq_only_machine]) (rule only_machine_refl)
+    then show ?thesis using machine_home c by blast
+  qed
+  then show ?thesis by (simp add: g)
+qed
+
 lemma untrusted_step_calm:
   assumes step: "(g, g') \<in> untrusted_step aag R" and go: "may_go_on aag R g"
     and reach: "out_of_reach aag W (snd (fst g)) p" and W: "R \<subseteq> W" and me: "me \<notin> R"
@@ -1049,24 +1106,7 @@ proof -
   note c = calm[unfolded g fst_conv snd_conv]
   have memory: "underlying_memory (machine_state s') p = m" using after c unfolding calm_def by simp
   have "own_mappings aag me s'"
-    using step[unfolded g] go[unfolded g]
-  proof (cases rule: step_cases)
-    case (enter u ev s1 r r1)
-    have "own_mappings aag me s1" using use_valid[OF enter(2) saved_calm c] unfolding calm_parts by blast
-    moreover have int: "integrity (for_state (running aag u) s1) {} s1 s'"
-      using use_valid[OF enter(3) kernel_entry_integrity] may_run_may_enter[OF enter(4,1,5)] by blast
-    ultimately have "own_mappings (for_state (running aag u) s1) me s'"
-      by (intro home_kept[OF int]) (use enter(1) me in \<open>auto simp: home_same\<close>)
-    then show ?thesis by (simp add: home_same)
-  next
-    case (compute u uop r)
-    have "only_machine s s'" by (rule use_valid[OF compute(4) program_only_machine]) (rule only_machine_refl)
-    from machine_only_calm[OF this c memory] show ?thesis unfolding calm_parts by blast
-  next
-    case (interrupt r)
-    have "only_machine s s'" by (rule use_valid[OF interrupt(1) irq_only_machine]) (rule only_machine_refl)
-    from machine_only_calm[OF this c memory] show ?thesis unfolding calm_parts by blast
-  qed
+    using untrusted_step_home[OF step go me] c unfolding calm_parts g by simp
   then show ?thesis using after memory unfolding calm_parts g by (simp add: out_of_reach_def)
 qed
 
@@ -1457,7 +1497,8 @@ qed
 
 lemma example_home: "own_mappings example Monitor agent_at_work"
   unfolding own_mappings_def
-  by (auto dest: old_belongs elim!: heap_cases objects_cases simp: leads_home_def own_root_def monitor_tcb_def default_tcb_def)
+  by (auto dest: old_belongs elim!: heap_cases objects_cases simp: leads_home_def own_root_def no_vcpu_def monitor_tcb_def
+           default_tcb_def default_arch_tcb_def)
 
 theorem monitor_bounds_witness:
   "may_go_on example {Agent} ((tc, agent_at_work), UserMode, None)
