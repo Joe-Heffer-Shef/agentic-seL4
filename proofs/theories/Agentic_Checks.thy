@@ -11,7 +11,7 @@
  *)
 
 theory Agentic_Checks
-  imports Agentic_Dynamic_Flow Agentic_Confidentiality Agentic_Selected Agentic_Preservation Agentic_Server_Code
+  imports Agentic_Server_Code Agentic_Dynamic_Flow Agentic_Confidentiality Agentic_Selected Agentic_Preservation
 begin
 
 section \<open>THM-01 to THM-07\<close>
