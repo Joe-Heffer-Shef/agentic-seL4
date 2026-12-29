@@ -14,6 +14,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `Agentic_Monitor_Calls.thy` | The theorems about [calls on the list](#from-the-c-codes-calls-to-the-kernels-requests) of `proofs/calls/`. It reads that list from `../calls/Agentic_Kernel_Calls.thy` |
 | `Agentic_Monitor_Plan.thy` | The theorems about [the monitor’s slots over a whole run](#the-monitors-slots-over-a-whole-run) |
 | `Agentic_Monitor_Bounds.thy` | The theorems about [what the monitor’s calls change](#what-the-monitors-calls-change) |
+| `Agentic_Monitor_At_Work.thy` | [An example in which the monitor makes a call](#an-example-in-which-the-monitor-makes-a-call) |
 | `Agentic_Start_Up.thy` | The theorems about [the slots at the start](#the-monitors-slots-at-the-start). It reads the description of the agent’s image from `../calls/Agentic_Agent_Layout.thy` |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 
@@ -51,9 +52,11 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `as_described_witness`, `described_start_witness` | The example state is as a small description says, and meets the other conditions of `described_start_on_plan` |
 | `agent_at_work_invs` | The kernel’s own invariants hold in an [example state with an agent](#an-example-with-an-agent) |
 | `agent_at_work_set_apart` | So do the plain conditions, for the agent |
-| `monitor_entry_witness` | The same state meets the conditions on the monitor’s entries for an interrupt, a yield and a reply. It is [not an example of the monitor using a capability](#what-is-not-proved) |
+| `monitor_entry_witness` | The same state meets the conditions on the monitor’s entries for an interrupt, a yield and a reply. `monitor_call_witness` covers the other calls |
 | `on_plan_witness`, `planned_run_witness` | The same state meets the starting conditions of `planned_run_keeps_plan` |
 | `monitor_bounds_witness` | The same state meets the starting conditions of the two theorems about runs above |
+| `monitor_call_witness` | For each kind of call on the list, there is a state in which [the monitor runs and is about to make that call](#an-example-in-which-the-monitor-makes-a-call), and which meets every condition on the monitor’s turn |
+| `suspend_step` | One of these calls followed to its end: the monitor suspends the agent, the kernel can carry this out, and then [the agent is stopped](#an-example-in-which-the-monitor-makes-a-call) |
 | `may_enter_witness`, `may_run_witness`, `may_go_on_witness` | So the conditions of the theorems about untrusted parties can hold together: the example meets them, for any system call, fault or interrupt |
 
 `kernel_entry_integrity` holds for every state that satisfies `may_enter`: the kernel’s own invariants, the three rules, and that nobody controls the scheduler’s domains. `may_run` is the same for a set of untrusted parties. It adds that any party may run in any scheduler domain, because the sandbox uses only one.
@@ -190,10 +193,29 @@ That `start.c` makes no other calls is a test that compares its text, and not a 
 `agent_at_work` is one kernel state, written out object by object, in which an agent runs and the monitor waits for its request. It shows that no condition rules out an agent, so the theorems say something about systems that have one. It adds these to the kernel’s initial state in l4v:
 
 * An agent that is running. It holds a badged capability to call the monitor (`agent_can_call`), and nothing else in its CNode. Its address space has two page tables and one page that it can read and write.
-* A monitor that waits on the endpoint. Its CNode follows the start-up plan in small: the right to receive on the endpoint, its own thread and CNode, the agent’s thread and CNode, and empty slots.
+* A monitor that waits on the endpoint, with a message buffer. Its CNode follows the start-up plan in small, with a slot of each kind: the right to receive on the endpoint, its own thread and CNode, the agent’s thread, CNode and address space, an endpoint and a notification of a tool, a page, a spare slot, and one that is always empty.
 * A CNode that nobody can use, with the capabilities that start-up leaves behind.
 
-The state is smaller than the sandbox. It has one agent and no tool servers, notifications or devices. The monitor has no address space of its own, and no capability is derived from another. We chose it by hand, and nothing connects it to the state that start-up really leaves.
+The state is smaller than the sandbox. It has one agent and no devices. The tool has an endpoint, a notification and a page, but no thread. The monitor has no address space of its own, and no capability is derived from another. We chose it by hand, and nothing connects it to the state that start-up really leaves.
+
+## An example in which the monitor makes a call
+
+In `agent_at_work` the monitor waits. `monitor_at_work c` is a second state, in which it runs and is about to make the call `c`. It differs from the first in what a request changes:
+
+* The monitor runs, and its endpoint has no queue. The agent is ready to run and waits for its turn.
+* The monitor’s message buffer holds the arguments and capability addresses of `c` that do not fit into registers.
+* When the monitor’s program enters the kernel, its registers hold the rest of the message (`call_context c`).
+
+`monitor_call_witness` proves this for every call `c` that is on the list for the example’s slots. `example_calls` shows that the list has calls of all 14 kinds, such as the mint and the copy that grant a tool. The theorem says that together these hold:
+
+* The run may start or go on from there (`may_go_on`), the slots fit the plan (`on_plan`), and the monitor’s page tables lead only to its own (`own_mappings`). These are the starting conditions of `library_run_keeps_plan`. Those of the theorems about memory and capabilities also name a place or a slot, and `monitor_bounds_witness` has examples of these.
+* The entry passes on the call as libsel4 does (`passes_on`), and the kernel starts from it (`delivered`). So `carries` holds. `no_vcpu_active`, `follows_plan` and `alone` hold too, and `may_do` allows the call.
+
+So no condition of these theorems rules out a monitor that uses its capabilities.
+
+`suspend_step` follows one call to its end. From that state, there is a step of `library_run_keeps_plan` in which the monitor suspends the agent with the capability in slot 3. The agent is running before the step and stopped after it, and the monitor goes on. This shows that such steps exist, so the theorems about runs do speak of them. It does not say that every result of the call is like this.
+
+The agent does not wait for an answer in this state, as it would after a real request. No proof shows that a run leads from `agent_at_work` to `monitor_at_work`.
 
 ## What is not proved
 
@@ -202,7 +224,7 @@ The state is smaller than the sandbox. It has one agent and no tool servers, not
 * **That `start.c` makes only calls on the list.** A test compares its text.
 * **That the kernel starts from the registers and the memory that seL4’s library leaves** (`delivered`). [The table above](#the-message-of-each-call) has its parts. That the library puts the arguments there is proved, for AArch64.
 * **The two proofs meet only in the list.** They share the definition `listed`, but run in separate Isabelle sessions, because they need different versions of some libraries. No single theorem says that the C code keeps the rules.
-* **An example in which the monitor runs and uses a capability.** In the example state the agent runs and the monitor waits. It meets the plan (`on_plan_witness`), but no theorem shows a state in which the monitor’s registers also hold a call (`carries`).
+* **What each of the monitor’s calls achieves.** [The example](#an-example-in-which-the-monitor-makes-a-call) follows one call, suspending the agent, to one result in one state. For the other calls it shows only that the conditions can hold. [#119](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/119) and [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) are about what the calls do.
 * **Everything that the monitor changes.** The [bounds](#what-the-monitors-calls-change) are about memory and the slots of CNodes. They do not say what happens to the registers of threads, to the slots inside threads, or to buffers that the monitor hands out. That the monitor’s page tables lead only to its own (`own_mappings`) is assumed for the start.
 * **That secrets stay secret.** Integrity is about changes, not about reading.
 * **Anything below seL4’s abstract specification.** seL4’s refinement proofs connect that to the C code, and this session does not build them.
