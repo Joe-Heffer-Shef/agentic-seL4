@@ -1,4 +1,4 @@
-"""Reject ML in theories, apart from reviewed blocks.
+"""Reject ML in theories, apart from known blocks.
 
 ML is the language Isabelle is written in. ML in a theory can switch off proof
 checking or replace the function that reports oracles, after which a false
@@ -12,8 +12,14 @@ allows no ML at all:
   ``@{ML ...}`` and the proof inside ``@{lemma ...}``.
 * Text that Isabelle may read differently from this script is rejected.
 
+It also rejects two things that need no ML: ``(unchecked)``, which lets definitions be
+circular and so proves ``False`` with no oracle, and the settings of AutoCorres2 that skip a
+proof or change what the C code is taken to mean.
+
 The exceptions are the ML of ``Agentic_Checks.thy`` and ``Agentic_C_Checks.thy``, and the
-setup that AutoCorres2 needs. Each block must match reviewed text, not only be in the right file.
+setup that AutoCorres2 needs. Each block must match known text, not only be in the right file.
+Claude, the AI agent that wrote much of this project, has reviewed that text. We have no record
+of a review by a person (issue 104 asks an Isabelle expert for one).
 """
 
 from __future__ import annotations
@@ -101,6 +107,13 @@ ALLOWED_ANTIQUOTATIONS = frozenset(
 
 # Isabelle needs no space before a command, so 5ML and simp-ML are both read as ML.
 _NAME_RE = re.compile(r"(?:init|final)-autocorres|[A-Za-z][A-Za-z0-9_']*(?:\.[A-Za-z][A-Za-z0-9_']*)*")
+# Isabelle ends the variable 'a or ?x at a dot, and reads 'a.ML as 'a, then the proof step ".",
+# then ML. In a.ML the dot is part of one name.
+_AFTER_VARIABLE_RE = re.compile(r"[?'](?:[\w?']|\\<\^?\w+>)*\.([A-Za-z][\w']*)")
+# "overloading c \<equiv> c (unchecked)" turns off the check that definitions are not circular.
+_UNCHECKED_RE = re.compile(r"(?<![\w'.])unchecked(?![\w'])")
+# Settings of AutoCorres2 that skip a proof, or that take what a C comment or prototype claims as given.
+_SETTING_RE = re.compile(r"\b(?:c_parser_assume_\w+|sorry_modifies_proofs|skip_umm_proofs)\b")
 _QUOTED_METHOD_RE = re.compile(r'(?:["`]|\\<open>)\s*(?:[\w\']+\.)*(?:raw_)?tactic\s*(?:["`]|\\<close>)')
 _ANTIQUOTATION_RE = re.compile(
     r'@\{\s*([A-Za-z][\w.\']*(?=[\s\[\}"`]|\\<open>|$))?|\\<\^(\w+)>\s*(?:\[[^\]]*\]\s*)?\\<open>'
@@ -113,7 +126,8 @@ _FACTS = r"@\{thms(?:\s+[A-Za-z][A-Za-z0-9_']*)+\s*\}"
 _FACTS_RE = re.compile(_FACTS)
 _ML_BLOCK_RE = re.compile(r'^(ML|setup) ("[^"]*")', re.MULTILINE)
 # The two fixed blocks of each check theory, with the names inside @{thms ...} left
-# out. A new value here means that a person must review the new ML.
+# out. A new value here means that the new ML must be reviewed. Claude reviewed these blocks,
+# and those of REVIEWED_C_SETUP, on 29 December 2026: docs/spec/proofs.md says what it found.
 REVIEWED_ML = {
     "36b5c1fcce3517d389c1cd3f05820229d8673d67026b436658f7ed905de3b04d": "the oracle check",
     "c56e00427d9bafc608f666e5b2971d96f9caff167c9a6f50faeb1b224df17894": "check_statement",
@@ -122,7 +136,7 @@ REVIEWED_ML = {
 C_SETUP = "Cached_Theory_Simproc.init_thy"
 REVIEWED_C_SETUP = {
     "aa9e1c9a541a60b40001080232dd5ad893fd9f738a9103a93482ae1f37e6ea52": "which C functions change the platform's state",
-    "c670efd39b13d97558eed749c75df360f2a3998d71db89c9623b65cac63e767d": "which kernel calls are recorded",
+    "c670efd39b13d97558eed749c75df360f2a3998d71db89c9623b65cac63e767d": "which kernel calls change only the record of calls",
 }
 # The last block may only call check_statement on named facts.
 _CALLS_RE = re.compile(rf'\s*(?:check_statement\s+"[A-Z]+-\d+"(?:\s+(?:{_FACTS}|\[\])){{3}};?\s*)+')
@@ -175,6 +189,13 @@ def ml_errors(theory: str, raw: str, *, c_proofs: bool = False) -> list[tuple[in
             found.append((m.start(), f"{name!r} {why}"))
         elif name.rpartition(".")[2] in ML_METHODS:
             found.append((m.start(), f"the proof method {name!r} runs ML"))
+    for m in _AFTER_VARIABLE_RE.finditer(mask):
+        if m.group(1) in rejected:
+            found.append((m.start(1), f"{m.group(1)!r} after a variable and a dot is a command of its own"))
+    for m in _UNCHECKED_RE.finditer(mask):
+        found.append((m.start(), "'unchecked' allows circular definitions, which prove False"))
+    for m in _SETTING_RE.finditer(clean):
+        found.append((m.start(), f"the setting {m.group()!r} skips a proof or changes what the C code means"))
     for m in _QUOTED_METHOD_RE.finditer(clean):
         found.append((m.start(), f"the proof method {m.group()} runs ML"))
     for m in _ANTIQUOTATION_RE.finditer(clean):

@@ -1,0 +1,111 @@
+id = "LIFE-001"
+title = "One domain cannot start a task after one with private data"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+The first task reads a private file, which taints the domain. The supervisor then takes everything
+back and tries to give the same domain what the next task needs. It cannot have the model.
+"""
+
+[[object]]
+name = "model_buffer"
+kind = "buffer"
+server = "provider"
+selected_by = [1, 63]
+
+[[object]]
+name = "model"
+kind = "tool"
+server = "provider"
+external = true
+
+[[object]]
+name = "file"
+kind = "store"
+label = ["private"]
+contents = "passport: 123456789"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "model_buffer"
+rights = ["read", "write"]
+as = "b1"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "model"
+rights = ["call"]
+badge = 1
+as = "m1"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "m1"
+data = "first task"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "file"
+rights = ["read"]
+as = "f"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "read"
+cap = "f"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "m1"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "b1"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "f"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "tainted"
+pd = "agent"
+labels = ["private"]
+expect = "pass"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "model_buffer"
+rights = ["read", "write"]
+as = "b2"
+expect = "denied"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "model"
+rights = ["call"]
+badge = 2
+as = "m2"
+expect = "denied"

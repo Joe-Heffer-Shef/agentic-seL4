@@ -139,7 +139,7 @@ check-refinement:
 
 # Check the proofs in an Isabelle with soundness fixes, whose kernel checks its unifier's results (proofs/unifier/Dockerfile).
 check-unifier:
-	@scripts/isabelle.sh typed-unifier build afp refinement
+	@scripts/isabelle.sh typed-unifier build afp refinement calls integrity
 
 # Check which kernel calls the monitor's C code makes (proofs/calls/README.md).
 check-calls:

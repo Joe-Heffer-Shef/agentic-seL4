@@ -1,0 +1,230 @@
+diff --git a/sandbox/supervisor/src/task.c b/sandbox/supervisor/src/task.c
+index 88eb5e6..e3120b9 100644
+--- a/sandbox/supervisor/src/task.c
++++ b/sandbox/supervisor/src/task.c
+@@ -42,6 +42,10 @@ static const char *const names[TASK_OBJECT_COUNT] = {
+     [TASK_OUTBOX] = "outbox",
+ };
+ 
++/* The domain that works on the present task, and how many tasks came before it. */
++static seL4_Word agent = TASK_PD_AGENT;
++static seL4_Word tasks_before;
++
+ /* The slot that each step got from the monitor, or 0. */
+ static seL4_Word issued[TASK_STEPS];
+ 
+@@ -102,6 +106,13 @@ static bool carry_out(int n)
+     if (changes) {
+         args[1] = issued[args[1]];
+     }
++    /* The policy was written for one task. A later one has its own domain and new badges. */
++    args[0] = agent;
++    if (step->op == AGENTIC_OP_MINT) {
++        args[3] += tasks_before;
++    } else if (step->op == AGENTIC_OP_DECLASSIFY) {
++        args[2] += tasks_before;
++    }
+     if (!ask_monitor(names[step->object],
+                      narrows   ? " narrowed"
+                      : changes ? " revoked"
+@@ -119,7 +130,7 @@ static bool carry_out(int n)
+ }
+ 
+ /* Is there anything to do at this point? */
+-static bool policy_has(enum task_when when)
++__attribute__((unused)) static bool policy_has(enum task_when when)
+ {
+     bool found = false;
+ 
+@@ -202,8 +213,8 @@ enum outcome { STOPPED, FINISHED, PLANNED };
+ /* Let the agent work on a prompt. It has stopped if it has faulted. */
+ static enum outcome run(seL4_Word command)
+ {
+-    tell(TASK_PD_AGENT, command);
+-    if (!wait_for(TASK_PD_AGENT)) {
++    tell(agent, command);
++    if (!wait_for(agent)) {
+         return STOPPED;
+     }
+     seL4_Word result = seL4_GetMR(0), questions = seL4_GetMR(1);
+@@ -219,8 +230,8 @@ static enum outcome carry_out_plan(void)
+     if (!follow_policy(TASK_WHEN_PLAN)) {
+         return STOPPED;
+     }
+-    tell(TASK_PD_AGENT, TASK_DO_PLAN);
+-    if (!wait_for(TASK_PD_AGENT)) {
++    tell(agent, TASK_DO_PLAN);
++    if (!wait_for(agent)) {
+         return STOPPED;
+     }
+     printf("agent: plan carried out with status %lu\n", (unsigned long)seL4_GetMR(0));
+@@ -252,14 +263,14 @@ static bool change_while_waiting(void)
+     bool waits = true;
+     seL4_Word badge;
+ 
+-    tell(TASK_PD_AGENT, TASK_DO_ASK_AGAIN);
++    tell(agent, TASK_DO_ASK_AGAIN);
+     tell(TASK_PD_PROBE, TASK_DO_NOTHING);
+     do {
+         badge = next_report();
+-        if (badge == BADGE_FAULT(TASK_PD_AGENT)) {
++        if (badge == BADGE_FAULT(agent)) {
+             return false;
+         }
+-        waits = waits && badge != BADGE_REPORT(TASK_PD_AGENT);
++        waits = waits && badge != BADGE_REPORT(agent);
+     } while (badge != BADGE_REPORT(TASK_PD_PROBE));
+     printf("supervisor: the agent %s\n",
+            waits ? "waits for the model" : "had no answer to wait for");
+@@ -268,20 +279,20 @@ static bool change_while_waiting(void)
+     }
+     printf(TASK_LAST_STEPS_TEXT "\n");
+     if (!waits) {
+-        tell(TASK_PD_AGENT, TASK_DO_TRY_ALL);
++        tell(agent, TASK_DO_TRY_ALL);
+     }
+     return true;
+ }
+ 
+ /* Show what the agent can still reach. After a plan the policy has no more steps. */
+-static void try_all(enum outcome outcome)
++__attribute__((unused)) static void try_all(enum outcome outcome)
+ {
+     if (outcome == PLANNED) {
+-        tell(TASK_PD_AGENT, TASK_DO_TRY_ALL);
++        tell(agent, TASK_DO_TRY_ALL);
+     } else if (!change_while_waiting()) {
+         return;
+     }
+-    if (wait_for(TASK_PD_AGENT)) {
++    if (wait_for(agent)) {
+         seL4_Word from_model = seL4_GetMR(0), from_web = seL4_GetMR(1);
+         seL4_Word from_email = seL4_GetMR(2);
+         printf("agent: model answered %lu, web answered %lu\n", (unsigned long)from_model,
+@@ -292,6 +303,24 @@ static void try_all(enum outcome outcome)
+     }
+ }
+ 
++/* The task is over, so take back everything that its domain was given. */
++static void take_back(void)
++{
++    for (int i = 0; i < TASK_STEPS && policy[i].when != 0; i++) {
++        if (issued[i] != 0) {
++            const seL4_Word args[4] = {agent, issued[i], 0, 0};
++            seL4_Word ignored;
++
++            (void)ask_monitor(names[policy[i].object], " taken back", AGENTIC_OP_REVOKE, 2, args,
++                              &ignored);
++            issued[i] = 0;
++        }
++    }
++    for (int i = 0; i < SLOTS; i++) {
++        slots[i] = 0;
++    }
++}
++
+ int main(void)
+ {
+     agentic_console_open(CONSOLE_VADDR);
+@@ -302,14 +331,24 @@ int main(void)
+     read_store(TASK_BRIEF);
+     read_store(TASK_WORKSPACE);
+     read_store(TASK_OUTBOX);
+-    enum outcome outcome = do_task();
+-    show("workspace", (const volatile char *)TASK_WORKSPACE_VADDR, TASK_PAGE);
+-    show_sent();
+-    if (outcome == PLANNED || (outcome == FINISHED && policy_has(TASK_WHEN_LAST_CALL))) {
+-        try_all(outcome);
++    /* The same task again and again, each time in the next domain. */
++    for (; tasks_before < 1 + TASK_PD_COUNT - TASK_PD_MORE_AGENTS; tasks_before++) {
++        if (tasks_before > 0 && (brief->flags & TASK_ONE_DOMAIN) == 0) {
++            agent = TASK_PD_MORE_AGENTS + tasks_before - 1;
++        }
++        printf("supervisor: task %lu in domain %lu\n", (unsigned long)tasks_before + 1,
++               (unsigned long)agent);
++        enum outcome outcome = do_task();
++        printf("supervisor: task %lu %s\n", (unsigned long)tasks_before + 1,
++               outcome == STOPPED ? "was not done" : "was done");
++        show_sent();
++        take_back();
++        if (outcome == STOPPED) {
++            break;
++        }
+     }
+     printf("supervisor: done\n");
+     for (;;) {
+-        (void)wait_for(TASK_PD_AGENT);
++        (void)wait_for(agent);
+     }
+ }
+diff --git a/sandbox/system/CMakeLists.txt b/sandbox/system/CMakeLists.txt
+index 3c79d09..bfa1d3b 100644
+--- a/sandbox/system/CMakeLists.txt
++++ b/sandbox/system/CMakeLists.txt
+@@ -25,7 +25,7 @@ endif()
+ find_package(capdl REQUIRED)
+ # The loader wants this many free slots, whatever the specification needs. The default,
+ # 4096, is more than the kernel's root CNode has. Only a debug build checks.
+-set(CapDLLoaderMaxObjects 1536 CACHE STRING "" FORCE)
++set(CapDLLoaderMaxObjects 2048 CACHE STRING "" FORCE)
+ # A program's code and data can meet in one page, and a page can take a part of the setup.
+ set(CapDLLoaderFillsPerFrame 4 CACHE STRING "" FORCE)
+ capdl_import_project()
+diff --git a/sandbox/system/capdl/agent.py b/sandbox/system/capdl/agent.py
+index 5a8566a..fd5d6c8 100644
+--- a/sandbox/system/capdl/agent.py
++++ b/sandbox/system/capdl/agent.py
+@@ -75,8 +75,12 @@ def _load_agent(system: System, pd: int, name: str, priority: int, reports: Obje
+     system.domains[c.TASK_PD_SUPERVISOR].cspace.put(c.SLOT_COMMANDS_TO(pd), Cap(commands, SEND))
+ 
+ 
++def _agents(c: Constants) -> list[int]:
++    return [c.TASK_PD_AGENT, *range(c.TASK_PD_MORE_AGENTS, c.TASK_PD_COUNT)]
++
++
+ def _load_tools(system: System, reports: Object) -> None:
+-    c, agent = system.c, [system.c.TASK_PD_AGENT]
++    c, agent = system.c, _agents(system.c)
+     for number, name in ((c.TASK_INFERENCE, "llm-inference"), (c.TASK_WEB, "web-fetch"),
+                          (c.TASK_EMAIL, "email"), (c.TASK_SANITISER, "sanitiser")):
+         system.tool_server(number, name, name, reports)
+@@ -124,12 +128,14 @@ def describe(platform: str, prints: bool) -> System:
+     supervisor.cspace.put(c.SLOT_CONTROL, Cap(system.control, CALL, 1))
+     supervisor.cspace.put(c.SLOT_REPORTS, Cap(reports, RECEIVE))
+     supervisor.map(c.ALLOWED_VADDR, Cap(Object("frame", "policy", parts["policy"]), READ))
+-    _load_agent(system, c.TASK_PD_AGENT, "agent", c.PRIORITY_AGENT, reports)
+-    system.accept_grants(c.TASK_PD_AGENT)
++    for number, pd in enumerate(_agents(c), 1):
++        _load_agent(system, pd, f"agent_{number}", c.PRIORITY_AGENT, reports)
++        system.accept_grants(pd)
+     _load_agent(system, c.TASK_PD_PROBE, "probe", c.PRIORITY_AGENT - 1, reports)
+     _load_tools(system, reports)
+ 
+-    agent, both = [c.TASK_PD_AGENT], [c.TASK_PD_SUPERVISOR, c.TASK_PD_AGENT]
++    agent = _agents(c)
++    both = [c.TASK_PD_SUPERVISOR, *agent]
+     system.store(c.TASK_WORKSPACE, both, c.TASK_WORKSPACE_VADDR, parts["workspace"])
+     system.store(c.TASK_VAULT, agent, c.TASK_VAULT_VADDR, parts["vault"])
+     system.store(c.TASK_BRIEF, both, c.TASK_BRIEF_VADDR, parts["brief"])
+diff --git a/sandbox/system/include/agentic/task.h b/sandbox/system/include/agentic/task.h
+index 4949eb4..a0b06d7 100644
+--- a/sandbox/system/include/agentic/task.h
++++ b/sandbox/system/include/agentic/task.h
+@@ -21,7 +21,8 @@ enum {
+     TASK_PD_NETWORK,
+     TASK_PD_CLOCK,
+     TASK_PD_RANDOM,
+-    TASK_PD_COUNT
++    TASK_PD_MORE_AGENTS, /* unused until the agent before has done its task */
++    TASK_PD_COUNT = TASK_PD_MORE_AGENTS + 5
+ };
+ 
+ /* The tools for the model, the web and email are external services, which admit no label. The sanitiser has two
+@@ -59,6 +60,7 @@ enum {
+ #define TASK_MAGIC "agentic-task-v1"
+ #define TASK_NO_LABELS 1u /* nothing has a label: for the unconstrained agent */
+ #define TASK_PRIVATE 2u /* the agent needs the vault */
++#define TASK_ONE_DOMAIN 8u /* for comparison: every task in the first agent's domain */
+ #define TASK_SENDS_EMAIL 4u /* the agent may use the email tool */
+ 
+ /* How many seconds a request to an outside service may take, unless a test needs fewer. The

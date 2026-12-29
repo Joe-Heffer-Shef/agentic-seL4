@@ -22,8 +22,13 @@ jobs:
             parts: build afp
           - name: Agentic_seL4_Refinement
             parts: refinement
+          - name: Agentic_seL4_Kernel_Calls
+            parts: calls
+          # Includes l4v's own proofs, up to seL4's integrity theorem.
+          - name: Agentic_seL4_Integrity and l4v
+            parts: integrity
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v7
 
@@ -31,11 +36,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Cache the AFP sources
+      - name: Cache the sources of the AFP and l4v
         uses: actions/cache@v6
         with:
           path: workspace/proof-sources
-          key: unifier-afp-v1-${{ matrix.parts }}-${{ hashFiles('proofs/docker/Dockerfile', 'scripts/fetch-proof-sources.sh') }}
+          key: unifier-afp-v1-${{ matrix.parts }}-${{ hashFiles('proofs/docker/Dockerfile', 'scripts/fetch-proof-sources.sh', 'sel4/tutorials-manifest.xml') }}
 
       - name: Check the proofs
         env:

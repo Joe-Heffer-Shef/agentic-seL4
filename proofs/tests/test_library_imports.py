@@ -1,4 +1,4 @@
-"""Tests of the audit of proofs/afp/ and proofs/integrity/: python3 -m unittest discover -s proofs/tests."""
+"""Tests of the audit of proofs/afp/, proofs/integrity/ and proofs/calls/: python3 -m unittest discover -s proofs/tests."""
 
 from __future__ import annotations
 
@@ -161,6 +161,47 @@ class IntegrityTests(SessionTests, unittest.TestCase):
             '"../calls/Agentic_Platform_C"',
             "may import only",
         ),
+    )
+
+
+class CallsTests(SessionTests, unittest.TestCase):
+    name = "calls"
+    changes = (
+        ("ROOT", "session Agentic_seL4_Kernel_Calls in proof", "session Agentic_seL4_Kernel_Calls in other", "differs"),
+        ("ROOT", "= AutoCorres2_Main +", '= AutoCorres2_Main +\n  sessions "HOL-ex"', "differs"),
+        ("ROOT", "    Agentic_Call_Checks", "    Agentic_Call_Checks (condition = X)", "differs"),
+        # This library theory has a proof method that runs ML.
+        (
+            "Agentic_Layout.thy",
+            "imports Agentic_Kernel_Calls",
+            'imports Agentic_Kernel_Calls "HOL-ex.Cartouche_Examples"',
+            "may import only",
+        ),
+        (
+            "Agentic_Layout.thy",
+            "imports Agentic_Kernel_Calls",
+            'imports Agentic_Kernel_Calls keywords ",(*"',
+            "may import only",
+        ),
+        (
+            "proof/Agentic_Call_Checks.thy",
+            "@{thms agent_layout_fits platform_results serve_results library_results}",
+            "@{thms TrueI}",
+            "does not check platform_makes_listed_calls for oracles",
+        ),
+        (
+            "proof/Agentic_Call_Checks.thy",
+            "  serve_global_addresses.serve_makes_listed_calls\n",
+            "",
+            "does not check serve_makes_listed_calls for oracles",
+        ),
+        (
+            "Agentic_Platform_C.thy",
+            "new_C_include_dir \"c-include\"",
+            "declare [[c_parser_assume_fnspec]]\nnew_C_include_dir \"c-include\"",
+            "c_parser_assume_fnspec",
+        ),
+        ("libsel4/libsel4.c", "/* ", "/** ", "takes '/**' for an instruction"),
     )
 
 

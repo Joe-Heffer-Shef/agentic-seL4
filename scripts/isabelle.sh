@@ -10,6 +10,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ISABELLE_IMAGE="${ISABELLE_IMAGE:-makarius/isabelle:Isabelle2025-2}"
 ISABELLE_SESSION="${ISABELLE_SESSION:-Agentic_seL4}"
 ISABELLE_CACHE_DIR="${ISABELLE_CACHE_DIR:-}"
+# l4v takes too long to check without a cache, so the integrity command always has one.
+INTEGRITY_CACHE_DIR="$ROOT/workspace/.isabelle-integrity"
 
 die() {
     printf 'error: %s\n' "$*" >&2
@@ -31,7 +33,7 @@ Commands:
   integrity   Check proofs/integrity against seL4's own proofs (l4v). The first run also
               checks l4v's invariants and access control, which takes up to an hour
               and 16 GB of memory. Its results are always kept
-  typed-unifier [build|afp|refinement ...]
+  typed-unifier [build|afp|refinement|calls|integrity ...]
               Check the proofs again in an Isabelle whose kernel has later soundness fixes
               and checks the types of its unifier's results (proofs/unifier). Default:
               build and afp. Needs Docker
@@ -255,7 +257,7 @@ cmd_typed_unifier() {
     [ "$#" -gt 0 ] || set -- build afp
     for part in "$@"; do
         case "$part" in
-            build | afp | refinement) ;;
+            build | afp | refinement | calls | integrity) ;;
             *) die "typed-unifier cannot check '$part'" ;;
         esac
     done
@@ -265,6 +267,7 @@ cmd_typed_unifier() {
     # Heaps from the ordinary Isabelle must not stand in for a check.
     ISABELLE_IMAGE="$image"
     AFP_PATCH=proofs/unifier/autocorres.patch
+    INTEGRITY_CACHE_DIR="$INTEGRITY_CACHE_DIR-typed-unifier"
     [ -z "$ISABELLE_CACHE_DIR" ] || ISABELLE_CACHE_DIR="$ISABELLE_CACHE_DIR/typed-unifier"
     for part in "$@"; do
         "cmd_$part"
@@ -290,7 +293,7 @@ cmd_integrity() {
     command -v docker >/dev/null 2>&1 || die "docker not found on PATH"
     "$ROOT/scripts/fetch-proof-sources.sh" integrity
     local sources="${PROOF_SOURCES_DIR:-$ROOT/workspace/proof-sources}" build="$ROOT/workspace/integrity"
-    local l4v sel4 cache="${ISABELLE_CACHE_DIR:-$ROOT/workspace/.isabelle-integrity}"
+    local l4v sel4 cache="${ISABELLE_CACHE_DIR:-$INTEGRITY_CACHE_DIR}"
     l4v="$(sed -n 's/^ARG L4V_COMMIT=//p' "$ROOT/proofs/docker/Dockerfile")"
     sel4="$(sed -n 's/.*<project name="seL4.git" .*revision="\([0-9a-f]*\)".*/\1/p' "$ROOT/sel4/tutorials-manifest.xml")"
 

@@ -50,6 +50,26 @@ class MlGuardTests(unittest.TestCase):
             with self.subTest(before):
                 self.assertRejected(f"{before}ML{O}x{C}")
 
+    def test_a_variable_ends_at_a_dot(self):
+        """Isabelle reads the last step of this proof, and then ML."""
+        for variable in ("'a", "''a", "?x", "?'a", "'a\\<^sub>b", "?x\\<^sub>b", "?\\<alpha>b"):
+            with self.subTest(variable):
+                self.assertRejected(f'lemma assumes "True" shows "True" using assms typ {variable}.ML{O}x{C}')
+        self.assertEqual(errors("typ 'a lemma b.ML: True by simp"), [])
+
+    def test_circular_definitions(self):
+        definition = 'overloading c \\<equiv> "d :: bool" {} begin definition c where "c \\<equiv> \\<not> e" end'
+        self.assertRejected(definition.format("(unchecked)"))
+        self.assertRejected(definition.format("( unchecked )"))
+        self.assertEqual(errors(definition.format("")), [])
+        self.assertEqual(errors(f"text {O} (unchecked) {C}"), [])
+
+    def test_settings_that_skip_proofs(self):
+        for name in ("c_parser_assume_fnspec", "c_parser_assume_prototypes_pure", "sorry_modifies_proofs", "skip_umm_proofs"):
+            with self.subTest(name):
+                self.assertRejected(f"declare [[{name}]]")
+                self.assertRejected(f'declare [["{name}" = true]]')
+
     def test_proof_methods(self):
         for name in (
             "tactic", "raw_tactic", "Pure.tactic", '"tactic"', '"Pure.raw_tactic"', '"\\116actic"',
