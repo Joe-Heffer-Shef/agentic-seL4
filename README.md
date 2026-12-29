@@ -121,6 +121,7 @@ Other targets:
 | `docs/spec/` | Specifications of the sandbox design, changed alongside the code |
 | `docs/related-work.md` | Research the design builds on, with references |
 | `docs/references.bib` | Those references in BibTeX |
+| `CHANGELOG.md` | What each release contains, and what its proofs do and do not show |
 | `CITATION.cff` | How to cite this repository, and the work it builds on directly |
 | `docs/literature/` | Literature search prompts, and templates for search reports and paper summaries |
 | `docs/` | [Documentation hub](docs/README.md): getting started, concepts, running seL4, capabilities and external resources |
