@@ -663,7 +663,7 @@ definition shows_messages :: "('d \<Rightarrow> string) \<Rightarrow> ((register
 theorem domain_changes_follow:
   assumes one: "inj_on ep tools" and step: "(g, g') \<in> untrusted_step aag U" and vcpu: "no_vcpu_active (arch_state (snd (fst g)))"
     and shown: "shows_messages named said (g, middle) k"
-  shows "\<exists>k'. shows_messages named said (g', middle) k' \<and> (k' = k \<or> (\<exists>d. \<not> stopped (snd (fst g)) (thread d)
+  shows "\<exists>k'. shows_messages named said (g', middle) k' \<and> (k' = k \<or> (\<exists>d. ct_running (snd (fst g)) \<and> cur_thread (snd (fst g)) = thread d
      \<and> domain_changes (sel4_rules M) (num d) (named d) k k'))"
 proof -
   let ?s = "snd (fst g)" and ?s' = "snd (fst g')" and ?caps = "caps_in (tool_grants k)"
@@ -683,7 +683,7 @@ proof -
       \<and> adds_message d ?caps named (s_queue k) (s_inflight k) q f)" by blast
   let ?k = "k\<lparr>s_queue := q, s_inflight := f\<rparr>"
   have "shows_messages named said (g', middle) ?k" using qf kept after(3,4) unfolding shows_messages_def by simp
-  moreover have "?k = k \<or> (\<exists>d. \<not> stopped ?s (thread d) \<and> domain_changes (sel4_rules M) (num d) (named d) k ?k)"
+  moreover have "?k = k \<or> (\<exists>d. ct_running ?s \<and> cur_thread ?s = thread d \<and> domain_changes (sel4_rules M) (num d) (named d) k ?k)"
     using how
   proof (elim disjE exE conjE)
     assume "q = s_queue k" "f = s_inflight k"
@@ -691,16 +691,13 @@ proof -
   next
     fix d assume d: "ct_running ?s" "pasObjectAbs aag (cur_thread ?s) = pasObjectAbs aag (cnode d)"
       and adds: "adds_message d ?caps named (s_queue k) (s_inflight k) q f"
-    have "\<not> stopped ?s (thread d)"
-    proof
-      assume st: "stopped ?s (thread d)"
-      then have "tcb_at (thread d) ?s" "tcb_at (cur_thread ?s) ?s"
-        using d(1) by (auto simp: stopped_st ct_in_state_def dest: st_tcb_at_tcb_at)
-      moreover have "one_thread aag (pasObjectAbs aag (cnode d)) ?s"
-        using here_plan(2)[OF here] holder_node[OF here, of d] unfolding on_plan_def by blast
-      ultimately have "thread d = cur_thread ?s" using threads(2)[of d] d(2) unfolding one_thread_def by metis
-      then show False using st d(1) by (auto simp: stopped_st ct_in_state_def st_tcb_at_def obj_at_def)
-    qed
+    have "tcb_at (thread d) ?s"
+      using caps_of_state_valid[OF go_facts(2)[OF here_plan(1)[OF here]] held[unfolded threads_held_def, rule_format, of d]] by (simp add: valid_cap_def)
+    moreover have "tcb_at (cur_thread ?s) ?s" using d(1) by (auto simp: ct_in_state_def dest: st_tcb_at_tcb_at)
+    moreover have "one_thread aag (pasObjectAbs aag (cnode d)) ?s"
+      using here_plan(2)[OF here] holder_node[OF here, of d] unfolding on_plan_def by blast
+    ultimately have "cur_thread ?s = thread d" using threads(2)[of d] d(2) unfolding one_thread_def by metis
+    then have "ct_running ?s \<and> cur_thread ?s = thread d" using d(1) by simp
     moreover obtain sl obj r b t where a: "(d, sl) \<in> keys" "?caps (d, sl) = Some (obj, r, b)" "b \<noteq> 0"
         "may_write r \<and> q = (s_queue k)(obj := s_queue k obj @ [(unat b, named d, t)]) \<and> f = s_inflight k
        \<or> may_call r \<and> f = (s_inflight k)(obj := s_inflight k obj @ [(unat b, named d, t)]) \<and> q = s_queue k"

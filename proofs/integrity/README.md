@@ -22,6 +22,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `Agentic_Call_Again.thy` | The theorems about [a call that is made again](#a-call-that-is-made-again) |
 | `Agentic_Page_Calls.thy` | What one call to map or unmap a page changes |
 | `Agentic_Memory.thy` | The theorems about [mapping, unmapping and wiping memory](#mapping-unmapping-and-wiping-memory) |
+| `Agentic_Programs_Show.thy` | The theorems about [the contents of shared memory](#what-a-domain-writes-to-shared-memory) while domains run |
 | `Agentic_Kernel_Shows.thy`, `Agentic_Memory_Shows.thy` | The theorems about [what seL4 shows the monitor](#what-sel4-shows-the-monitor) |
 | `Agentic_Domain_Shows.thy` | The theorems about [messages and grants](#messages-and-grants) |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
@@ -278,7 +279,7 @@ These parts are still assumed, for the reasons given:
 | Session | What is proved | Theorem |
 | --- | --- | --- |
 | `proofs/refinement/` | A domain in the C proof makes only these changes, and only while it runs. For each of them there is a program that makes it | `c_domain_changes`, `c_domain_can` |
-| Here | Every message that waits at a tool’s endpoint is one that the core knows of (`shows_messages`). After any step of an untrusted party this still holds, once the core’s record has changed as `domain_changes` allows for one domain that is not stopped. The same holds over any number of such steps | `domain_changes_follow`, `domain_changes_run` |
+| Here | Every message that waits at a tool’s endpoint is one that the core knows of (`shows_messages`). After any step of an untrusted party this still holds, once the core’s record has changed as `domain_changes` allows for the domain that has the processor. The same holds over any number of such steps | `domain_changes_follow`, `domain_changes_run` |
 
 So seL4 lets a domain leave no message that the C proof does not allow for. `queued_step` is the main step: while a message waits, nobody changes it, although seL4 keeps it only in the sender’s registers.
 
@@ -301,7 +302,27 @@ A call can remove a message. Suspending a domain, for example, removes the messa
 These parts are not covered:
 
 * **What a server does with a message** ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)).
-* **The contents of buffers and stores**, which are [another part](#mapping-unmapping-and-wiping-memory) of the proof. `domain_changes` lets a domain change them, and nothing here says that it changes only those of its own.
+* **The contents of buffers and stores**, which are the next section.
+
+#### What a domain writes to shared memory
+
+`Agentic_Programs_Show.thy` adds the contents of the shared pages. It is about one step while a domain has the processor. In that step its own program runs, or it enters the kernel, or an interrupt arrives:
+
+| Theorem | What is proved |
+| --- | --- |
+| `domain_entry_calm` | No request to the kernel, and no fault, changes a page that holds no thread’s message buffer. The kernel writes to memory only when it passes on a message |
+| `domain_step_pages` | If a shared page changes, the domain’s own program wrote to it. The page is shared with that domain, and it may write there at that moment |
+| `domain_step_changes` | After the step, the state again shows all that the core knows of tools, messages and memory (`shows_all`), once the core’s record has changed as `domain_changes` allows for this domain |
+| `domain_run_changes` | The same over any number of such steps, by any of the domains |
+| `domains_do_all` | So each step of a domain is one of the events that [`programs_follow`](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) is about |
+| `programs_witness` | The example state meets the conditions, and the agent can take a step from it. The agent has no access to the buffer there, so the example has no write in it |
+
+These parts are assumed:
+
+* **A step changes at most one shared page** (`one_page`). In l4v’s specification, one step of a program can write to every page that it may write to. The model has one action for each buffer or store. A processor writes a few bytes at a time, so a real program meets this. See [shared memory](../refinement/README.md#shared-memory).
+* **The core maps a buffer for writing only while the domain has a grant with that right** (`buffers_by_grant`). This is about the core’s own record, and not about seL4. The C proof keeps it: [its relation](../refinement/proof/Agentic_C_Relation.thy) between the table and the platform says that a domain’s access to a buffer is the rights of its live grants together (`c_memory_rights`). Nothing joins the two by machine.
+* **No address of a party leads to a shared page that is not shared with it** (`unshared`). This is part of what `memory_follows` says of a state. The monitor’s calls and the programs keep it, so it is an assumption about the start alone. The image’s description gives a party no other mapping of these pages.
+* **No domain has a virtual processor**, as above.
 
 ### What seL4 shows the monitor
 
@@ -329,7 +350,7 @@ These are part of the definition of `sel4_memory`, and so are assumed of the rea
 * **No other program runs during a platform call**, except while the monitor asks a server. The monitor has the [highest priority](../../docs/spec/sandbox.md) on the only core.
 * **The monitor’s own program writes to a shared page only to wipe it.** The [C proof](../calls/README.md#what-is-proved) shows this for the monitor’s addresses.
 * **The core asks for `write` only where the monitor’s capability to the page allows it.** The C code does not check. The kernel would then map the page to be read only, so the domain would get less than recorded, and not more.
-* **No thread has its message buffer in a shared page, and the monitor’s page tables lead only to its own.** This is part of what a state has to show (`hidden`). The platform calls keep it. That programs keep it is left to `programs_follow`.
+* **No thread has its message buffer in a shared page, and the monitor’s page tables lead only to its own.** This is part of what a state has to show (`hidden`). The platform calls keep it, and so do the [domains](#what-a-domain-writes-to-shared-memory). For the servers it is left to `programs_follow`.
 * **What the core records for a server’s own access** and for other pairs outside `shared` is not compared with the kernel.
 
 ### The monitor’s slots at the start
