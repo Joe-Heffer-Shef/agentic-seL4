@@ -216,13 +216,29 @@ definition reply_cap :: "cap \<Rightarrow> bool" where "reply_cap c \<longleftri
 definition frame_cap :: "cap \<Rightarrow> bool" where
   "frame_cap c \<longleftrightarrow> (\<exists>p R sz dev m. c = ArchObjectCap (AARCH64_A.FrameCap p R sz dev m))"
 
+definition same_frame :: "cap \<Rightarrow> cap \<Rightarrow> bool" where
+  "same_frame c c' \<longleftrightarrow> (\<exists>p R sz dev m m'. c = ArchObjectCap (AARCH64_A.FrameCap p R sz dev m)
+     \<and> c' = ArchObjectCap (AARCH64_A.FrameCap p R sz dev m'))"
+
+context Arch begin
+
+lemma frame_trans: "same_frame a b \<Longrightarrow> same_frame b c \<Longrightarrow> same_frame a c"
+  by (auto simp: same_frame_def)
+
+lemma frame_kinds: "same_frame a b \<Longrightarrow> frame_cap a \<and> frame_cap b"
+  by (auto simp: same_frame_def frame_cap_def)
+
+end
+
+lemmas frame_trans = Arch.frame_trans and frame_kinds = Arch.frame_kinds
+
 definition may_become :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> cslot_ptr set \<Rightarrow> cslot_ptr set \<Rightarrow> cslot_ptr
     \<Rightarrow> cap option \<Rightarrow> cap option \<Rightarrow> bool" where
   "may_become aag C M N slot old new \<longleftrightarrow> new = old
      \<or> (\<exists>c c'. old = Some c \<and> new = Some c' \<and>
           (c' = NullCap \<and> (reply_cap c \<or> channel_cap c \<and> slot \<notin> N)
          \<or> slot \<in> M \<and> given_cap aag C c'
-         \<or> frame_cap c \<and> frame_cap c'))"
+         \<or> same_frame c c'))"
 
 text \<open>The slots of a thread are not watched, except for the one with its CSpace.\<close>
 
@@ -247,7 +263,7 @@ lemma become_empty:
   assumes "may_become aag C M N slot old (Some c)"
     and "c = NullCap \<or> reply_cap c \<or> channel_cap c \<and> slot \<notin> N"
   shows "may_become aag C M N slot old (Some NullCap)"
-  using assms unfolding may_become_def by (auto simp: reply_cap_def frame_cap_def)
+  using assms unfolding may_become_def by (auto simp: reply_cap_def same_frame_def)
 
 lemma kept_cleared:
   assumes "kept_view aag C M N S v (caps, m, T)" "may_clear N slot (caps, m, T)"
@@ -378,11 +394,11 @@ lemma send_kept: "\<lbrace>good\<rbrace> send_ipc block call b False gr t ep \<l
   by ((cases call; cases gr); wpsimp wp: caller_kept transfer_view hoare_strengthen_post[OF state_known] get_simple_ko_wp)
 
 lemma receive_kept:
-  "\<lbrace>good and invs and pas_refined (limits aag U C u) and tcb_at t and K (pasObjectAbs aag ep \<in> C)\<rbrace>
+  "\<lbrace>good and invs and pas_refined (limits aag U C V u) and tcb_at t and K (pasObjectAbs aag ep \<in> C)\<rbrace>
    receive_ipc t (EndpointCap ep b R) blocking \<lbrace>\<lambda>_. good\<rbrace>"
 proof (rule hoare_gen_asm)
   assume ep: "pasObjectAbs aag ep \<in> C"
-  let ?P = "good and invs and pas_refined (limits aag U C u) and tcb_at t"
+  let ?P = "good and invs and pas_refined (limits aag U C V u) and tcb_at t"
   have sender: "\<lbrace>?P and ko_at (kernel_object.Endpoint (SendEP q)) ep and K (q \<noteq> [])\<rbrace>
       set_endpoint ep v \<lbrace>\<lambda>_ s. good s \<and> tcb_at t s
         \<and> (\<forall>r data. st_tcb_at ((=) (BlockedOnSend r data)) (hd q) s \<longrightarrow> \<not> sender_can_grant data)\<rbrace>" for q v
@@ -395,7 +411,7 @@ proof (rule hoare_gen_asm)
     apply (rule bind_wp[OF _ get_simple_ko_sp])
     apply (rule bind_wp[OF _ gbn_sp])
     apply (rename_tac e ntfnptr)
-    apply (rule_tac Q'="\<lambda>_. good and invs and pas_refined (limits aag U C u) and tcb_at t
+    apply (rule_tac Q'="\<lambda>_. good and invs and pas_refined (limits aag U C V u) and tcb_at t
         and ko_at (kernel_object.Endpoint e) ep" in bind_wp_fwd)
      apply (wpsimp wp: get_simple_ko_wp)
     apply (rename_tac ntfn)
@@ -586,13 +602,35 @@ proof (rule pointwise, elim conjE)
     done
 qed
 
-lemma invocation_kept:
-  assumes st: "good_plain st" "einvs st" "ct_active st" "schact_is_rct st"
-    and fault: "finds_capabilities st \<or> plain_thread aag C (cur_thread st) (view st)"
+lemma now_active:
+  "\<lbrace>\<lambda>s :: det_state. s = st\<rbrace> set_thread_state (cur_thread st) Restart \<lbrace>\<lambda>_. ct_active\<rbrace>"
+proof -
+  have "\<lbrace>\<lambda>s :: det_state. s = st\<rbrace> set_thread_state (cur_thread st) Restart \<lbrace>\<lambda>_ s. cur_thread s = cur_thread st\<rbrace>"
+    by (rule hoare_weaken_pre[OF set_thread_state_ct]) simp
+  moreover have "\<lbrace>\<top>\<rbrace> set_thread_state (cur_thread st) Restart \<lbrace>\<lambda>_. st_tcb_at active (cur_thread st)\<rbrace>"
+    by (wpsimp wp: sts_st_tcb_at_cases)
+  ultimately show ?thesis
+    unfolding ct_in_state_def valid_def by fastforce
+qed
+
+lemma with_invariants:
+  fixes P :: "det_state \<Rightarrow> bool"
+  assumes "\<lbrace>P\<rbrace> perform_invocation blocking calling i \<lbrace>\<lambda>_. Q\<rbrace>, \<lbrace>E\<rbrace>"
+    and "\<And>s. P s \<Longrightarrow> invs s \<and> ct_active s \<and> valid_invocation i s \<and> simple_sched_action s \<and> valid_list s"
+  shows "\<lbrace>P\<rbrace> perform_invocation blocking calling i \<lbrace>\<lambda>_ s. Q s \<and> invs s\<rbrace>, \<lbrace>E\<rbrace>"
+  using assms pinv_invs[of i blocking calling] unfolding validE_def valid_def
+  by (fastforce split: sum.split sum.split_asm)
+
+lemma invocation_lift:
+  fixes P :: "det_state \<Rightarrow> bool"
+  assumes st: "P st" "einvs st" "ct_active st" "schact_is_rct st"
+    and fault: "finds_capabilities st \<or> (\<forall>f. \<lbrace>\<lambda>s. s = st\<rbrace> handle_fault (cur_thread st) f \<lbrace>\<lambda>_. P\<rbrace>)"
+    and state: "\<And>t x. set_thread_state t x \<lbrace>P\<rbrace>"
+    and reply: "\<And>t x. \<lbrace>\<lambda>s. P s \<and> invs s\<rbrace> reply_from_kernel t x \<lbrace>\<lambda>_. P\<rbrace>"
     and restart: "\<lbrace>\<lambda>s. s = st\<rbrace> set_thread_state (cur_thread st) Restart \<lbrace>\<lambda>_. R\<rbrace>"
-    and perform: "\<And>i. asks st i \<Longrightarrow> \<lbrace>\<lambda>s. einvs s \<and> simple_sched_action s \<and> valid_invocation i s \<and> view s = view st \<and> R s\<rbrace>
-        perform_invocation blocking calling i \<lbrace>\<lambda>_. good_plain\<rbrace>, \<lbrace>E\<rbrace>"
-  shows "\<lbrace>\<lambda>s. s = st\<rbrace> handle_invocation calling blocking \<lbrace>\<lambda>_. good_plain\<rbrace>, \<lbrace>E\<rbrace>"
+    and perform: "\<And>i. asks st i \<Longrightarrow> \<lbrace>\<lambda>s. einvs s \<and> simple_sched_action s \<and> valid_invocation i s \<and> R s\<rbrace>
+        perform_invocation blocking calling i \<lbrace>\<lambda>_ s. P s \<and> invs s\<rbrace>, \<lbrace>E\<rbrace>"
+  shows "\<lbrace>\<lambda>s. s = st\<rbrace> handle_invocation calling blocking \<lbrace>\<lambda>_. P\<rbrace>, \<lbrace>E\<rbrace>"
 proof -
   let ?t = "cur_thread st"
   have carry_out: "\<lbrace>\<lambda>s. s = st \<and> valid_invocation i st \<and> asks st i\<rbrace>
@@ -607,12 +645,11 @@ proof -
                       od
                     | _ \<Rightarrow> return ()
             od
-       odE \<lbrace>\<lambda>_. good_plain\<rbrace>, \<lbrace>E\<rbrace>" for i
+       odE \<lbrace>\<lambda>_. P\<rbrace>, \<lbrace>E\<rbrace>" for i
   proof (rule assume_first[where P="asks st i" and R="\<lambda>s. s = st \<and> valid_invocation i st"])
     assume "asks st i"
     note p = perform[OF this]
-    have "\<lbrace>\<lambda>s. s = st\<rbrace> set_thread_state ?t Restart \<lbrace>\<lambda>_ s. view s = view st \<and> R s\<rbrace>"
-      by (rule hoare_weaken_pre, rule hoare_vcg_conj_lift[OF steady(1)[where Q="\<lambda>v. v = view st"] restart]) simp
+    have "\<lbrace>\<lambda>s. s = st\<rbrace> set_thread_state ?t Restart \<lbrace>\<lambda>_. R\<rbrace>" by (rule restart)
     moreover have "\<lbrace>\<lambda>s. s = st \<and> valid_invocation i st\<rbrace> set_thread_state ?t Restart
         \<lbrace>\<lambda>_ s. einvs s \<and> simple_sched_action s \<and> valid_invocation i s\<rbrace>"
       apply (wpsimp wp: sts_invs_minor2 set_thread_state_runnable_valid_sched)
@@ -621,7 +658,7 @@ proof -
               dest: st_tcb_at_idle_thread simp: st_tcb_at_tcb_at runnable_eq_active)
       done
     ultimately have v: "\<lbrace>\<lambda>s. s = st \<and> valid_invocation i st\<rbrace> set_thread_state ?t Restart
-        \<lbrace>\<lambda>_ s. einvs s \<and> simple_sched_action s \<and> valid_invocation i s \<and> view s = view st \<and> R s\<rbrace>"
+        \<lbrace>\<lambda>_ s. einvs s \<and> simple_sched_action s \<and> valid_invocation i s \<and> R s\<rbrace>"
       unfolding valid_def by fastforce
     show "\<lbrace>\<lambda>s. s = st \<and> valid_invocation i st\<rbrace>
       doE without_preemption $ set_thread_state ?t Restart;
@@ -635,15 +672,15 @@ proof -
                       od
                     | _ \<Rightarrow> return ()
             od
-       odE \<lbrace>\<lambda>_. good_plain\<rbrace>, \<lbrace>E\<rbrace>"
+       odE \<lbrace>\<lambda>_. P\<rbrace>, \<lbrace>E\<rbrace>"
       apply (rule bindE_wp_fwd, subst fun_app_def, rule without_preemption_wp, rule v)
       apply (simp only: K_bind_def)
       apply (rule bindE_wp_fwd, rule p)
-      apply (wpsimp wp: hoare_drop_imps)
+      apply (wpsimp wp: state reply gts_wp)
       done
   qed simp
-  have faulty: "\<lbrace>\<lambda>s. s = st \<and> \<not> finds_capabilities st\<rbrace> when blocking $ handle_fault ?t f \<lbrace>\<lambda>_. good_plain\<rbrace>" for f
-    using fault st(1) by (wpsimp wp: fault_kept)
+  have faulty: "\<lbrace>\<lambda>s. s = st \<and> \<not> finds_capabilities st\<rbrace> when blocking $ handle_fault ?t f \<lbrace>\<lambda>_. P\<rbrace>" for f
+    using fault st(1) by (cases blocking) (auto simp: when_def valid_def return_def)
   have body: "\<lbrace>\<lambda>s. s = st\<rbrace> syscall (look_up ?t info ptr)
       (\<lambda>fault. when blocking $ handle_fault ?t fault)
       (decode ?t info ptr)
@@ -659,13 +696,13 @@ proof -
                       od
                     | _ \<Rightarrow> return ()
             od
-       odE) \<lbrace>\<lambda>_. good_plain\<rbrace>, \<lbrace>E\<rbrace>"
+       odE) \<lbrace>\<lambda>_. P\<rbrace>, \<lbrace>E\<rbrace>"
     if m: "message info ptr st" for info ptr
   proof (rule syscall_valid[where P_flt="\<lambda>_ s. s = st \<and> \<not> finds_capabilities st" and P_err="\<lambda>_ s. s = st"
           and P_no_err="\<lambda>i s. s = st \<and> valid_invocation i st \<and> asks st i"
           and P_no_flt="\<lambda>found s. s = st \<and> (Inr found, st) \<in> fst (look_up ?t info ptr st) \<and> decodable found st"])
-    show "\<lbrace>\<lambda>s. s = st\<rbrace> when calling $ reply_from_kernel ?t $ msg_from_syscall_error err \<lbrace>\<lambda>_. good_plain\<rbrace>" for err
-      using st(1) by (wpsimp wp:)
+    show "\<lbrace>\<lambda>s. s = st\<rbrace> when calling $ reply_from_kernel ?t $ msg_from_syscall_error err \<lbrace>\<lambda>_. P\<rbrace>" for err
+      using st(1,2) by (cases calling; wpsimp wp: reply)
     show "\<lbrace>\<lambda>s. s = st \<and> (Inr found, st) \<in> fst (look_up ?t info ptr st) \<and> decodable found st\<rbrace>
         decode ?t info ptr found \<lbrace>\<lambda>i s. s = st \<and> valid_invocation i st \<and> asks st i\<rbrace>, \<lbrace>\<lambda>_ s. s = st\<rbrace>" for found
     proof (rule assume_first[OF hoare_strengthen_postE[OF remember_both[OF decode_inv decode_valid]]])
@@ -693,6 +730,24 @@ proof -
     apply (simp only: not_not simp_thms, rule body, assumption)
     done
 qed
+
+lemma invocation_kept:
+  assumes st: "good_plain st" "einvs st" "ct_active st" "schact_is_rct st"
+    and fault: "finds_capabilities st \<or> plain_thread aag C (cur_thread st) (view st)"
+    and restart: "\<lbrace>\<lambda>s. s = st\<rbrace> set_thread_state (cur_thread st) Restart \<lbrace>\<lambda>_. R\<rbrace>"
+    and perform: "\<And>i. asks st i \<Longrightarrow> \<lbrace>\<lambda>s. einvs s \<and> simple_sched_action s \<and> valid_invocation i s \<and> view s = view st \<and> R s\<rbrace>
+        perform_invocation blocking calling i \<lbrace>\<lambda>_. good_plain\<rbrace>, \<lbrace>E\<rbrace>"
+  shows "\<lbrace>\<lambda>s. s = st\<rbrace> handle_invocation calling blocking \<lbrace>\<lambda>_. good_plain\<rbrace>, \<lbrace>E\<rbrace>"
+proof (rule invocation_lift[where P=good_plain, OF st, where R="\<lambda>s. view s = view st \<and> ct_active s \<and> R s"])
+  show "finds_capabilities st \<or> (\<forall>f. \<lbrace>\<lambda>s. s = st\<rbrace> handle_fault (cur_thread st) f \<lbrace>\<lambda>_. good_plain\<rbrace>)"
+    using fault st(1) by (auto intro: hoare_weaken_pre[OF fault_kept])
+  show "\<lbrace>\<lambda>s. s = st\<rbrace> set_thread_state (cur_thread st) Restart \<lbrace>\<lambda>_ s. view s = view st \<and> ct_active s \<and> R s\<rbrace>"
+    by (rule hoare_weaken_pre, rule hoare_vcg_conj_lift[OF steady(1)[where Q="\<lambda>v. v = view st"]
+          hoare_vcg_conj_lift[OF now_active restart]]) simp
+  show "\<lbrace>\<lambda>s. einvs s \<and> simple_sched_action s \<and> valid_invocation i s \<and> view s = view st \<and> ct_active s \<and> R s\<rbrace>
+      perform_invocation blocking calling i \<lbrace>\<lambda>_ s. good_plain s \<and> invs s\<rbrace>, \<lbrace>E\<rbrace>" if "asks st i" for i
+    by (rule with_invariants[OF hoare_weaken_preE[OF perform[OF that]]]) auto
+qed (wpsimp+)
 
 lemma yields: "\<lbrakk> \<lbrace>P\<rbrace> f \<lbrace>Q\<rbrace>, \<lbrace>E\<rbrace>; (Inr r, s') \<in> fst (f s); P s \<rbrakk> \<Longrightarrow> Q r s'"
   unfolding validE_def by (drule use_valid, assumption, assumption) simp
@@ -733,19 +788,19 @@ proof -
 qed
 
 lemma plain_receives:
-  assumes st: "good_plain st" "invs st" "pas_refined (limits aag U C u) st"
+  assumes st: "good_plain st" "invs st" "pas_refined (limits aag U C V u) st"
     and plain: "plain_thread aag C (cur_thread st) (view st)"
   shows "\<lbrace>\<lambda>s. s = st\<rbrace> handle_recv blocking \<lbrace>\<lambda>_. good_plain\<rbrace>"
 proof -
   let ?t = "cur_thread st"
   have t: "tcb_at ?t st" using st(2) by (simp add: tcb_at_invs)
   have forget: "\<lbrace>\<lambda>s. s = st\<rbrace> delete_caller_cap ?t
-      \<lbrace>\<lambda>_ s. (pas_refined (limits aag U C u) s \<and> invs s) \<and> good_plain s \<and> tcb_at ?t s\<rbrace>"
+      \<lbrace>\<lambda>_ s. (pas_refined (limits aag U C V u) s \<and> invs s) \<and> good_plain s \<and> tcb_at ?t s\<rbrace>"
     by (rule hoare_weaken_pre, rule hoare_vcg_conj_lift[OF forget_caller_keeps_limits
           hoare_vcg_conj_lift[OF forget_kept]], wpsimp) (use st t in auto)
   have wait: "\<lbrace>\<lambda>s. s = st\<rbrace> delete_caller_cap ?t >>= (\<lambda>_. receive_ipc ?t (EndpointCap ep b R) blocking) \<lbrace>\<lambda>_. good_plain\<rbrace>"
     if "pasObjectAbs aag ep \<in> C" for ep b R
-    by (rule bind_wp_fwd, rule forget, rule hoare_weaken_pre, rule receive_kept[where U=U and u=u])
+    by (rule bind_wp_fwd, rule forget, rule hoare_weaken_pre, rule receive_kept[where U=U and V=V and u=u])
        (simp add: that)
   have fault: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_fault ?t f \<lbrace>\<lambda>_. good_plain\<rbrace>" for f
     by (rule hoare_weaken_pre, rule fault_kept) (simp add: st plain)
@@ -908,10 +963,10 @@ lemma delete_kept:
 
 lemma revoke_kept:
   assumes "slot \<in> S"
-  shows "\<lbrace>\<lambda>s. pas_refined (limits aag U C u) s \<and> einvs s \<and> simple_sched_action s \<and> cte_wp_at channel_cap slot s \<and> good_slots s\<rbrace>
+  shows "\<lbrace>\<lambda>s. pas_refined (limits aag U C V u) s \<and> einvs s \<and> simple_sched_action s \<and> cte_wp_at channel_cap slot s \<and> good_slots s\<rbrace>
     cap_revoke slot \<lbrace>\<lambda>_. good_slots\<rbrace>, \<lbrace>\<lambda>_. good_slots\<rbrace>"
 proof -
-  let ?ok = "\<lambda>s. revoking (limits aag U C u) \<top> slot s \<and> good_slots s"
+  let ?ok = "\<lambda>s. revoking (limits aag U C V u) \<top> slot s \<and> good_slots s"
   have delete: "\<lbrace>\<lambda>s. ?ok s \<and> cte_wp_at channel_cap p s \<and> p \<notin> N\<rbrace> cap_delete p \<lbrace>\<lambda>_. ?ok\<rbrace>" for p
     by (rule hoare_weaken_pre[OF hoare_vcg_conj_lift[OF delete_goes_on delete_kept]]) auto
   have preempt: "\<lbrace>?ok\<rbrace> preemption_point \<lbrace>\<lambda>_. ?ok\<rbrace>"
@@ -943,17 +998,17 @@ proof -
 qed
 
 lemma set_frame_kept:
-  "\<lbrace>\<lambda>s. good_slots s \<and> (\<exists>c'. caps_of_state s slot = Some c' \<and> frame_cap c') \<and> frame_cap c\<rbrace> set_cap c slot \<lbrace>\<lambda>_. good_slots\<rbrace>"
+  "\<lbrace>\<lambda>s. good_slots s \<and> (\<exists>c'. caps_of_state s slot = Some c' \<and> same_frame c' c)\<rbrace> set_cap c slot \<lbrace>\<lambda>_. good_slots\<rbrace>"
 proof -
   have "kept_view aag C M N S v (caps(slot \<mapsto> c), m, T)"
-    if k: "kept_view aag C M N S v (caps, m, T)" and c: "caps slot = Some c'" "frame_cap c'" "frame_cap c" for v caps m T c'
+    if k: "kept_view aag C M N S v (caps, m, T)" and c: "caps slot = Some c'" "same_frame c' c" for v caps m T c'
   proof -
     obtain caps0 m0 T0 where v: "v = (caps0, m0, T0)" by (cases v)
     have "may_become aag C M N slot (caps0 slot) (Some c)" if "watched T0 slot"
     proof -
       have "may_become aag C M N slot (caps0 slot) (Some c')" using k that c(1) unfolding kept_view_def v by (metis (no_types, lifting) prod.case)
-      moreover have "c' \<noteq> NullCap" "\<not> given_cap aag C c'" using c(2) by (auto simp: frame_cap_def)
-      ultimately show ?thesis using c(2,3) unfolding may_become_def by (cases "caps0 slot") auto
+      moreover have "c' \<noteq> NullCap" "\<not> given_cap aag C c'" using frame_kinds[OF c(2)] by (auto simp: frame_cap_def)
+      ultimately show ?thesis using c(2) unfolding may_become_def by (auto dest: frame_trans)
     qed
     then show ?thesis using k unfolding kept_view_def v by auto
   qed
@@ -986,16 +1041,13 @@ lemma page_views [wp]:
   "invalidate_tlb_by_asid_va h i \<lbrace>\<lambda>s. Q (view s)\<rbrace>" "perform_flush j k l m n u \<lbrace>\<lambda>s. Q (view s)\<rbrace>"
   by (rule view_lift; wp)+
 
-lemma same_kind:
-  "cap_master_cap (ArchObjectCap cap) = cap_master_cap a \<Longrightarrow> is_frame_cap a \<Longrightarrow> frame_cap a \<and> frame_cap (ArchObjectCap cap)"
-  by (cases a; simp; rename_tac x; case_tac x; cases cap; simp add: cap_master_cap_def frame_cap_def)
-
 lemma page_kept:
-  "\<lbrace>kept aag C M N S st0 and valid_page_inv i\<rbrace> perform_page_invocation i \<lbrace>\<lambda>_. kept aag C M N S st0\<rbrace>"
+  "\<lbrace>\<lambda>s. kept aag C M N S st0 s \<and> (\<forall>slot. frame_slot i = Some slot
+        \<longrightarrow> (\<exists>c. caps_of_state s slot = Some c \<and> page_from c slot i))\<rbrace> perform_page_invocation i \<lbrace>\<lambda>_. kept aag C M N S st0\<rbrace>"
 proof (cases i)
   case (PageMap cap slot x)
   obtain pte p level where x: "x = (pte, p, level)" by (cases x)
-  have map: "\<lbrace>\<lambda>s. kept aag C M N S st0 s \<and> (\<exists>c'. caps_of_state s slot = Some c' \<and> frame_cap c') \<and> frame_cap (ArchObjectCap cap)\<rbrace>
+  have map: "\<lbrace>\<lambda>s. kept aag C M N S st0 s \<and> (\<exists>c'. caps_of_state s slot = Some c' \<and> same_frame c' (ArchObjectCap cap))\<rbrace>
       perform_pg_inv_map cap slot pte p level \<lbrace>\<lambda>_. kept aag C M N S st0\<rbrace>"
     unfolding perform_pg_inv_map_def
     apply (rule bind_wp_fwd, rule get_pte_inv)
@@ -1008,9 +1060,7 @@ proof (cases i)
   show ?thesis
     unfolding perform_page_invocation_def PageMap x
     apply (simp, wp map)
-    apply (clarsimp simp: valid_page_inv_def cte_wp_at_caps_of_state is_arch_update_def)
-    apply (drule(1) same_kind)
-    apply simp
+    apply (fastforce simp: same_frame_def)
     done
 next
   case (PageUnmap cap slot)
@@ -1027,12 +1077,12 @@ next
     apply (rule bind_wp_fwd[where Q'="\<lambda>c s. kept aag C M N S st0 s \<and> caps_of_state s slot = Some c \<and> frame_cap c"])
      apply (wp get_cap_wp, clarsimp simp: cte_wp_at_caps_of_state)
     apply (rule hoare_weaken_pre, rule set_frame_kept)
-    apply (clarsimp simp: frame_cap_def update_map_data_def)
+    apply (clarsimp simp: frame_cap_def same_frame_def update_map_data_def)
     done
   show ?thesis
     unfolding perform_page_invocation_def PageUnmap
     apply (simp, wp unmap)
-    apply (fastforce simp: valid_page_inv_def cte_wp_at_caps_of_state frame_cap_def)
+    apply (fastforce simp: frame_cap_def)
     done
 qed (unfold perform_page_invocation_def perform_pg_inv_get_addr_def, wpsimp+)
 
@@ -1040,7 +1090,8 @@ lemma only_pages: "planned_request aag U C use cn bits (InvokeArchObject j) s \<
   by (cases j) (simp_all add: planned_request_def may_ask_def)
 
 lemma page_request_kept:
-  "\<lbrace>kept aag C M N S st0 and valid_arch_inv (InvokePage i)\<rbrace>
+  "\<lbrace>\<lambda>s. kept aag C M N S st0 s \<and> (\<forall>slot. frame_slot i = Some slot
+        \<longrightarrow> (\<exists>c. caps_of_state s slot = Some c \<and> page_from c slot i))\<rbrace>
    arch_perform_invocation (InvokePage i) \<lbrace>\<lambda>_. kept aag C M N S st0\<rbrace>"
   unfolding arch_perform_invocation_def valid_arch_inv_def fun_app_def
   by (simp only: arch_invocation.case) (rule liftE_wp[THEN validE_valid], rule page_kept)
@@ -1086,7 +1137,7 @@ qed
 lemma request_kept:
   assumes request: "planned_request aag U C use cn bits i s"
     and M: "\<And>slot. changing_slot use cn bits s slot \<Longrightarrow> slot \<in> M \<and> slot \<in> S \<and> slot \<notin> N"
-  shows "\<lbrace>\<lambda>s'. s' = s \<and> good_call s \<and> pas_refined (limits aag U C u) s \<and> einvs s \<and> simple_sched_action s \<and> valid_invocation i s\<rbrace>
+  shows "\<lbrace>\<lambda>s'. s' = s \<and> good_call s \<and> pas_refined (limits aag U C V u) s \<and> einvs s \<and> simple_sched_action s \<and> valid_invocation i s\<rbrace>
     perform_invocation blocking calling i \<lbrace>\<lambda>_. good_call\<rbrace>, \<lbrace>\<lambda>_. good_call\<rbrace>"
 proof (cases i)
   case (InvokeNotification n b)
@@ -1120,18 +1171,19 @@ next
     then have "slot \<in> S" "cte_wp_at channel_cap slot s"
       using request M[of slot] unfolding InvokeCNode planned_request_def by simp_all
     then show ?thesis unfolding InvokeCNode RevokeCall
-      by (wpsimp wp: revoke_kept[where U=U and u=u] simp: invoke_cnode_def)
+      by (wpsimp wp: revoke_kept[where U=U and V=V and u=u] simp: invoke_cnode_def)
   qed (use request in \<open>simp add: planned_request_def may_ask_def\<close>)+
 next
   case (InvokeArchObject j)
   then obtain p where i: "i = InvokeArchObject (AARCH64_A.InvokePage p)" using request Arch.only_pages by blast
   show ?thesis
     unfolding i perform_invocation.simps fun_app_def
-    by (rule hoare_weaken_preE, rule valid_validE, rule Arch.page_request_kept) simp
+    by (rule hoare_weaken_preE, rule valid_validE, rule Arch.page_request_kept)
+       (use request in \<open>auto simp: i Arch.planned_page\<close>)
 qed (use request in \<open>simp add: planned_request_def may_ask_def\<close>)+
 
 lemma monitor_receives:
-  assumes st: "good_call st" "invs st" "pas_refined (limits aag U C u) st" and may: "may_wait aag C st"
+  assumes st: "good_call st" "invs st" "pas_refined (limits aag U C V u) st" and may: "may_wait aag C st"
   shows "\<lbrace>\<lambda>s. s = st\<rbrace> handle_recv blocking \<lbrace>\<lambda>_. good_call\<rbrace>"
 proof -
   let ?t = "cur_thread st"
@@ -1144,12 +1196,12 @@ proof -
        apply wpsimp
     using may that unfolding may_wait_def by fastforce+
   have forget: "\<lbrace>\<lambda>s. s = st\<rbrace> delete_caller_cap ?t
-      \<lbrace>\<lambda>_ s. (pas_refined (limits aag U C u) s \<and> invs s) \<and> good_call s \<and> tcb_at ?t s\<rbrace>"
+      \<lbrace>\<lambda>_ s. (pas_refined (limits aag U C V u) s \<and> invs s) \<and> good_call s \<and> tcb_at ?t s\<rbrace>"
     by (rule hoare_weaken_pre, rule hoare_vcg_conj_lift[OF forget_caller_keeps_limits
           hoare_vcg_conj_lift[OF forget_kept]], wpsimp) (use st t in auto)
   have wait: "\<lbrace>\<lambda>s. s = st\<rbrace> delete_caller_cap ?t >>= (\<lambda>_. receive_ipc ?t (EndpointCap ep b R) blocking) \<lbrace>\<lambda>_. good_call\<rbrace>"
     if "pasObjectAbs aag ep \<in> C" for ep b R
-    by (rule bind_wp_fwd, rule forget, rule hoare_weaken_pre, rule receive_kept[where U=U and u=u]) (simp add: that)
+    by (rule bind_wp_fwd, rule forget, rule hoare_weaken_pre, rule receive_kept[where U=U and V=V and u=u]) (simp add: that)
   show ?thesis
     unfolding handle_recv_def Let_def
     apply (rule bind_wp_fwd[where Q'="\<lambda>t s. s = st \<and> t = ?t"], wpsimp)
@@ -1218,7 +1270,7 @@ proof -
     have "may_become aag C M N (t, tcb_cnode_index 0) (caps_of_state st (t, tcb_cnode_index 0)) (Some (CNodeCap q b g))"
       using k[of "(t, tcb_cnode_index 0)"] table by (simp add: watched_def)
     then have old: "caps_of_state st (t, tcb_cnode_index 0) = Some (CNodeCap q b g)"
-      unfolding may_become_def by (auto simp: frame_cap_def)
+      unfolding may_become_def by (auto simp: frame_cap_def same_frame_def)
     have "\<not> tcb_at q st"
       using caps_of_state_valid[OF assms(2) old] by (auto simp: valid_cap_simps obj_at_def is_obj_defs)
     then have "may_become aag C M N (q, i) (caps_of_state st (q, i)) (Some c)"
@@ -1226,7 +1278,7 @@ proof -
     moreover have "plain_cap aag C c'" if "caps_of_state st (q, i) = Some c'" for c'
       using assms(3) old that unfolding plain_thread_def view_def by fastforce
     ultimately show ?thesis
-      unfolding may_become_def by (elim disjE exE conjE; force simp: frame_cap_def elim: given_cap.elims)
+      unfolding may_become_def by (elim disjE exE conjE; force simp: frame_cap_def same_frame_def elim: given_cap.elims)
   qed
   then show ?thesis unfolding plain_thread_def view_def by auto
 qed
@@ -1250,7 +1302,7 @@ end
 
 lemma plain_event_kept:
   assumes st: "kept aag C M N S st st" "einvs st" "ev \<noteq> event.Interrupt \<longrightarrow> ct_active st" "schact_is_rct st"
-      "pas_refined (limits aag U C u) st"
+      "pas_refined (limits aag U C V u) st"
     and plain: "plain_thread aag C (cur_thread st) (view st)" and answer: "ct_active st \<Longrightarrow> may_answer st"
   shows "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. kept aag C M N S st\<rbrace>, \<lbrace>\<lambda>_ _. False\<rbrace>"
 proof -
@@ -1277,14 +1329,14 @@ proof -
     note may = answer[OF active]
     have answers: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_reply \<lbrace>\<lambda>_. ?good\<rbrace>"
       by (rule hoare_weaken_pre, rule answer_kept) (simp add: st(1) t may)
-    have after: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_reply \<lbrace>\<lambda>_ s. ?good s \<and> invs s \<and> pas_refined (limits aag U C u) s \<and> cur_thread s = ?t\<rbrace>"
+    have after: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_reply \<lbrace>\<lambda>_ s. ?good s \<and> invs s \<and> pas_refined (limits aag U C V u) s \<and> cur_thread s = ?t\<rbrace>"
     proof (rule validI)
       fix s r s' assume "s = st" and "(r, s') \<in> fst (handle_reply s)"
       then have step: "(r, s') \<in> fst (handle_reply st)" by simp
       have "invs s'" by (rule use_valid[OF step hr_invs]) (use inv active in simp)
-      moreover have "pas_refined (limits aag U C u) s'"
+      moreover have "pas_refined (limits aag U C V u) s'"
         by (rule use_valid[OF step handle_reply_keeps_limits]) (use st(5) inv may in simp)
-      ultimately show "?good s' \<and> invs s' \<and> pas_refined (limits aag U C u) s' \<and> cur_thread s' = ?t"
+      ultimately show "?good s' \<and> invs s' \<and> pas_refined (limits aag U C V u) s' \<and> cur_thread s' = ?t"
         using use_valid[OF step answers refl] use_valid[OF step handle_reply_untouched[OF active may] refl]
         unfolding untouched_def by blast
     qed
@@ -1329,7 +1381,7 @@ proof -
 qed
 
 lemma listed_event_kept:
-  assumes st: "kept aag C M N S st st" "einvs st" "ct_active st" "schact_is_rct st" "pas_refined (limits aag U C u) st"
+  assumes st: "kept aag C M N S st st" "einvs st" "ct_active st" "schact_is_rct st" "pas_refined (limits aag U C V u) st"
     and may: "may_do aag U C (call_event c) st"
     and request: "\<And>i. has_message c \<Longrightarrow> c \<noteq> Yield \<Longrightarrow> asks st i \<Longrightarrow> planned_request aag U C use cn bits i st"
     and M: "\<And>slot. changing_slot use cn bits st slot \<Longrightarrow> slot \<in> M \<and> slot \<in> S \<and> slot \<notin> N"
@@ -1339,19 +1391,19 @@ proof -
   have t: "tcb_at ?t st" and inv: "invs st" using st(2) by (simp_all add: tcb_at_invs)
   have asks: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_invocation calling blocking \<lbrace>\<lambda>_. ?good\<rbrace>, \<lbrace>\<lambda>_. ?good\<rbrace>"
     if c: "has_message c" "c \<noteq> Yield" and found: "finds_capabilities st" for calling blocking
-  proof (rule invocation_kept[OF st(1-4) disjI1[OF found], where R="pas_refined (limits aag U C u)"])
-    show "\<lbrace>\<lambda>s. s = st\<rbrace> set_thread_state ?t Restart \<lbrace>\<lambda>_. pas_refined (limits aag U C u)\<rbrace>"
+  proof (rule invocation_kept[OF st(1-4) disjI1[OF found], where R="pas_refined (limits aag U C V u)"])
+    show "\<lbrace>\<lambda>s. s = st\<rbrace> set_thread_state ?t Restart \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
       by (wpsimp wp: set_thread_state_pas_refined simp: st(5))
     fix i assume "asks st i"
     note r = request[OF c this]
-    show "\<lbrace>\<lambda>s. einvs s \<and> simple_sched_action s \<and> valid_invocation i s \<and> view s = view st \<and> pas_refined (limits aag U C u) s\<rbrace>
+    show "\<lbrace>\<lambda>s. einvs s \<and> simple_sched_action s \<and> valid_invocation i s \<and> view s = view st \<and> pas_refined (limits aag U C V u) s\<rbrace>
         perform_invocation blocking calling i \<lbrace>\<lambda>_. ?good\<rbrace>, \<lbrace>\<lambda>_. ?good\<rbrace>"
       unfolding validE_def
     proof (rule pointwise, unfold validE_def[symmetric], elim conjE)
-      fix s assume s: "einvs s" "simple_sched_action s" "valid_invocation i s" "view s = view st" "pas_refined (limits aag U C u) s"
+      fix s assume s: "einvs s" "simple_sched_action s" "valid_invocation i s" "view s = view st" "pas_refined (limits aag U C V u) s"
       have "?good s" using st(1) s(4) by simp
       then show "\<lbrace>\<lambda>s'. s' = s\<rbrace> perform_invocation blocking calling i \<lbrace>\<lambda>_. ?good\<rbrace>, \<lbrace>\<lambda>_. ?good\<rbrace>"
-        by (intro hoare_weaken_preE[OF request_kept[where s=s and U=U and use=use and cn=cn and bits=bits and u=u]])
+        by (intro hoare_weaken_preE[OF request_kept[where s=s and U=U and use=use and cn=cn and bits=bits and V=V and u=u]])
            (use r M s in \<open>simp_all add: planned_request_same[OF s(4)]\<close>)
     qed
   qed
@@ -1360,15 +1412,15 @@ proof -
   have both: "\<lbrace>\<lambda>s. s = st\<rbrace> do handle_reply; handle_recv True od \<lbrace>\<lambda>_. ?good\<rbrace>"
     if m: "may_answer st" "\<forall>r s'. (r, s') \<in> fst (handle_reply st) \<longrightarrow> may_wait aag C s'"
   proof -
-    have after: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_reply \<lbrace>\<lambda>_ s. ?good s \<and> invs s \<and> pas_refined (limits aag U C u) s \<and> may_wait aag C s\<rbrace>"
+    have after: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_reply \<lbrace>\<lambda>_ s. ?good s \<and> invs s \<and> pas_refined (limits aag U C V u) s \<and> may_wait aag C s\<rbrace>"
     proof (rule validI)
       fix s r s' assume "s = st" and "(r, s') \<in> fst (handle_reply s)"
       then have step: "(r, s') \<in> fst (handle_reply st)" by simp
       have "invs s'" by (rule use_valid[OF step hr_invs]) (use inv st(3) in simp)
-      moreover have "pas_refined (limits aag U C u) s'"
+      moreover have "pas_refined (limits aag U C V u) s'"
         by (rule use_valid[OF step handle_reply_keeps_limits]) (use st(5) inv m(1) in simp)
       moreover have "?good s'" by (rule use_valid[OF step answer_kept]) (simp add: st(1) t m(1))
-      ultimately show "?good s' \<and> invs s' \<and> pas_refined (limits aag U C u) s' \<and> may_wait aag C s'"
+      ultimately show "?good s' \<and> invs s' \<and> pas_refined (limits aag U C V u) s' \<and> may_wait aag C s'"
         using m(2) step by blast
     qed
     show ?thesis
@@ -1505,15 +1557,15 @@ proof -
       and other: "\<not> channel_cap c" "\<not> reply_cap c" "\<not> frame_cap c" for slot c
   proof -
     have "slot \<notin> M" using changing_holds_channel[OF planned M[of slot]] c other(1) by auto
-    then show ?thesis using b c other unfolding may_become_def by auto
+    then show ?thesis using b c other unfolding may_become_def by (auto dest: frame_kinds)
   qed
   have stays: "caps_of_state s slot = Some c"
     if c: "caps_of_state st slot = Some c" and b: "may_become aag ?C M ?N slot (caps_of_state st slot) (caps_of_state s slot)"
       and k: "slot \<in> ?N" "channel_cap c" for slot c
   proof -
     have "slot \<notin> M" using apart_disjoint[OF before k(1)] in_S by blast
-    moreover have "\<not> reply_cap c" "\<not> frame_cap c" using k(2) by (auto simp: reply_cap_def frame_cap_def)
-    ultimately show ?thesis using b c k(1) unfolding may_become_def by auto
+    moreover have "\<not> reply_cap c" "\<not> frame_cap c" using k(2) by (auto simp: reply_cap_def frame_cap_def same_frame_def)
+    ultimately show ?thesis using b c k(1) unfolding may_become_def by (auto dest: frame_kinds)
   qed
   have none: "caps_of_state st slot = None"
     if "caps_of_state s slot = None" "may_become aag ?C M ?N slot (caps_of_state st slot) (caps_of_state s slot)" for slot
@@ -1524,16 +1576,16 @@ proof -
   proof
     assume new: "caps_of_state s (cn, i) = Some (CNodeCap x b g)"
     then show "caps_of_state st (cn, i) = Some (CNodeCap x b g)"
-      using own[of i] unfolding may_become_def by (auto simp: frame_cap_def)
-  qed (rule same[OF _ own]; simp add: reply_cap_def frame_cap_def)
+      using own[of i] unfolding may_become_def by (auto simp: frame_cap_def same_frame_def)
+  qed (rule same[OF _ own]; simp add: reply_cap_def frame_cap_def same_frame_def)
   have nodes: "domain_cnodes use cn bits s = domain_cnodes use cn bits st"
     unfolding domain_cnodes_def node by (rule refl)
   have thread: "caps_of_state s (cn, i) = Some (ThreadCap t)" if "caps_of_state st (cn, i) = Some (ThreadCap t)" for i t
-    by (rule same[OF that own]) (simp_all add: reply_cap_def frame_cap_def)
+    by (rule same[OF that own]) (simp_all add: reply_cap_def frame_cap_def same_frame_def)
   have channel: "\<exists>c'. caps_of_state s slot = Some c' \<and> (c' = c \<or> given_cap aag ?C c')"
     if c: "caps_of_state st slot = Some c" "channel_cap c"
       and b: "may_become aag ?C M ?N slot (caps_of_state st slot) (caps_of_state s slot)" for slot c
-    using that unfolding may_become_def by (auto simp: frame_cap_def)
+    using that unfolding may_become_def by (auto simp: frame_cap_def same_frame_def)
   have holds: "slot_fits aag U ?C' cn bits s p (use p)" if used: "use p \<noteq> Other" for p
   proof -
     obtain cap where cap: "p < 2 ^ bits" "caps_of_state st (cn, place bits p) = Some cap" "fits aag U ?C st (use p) cap"
@@ -1573,12 +1625,12 @@ proof -
       then show ?thesis using stays[OF cap(2) own k] cap(3) C Control by auto
     next
       case Frame
-      then have "frame_cap cap" using cap(3) by (auto simp: frame_cap_def)
-      moreover from this have "\<not> channel_cap cap" "\<not> reply_cap cap" by (auto simp: reply_cap_def frame_cap_def)
+      then have "frame_cap cap" using cap(3) by (auto simp: frame_cap_def same_frame_def)
+      moreover from this have "\<not> channel_cap cap" "\<not> reply_cap cap" by (auto simp: reply_cap_def frame_cap_def same_frame_def)
       moreover from this have "(cn, place bits p) \<notin> M" using changing_holds_channel[OF planned M] cap(2) by fastforce
       ultimately have "\<exists>c. caps_of_state s (cn, place bits p) = Some c \<and> frame_cap c"
-        using own[of "place bits p"] cap(2) unfolding may_become_def by auto
-      then show ?thesis using Frame by (auto simp: frame_cap_def)
+        using own[of "place bits p"] cap(2) unfolding may_become_def by (auto dest: frame_kinds)
+      then show ?thesis using Frame by (auto simp: frame_cap_def same_frame_def)
     next
       case AddressSpace
       then show ?thesis using none[OF _ own[of "place bits p"]] cap(2) by auto
@@ -1605,13 +1657,13 @@ proof -
         qed (use domains cn in blast)
       qed
       then have "caps_of_state s (cn, place bits p) = Some NullCap"
-        using own[of "place bits p"] cap(2) unfolding may_become_def empty by (auto simp: frame_cap_def)
+        using own[of "place bits p"] cap(2) unfolding may_become_def empty by (auto simp: frame_cap_def same_frame_def)
       then show ?thesis unfolding Unused by simp
     qed (use used in simp)
     then show ?thesis unfolding slot_fits_def using cap(1) by blast
   qed
   have me: "caps_of_state s (mt, tcb_cnode_index 0) = Some (own_cspace cn bits)"
-    by (rule same[OF table slots]) (use mt(2) in \<open>simp_all add: watched_def own_cspace_def reply_cap_def frame_cap_def\<close>)
+    by (rule same[OF table slots]) (use mt(2) in \<open>simp_all add: watched_def own_cspace_def reply_cap_def frame_cap_def same_frame_def\<close>)
   have "slots_planned aag U ?C' use cn bits mt s"
     unfolding slots_planned_def
     using q holds me thread node by (auto simp: own_cspace_def)
@@ -1628,7 +1680,7 @@ proof -
     have old: "plain_cap aag ?C c'" if "caps_of_state st (q, i) = Some c'" for c'
       using domains[OF x] q(1) t that unfolding only_channels_def by blast
     have "plain_cap aag ?C c"
-      using b old unfolding may_become_def by (elim disjE exE conjE; force simp: frame_cap_def elim: given_cap.elims)
+      using b old unfolding may_become_def by (elim disjE exE conjE; force simp: frame_cap_def same_frame_def elim: given_cap.elims)
     then show "plain_cap aag ?C' c" using C by (rule plain_mono)
   qed
   moreover have "taken aag U use cn bits s \<subseteq> ?S" unfolding taken_def using threads by auto
@@ -1798,7 +1850,7 @@ lemma channels_stay:
 
 lemma may_run_limits:
   assumes "may_run aag U s" "u \<in> U"
-  shows "pas_refined (limits aag U (channels aag U s) u) s"
+  shows "pas_refined (limits aag U (channels aag U s) {} u) s"
 proof -
   have "U \<inter> channels aag U s = {}" by (auto simp: channels_def)
   then show ?thesis using assms rules_harmless[OF assms(2)] by (simp add: may_run_def limits_refined)
@@ -1833,7 +1885,7 @@ abbreviation (input) "stays \<equiv> kept aag (channels aag U st) refilled (need
 
 lemma facts:
   "einvs st" "invs st" "schact_is_rct st" "ev \<noteq> event.Interrupt \<longrightarrow> ct_active st" "stays st"
-  "pas_refined (limits aag U (channels aag U st) u) st"
+  "pas_refined (limits aag U (channels aag U st) {} u) st"
   using run running kept_start[OF plan refl] may_run_limits[OF run u] by (auto simp: may_run_def active_from_running)
 
 lemma quiet_entry:
@@ -1912,7 +1964,7 @@ lemma plan_follows:
 lemma planned_entry_on_plan:
   assumes ct: "ct_running st \<Longrightarrow> cur_thread st = mt" and vcpu: "no_vcpu_active (arch_state st)"
     and ev: "ev = event.Interrupt \<or> (\<exists>c. ev = call_event c \<and> listed use c \<and> carries c st)"
-  shows "on_plan aag U use cn bits mt s" "may_run aag U s"
+  shows "on_plan aag U use cn bits mt s" "may_run aag U s" "stays s"
 proof -
   let ?C = "channels aag U st"
   have may: "may_do aag U ?C ev st \<and> stays s"
@@ -1939,19 +1991,22 @@ proof -
         then show ?thesis using that plan apart_disjoint unfolding on_plan_def by blast
       qed
     qed
-    moreover have "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. pas_refined (limits aag U ?C u)\<rbrace>,
-        \<lbrace>\<lambda>_ s. pas_refined (limits aag U ?C u) s \<and> no_vcpu_active (arch_state s)\<rbrace>"
-      by (rule event_keeps_limits[OF u _ facts(6,1,4,3) vcpu]) (use may c(1) in \<open>auto simp: channels_def\<close>)
+    moreover have "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. pas_refined (limits aag U ?C {} u)\<rbrace>,
+        \<lbrace>\<lambda>_ s. pas_refined (limits aag U ?C {} u) s \<and> no_vcpu_active (arch_state s)\<rbrace>"
+      by (rule event_keeps_limits[OF u _ nothing_twice facts(6,1,4,3) vcpu])
+         (use may c(1) in \<open>auto simp: channels_def\<close>)
     ultimately have "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. stays\<rbrace>, \<lbrace>\<lambda>_ s. stays s \<and> no_vcpu_active (arch_state s)\<rbrace>"
       by (rule hoare_strengthen_postE[OF both_outcomes]) auto
     from call_kept[OF this facts(2,4) step] have "stays s" .
     then show ?thesis using may c(1) by simp
   qed
+  show "stays s" using may by blast
   show "may_run aag U s"
     by (rule monitor_entry_keeps_rules[OF _ run running vcpu conjunct1[OF may] step]) (use u in blast)
   have "U \<inter> ?C = {}" by (auto simp: channels_def)
-  from entry_keeps_limits[OF u this facts(6,1,4,3) vcpu conjunct1[OF may] step]
-  have "authority aag s \<subseteq> harmless U ?C" unfolding limits_refined[OF u \<open>U \<inter> ?C = {}\<close>] by blast
+  from entry_keeps_limits[OF u this nothing_twice facts(6,1,4,3) vcpu conjunct1[OF may] nothing_requested step]
+  have "authority aag s \<subseteq> harmless U ?C"
+    unfolding limits_refined[OF u \<open>U \<inter> ?C = {}\<close> nothing_twice] by auto
   from kept_on_plan[OF plan facts(2) channels_stay[OF this] conjunct2[OF may]] show "on_plan aag U use cn bits mt s" .
 qed
 
@@ -1976,7 +2031,7 @@ lemma step_shape [consumes 2, case_names enter machine]:
   assumes step: "(((tc, s), m, e), ((tc', s'), m', e')) \<in> Step (ADT_A uop) ()" and go: "may_go_on aag U ((tc, s), m, e)"
   obtains (enter) ev r1 s1 r where "m = KernelMode" "e = Some ev" "ev \<noteq> event.Interrupt \<longrightarrow> ct_running s"
       "(r1, s1) \<in> fst (save_registers tc (cur_thread s) s)" "(r, s') \<in> fst (call_kernel ev s1)"
-  | (machine) "only_machine s s'"
+  | (machine) "only_machine s s'" "(\<exists>r. ct_running s \<and> (r, s') \<in> fst (do_user_op uop tc s)) \<or> (\<exists>r. (r, s') \<in> fst (check_active_irq s))"
 proof (cases m)
   case KernelMode
   then obtain ev where ev: "e = Some ev" "ev \<noteq> event.Interrupt \<longrightarrow> ct_running s" using go by auto
@@ -1985,17 +2040,26 @@ proof (cases m)
   from entry_split[OF this] show ?thesis using enter[OF KernelMode ev] by blast
 next
   case UserMode
-  then have "e = None" using go by auto
+  then have "e = None" "ct_running s" using go by auto
   with UserMode step consider r where "(r, s') \<in> fst (do_user_op uop tc s)" | r where "(r, s') \<in> fst (check_active_irq s)"
     by (auto simp: ADT_A_def global_automaton_def do_user_op_A_def monad_to_transition_def check_active_irq_A_def)
   then show ?thesis
-    by cases (rule machine, erule use_valid, rule program_only_machine irq_only_machine, rule only_machine_refl)+
+  proof cases
+    case 1
+    have "only_machine s s'" by (rule use_valid[OF 1 program_only_machine]) (rule only_machine_refl)
+    then show ?thesis using machine 1 \<open>ct_running s\<close> by blast
+  next
+    case 2
+    have "only_machine s s'" by (rule use_valid[OF 2 irq_only_machine]) (rule only_machine_refl)
+    then show ?thesis using machine 2 by blast
+  qed
 next
   case IdleMode
   then have "e = None" using go by auto
-  with IdleMode step obtain r where "(r, s') \<in> fst (check_active_irq s)"
+  with IdleMode step obtain r where r: "(r, s') \<in> fst (check_active_irq s)"
     by (auto simp: ADT_A_def global_automaton_def check_active_irq_A_def)
-  then show ?thesis by - (rule machine, erule use_valid, rule irq_only_machine, rule only_machine_refl)
+  have "only_machine s s'" by (rule use_valid[OF r irq_only_machine]) (rule only_machine_refl)
+  then show ?thesis using machine r by blast
 qed
 
 lemma machine_on_plan:
@@ -2081,7 +2145,7 @@ proof -
     then show ?thesis by (simp add: g)
   next
     case machine
-    from machine_on_plan[OF plan' inv this] show ?thesis by (simp add: g)
+    from machine_on_plan[OF plan' inv machine(1)] show ?thesis by (simp add: g)
   qed
 qed
 
