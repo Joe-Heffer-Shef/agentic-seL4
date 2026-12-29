@@ -160,7 +160,7 @@ next
   then have "AARCH64.active_cur_vcpu_of s = None"
     using assms(1) tcb none
     unfolding kernel_sound_def AARCH64.valid_cur_hyp_def AARCH64.valid_cur_vcpu_def no_vcpu_def
-    by (auto simp: pred_tcb_at_def obj_at_def AARCH64_A.arch_tcb_to_iarch_tcb_def)
+    by (auto simp: pred_tcb_at_def obj_at_def AARCH64.arch_tcb_to_iarch_tcb_def)
   then show ?thesis unfolding no_vcpu_active_def AARCH64.active_cur_vcpu_of_def by (auto split: option.splits)
 qed
 
@@ -184,20 +184,23 @@ proof
     using valid c by (auto simp: valid_tcb_def ran_tcb_cap_cases valid_ipc_buffer_cap_def)
   have frame: "typ_at (AArch (AUserData sz)) q s" "is_aligned q (pageBitsForSize sz)"
     using cap by (auto simp: valid_cap_def cap_aligned_def)
+  have small: "tcb_ipc_buffer tcb && mask (pageBitsForSize sz) < 2 ^ pageBitsForSize sz"
+    by (rule and_mask_less') (cases sz; simp add: pageBitsForSize_def bit_simps word_bits_def)
   have "ptr_range (q + (tcb_ipc_buffer tcb && mask (pageBitsForSize sz))) msg_align_bits \<subseteq> ptr_range q (pageBitsForSize sz)"
     by (rule ptr_range_subset[OF frame(2)])
-       (use buf in \<open>auto intro!: is_aligned_andI1 and_mask_less' simp: msg_align_bits' pageBitsForSize_def pt_bits_left_def pageBits_def ptTranslationBits_def bit_simps split: vmpage_size.splits\<close>)
+       (use buf small in \<open>auto intro!: is_aligned_andI1 simp: msg_align_bits' pageBitsForSize_def pt_bits_left_def pageBits_def ptTranslationBits_def bit_simps split: vmpage_size.splits\<close>)
   then have inside: "t \<in> ptr_range q (pageBitsForSize sz)" using p by blast
   obtain ko tko where ko: "kheap s q = Some ko" "a_type ko = AArch (AUserData sz)" and tko: "kheap s t = Some (TCB tko)"
     using frame(1) assms(2) by (auto simp: obj_at_def is_tcb split: kernel_object.splits)
   have size: "obj_bits ko = pageBitsForSize sz" using ko(2)
     by (auto simp: a_type_def split: kernel_object.splits arch_kernel_obj.splits if_split_asm)
   have "q \<noteq> t" using ko tko by auto
-  then have "obj_range q ko \<inter> obj_range t (TCB tko) = {}"
-    using objs(3) ko(1) tko unfolding pspace_distinct_def2 by blast
+  with objs(3)[unfolded pspace_distinct_def, rule_format, of q ko t "TCB tko"] ko(1) tko
+  have "obj_range q ko \<inter> obj_range t (TCB tko) = {}" unfolding obj_range_def by (simp add: add_diff_eq add_ac)
   moreover have "t \<in> obj_range q ko" using inside size unfolding obj_range_def ptr_range_def by simp
-  moreover have "t \<in> obj_range t (TCB tko)"
-    using objs(2) tko by (auto simp: obj_range_def intro!: is_aligned_no_overflow dest!: pspace_alignedD)
+  moreover have "is_aligned t (obj_bits (TCB tko))" by (rule pspace_alignedD[OF tko objs(2)])
+  from is_aligned_no_overflow[OF this] have "t \<in> obj_range t (TCB tko)"
+    unfolding obj_range_def by (simp only: atLeastAtMost_iff order_refl simp_thms)
   ultimately show False by blast
 qed
 
@@ -249,9 +252,13 @@ proof -
       by (rule own_thread_no_vcpu[OF may_run_sound h1]) (use saved mt in auto)
     then show ?thesis using saved h1 mt by simp
   qed
-  have "\<exists>uop. (((tc, s), k, e), ((tc', s'), k', e')) \<in> Step (ADT_A uop) ()" using uop by blast
-  then show "(g, g') \<in> planned_step aag use mt"
-    unfolding planned_step_def g mem_Collect_eq prod.case using now entry mt unfolding planned_entry_def by metis
+  have step': "\<exists>uop. (((tc, s), k, e), ((tc', s'), k', e')) \<in> Step (ADT_A uop) ()" using uop by blast
+  have call: "no_vcpu_active (arch_state s1) \<and> (ev = event.Interrupt \<or> (\<exists>c. ev = call_event c \<and> listed use c \<and> carries c s1))"
+    if "k = KernelMode \<and> e = Some ev \<and> (r, s1) \<in> fst (save_registers tc (cur_thread s) s)" for ev r s1
+    using now[OF that[THEN conjunct2, THEN conjunct2]] entry[of ev r s1] that unfolding planned_entry_def by simp
+  show "(g, g') \<in> planned_step aag use mt"
+    unfolding planned_step_def g mem_Collect_eq prod.case
+    by (rule conjI, rule step', rule conjI, rule mt, intro allI impI, erule call)
   have "own_mappings aag ?me s'"
     using uop go[unfolded g(1)]
   proof (cases rule: step_shape)
@@ -266,7 +273,7 @@ proof -
     show ?thesis unfolding calm_parts by blast
   next
     case machine
-    then show ?thesis using machine_home h by blast
+    with h show ?thesis by (simp add: machine_home)
   qed
   then show "own_mappings aag ?me (snd (fst g'))" by (simp add: g)
 qed
@@ -379,7 +386,7 @@ proof -
 qed
 
 lemma described_passes_nothing: "is_cap l place_of h c \<Longrightarrow> lacks_grant h \<Longrightarrow> passes_nothing c"
-  by (cases h rule: lacks_grant.cases) (auto simp: right_of_grant)
+  by (cases h rule: lacks_grant.cases) (auto simp: right_of_grant own_cspace_def)
 
 lemma held_lacks_grant: "domain_may_hold l d h \<Longrightarrow> lacks_grant h"
   by (cases h rule: lacks_grant.cases) auto
@@ -402,7 +409,7 @@ proof -
   have node: "\<And>k p h. k < length (cnodes l) \<Longrightarrow> (p, h) \<in> set (holds (cnodes l ! k)) \<Longrightarrow> domain_may_hold l (owner (cnodes l ! k)) h"
     and monitor: "\<And>p h. (p, h) \<in> set (monitor_holds l) \<Longrightarrow> lacks_grant h"
     using layout(2) nth_mem unfolding layout_apart_def by fast+
-  have nothing: "passes_nothing c" if c: "caps_of_state s (p, i) = Some c" for p i c
+  have clean: "passes_nothing c" if c: "caps_of_state s (p, i) = Some c" for p i c
   proof (cases "p = ?cn \<or> (\<exists>k < length (cnodes l). p = ?node k)")
     case True
     then show ?thesis
@@ -413,7 +420,7 @@ proof -
       assume "\<exists>k < length (cnodes l). p = ?node k"
       then obtain k where k: "k < length (cnodes l)" "p = ?node k" by blast
       from described_cap[OF nodes[OF k(1)] bits(2)[OF k(1)] c[unfolded k(2)]] show ?thesis
-        using node[OF k(1)] held_lacks_grant described_passes_nothing by auto
+        by (elim disjE exE conjE, simp, blast intro: described_passes_nothing held_lacks_grant node[OF k(1)])
     qed
   next
     case False
@@ -421,13 +428,20 @@ proof -
     then show ?thesis using r c by blast
   qed
   have "AllowGrant \<notin> R" if "caps_of_state s slot = Some (EndpointCap ep b R)" for slot ep b R
-    using nothing[of "fst slot" "snd slot"] that by fastforce
+    using clean[of "fst slot" "snd slot" "EndpointCap ep b R"] that by simp
   then show grants: "no_grant s" unfolding no_grant_def using r by blast
   have channels: "?abs p \<notin> U \<and> (\<forall>t. tcb_at t s \<longrightarrow> ?abs t \<noteq> ?abs p)" if "ep_at p s \<or> ntfn_at p s" for p
     using r that by blast
   have threads: "tcb_at t s" if "kheap s t = Some (TCB tcb)" for t tcb using that by (simp add: obj_at_def is_tcb)
+  have apart: "channels_apart aag' s" if "pasObjectAbs aag' = ?abs" "pasSubject aag' \<in> U" for aag' :: "'a PAS"
+    unfolding channels_apart_def that(1)
+  proof (intro allI impI conjI)
+    fix p t tcb assume p: "ep_at p s \<or> ntfn_at p s"
+    show "\<not> ?abs p = pasSubject aag'" using channels[OF p] that(2) by metis
+    show "?abs t \<noteq> ?abs p" if "kheap s t = Some (TCB tcb)" using channels[OF p] threads[OF that] by blast
+  qed
   have "pasSubject aag \<in> U" using r by blast
-  then show "channels_apart aag s" unfolding channels_apart_def using channels threads by blast
+  then show "channels_apart aag s" by (rule apart[OF refl])
   fix u assume u: "u \<in> U"
   then obtain d where d: "d < domains l" "u = ?party d" using r by blast
   have "own_cap (running aag u) c" if c: "caps_of_state s (p, i) = Some c" "?abs p = u" for p i c
@@ -453,11 +467,10 @@ proof -
         by (cases "(l, d, h)" rule: domain_may_hold.cases) auto
     qed simp
   qed
-  then have caps: "own_caps (running aag u) s" unfolding own_caps_def by simp
+  then have caps: "own_caps (running aag u) s" unfolding own_caps_def by (simp, blast)
   have derived: "own_derived (running aag u) s"
     unfolding own_derived_def using loader u by fastforce
-  have "channels_apart (running aag u) s"
-    unfolding channels_apart_def using channels threads u by simp blast
+  have "channels_apart (running aag u) s" by (rule apart) (simp_all add: running_def u)
   then show "set_apart (running aag u) s"
     using grants caps derived r u unfolding set_apart_def by blast
 qed
@@ -517,10 +530,17 @@ proof -
   have plan: "on_plan aag U (plan_of agent_plan) (place_of Its_CNode) 10 (place_of The_Monitor) (state_of g)"
     by (rule agent_start_on_plan) (use s inv apart(1,2) in blast)+
   have some: "U \<noteq> {}" using s unfolding Arch.rest_as_described_def Let_def by blast
-  note all = request_run_is_planned[OF run order_refl library_entry_planned go plan some]
+  have all: "(g, g') \<in> (untrusted_step aag U \<union> planned_step aag (plan_of agent_plan) (place_of The_Monitor))\<^sup>*
+    \<and> may_go_on aag U g' \<and> on_plan aag U (plan_of agent_plan) (place_of Its_CNode) 10 (place_of The_Monitor) (state_of g')
+    \<and> own_mappings aag (pasObjectAbs aag (place_of The_Monitor)) (state_of g')"
+  proof (rule request_run_is_planned[OF run order_refl _ go plan some])
+    show "planned_entry (plan_of agent_plan) ev s" if "library_entry (plan_of agent_plan) ubuf ev s" for ev s
+      using that by (rule library_entry_planned)
+    show "own_mappings aag (pasObjectAbs aag (place_of The_Monitor)) (state_of g)" using s by blast
+  qed
   show "may_go_on aag U g'" "on_plan aag U (plan_of agent_plan) (place_of Its_CNode) 10 (place_of The_Monitor) (state_of g')"
       "(g, g') \<in> (untrusted_step aag U \<union> planned_step aag (plan_of agent_plan) (place_of The_Monitor))\<^sup>*"
-    using all s by blast+
+    using all by blast+
 qed
 
 section \<open>The conditions can hold\<close>
@@ -554,9 +574,26 @@ proof (intro conjI)
   have caps: "passes_nothing c \<and> c \<noteq> DomainCap \<and> (\<forall>t R. c \<noteq> ReplyCap t False R)"
     if "caps_of_state agent_at_work (p, i) = Some c" for p i c
     using that by (auto dest!: every_cap simp: cap_defs buffer_cap_def tool_page_cap_def)
+  have none: "caps_of_state agent_at_work slot \<noteq> Some DomainCap" "caps_of_state agent_at_work slot \<noteq> Some (ReplyCap t False R)"
+    "caps_of_state agent_at_work slot \<noteq> Some (IRQHandlerCap irq)" for slot t R irq
+    using caps[of "fst slot" "snd slot"] every_cap[of slot]
+    by (auto simp: cap_defs buffer_cap_def tool_page_cap_def)
+  have things: "belongs_to p \<noteq> Agent \<and> (\<forall>t. tcb_at t agent_at_work \<longrightarrow> belongs_to t \<noteq> belongs_to p)"
+    if "ep_at p agent_at_work \<or> ntfn_at p agent_at_work" for p
+    using apart that unfolding channels_apart_def by (auto simp: obj_at_def is_tcb)
   show "rest_as_described example {Agent} example_layout example_place agent_at_work"
     unfolding rest_as_described_def Let_def
-    using apart thread caps by (auto simp: example_layout_def running_def no_grant_def channels_apart_def)
+    apply (intro conjI)
+            apply (simp add: example_layout_def lessThan_Suc)
+          apply simp
+         apply (use thread in \<open>simp add: example_layout_def\<close>)
+        apply (use caps in blast)
+       apply (use none in blast)
+      apply (use apart in \<open>auto simp: no_grant_def\<close>)[1]
+     apply (use things in simp)
+    apply (use apart in simp)
+   apply (use none in blast)
+   done
 qed
 
 end

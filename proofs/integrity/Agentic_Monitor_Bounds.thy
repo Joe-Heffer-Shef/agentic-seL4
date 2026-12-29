@@ -53,7 +53,7 @@ lemma no_vcpu_simps [simp]:
   "no_vcpu (tcb\<lparr>tcb_reply := c\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_caller := c\<rparr>) = no_vcpu tcb"
   "no_vcpu (tcb\<lparr>tcb_ipcframe := c\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_state := x\<rparr>) = no_vcpu tcb"
   "no_vcpu (tcb\<lparr>tcb_fault_handler := y\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_ipc_buffer := z\<rparr>) = no_vcpu tcb"
-  "no_vcpu (tcb\<lparr>tcb_fault := f\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_bound_notification := n\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb_fault_update h tcb) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_bound_notification := n\<rparr>) = no_vcpu tcb"
   "no_vcpu (tcb\<lparr>tcb_mcpriority := p\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_priority := p\<rparr>) = no_vcpu tcb"
   "no_vcpu (tcb\<lparr>tcb_time_slice := k\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_domain := d\<rparr>) = no_vcpu tcb"
   "no_vcpu (tcb\<lparr>tcb_arch := arch_tcb_context_set r (tcb_arch tcb)\<rparr>) = no_vcpu tcb"
@@ -917,10 +917,14 @@ lemma calm_parts:
 lemma home_same: "own_mappings (for_state (running aag u) st) me s = own_mappings aag me s"
   by (simp add: own_mappings_def leads_home_def own_root_def)
 
+lemma no_vcpu_refs: "no_vcpu tcb \<longleftrightarrow> AARCH64.tcb_hyp_refs (tcb_arch tcb) = {}"
+  unfolding no_vcpu_def AARCH64.tcb_hyp_refs_def
+  by (cases "AARCH64_A.tcb_vcpu (tcb_arch tcb)") (simp_all add: AARCH64.tcb_vcpu_refs_def)
+
 lemma home_step:
   assumes "integrity_obj_atomic aag activate subjects l ko ko'" "l \<notin> subjects" "\<forall>k. ko = Some k \<longrightarrow> leads_home aag' me k"
   shows "\<forall>k. ko' = Some k \<longrightarrow> leads_home aag' me k"
-  using assms by (cases rule: integrity_obj_atomic.cases) (auto elim!: AARCH64.arch_integrity_obj_atomic.cases)
+  using assms by (cases rule: integrity_obj_atomic.cases) (auto simp: no_vcpu_refs elim!: AARCH64.arch_integrity_obj_atomic.cases)
 
 lemma home_kept:
   assumes "integrity aag X st s" "pasSubject aag \<noteq> me" "own_mappings aag me st"
@@ -1086,11 +1090,11 @@ proof -
   next
     case (compute u uop r)
     have "only_machine s s'" by (rule use_valid[OF compute(4) program_only_machine]) (rule only_machine_refl)
-    then show ?thesis using machine_home c by blast
+    with c show ?thesis by (simp add: machine_home)
   next
     case (interrupt r)
     have "only_machine s s'" by (rule use_valid[OF interrupt(1) irq_only_machine]) (rule only_machine_refl)
-    then show ?thesis using machine_home c by blast
+    with c show ?thesis by (simp add: machine_home)
   qed
   then show ?thesis by (simp add: g)
 qed
