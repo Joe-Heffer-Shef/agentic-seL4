@@ -1172,6 +1172,30 @@ replace = '''
 caught_by = "revoke_endpoint_safe"
 
 [[calls]]
+id = "calls_map_writable"
+description = "A domain that may only read a page gets it mapped to write as well"
+file = "platform_sel4.c"
+find = "write ? seL4_ReadWrite : seL4_CanRead"
+replace = "write ? seL4_ReadWrite : seL4_ReadWrite"
+caught_by = "map_tells_core"
+
+[[calls]]
+id = "calls_store_dead_grant"
+description = "A grant of a store that was taken back still counts towards the holder's rights"
+file = "platform_sel4.c"
+find = "if (st.live && st.object == object)"
+replace = "if (st.object == object)"
+caught_by = "store_union_value"
+
+[[calls]]
+id = "calls_wipe_half"
+description = "Only half of a page is wiped"
+file = "platform_sel4.c"
+find = "i < BIT(seL4_PageBits) / sizeof(seL4_Word)"
+replace = "i < BIT(seL4_PageBits) / sizeof(seL4_Word) / 2"
+caught_by = "wipe_fills_page"
+
+[[calls]]
 id = "calls_signal_endpoint"
 description = "The monitor signals the tool's endpoint, and not its notification"
 file = "platform_sel4.c"

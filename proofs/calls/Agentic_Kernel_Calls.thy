@@ -125,6 +125,21 @@ definition grant_cut :: "64 word \<Rightarrow> cptr \<Rightarrow> 64 word \<Righ
   "grant_cut most cnode first depth slot =
      [Delete cnode (first + ucast slot) depth, Delete cnode (first + most + ucast slot) depth]"
 
+section \<open>Mapping a page\<close>
+
+text \<open>
+  \<open>agentic_plat_map\<close> asks for the page \<open>frame\<close> in the address space \<open>space\<close> at \<open>vaddr\<close>, to be read
+  and written if \<open>rights\<close> has the right to write, and else to be read only. The last number is
+  for the attributes: the default ones, which make the page cacheable, and that nothing in the page
+  may be run as a program (\<open>arch.h\<close>).
+\<close>
+
+definition page_rights :: "32 word \<Rightarrow> 64 word" where
+  "page_rights rights = (if rights AND 2 \<noteq> 0 then 3 else 2)"
+
+definition page_map :: "64 word \<Rightarrow> 64 word \<Rightarrow> 64 word \<Rightarrow> 32 word \<Rightarrow> kernel_call" where
+  "page_map frame space vaddr rights = Map frame space vaddr (page_rights rights) 7"
+
 section \<open>What a call sends to seL4\<close>
 
 text \<open>

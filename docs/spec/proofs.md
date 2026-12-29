@@ -286,6 +286,16 @@ Premise search downloads and reads AFP sources without running them, and this po
 * **Not reviewed.** Nobody here has read l4v’s proofs, its ML, or the commands and proof methods that it defines. The trust in them rests on seL4’s own review and on Isabelle checking the proofs.
 * **Not covered.** The statement snapshot does not include this session, so a person has to review what the theorems say. CI builds it only at night, in the [recheck with a patched kernel](#soundness-bugs-in-isabelle2025-2), so an error in a pull request shows after the merge.
 
+### What is assumed about memory and repeated calls
+
+[Separate proofs](../../proofs/integrity/README.md#mapping-unmapping-and-wiping-memory) show that the kernel gives and takes away access to memory as `THM-17` assumes. Isabelle cannot settle these points, so they are assumed:
+
+* **TLB.** l4v’s abstract specification has no TLB. It says that the kernel clears the entries for an address after it changes a mapping, but not what that does. We assume that no domain then uses an old entry.
+* **Caches.** The specification has no caches either. We assume that all mappings of a page, the monitor’s included, see the same bytes. They are all cacheable, and Arm’s architecture keeps such mappings coherent.
+* **The monitor’s own view of a page.** The C proof shows that the monitor writes zero to every byte at the address that the loader gave it. That this address leads to the page in question is assumed.
+* **Repeated calls.** A suspended domain makes its waiting call again, [which is proved](../../proofs/integrity/README.md#a-call-that-is-made-again). The model leaves this out. We assume that each server carries a request out once, by its [request number](sandbox.md#calls-that-are-repeated). This is tested.
+* **Outcomes.** The theorems are about every result that the specification allows. They do not show that a call has one.
+
 ### The C refinement proofs
 
 The [C refinement proofs](#refinement-microkit-and-upstream-l4v-c6-c7) import [AutoCorres2](https://isa-afp.org/entries/AutoCorres2.html), [Simpl](https://isa-afp.org/entries/Simpl.html) and [Word_Lib](https://isa-afp.org/entries/Word_Lib.html). Joe Heffer approved these three entries on 26 December 2026, for the sessions in `proofs/refinement/` only and at the release pinned in [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile). A new release, or use in another session, needs a new approval. Joe Heffer approved their use in [`proofs/calls/`](../../proofs/calls/README.md) on 28 December 2026, at the same release. The approval accepts that part of the review below is not done. The other conditions above still apply: `THM-11` cannot be marked `proved` until the audit and the statement snapshot cover these sessions. The archive is pinned by release and SHA-256. The review so far:

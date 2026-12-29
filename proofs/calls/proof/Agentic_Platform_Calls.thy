@@ -621,6 +621,379 @@ theorem core_reaches_these:
     replace_rights'_def known_slot'_def known_pd'_def known_object'_def
   by (simp_all add: runs_to_iff slots word_less_nat_alt word_le_nat_alt AGENTIC_RIGHT_GRANT_def)
 
+section \<open>Memory\<close>
+
+definition map_of :: "mapping_C \<Rightarrow> 32 word \<Rightarrow> kernel_call" where
+  "map_of m rights = page_map (frame_C m) (vspace_C m) (vaddr_C m) rights"
+
+lemmas map_simps = calls_simps map_of_def page_map_def page_rights_def
+
+theorem map_tells_core:
+  "agentic_plat_map' pd ob rights = do {
+     s \<leftarrow> get_state;
+     let m = mappings_' s.[unat ob].[unat pd] in
+     if pd < 16 \<and> ob < 32 \<and> frame_C m \<noteq> 0 \<and> rights AND 1 \<noteq> 0
+     then do { ok \<leftarrow> asks (map_of m rights); return (if ok then 1 else 0) }
+     else return 0 }"
+  unfolding agentic_plat_map'_def agentic_arch_map'_def known_pd'_def known_object'_def
+    seL4_ARM_Page_Map'_def seL4_CapRights_new'_def
+  by (rule spec_monad_eqI) (auto simp: map_simps)
+
+theorem unmap_tells_core:
+  "agentic_plat_unmap' pd ob = do {
+     s \<leftarrow> get_state;
+     let m = mappings_' s.[unat ob].[unat pd] in
+     if pd < 16 \<and> ob < 32 \<and> frame_C m \<noteq> 0
+     then do { ok \<leftarrow> asks (Unmap (frame_C m)); return (if ok then 1 else 0) }
+     else return 0 }"
+  unfolding agentic_plat_unmap'_def agentic_arch_unmap'_def known_pd'_def known_object'_def
+    seL4_ARM_Page_Unmap'_def
+  by (rule spec_monad_eqI) (auto simp: map_simps)
+
+text \<open>The rights that the live grants of one store to one domain add up to.\<close>
+
+definition slot_rights :: "store_slot_C['a :: finite] \<Rightarrow> 32 word \<Rightarrow> nat \<Rightarrow> 32 word" where
+  "slot_rights slots ob sl = (let st = slots.[sl] in
+     if live_C st \<noteq> 0 \<and> object_C st = ob then rights_C st else 0)"
+
+primrec union_to :: "store_slot_C['a :: finite] \<Rightarrow> 32 word \<Rightarrow> nat \<Rightarrow> 32 word" where
+  "union_to slots ob 0 = 0"
+| "union_to slots ob (Suc n) = union_to slots ob n OR slot_rights slots ob (Suc n)"
+
+definition live_rights :: "globals \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word" where
+  "live_rights s holder ob = union_to (store_slots_' s.[unat holder]) ob 64"
+
+lemma union_to_bit:
+  "bit (union_to slots ob n) i \<longleftrightarrow> (\<exists>sl. 1 \<le> sl \<and> sl \<le> n \<and> bit (slot_rights slots ob sl) i)"
+  by (induction n) (auto simp: bit_simps le_Suc_eq)
+
+theorem live_rights_bit:
+  "bit (live_rights s holder ob) i \<longleftrightarrow> (\<exists>sl. 1 \<le> sl \<and> sl \<le> 64 \<and>
+     (let st = store_slots_' s.[unat holder].[sl] in live_C st \<noteq> 0 \<and> object_C st = ob \<and> bit (rights_C st) i))"
+  unfolding live_rights_def union_to_bit slot_rights_def Let_def by (auto split: if_splits)
+
+lemma union_to_other:
+  "(\<And>i. 1 \<le> i \<Longrightarrow> i \<le> n \<Longrightarrow> slot_rights a ob i = slot_rights b ob i) \<Longrightarrow> union_to a ob n = union_to b ob n"
+  by (induction n) auto
+
+text \<open>The loop in C, with the rights of one slot replaced.\<close>
+
+lemma loop_goes_on: "C a s \<Longrightarrow> whileLoop C B a \<bullet> s \<lbrace>P\<rbrace> \<longleftrightarrow> (B a >>= whileLoop C B) \<bullet> s \<lbrace>P\<rbrace>"
+  by (subst whileLoop_unroll) (simp add: runs_to_condition_iff)
+
+lemma loop_ends: "\<not> C a s \<Longrightarrow> whileLoop C B a \<bullet> s \<lbrace>P\<rbrace> \<longleftrightarrow> P (Result a) s"
+  by (subst whileLoop_unroll) (simp add: runs_to_condition_iff)
+
+lemma store_loop:
+  fixes holder ob sl r v i :: "32 word"
+  assumes "holder < 16" "unat i + n = 65" "1 \<le> unat i"
+    and "v = union_to (Arrays.update (store_slots_' s.[unat holder]) (unat sl)
+           (rights_C_update (\<lambda>_. r) (store_slots_' s.[unat holder].[unat sl]))) ob (unat i - 1)"
+  shows "whileLoop (\<lambda>(rights, s') s. s' \<le> 0x40)
+       (\<lambda>(rights, s'). do {
+           st \<leftarrow> gets (\<lambda>s. store_slots_' s.[unat holder].[unat s']);
+           return (if live_C st \<noteq> 0 \<and> object_C st = ob
+                 then rights || (if s' = sl then r else rights_C st) else rights, s' + 1) }) (v, i) \<bullet> s \<lbrace>P\<rbrace>
+     \<longleftrightarrow> P (Result (union_to (Arrays.update (store_slots_' s.[unat holder]) (unat sl)
+           (rights_C_update (\<lambda>_. r) (store_slots_' s.[unat holder].[unat sl]))) ob 64, 65)) s"
+  using assms(2-4)
+proof (induct n arbitrary: i v)
+  case 0
+  have i: "i = 65" using 0(1) by (simp add: word_unat_eq_iff)
+  have v: "v = union_to (Arrays.update (store_slots_' s.[unat holder]) (unat sl)
+           (rights_C_update (\<lambda>_. r) (store_slots_' s.[unat holder].[unat sl]))) ob 64" using 0(3) unfolding i by simp
+  show ?case unfolding i v[symmetric] by (rule loop_ends) simp
+next
+  case (Suc n)
+  have i: "i \<le> 0x40" "unat (i + 1) = Suc (unat i)" "unat i < 65" using Suc(2) by (simp_all add: word_le_nat_alt unat_word_ariths)
+  let ?t = "Arrays.update (store_slots_' s.[unat holder]) (unat sl)
+           (rights_C_update (\<lambda>_. r) (store_slots_' s.[unat holder].[unat sl]))"
+  have next_slot: "union_to ?t ob (unat i) = v || slot_rights ?t ob (unat i)"
+    using Suc(3,4) by (cases "unat i") simp_all
+  have slot: "slot_rights ?t ob (unat i) = (let st = store_slots_' s.[unat holder].[unat i] in
+      if live_C st \<noteq> 0 \<and> object_C st = ob then (if i = sl then r else rights_C st) else 0)"
+  proof (cases "i = sl")
+    case True
+    then show ?thesis using i(3) by (simp add: slot_rights_def Let_def)
+  next
+    case False
+    then have "unat sl \<noteq> unat i" by (metis word_unat_eq_iff)
+    then show ?thesis using i(3) False by (simp add: slot_rights_def Let_def)
+  qed
+  have "unat (i + 1) + n = 65" "1 \<le> unat (i + 1)" using i(2) Suc(2) by simp_all
+  note more = Suc(1)[OF this refl, unfolded i(2) diff_Suc_1]
+  have v': "(if live_C (store_slots_' s.[unat holder].[unat i]) \<noteq> 0 \<and> object_C (store_slots_' s.[unat holder].[unat i]) = ob
+      then v || (if i = sl then r else rights_C (store_slots_' s.[unat holder].[unat i])) else v) = union_to ?t ob (unat i)"
+    using next_slot unfolding slot Let_def by simp
+  show ?case
+    apply (subst loop_goes_on)
+    subgoal using i(1) by simp
+    subgoal by (simp add: runs_to_iff v' more)
+    done
+qed
+
+lemma store_union_value:
+  "holder < 16 \<Longrightarrow> store_union' holder ob sl r = do {
+     s \<leftarrow> get_state;
+     return (union_to (Arrays.update (store_slots_' s.[unat holder]) (unat sl)
+           (rights_C_update (\<lambda>_. r) (store_slots_' s.[unat holder].[unat sl]))) ob 64) }"
+  unfolding store_union'_def
+  by (rule spec_monad_eqI) (simp add: runs_to_iff store_loop[where n=64 and i=1 and v=0 and sl=sl and r=r])
+
+text \<open>What the domain gets for a union of rights.\<close>
+
+theorem apply_store_tells_core:
+  "holder < 16 \<Longrightarrow> ob < 32 \<Longrightarrow> apply_store_mapping' holder ob r = do {
+     s \<leftarrow> get_state;
+     let m = mappings_' s.[unat ob].[unat holder] in
+     if frame_C m = 0 then return 0
+     else if r AND 1 \<noteq> 0 then do { ok \<leftarrow> asks (map_of m r); return (if ok then 1 else 0) }
+     else do { ok \<leftarrow> asks (Unmap (frame_C m)); return (if ok \<and> r = 0 then 1 else 0) } }"
+  unfolding apply_store_mapping'_def map_tells_core unmap_tells_core
+  by (rule spec_monad_eqI) (auto simp: map_simps)
+
+definition set_store_slot :: "32 word \<Rightarrow> 32 word \<Rightarrow> store_slot_C \<Rightarrow> globals \<Rightarrow> globals" where
+  "set_store_slot holder sl st = store_slots_'_update (\<lambda>t.
+     Arrays.update t (unat holder) (Arrays.update (t.[unat holder]) (unat sl) st))"
+
+lemma memory_rights: "rights AND 0xFFFFFFFC = 0 \<Longrightarrow> rights AND 3 = rights" for rights :: "32 word"
+  by word_bitwise
+
+lemma union_first:
+  assumes "holder < 16"
+  shows "union_to (Arrays.update (store_slots_' s.[unat holder]) 0 x) ob 64 = live_rights s holder ob"
+  unfolding live_rights_def by (rule union_to_other) (simp add: slot_rights_def)
+
+lemma live_rights_after:
+  assumes "holder < 16"
+  shows "live_rights (set_store_slot holder sl st s) holder ob = union_to (Arrays.update (store_slots_' s.[unat holder]) (unat sl) st) ob 64"
+  using assms by (simp add: live_rights_def set_store_slot_def word_less_nat_alt)
+
+lemma union_dead:
+  assumes "sl \<le> 64"
+  shows "union_to (Arrays.update slots (unat sl) (rights_C_update (\<lambda>_. 0) st)) ob 64
+     = union_to (Arrays.update (slots :: store_slot_C[65]) (unat sl) (st\<lparr>live_C := 0, rights_C := 0\<rparr>)) ob 64"
+proof (rule union_to_other)
+  fix i assume i: "1 \<le> i" "i \<le> (64 :: nat)"
+  show "slot_rights (Arrays.update slots (unat sl) (rights_C_update (\<lambda>_. 0) st)) ob i
+      = slot_rights (Arrays.update slots (unat sl) (st\<lparr>live_C := 0, rights_C := 0\<rparr>)) ob i"
+    using i assms by (cases "i = unat sl") (simp_all add: slot_rights_def Let_def word_le_nat_alt)
+qed
+
+lemma slot_in_table: "sl \<le> 64 \<Longrightarrow> sl < 0x41" for sl :: "32 word"
+  by (simp add: word_le_nat_alt word_less_nat_alt)
+
+lemma new_rights:
+  "store_slots_'_update (\<lambda>x. Arrays.update x h (Arrays.update (x.[h]) n (rights_C_update (\<lambda>_. r) (x.[h].[n])))) s
+     = store_slots_'_update (\<lambda>x. Arrays.update x h (Arrays.update (x.[h]) n (rights_C_update (\<lambda>_. r) (store_slots_' s.[h].[n])))) s"
+  by (cases s) simp
+
+lemma slot_number: "sl \<le> 64 \<Longrightarrow> unat sl < 65" for sl :: "32 word"
+  by (simp add: word_le_nat_alt)
+
+theorem install_store_tells_core:
+  "holder < 16 \<Longrightarrow> ob < 32 \<Longrightarrow> sl \<le> 64 \<Longrightarrow> install_store' holder sl ob rights = do {
+     s \<leftarrow> get_state;
+     let m = mappings_' s.[unat ob].[unat holder]; next = live_rights s holder ob OR rights in
+     if rights AND NOT 3 \<noteq> 0 \<or> frame_C m = 0 \<or> next \<noteq> 0 \<and> next AND 1 = 0 then return 0
+     else do {
+       ok \<leftarrow> if next = 0 then return True else asks (map_of m next);
+       if ok then do { modify (set_store_slot holder sl (store_slot_C 1 ob rights)); return 1 }
+       else return 0 } }"
+  unfolding install_store'_def map_tells_core
+  apply (rule spec_monad_eqI)
+  apply (simp only: runs_to_iff store_union_value Let_def)
+  apply (simp add: slot_in_table map_simps union_first)
+  apply (auto simp: memory_rights set_store_slot_def fupdate_def[abs_def] slot_number)
+  done
+
+theorem replace_store_tells_core:
+  "holder < 16 \<Longrightarrow> sl \<le> 64 \<Longrightarrow> replace_store' holder sl rights = do {
+     s \<leftarrow> get_state;
+     let st = store_slots_' s.[unat holder].[unat sl] in
+     if rights AND NOT 3 \<noteq> 0 then return 0
+     else do {
+       modify (set_store_slot holder sl (rights_C_update (\<lambda>_. rights) st));
+       t \<leftarrow> get_state;
+       apply_store_mapping' holder (object_C st) (live_rights t holder (object_C st)) } }"
+  unfolding replace_store'_def
+  apply (rule spec_monad_eqI)
+  apply (simp only: runs_to_iff store_union_value Let_def)
+  apply (simp add: slot_in_table map_simps live_rights_after)
+  apply (auto simp: memory_rights set_store_slot_def fupdate_def[abs_def] slot_number new_rights)
+  done
+
+definition drop_store_slot :: "32 word \<Rightarrow> 32 word \<Rightarrow> globals \<Rightarrow> globals" where
+  "drop_store_slot holder sl s = set_store_slot holder sl ((store_slots_' s.[unat holder].[unat sl])\<lparr>live_C := 0, rights_C := 0\<rparr>) s"
+
+lemma drop_store_slot_steps:
+  "holder < 16 \<Longrightarrow> sl \<le> 64 \<Longrightarrow> store_slots_'_update (fupdate (unat holder) (fupdate (unat sl) (rights_C_update (\<lambda>_. 0)))
+      \<circ> fupdate (unat holder) (fupdate (unat sl) (live_C_update (\<lambda>_. 0)))) t = drop_store_slot holder sl t"
+  by (simp add: drop_store_slot_def set_store_slot_def fupdate_def word_less_nat_alt word_le_nat_alt comp_def)
+
+lemma live_rights_dropped:
+  "holder < 16 \<Longrightarrow> sl \<le> 64 \<Longrightarrow> union_to (Arrays.update (store_slots_' s.[unat holder]) (unat sl)
+      (rights_C_update (\<lambda>_. 0) (store_slots_' s.[unat holder].[unat sl]))) ob 64 = live_rights (drop_store_slot holder sl s) holder ob"
+  by (simp only: drop_store_slot_def live_rights_after) (rule union_dead)
+
+theorem revoke_store_tells_core:
+  "holder < 16 \<Longrightarrow> sl \<le> 64 \<Longrightarrow> revoke_store' holder sl = do {
+     s \<leftarrow> get_state;
+     let ob = object_C (store_slots_' s.[unat holder].[unat sl]) in do {
+       ok \<leftarrow> apply_store_mapping' holder ob (live_rights (drop_store_slot holder sl s) holder ob);
+       modify (drop_store_slot holder sl);
+       return ok } }"
+  unfolding revoke_store'_def
+  apply (rule spec_monad_eqI)
+  apply (simp only: runs_to_iff store_union_value Let_def)
+  apply (simp add: slot_in_table)
+  apply (simp only: drop_store_slot_steps live_rights_dropped)
+  done
+
+text \<open>
+  The core reaches the functions for a store through the four in \<open>platform.h\<close>, as for a grant of a
+  tool.
+\<close>
+
+theorem core_reaches_stores:
+  assumes "holder < 16" "sl \<le> 64"
+  shows "ob < 32 \<Longrightarrow> rights AND 8 = 0 \<Longrightarrow> cptr_C (endpoints_' s.[unat ob]) = 0 \<Longrightarrow> stores_' s.[unat ob] \<noteq> 0 \<Longrightarrow>
+      agentic_plat_install' holder sl ob rights badge \<bullet> s \<lbrace>Q\<rbrace> \<longleftrightarrow> install_store' holder sl ob rights \<bullet> s \<lbrace>Q\<rbrace>"
+    and "intermediates_' s.[unat holder].[unat sl] = 0 \<Longrightarrow> live_C (store_slots_' s.[unat holder].[unat sl]) \<noteq> 0 \<Longrightarrow>
+      agentic_plat_revoke' holder sl \<bullet> s \<lbrace>Q\<rbrace> \<longleftrightarrow> revoke_store' holder sl \<bullet> s \<lbrace>Q\<rbrace>"
+    and "intermediates_' s.[unat holder].[unat sl] = 0 \<Longrightarrow> live_C (store_slots_' s.[unat holder].[unat sl]) \<noteq> 0 \<Longrightarrow>
+      agentic_plat_narrow' holder sl rights \<bullet> s \<lbrace>Q\<rbrace> \<longleftrightarrow> replace_store' holder sl rights \<bullet> s \<lbrace>Q\<rbrace>"
+    and "intermediates_' s.[unat holder].[unat sl] = 0 \<Longrightarrow> live_C (store_slots_' s.[unat holder].[unat sl]) \<noteq> 0 \<Longrightarrow>
+      agentic_plat_cut_off' holder sl rights \<bullet> s \<lbrace>Q\<rbrace> \<longleftrightarrow> replace_store' holder sl rights \<bullet> s \<lbrace>Q\<rbrace>"
+  using assms
+  unfolding agentic_plat_install'_def agentic_plat_revoke'_def agentic_plat_narrow'_def agentic_plat_cut_off'_def
+    replace_rights'_def known_slot'_def known_pd'_def known_object'_def
+  by (simp_all add: runs_to_iff slots word_less_nat_alt word_le_nat_alt AGENTIC_RIGHT_GRANT_def)
+
+section \<open>Wiping a page\<close>
+
+text \<open>Memory after the first \<open>n\<close> bytes at \<open>v\<close> are set to zero.\<close>
+
+definition zeroed :: "addr \<Rightarrow> nat \<Rightarrow> heap_mem \<Rightarrow> heap_mem" where
+  "zeroed v n h = (\<lambda>a. if a \<in> {v ..+ n} then 0 else h a)"
+
+lemma zero_word: "heap_update (p :: 64 word ptr) 0 h = zeroed (ptr_val p) 8 h"
+proof -
+  have b: "to_bytes (0 :: 64 word) (heap_list h 8 (ptr_val p)) = replicate 8 0"
+    by (simp add: to_bytes_def typ_info_word word_rsplit_0 word_size word_bits_def replicate_numeral)
+  have short: "length (replicate 8 (0 :: 8 word)) < addr_card" by (simp add: addr_card del: replicate_numeral)
+  have "heap_update_list v (replicate 8 0) h a = (if a \<in> {v ..+ 8} then 0 else h a)" for v a
+  proof (cases "a \<in> {v ..+ 8}")
+    case True
+    then obtain k where "a = v + of_nat k" "k < 8" by (auto simp: intvl_def)
+    then have "unat (a - v) < 8" by (simp add: unat_of_nat)
+    then show ?thesis using True by (simp add: heap_update_list_value[OF short] del: replicate_numeral)
+  next
+    case False
+    then show ?thesis by (simp add: heap_update_list_value[OF short] del: replicate_numeral)
+  qed
+  then show ?thesis unfolding heap_update_def zeroed_def by (simp add: b fun_eq_iff del: replicate_numeral)
+qed
+
+lemma zeroed_more: "n + 8 \<le> 4096 \<Longrightarrow> zeroed (v + of_nat n) 8 (zeroed v n h) = zeroed v (n + 8) h"
+proof -
+  assume n: "n + 8 \<le> 4096"
+  have "{v ..+ n + 8} = {v ..+ n} \<union> {v + of_nat n ..+ 8}"
+  proof -
+    have "a \<in> {v ..+ n + 8} \<longleftrightarrow> a \<in> {v ..+ n} \<or> a \<in> {v + of_nat n ..+ 8}" for a
+    proof
+      assume "a \<in> {v ..+ n + 8}"
+      then obtain k where k: "a = v + of_nat k" "k < n + 8" by (auto simp: intvl_def)
+      show "a \<in> {v ..+ n} \<or> a \<in> {v + of_nat n ..+ 8}"
+      proof (cases "k < n")
+        case True then show ?thesis using k by (auto simp: intvl_def)
+      next
+        case False
+        then have "a = v + of_nat n + of_nat (k - n)" "k - n < 8" using k by (simp_all add: of_nat_diff)
+        then show ?thesis by (auto simp: intvl_def)
+      qed
+    next
+      assume "a \<in> {v ..+ n} \<or> a \<in> {v + of_nat n ..+ 8}"
+      then show "a \<in> {v ..+ n + 8}"
+      proof
+        assume "a \<in> {v ..+ n}" then show ?thesis by (auto simp: intvl_def intro: less_le_trans)
+      next
+        assume "a \<in> {v + of_nat n ..+ 8}"
+        then obtain k where "a = v + of_nat (n + k)" "k < 8" by (auto simp: intvl_def add.assoc)
+        then show ?thesis unfolding intvl_def by (intro CollectI exI[of _ "n + k"]) simp
+      qed
+    qed
+    then show ?thesis by blast
+  qed
+  then show ?thesis by (auto simp: zeroed_def fun_eq_iff)
+qed
+
+definition wiped_to :: "64 word ptr \<Rightarrow> nat \<Rightarrow> globals \<Rightarrow> globals" where
+  "wiped_to v n = t_hrs_'_update (hrs_mem_update (zeroed (ptr_val v) n))"
+
+lemma wiped_none: "wiped_to v 0 s = s"
+proof -
+  have "zeroed (ptr_val v) 0 = id" by (rule ext) (simp add: zeroed_def)
+  then show ?thesis by (simp add: wiped_to_def hrs_mem_update_def split_def)
+qed
+
+lemma wiped_word:
+  fixes i :: "64 word"
+  assumes "unat i < 512"
+  shows "t_hrs_'_update (hrs_mem_update (heap_update (v +\<^sub>p uint i) 0)) (wiped_to v (8 * unat i) s) = wiped_to v (8 * Suc (unat i)) s"
+proof -
+  have p: "ptr_val (v +\<^sub>p uint i) = ptr_val v + of_nat (8 * unat i)" by (simp add: ptr_add_def)
+  have "heap_update (v +\<^sub>p uint i) 0 (zeroed (ptr_val v) (8 * unat i) h) = zeroed (ptr_val v) (8 * Suc (unat i)) h" for h
+    unfolding zero_word p using zeroed_more[of "8 * unat i"] assms by (simp add: add.commute)
+  then have "heap_update (v +\<^sub>p uint i) 0 \<circ> zeroed (ptr_val v) (8 * unat i) = zeroed (ptr_val v) (8 * Suc (unat i))"
+    by (simp add: fun_eq_iff)
+  then show ?thesis
+    by (cases s) (simp add: wiped_to_def hrs_mem_update_def split_def fun_eq_iff)
+qed
+
+lemma wipe_loop:
+  fixes i :: "64 word"
+  assumes "unat i + n = 512" "\<And>k. k < 512 \<Longrightarrow> c_guard (v +\<^sub>p int k)"
+  shows "whileLoop (\<lambda>i s. i < 0x200) (\<lambda>i. do {
+       guard (\<lambda>_. c_guard (v +\<^sub>p uint i));
+       modify (t_hrs_'_update (hrs_mem_update (heap_update (v +\<^sub>p uint i) 0)));
+       return (i + 1) }) i \<bullet> (wiped_to v (8 * unat i) s) \<lbrace>P\<rbrace> \<longleftrightarrow> P (Result 0x200) (wiped_to v 4096 s)"
+  using assms(1)
+proof (induct n arbitrary: i)
+  case 0
+  have u: "unat i = 512" using 0 by simp
+  then have i: "i = 0x200" by (metis word_unat.Rep_inverse of_nat_numeral)
+  show ?case unfolding i by (subst loop_ends) simp_all
+next
+  case (Suc n)
+  have i: "i < 0x200" "unat (i + 1) = Suc (unat i)" "unat i < 512" using Suc(2) by (simp_all add: word_less_nat_alt unat_word_ariths)
+  have g: "c_guard (v +\<^sub>p uint i)" using assms(2)[OF i(3)] by simp
+  have "unat (i + 1) + n = 512" using i(2) Suc(2) by simp
+  note more = Suc(1)[OF this, unfolded i(2)]
+  show ?case
+    apply (subst loop_goes_on)
+    subgoal using i(1) by simp
+    subgoal by (simp add: runs_to_iff g wiped_word[OF i(3)] more del: mult_Suc_right)
+    done
+qed
+
+text \<open>
+  \<open>agentic_plat_wipe\<close> sets every byte of the page to zero, through the monitor's own mapping, and
+  changes nothing else in the monitor's memory. It makes no kernel call.
+\<close>
+
+theorem wipe_fills_page:
+  assumes "ob < 32" "\<And>k. k < 512 \<Longrightarrow> c_guard (views_' s.[unat ob] +\<^sub>p int k)"
+  shows "agentic_plat_wipe' ob \<bullet> s \<lbrace>P\<rbrace> \<longleftrightarrow>
+     (if views_' s.[unat ob] = NULL then P (Result 0) s else P (Result 1) (wiped_to (views_' s.[unat ob]) 4096 s))"
+proof -
+  have start: "unat (0 :: 64 word) + 512 = 512" by simp
+  note loop = wipe_loop[where s=s, OF start assms(2), simplified wiped_none unat_0 mult_0_right]
+  show ?thesis
+    unfolding agentic_plat_wipe'_def known_object'_def
+    using assms(1) by (simp add: runs_to_iff loop)
+qed
+
 text \<open>Tables that are not filled in yet fit every plan. C starts with these.\<close>
 
 definition blank :: "globals \<Rightarrow> bool" where
