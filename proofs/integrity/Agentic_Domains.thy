@@ -255,13 +255,17 @@ section \<open>What a domain's request may do to the messages\<close>
 text \<open>
   \<open>messages m ep\<close> are the messages that wait at the endpoint \<open>ep\<close>, first come first: the badge,
   the thread that sends, and whether it waits for an answer. The kernel has no copy of the message
-  itself. It stays with the sender until the server takes it.
+  itself. It stays with the sender until the server takes it. A call through a capability without
+  the right to an answer never gets one, so it counts as a message that waits for none.
 \<close>
+
+definition waits_answer :: "sender_payload \<Rightarrow> bool" where
+  "waits_answer d \<longleftrightarrow> sender_is_call d \<and> sender_can_grant_reply d"
 
 fun messages :: "mail \<Rightarrow> obj_ref \<Rightarrow> (machine_word \<times> obj_ref \<times> bool) list" where
   "messages (f, e, b) ep = (case e ep of
      Some (SendEP q) \<Rightarrow> map (\<lambda>x. case f x of
-         Some (BlockedOnSend _ d) \<Rightarrow> (sender_badge d, x, sender_is_call d) | _ \<Rightarrow> (0, x, False)) q
+         Some (BlockedOnSend _ d) \<Rightarrow> (sender_badge d, x, waits_answer d) | _ \<Rightarrow> (0, x, False)) q
    | _ \<Rightarrow> [])"
 
 fun waits_at :: "mail \<Rightarrow> obj_ref \<Rightarrow> obj_ref \<Rightarrow> bool" where
@@ -285,8 +289,10 @@ text \<open>
   an endpoint has the badge of a capability from \<open>H\<close>.
 \<close>
 
+abbreviation may_answer_to :: "cap_rights \<Rightarrow> bool" where "may_answer_to R \<equiv> AllowGrantReply \<in> R \<or> AllowGrant \<in> R"
+
 definition sent :: "(cap \<Rightarrow> bool) \<Rightarrow> obj_ref \<Rightarrow> mail \<Rightarrow> mail \<Rightarrow> bool" where
-  "sent H t m m' \<longleftrightarrow> (\<exists>ep b R call. H (EndpointCap ep b R) \<and> AllowWrite \<in> R
+  "sent H t m m' \<longleftrightarrow> (\<exists>ep b R call. H (EndpointCap ep b R) \<and> AllowWrite \<in> R \<and> (call \<longrightarrow> may_answer_to R)
      \<and> messages m' = (messages m)(ep := messages m ep @ [(b, t, call)]))"
 
 definition taken_by :: "(cap \<Rightarrow> bool) \<Rightarrow> obj_ref \<Rightarrow> mail \<Rightarrow> mail \<Rightarrow> bool" where
@@ -395,17 +401,17 @@ lemma endpoint_read:
 lemma messages_send:
   assumes "\<not> in_queue (f, e, b) t" "e ep = Some IdleEP \<and> q = [] \<or> e ep = Some (SendEP q)"
   shows "messages (f(t \<mapsto> BlockedOnSend ep d), e(ep \<mapsto> SendEP (q @ [t])), b)
-    = (messages (f, e, b))(ep := messages (f, e, b) ep @ [(sender_badge d, t, sender_is_call d)])"
+    = (messages (f, e, b))(ep := messages (f, e, b) ep @ [(sender_badge d, t, waits_answer d)])"
 proof (rule ext)
   fix p
   have other: "x \<noteq> t" if "e p = Some (SendEP q')" "x \<in> set q'" for x q' using assms(1) that by auto
   show "messages (f(t \<mapsto> BlockedOnSend ep d), e(ep \<mapsto> SendEP (q @ [t])), b) p
-    = ((messages (f, e, b))(ep := messages (f, e, b) ep @ [(sender_badge d, t, sender_is_call d)])) p"
+    = ((messages (f, e, b))(ep := messages (f, e, b) ep @ [(sender_badge d, t, waits_answer d)])) p"
     using assms(2) other by (cases "p = ep") (auto split: option.split endpoint.split)
 qed
 
 lemma send_half:
-  assumes H: "H (EndpointCap ep b R)" "AllowWrite \<in> R"
+  assumes H: "H (EndpointCap ep b R)" "AllowWrite \<in> R" and gr: "gr \<Longrightarrow> may_answer_to R"
   shows "\<lbrace>\<lambda>s. mail s = m \<and> queues_ok m \<and> state_in m t \<in> {Some Structures_A.Restart, Some Structures_A.Running}\<rbrace>
     send_ipc block call b gp gr t ep \<lbrace>\<lambda>_ s. half H t m (mail s)\<rbrace>"
 proof -
@@ -418,8 +424,15 @@ proof -
     then have ok: "queues_ok (f, e, g)" and t: "f t = Some Structures_A.Restart \<or> f t = Some Structures_A.Running" by (auto simp: m)
     have free: "\<not> in_queue (f, e, g) t" by (rule not_queued[OF ok]) (use t in auto)
     have wait: "half H t m (f(t \<mapsto> BlockedOnSend ep d), e(ep \<mapsto> SendEP (q @ [t])), g)"
-      if "e ep = Some IdleEP \<and> q = [] \<or> e ep = Some (SendEP q)" "sender_badge d = b" for q d
-      using messages_send[OF free that(1), of d] H that(2) t unfolding half_def sent_def woken_def m by auto
+      if "e ep = Some IdleEP \<and> q = [] \<or> e ep = Some (SendEP q)" "sender_badge d = b" "sender_can_grant_reply d = gr" for q d
+    proof -
+      let ?m = "(f(t \<mapsto> BlockedOnSend ep d), e(ep \<mapsto> SendEP (q @ [t])), g)"
+      have "sent H t m ?m"
+        unfolding sent_def m messages_send[OF free that(1), of d]
+        by (rule exI[of _ ep], rule exI[of _ b], rule exI[of _ R], rule exI[of _ "waits_answer d"])
+           (use H gr that(2,3) in \<open>auto simp: waits_answer_def\<close>)
+      then show ?thesis using t unfolding half_def woken_def m by auto
+    qed
     have still: "half H t m (f, e, g)" using free t unfolding m by (intro half_refl) simp
     have deliver: "half H t m (f', e', g(x \<mapsto> b))"
       if q: "e ep = Some (RecvEP (x # q))" and e': "e' = e(ep \<mapsto> (case q of [] \<Rightarrow> IdleEP | _ \<Rightarrow> RecvEP q))"
@@ -560,7 +573,7 @@ lemma plain_flat: "plain_thread aag C t (view s) \<Longrightarrow> can_use s t c
 
 lemma own_asks:
   assumes plain: "plain_thread aag C (cur_thread st) (view st)" and "asks st i"
-  shows "(\<exists>ep b gr R. i = InvokeEndpoint ep b False gr \<and> can_use st (cur_thread st) (EndpointCap ep b R) \<and> AllowWrite \<in> R)
+  shows "(\<exists>ep b R. i = InvokeEndpoint ep b False (AllowGrantReply \<in> R) \<and> can_use st (cur_thread st) (EndpointCap ep b R) \<and> AllowWrite \<in> R)
     \<or> (\<exists>n b R. i = InvokeNotification n b \<and> can_use st (cur_thread st) (NotificationCap n b R) \<and> AllowWrite \<in> R)"
     (is "?Q i")
 proof -
@@ -1067,10 +1080,10 @@ proof -
   have parts: "states st = f" "endpoints st = e" "badges st = g" using fe by (auto simp: mail_def)
   have free: "\<not> in_queue (f, e, g) t" by (rule not_queued) (use ok fe in auto)
   have send: "\<lbrace>\<lambda>s. s = st\<rbrace> do thread_set (tcb_fault_update h) t; send_ipc True True b gp True t ep od
-      \<lbrace>\<lambda>_ s. half ?H t ?m (mail s)\<rbrace>" if "?H (EndpointCap ep b R)" "AllowWrite \<in> R" for ep b R h gp
+      \<lbrace>\<lambda>_ s. half ?H t ?m (mail s)\<rbrace>" if "?H (EndpointCap ep b R)" "AllowWrite \<in> R" "may_answer_to R" for ep b R h gp
     apply (rule bind_wp_fwd[where Q'="\<lambda>_ s. mail s = ?m"], wpsimp)
     apply (simp only: K_bind_def)
-    apply (rule hoare_weaken_pre, rule send_half[where H="?H", OF that])
+    apply (rule hoare_weaken_pre, rule send_half[where H="?H", OF that(1,2)], rule that(3))
     using ok by simp
   have double: "\<lbrace>\<lambda>s. s = st\<rbrace> handle_double_fault t x y \<lbrace>\<lambda>_ s. half ?H t ?m (mail s)\<rbrace>" for x y
     unfolding handle_double_fault_def
@@ -1087,7 +1100,7 @@ proof -
     apply (rename_tac cap, case_tac cap; simp split del: if_split; (solves wpsimp)?)
     apply (split if_split, intro conjI impI)
      apply (simp add: liftE_validE)
-     apply (rule send[unfolded K_bind_def], assumption, simp)
+     apply (rule send[unfolded K_bind_def], assumption, simp, blast)
     apply wpsimp
     done
   then show ?thesis
@@ -1248,8 +1261,8 @@ proof -
           perform_invocation blocking calling i \<lbrace>\<lambda>_. good_half\<rbrace>, \<lbrace>\<lambda>_ _. False\<rbrace>"
         using own_asks[OF plain that]
       proof (elim disjE exE conjE)
-        fix ep b gr R assume i: "i = InvokeEndpoint ep b False gr" and own: "H (EndpointCap ep b R)" "AllowWrite \<in> R"
-        have send: "\<lbrace>\<lambda>s. mail s = ?m \<and> queues_ok ?m\<rbrace> send_ipc blocking calling b False gr me ep \<lbrace>\<lambda>_. good_half\<rbrace>"
+        fix ep b R assume i: "i = InvokeEndpoint ep b False (AllowGrantReply \<in> R)" and own: "H (EndpointCap ep b R)" "AllowWrite \<in> R"
+        have send: "\<lbrace>\<lambda>s. mail s = ?m \<and> queues_ok ?m\<rbrace> send_ipc blocking calling b False (AllowGrantReply \<in> R) me ep \<lbrace>\<lambda>_. good_half\<rbrace>"
           by (rule hoare_strengthen_post[OF hoare_weaken_pre[OF send_half[where H=H and t=me and m="?m", OF own]]]) (use here in \<open>auto intro: homed\<close>)
         show ?thesis unfolding i
           apply simp
@@ -1458,8 +1471,8 @@ proof (rule validI)
   have f: "same_but_for_turns (states s) (states s')" by (rule use_valid[OF step activate_states refl])
   have eq: "states s' t = states s t \<or> states s t = Some Structures_A.Restart \<and> states s' t = Some Structures_A.Running" for t
     using f unfolding same_but_for_turns_def by blast
-  have one: "(case states s' x of Some (BlockedOnSend r d) \<Rightarrow> (sender_badge d, x, sender_is_call d) | _ \<Rightarrow> (0, x, False))
-      = (case states s x of Some (BlockedOnSend r d) \<Rightarrow> (sender_badge d, x, sender_is_call d) | _ \<Rightarrow> (0, x, False))" for x
+  have one: "(case states s' x of Some (BlockedOnSend r d) \<Rightarrow> (sender_badge d, x, waits_answer d) | _ \<Rightarrow> (0, x, False))
+      = (case states s x of Some (BlockedOnSend r d) \<Rightarrow> (sender_badge d, x, waits_answer d) | _ \<Rightarrow> (0, x, False))" for x
     using eq[of x] by (elim disjE conjE) simp_all
   show "turned m (mail s')"
     unfolding m[symmetric] turned_def mail_def messages.simps waits_at.simps badge_held.simps e b one fun_eq_iff

@@ -284,11 +284,24 @@ So seL4 lets a domain leave no message that the C proof does not allow for. `que
 
 `shows_messages` includes two conditions on the start, which no such step changes. A domain has a capability to send to a tool only in its slots for grants (`only_by_grant`), and no other untrusted party can send to a tool (`others_cannot_send`). `domain_changes_witness` shows that the example state meets the conditions.
 
+`waits_answer` says whether the sender waits for a reply that a server is able to give. If it does, the core lists the message as a call in progress. If not, the message may be in either list, because a domain that may only call can also send without waiting.
+
+**The monitor’s own steps add no message.** These theorems are about `shows_messages` too:
+
+| Theorem | What is proved |
+| --- | --- |
+| `quiet_step_follows` | A step of the monitor that changes no slot leaves the core’s record right |
+| `tool_run_messages` | The same for any number of the monitor’s calls that give, narrow or take back a grant of a tool, one after the other. No message appears or changes, and the two conditions on who can send stay true |
+| `planned_entry_queued` | For every call on the monitor’s list and every thread: a message that waits after the call waited before it, with the same badge and text |
+
+A call can remove a message. Suspending a domain, for example, removes the message that it waits to send. The core’s record may then list a message that is gone, which `shows_messages` permits.
+
+`tool_run_messages` has no steps of a domain between the calls. A domain that runs in the middle of an install could send with the new capability before the core has recorded the grant. In the agent’s image every domain has a lower priority than the monitor, so none runs then.
+
 These parts are not covered:
 
-* **The monitor’s own steps.** A call that suspends a domain, for example, removes its waiting message. The core’s record may then list a message that is gone, which `shows_messages` permits.
 * **What a server does with a message** ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)).
-* **The contents of buffers and stores** ([#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120)).
+* **The contents of buffers and stores**, which are [another part](#memory) of the proof. `domain_changes` lets a domain change them, and nothing here says that it changes only those of its own.
 
 ### What seL4 shows the monitor
 
