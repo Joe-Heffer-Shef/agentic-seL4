@@ -53,10 +53,11 @@ SESSIONS = {
             "Agentic_Monitor_Plan": "Agentic_Monitor_Calls",
             "Agentic_Monitor_Bounds": "Agentic_Monitor_Plan",
             "Agentic_Start_Up": "Agentic_Monitor_Plan ../calls/Agentic_Agent_Layout",
+            "Agentic_Suspend": "Agentic_Monitor_Plan",
         },
         root="session Agentic_seL4_Integrity = Access + description options [timeout = 1800] "
         "sessions Agentic_seL4 directories ../calls theories Agentic_Integrity Agentic_Monitor_Calls "
-        "Agentic_Monitor_Plan Agentic_Monitor_Bounds Agentic_Start_Up",
+        "Agentic_Monitor_Plan Agentic_Monitor_Bounds Agentic_Start_Up Agentic_Suspend",
     ),
     "calls": Session(
         theories={

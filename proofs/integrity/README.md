@@ -15,6 +15,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `Agentic_Monitor_Plan.thy` | The theorems about [the monitor’s slots over a whole run](#the-monitors-slots-over-a-whole-run) |
 | `Agentic_Monitor_Bounds.thy` | The theorems about [what the monitor’s calls change](#what-the-monitors-calls-change) |
 | `Agentic_Start_Up.thy` | The theorems about [the slots at the start](#the-monitors-slots-at-the-start). It reads the description of the agent’s image from `../calls/Agentic_Agent_Layout.thy` |
+| `Agentic_Suspend.thy` | The theorems about [suspending and resuming a domain](#suspending-and-resuming-a-domain) |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 
 ## What is proved
@@ -46,14 +47,20 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `planned_run_memory_unchanged` | Over a run in which chosen untrusted parties and the monitor take turns, memory stays the same if none of them owns it or has the right to write to it at the start, and it is no thread’s message buffer. So what the monitor does for one domain leaves the private memory of another alone |
 | `planned_run_capabilities_unchanged` | Over such a run, every slot of a CNode that belongs to someone else, or to the monitor, keeps its capability, apart from [the slots that the monitor refills and three exceptions](#what-the-monitors-calls-change) |
 | `library_run_memory_unchanged`, `library_run_capabilities_unchanged` | The same for a monitor that enters the kernel through seL4’s library |
+| `suspend_stops` | After the monitor’s call to suspend a domain, the domain’s thread is [stopped](#suspending-and-resuming-a-domain), every other thread is in the state it was in, and the answer to the monitor says that nothing went wrong |
+| `resume_starts` | The same for the call to resume a domain, after which it is not stopped |
+| `suspend_as_assumed`, `resume_as_assumed` | The same in the words of [`Agentic_C_Plat.thy`](../refinement/Agentic_C_Plat.thy), on which `THM-17` rests: the call changes whether this domain runs, and no other |
+| `stopped_waits_nowhere` | A stopped thread waits in no queue of an endpoint or notification, and nobody holds a capability to answer it |
+| `stopped_until_resumed` | A stopped domain stays stopped over any run of untrusted parties and the monitor in which the monitor does not resume it |
 | `described_start_on_plan` | If the kernel’s state at the start is [as the image’s description says](#the-monitors-slots-at-the-start), the slots fit the plan. This holds for every description that passes a check, `layout_fits` |
 | `agent_start_on_plan`, `agent_image_keeps_plan` | The description of the image that runs an agent passes it. So in that image the slots fit the plan from the start, through the calls that `start.c` makes, and over any run after that |
 | `as_described_witness`, `described_start_witness` | The example state is as a small description says, and meets the other conditions of `described_start_on_plan` |
 | `agent_at_work_invs` | The kernel’s own invariants hold in an [example state with an agent](#an-example-with-an-agent) |
 | `agent_at_work_set_apart` | So do the plain conditions, for the agent |
-| `monitor_entry_witness` | The same state meets the conditions on the monitor’s entries for an interrupt, a yield and a reply. It is [not an example of the monitor using a capability](#what-is-not-proved) |
+| `monitor_entry_witness` | The same state meets the conditions on the monitor’s entries for an interrupt, a yield and a reply. `suspend_witness` has an example in which the monitor uses a capability |
 | `on_plan_witness`, `planned_run_witness` | The same state meets the starting conditions of `planned_run_keeps_plan` |
 | `monitor_bounds_witness` | The same state meets the starting conditions of the two theorems about runs above |
+| `suspend_witness`, `stopped_run_witness` | Two more states meet every condition of `suspend_stops`, and the starting conditions of `stopped_until_resumed`. In both the monitor runs, with the call to suspend the agent in its registers. In the first the agent can run, and in the second it is stopped |
 | `may_enter_witness`, `may_run_witness`, `may_go_on_witness` | So the conditions of the theorems about untrusted parties can hold together: the example meets them, for any system call, fault or interrupt |
 
 `kernel_entry_integrity` holds for every state that satisfies `may_enter`: the kernel’s own invariants, the three rules, and that nobody controls the scheduler’s domains. `may_run` is the same for a set of untrusted parties. It adds that any party may run in any scheduler domain, because the sandbox uses only one.
@@ -136,6 +143,24 @@ The theorem allows for untrusted parties and the monitor, and nobody else. In th
 
 The slots inside threads are not covered, except by `planned_run_keeps_plan`.
 
+### Suspending and resuming a domain
+
+The confidentiality theorem about the C code, `THM-17`, takes the effect of each platform call as given. `Agentic_Suspend.thy` proves it of seL4’s abstract specification for two of them, `suspend` and `resume`. The conditions are that the monitor runs, that its registers hold the call (`carries`), and that its slots fit the plan (`on_plan`).
+
+| What `Agentic_C_Plat.thy` says | What is proved |
+| --- | --- |
+| Suspending a domain changes `plat_running` for that domain to false, and for no other | `suspend_as_assumed`. A domain runs if its thread is not in the state `Inactive` |
+| Suspending never fails (`plat_can_stop`) | The kernel’s answer is always 0, which is `seL4_NoError`, whatever the domain was doing (`suspend_stops`). The [C code](../calls/README.md#what-is-proved) turns this into true (`suspend_tells_core`) |
+| It stays that way until the monitor resumes the domain | `stopped_until_resumed`. The run can have any number of steps, and the monitor may make every other call on the list, including resuming other domains |
+
+These parts of the definitions need care:
+
+* **A domain can also stop by itself.** The kernel stops a thread that faults when nobody handles its faults, or that makes a call with a capability that allows no answer. The definitions still count such a domain as running. So only one direction holds over a run: a domain that `plat_running` says is stopped is stopped.
+* **A message that waits.** If the domain was waiting to send to a server, suspending takes it out of the endpoint’s queue (`stopped_waits_nowhere`). `plat_do_suspend` leaves `plat_queue` as it is. This fits if the queue is read as the messages that will still arrive, because the domain makes the same call again once it is resumed. Neither the reading nor the second call is proved.
+* **Memory and capabilities.** The theorems [above](#what-the-monitors-calls-change) cover both, for all of the monitor’s calls. They have not been put into the words of `plat_access`, `plat_contents` and `plat_caps`.
+
+The theorems are about every result that the specification allows. That a call has one, and so ends, is not proved here.
+
 ### The monitor’s slots at the start
 
 The capDL loader makes the first state, from a description that lists what every slot holds. `described_start_on_plan` proves that `on_plan` holds in a state that is as described, if the description passes the check `layout_fits`. The check compares the description with the plan, which is what `start.c` tells the monitor about its slots. Both come from [`agent.py`](../../sandbox/system/capdl/agent.py), and [`layout.py`](../layout.py) writes them to [`Agentic_Agent_Layout.thy`](../calls/Agentic_Agent_Layout.thy) for the Raspberry Pi 4. Isabelle proves there that they pass, and CI repeats that. A test fails if the file is out of date.
@@ -202,7 +227,7 @@ The state is smaller than the sandbox. It has one agent and no tool servers, not
 * **That `start.c` makes only calls on the list.** A test compares its text.
 * **That the kernel starts from the registers and the memory that seL4’s library leaves** (`delivered`). [The table above](#the-message-of-each-call) has its parts. That the library puts the arguments there is proved, for AArch64.
 * **The two proofs meet only in the list.** They share the definition `listed`, but run in separate Isabelle sessions, because they need different versions of some libraries. No single theorem says that the C code keeps the rules.
-* **An example in which the monitor runs and uses a capability.** In the example state the agent runs and the monitor waits. It meets the plan (`on_plan_witness`), but no theorem shows a state in which the monitor’s registers also hold a call (`carries`).
+* **That the other calls have the effect that `THM-17` assumes.** This is done for [suspending and resuming](#suspending-and-resuming-a-domain) only, and those two are not yet joined to the C proofs either. Copying, minting, deleting, mapping, wiping and answering are open.
 * **Everything that the monitor changes.** The [bounds](#what-the-monitors-calls-change) are about memory and the slots of CNodes. They do not say what happens to the registers of threads, to the slots inside threads, or to buffers that the monitor hands out. That the monitor’s page tables lead only to its own (`own_mappings`) is assumed for the start.
 * **That secrets stay secret.** Integrity is about changes, not about reading.
 * **Anything below seL4’s abstract specification.** seL4’s refinement proofs connect that to the C code, and this session does not build them.

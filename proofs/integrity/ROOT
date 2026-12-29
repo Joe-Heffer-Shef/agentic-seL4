@@ -13,3 +13,4 @@ session Agentic_seL4_Integrity = Access +
     Agentic_Monitor_Plan
     Agentic_Monitor_Bounds
     Agentic_Start_Up
+    Agentic_Suspend
