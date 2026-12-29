@@ -168,6 +168,12 @@ class IntegrityTests(SessionTests, unittest.TestCase):
             "may import only",
         ),
         (
+            "Agentic_Memory.thy",
+            "imports Agentic_Page_Calls",
+            "imports Agentic_Page_Calls InfoFlow.InfoFlow",
+            "may import only",
+        ),
+        (
             "Agentic_Start_Up.thy",
             '"../calls/Agentic_Agent_Layout"',
             '"../calls/Agentic_Platform_C"',
