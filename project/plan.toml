@@ -11,7 +11,7 @@
 
 [project]
 name = "Agentic-seL4"
-updated = "2026-12-28"
+updated = "2026-12-29"
 
 [[strand]]
 id = "sandbox"
@@ -133,7 +133,7 @@ title = "A machine-checked confidentiality theorem covers dynamic tainting, revo
 objectives = ["O6", "O7", "O8", "O9"]
 metrics = ["V1", "V2", "V5"]
 status = "in-progress"
-note = "THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. Not met yet: no proof connects the kernel calls to seL4 (#90), THM-17 does not cover the sandbox image as it stands because of credential-store, and experts have still to review the definitions and assumptions (#78, #92, #100, #101)."
+note = "THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. Not met yet: THM-17 assumes what the monitor’s kernel calls do (#100). Separate proofs show that those calls keep seL4’s integrity rules, for the agent image and under assumptions of their own (#90), but not that they do what THM-17 assumes. THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100, #101)."
 
 [[criterion]]
 id = "S7"
