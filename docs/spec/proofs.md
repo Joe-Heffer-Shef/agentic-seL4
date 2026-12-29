@@ -388,7 +388,7 @@ Isabelle’s kernel rejects unsound proof steps, but it cannot detect a misleadi
 The repository enforces these safeguards:
 
 * **Zero new axioms (V3)**: `proofs/audit.py` scans every `.thy` file (outside nested `(* ... *)` comments, strings and documentation cartouches) for `axiomatization`, `oracle`, `quick_and_dirty` and `Skip_Proof`. Quoted or cartouche-wrapped `quick_and_dirty` and `skip_proofs` inside outer-syntax `[[ ... ]]` attributes are also rejected. It also scans embedded ML blocks (`ML`, `ML_prf`, `ML_val`, `ML_command`, `setup`, `local_setup`, `declaration`, `tactic`, `raw_tactic`, `method_setup`, `attribute_setup`, `simproc_setup`, translations, `oracle`) and referenced `ML_file` / `SML_file` targets (stripping nested SML comments while keeping string literals visible) for `Skip_Proof`, `quick_and_dirty`, `add_oracle`, `add_axiom`, `cheat_tac` and `oracle`, and fails on missing or escaping `ML_file` paths.
-* **No ML**: a theory may not run ML, apart from reviewed blocks. See [below](#keeping-ml-out-of-theories).
+* **No ML**: a theory may not run ML, apart from [five known blocks](#who-has-reviewed-the-ml). See [below](#keeping-ml-out-of-theories).
 * **Non-vacuity witnesses (V4)**: every `[[theorem]]` marked `dynamic_policy = true` in `project/plan.toml` must declare a `witness` lemma. When the theorem is marked `proved`, `audit.py` requires the witness lemma to exist in the same theory and contain no `sorry` or `oops`.
 * **Proofs are built**: a theorem marked `proved` must be in a theory that `proofs/theories/ROOT` or `proofs/refinement/ROOT` builds, directly or through an import. The first may extend only `HOL` or `Pure`, and the second AutoCorres2. Both may set only the option `timeout`, because other sessions or options let a build pass without checking every proof (`quick_and_dirty`, `skip_proofs`, `condition`).
 * **C proofs are held to the same rules**: `Agentic_C_Checks.thy` does for the theorems in `proofs/refinement/` what `Agentic_Checks.thy` does for the others, with the same ML. Below, “the check theory” means either. See also [what differs for the C proofs](#auditing-the-c-proofs).
@@ -406,7 +406,31 @@ ML is the language that Isabelle is written in, and a theory can contain it. ML 
 * **Imports**: only project files, `Main` and `Complex_Main`. Another library theory can add its own way to run ML, as `HOL-ex.Cartouche_Examples` does with the method `ml_tactic`.
 * **Text that could be read in two ways**: characters outside ASCII, numeric character codes and `{*` verbatim delimiters are rejected. Isabelle treats the character `‹` as ordinary text and not as `\<open>`, so it could make the audit take a command for part of a comment.
 
-The check theories need ML for their own checks. The audit accepts a block there only if it matches a stored hash of the reviewed text, in which the names of the checked facts may vary, or if it consists of `check_statement` calls on named facts. Any other change to that ML fails the audit until its hash in `ml_guard.py` is changed too.
+The audit also rejects two things that need no ML:
+
+* **Circular definitions**: `overloading … (unchecked)` turns off Isabelle’s check that definitions are not circular. Two constants that are each defined from the other then prove `False`, and `Thm_Deps.all_oracles` reports nothing.
+* **Settings of AutoCorres2** that skip a proof, or that take what a comment or prototype in the C code claims as given (`c_parser_assume_…`, `sorry_modifies_proofs`, `skip_umm_proofs`).
+
+The check theories need ML for their own checks. The audit accepts a block there only if it matches a stored hash of the known text, in which the names of the checked facts may vary, or if it consists of `check_statement` calls on named facts. Any other change to that ML fails the audit until its hash in `ml_guard.py` is changed too.
+
+#### Who has reviewed the ML
+
+Claude, the AI agent that wrote much of this project, reviewed all five blocks on 29 December 2026, in a separate session from the ones that wrote them. We have no record of a review by a person. [Issue 104](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/104) asks an Isabelle expert to.
+
+| Block | What it does | Could it let a bad theorem through? |
+| --- | --- | --- |
+| The oracle check | Fails if a listed fact depends on an oracle | Not by itself, but it sees only the facts it is given. The audit checks the list |
+| `check_statement` | Compares parsed statements, as [below](#showing-that-each-hypothesis-is-needed) | We found no way |
+| `Cached_Theory_Simproc.init_thy` | Prepares AutoCorres2’s simplifier | No. The simplifier’s results go through the kernel |
+| The `setup` in `Agentic_C_Monitor.thy` and the one in `Agentic_Platform_C.thy` | Tell AutoCorres2 that the listed C functions read and change only the platform’s state, or the record of calls | No. `declare_prototype` then has to prove it for each function. A missing name makes AutoCorres2 assume that the function may change anything |
+
+The review also tried to get a false theorem past the audit. It found these ways, which no theory of ours used. All are now rejected:
+
+* `(unchecked)`, as above, in any theory.
+* ML after a variable and a dot. In `typ 'a.ML`, Isabelle ends the variable at the dot, and reads `.` as a proof step and `ML` as a command. The audit read one name.
+* In `proofs/calls/` only: an import of a library theory with a proof method that runs ML, a `ROOT` option that skips the session, and a list for the oracle check that leaves out a theorem. The audit had not covered this directory’s imports, `ROOT` or list.
+
+The first two are among the [planted errors](#planted-errors), and tests cover the rest.
 
 These limits remain:
 
@@ -422,11 +446,12 @@ The theories in `proofs/refinement/` follow the rules above, except where AutoCo
 
 * **Imports**: they may also import `AutoCorres_Main` and `More_Word`, and no other library theory.
 * **Commands**: AutoCorres2 and what it uses add 34 commands to those of `Main`. Six of them read C code, and only `Agentic_C_Monitor.thy` may use those. Of the others, only `method` is allowed, which combines existing methods.
-* **ML**: two `setup` commands are allowed, each only with its reviewed text. One prepares a theory for AutoCorres2’s simplifier. The other, in `Agentic_C_Monitor.thy`, says which C functions change the platform’s state.
+* **Comments in the C code**: none may start with `/**`. The C parser takes what follows for an instruction, such as `DONT_TRANSLATE`, which makes it skip a function’s body.
+* **ML**: two `setup` commands are allowed, each only with its [known text](#who-has-reviewed-the-ml). One prepares a theory for AutoCorres2’s simplifier. The other, in `Agentic_C_Monitor.thy`, says which C functions change the platform’s state.
 * **Snapshots**: AutoCorres2 generates the definitions of the C functions, so a snapshot cannot show them. It shows the commands that read [`core.c`](../../sandbox/monitor/src/core.c) and its headers instead. A change to the C code also changes what these theorems say, and it appears only in the diff of the C code.
 * **`sorry`**: none is allowed. There is no skeleton for these proofs.
 
-The theories in `proofs/calls/` follow the same rules, for `Agentic_Platform_C.thy` and `Agentic_Serve_C.thy`, which read [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c) and [`serve.c`](../../sandbox/monitor/src/serve.c), and `Agentic_Library_C.thy`, which reads [`libsel4.c`](../../proofs/calls/libsel4/libsel4.c), a part of [seL4’s own library](../../proofs/calls/README.md#sel4s-library). The reviewed `setup` in the first two says which kernel calls are recorded. `Agentic_Call_Checks.thy` runs the check on oracles. Their theorems are not registered, so there is no snapshot, and no proof that each hypothesis is needed.
+The theories in `proofs/calls/` follow the same rules, for `Agentic_Platform_C.thy` and `Agentic_Serve_C.thy`, which read [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c) and [`serve.c`](../../sandbox/monitor/src/serve.c), and `Agentic_Library_C.thy`, which reads [`libsel4.c`](../../proofs/calls/libsel4/libsel4.c), a part of [seL4’s own library](../../proofs/calls/README.md#sel4s-library). The `setup` in the first says which kernel calls change only the record of calls. `Agentic_Call_Checks.thy` runs the check on oracles, and the audit makes sure that it covers every theorem in the directory. [`library_imports.py`](../../proofs/library_imports.py) fixes the sessions, their imports and their files. Their theorems are not registered, so there is no snapshot, and no proof that each hypothesis is needed.
 
 AutoCorres2 itself contains ML and is trusted, as Isabelle is. The proofs that it generates go through Isabelle’s kernel. Its translation of C into Isabelle does not, so it is trusted too.
 

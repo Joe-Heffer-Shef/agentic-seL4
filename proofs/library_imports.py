@@ -1,9 +1,9 @@
-"""Check the two sessions that may import a library.
+"""Check the sessions that ``proofs/statements.py`` does not cover.
 
 ``proofs/afp/`` may use a single theory of one approved AFP entry, and
 ``proofs/integrity/`` may use seL4's own access-control proofs. It also reads the list of
-kernel calls and the description of the agent's image in ``proofs/calls/``, theories of this project. This rejects any other
-import, any other session and any theory or option that is not on the lists below.
+kernel calls and the description of the agent's image in ``proofs/calls/``, theories of this project.
+``proofs/calls/`` may use AutoCorres2 and ``HOL-Library.Word``. This rejects any other import, any other session and any theory or option that is not on the lists below.
 ``scripts/isabelle.sh`` fixes the versions. docs/spec/proofs.md has the conditions for
 an import.
 """
@@ -27,11 +27,13 @@ _DIGEST_RE = re.compile(rf"[0-9a-f]{{64}}  {re.escape(LIBRARY_FILE)}\n")
 
 @dataclass(frozen=True)
 class Session:
-    # What each theory imports.
+    # What each theory imports. A name may include a directory.
     theories: dict[str, str]
     # The whole of ROOT, apart from comments, white space and the description.
     root: str
     other_files: tuple[str, ...] = ()
+    # Built on AutoCorres2. proofs/audit.py checks what these theories say separately.
+    c_proofs: bool = False
 
 
 SESSIONS = {
@@ -55,6 +57,28 @@ SESSIONS = {
         "sessions Agentic_seL4 directories ../calls theories Agentic_Integrity Agentic_Monitor_Calls "
         "Agentic_Monitor_Plan Agentic_Start_Up",
     ),
+    "calls": Session(
+        theories={
+            "Agentic_Kernel_Calls": "HOL-Library.Word",
+            "Agentic_Layout": "Agentic_Kernel_Calls",
+            "Agentic_Agent_Layout": "Agentic_Layout",
+            "Agentic_Platform_C": "Agentic_Kernel_Calls AutoCorres2_Main.AutoCorres_Main",
+            "Agentic_Serve_C": "Agentic_Kernel_Calls AutoCorres2_Main.AutoCorres_Main",
+            "Agentic_Library_C": "Agentic_Kernel_Calls AutoCorres2_Main.AutoCorres_Main",
+            "proof/Agentic_Platform_Calls": "Agentic_seL4_Platform_C.Agentic_Platform_C",
+            "proof/Agentic_Serve_Calls": "Agentic_seL4_Platform_C.Agentic_Serve_C",
+            "proof/Agentic_Library_Calls": "Agentic_seL4_Platform_C.Agentic_Library_C",
+            "proof/Agentic_Call_Checks": "Agentic_seL4_Platform_C.Agentic_Agent_Layout "
+            "Agentic_Platform_Calls Agentic_Serve_Calls Agentic_Library_Calls",
+        },
+        root="session Agentic_seL4_Platform_C = AutoCorres2_Main + description options [timeout = 1200] "
+        "theories Agentic_Agent_Layout Agentic_Platform_C Agentic_Serve_C Agentic_Library_C "
+        "session Agentic_seL4_Kernel_Calls in proof = Agentic_seL4_Platform_C + description "
+        "options [timeout = 1200] theories Agentic_Platform_Calls Agentic_Serve_Calls "
+        "Agentic_Library_Calls Agentic_Call_Checks",
+        other_files=("c-include/stddef.h", "c-include/utils/util.h", "libsel4/libsel4.c"),
+        c_proofs=True,
+    ),
 }
 
 
@@ -69,10 +93,11 @@ def import_errors(root: Path) -> list[str]:
 
 def _session_errors(directory: Path, name: str, session: Session) -> list[str]:
     allowed = {"README.md", "ROOT", *(f"{theory}.thy" for theory in session.theories), *session.other_files}
+    parents = {parent.as_posix() for file in allowed for parent in Path(file).parents}
     errors = [
         f"{name}/{path.relative_to(directory)}: this file is not allowed here"
         for path in sorted(directory.rglob("*"))
-        if path.relative_to(directory).as_posix() not in allowed
+        if path.relative_to(directory).as_posix() not in (parents if path.is_dir() else allowed)
     ]
     missing = sorted(file for file in allowed if not (directory / file).is_file())
     if missing:
@@ -87,7 +112,7 @@ def _session_errors(directory: Path, name: str, session: Session) -> list[str]:
         source = mask_source((directory / f"{theory}.thy").read_text(encoding="utf-8"))[0]
         header = _HEADER_RE.search(source)
         imports = " ".join(header[2].replace('"', "").split()) if header else ""
-        if header is None or header[1] != theory or imports != expected:
+        if header is None or header[1] != Path(theory).name or imports != expected:
             errors.append(f"{name}/{theory}.thy: may import only {expected}")
     if "reviewed.sha256" in session.other_files:
         if not _DIGEST_RE.fullmatch(

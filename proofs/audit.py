@@ -18,10 +18,12 @@ Checks six invariants without requiring Isabelle to be installed:
 5. No theorem or witness in the proof skeleton (``proofs/theories/skeleton/``)
    counts as proved. Its own text may contain no ``sorry`` while the lemmas it
    rests on still do.
-6. No theory runs ML, apart from reviewed blocks (see ``proofs/ml_guard.py``).
+6. No theory runs ML, apart from known blocks (see ``proofs/ml_guard.py``).
 7. No theory in ``proofs/refinement/`` or ``proofs/calls/`` has a ``sorry`` or ``oops``.
-8. The sessions in ``proofs/afp/`` and ``proofs/integrity/`` are as ``proofs/library_imports.py``
-   allows, and meet 1 and 6.
+8. The sessions in ``proofs/afp/``, ``proofs/integrity/`` and ``proofs/calls/`` are as
+   ``proofs/library_imports.py`` allows, and meet 1 and 6.
+9. ``Agentic_Call_Checks.thy`` checks every theorem in ``proofs/calls/`` for oracles.
+10. The C code that the proofs read has no comment that changes what the C parser proves.
 
 Usage:
     audit.py [--strict] [--json]
@@ -697,7 +699,7 @@ def _audit_library_imports(result: AuditResult, root: Path) -> None:
     import library_imports
 
     result.errors.extend(library_imports.import_errors(root))
-    directories = [root / "proofs" / name for name in library_imports.SESSIONS]
+    directories = [root / "proofs" / name for name, s in library_imports.SESSIONS.items() if not s.c_proofs]
     for thy in sorted(path for directory in directories for path in directory.rglob("*.thy")):
         rel = str(thy.relative_to(root))
         result.theory_files.append(rel)
@@ -705,6 +707,47 @@ def _audit_library_imports(result: AuditResult, root: Path) -> None:
         result.errors.extend(f"{f.file}:{f.line}: {f.token!r} is not allowed" for f in sorries)
         result.axioms.extend(axioms)
         result.errors.extend(ml_errors)
+
+
+_CALL_CHECKS = "proof/Agentic_Call_Checks.thy"
+# The C parser acts on what follows "/**": DONT_TRANSLATE, for example, makes it skip a function's body.
+_C_SOURCES = ("sandbox/monitor", "sandbox/tools/include", "sandbox/tests/kernel", "proofs/calls", "proofs/refinement")
+
+
+def unchecked_calls(directory: Path) -> list[str]:
+    """The theorems in ``proofs/calls/`` whose oracles the check theory does not look at."""
+    from prover.extraction import mask_source
+
+    checks = mask_source((directory / _CALL_CHECKS).read_text(encoding="utf-8"))[0]
+    lists = {
+        m[1]: m[2].split() for m in re.finditer(r"^lemmas (\w+) =((?:\s+[\w.']+)+?)(?=\n\n)", checks, re.MULTILINE)
+    }
+    m = re.search(r"\bval checked =\s*@\{thms\b([^}]*)\}", checks)
+    names = m[1].split() if m else []
+    checked = {fact.rpartition(".")[2] for name in names for fact in lists.get(name, [name])}
+    stated = {
+        name
+        for path in directory.rglob("*.thy")
+        for name in re.findall(
+            r"^\s*(?:theorem|corollary|proposition)\b\s*(?:\(in [^)]*\)\s*)?(\w+)", mask_source(path.read_text(encoding="utf-8"))[0], re.MULTILINE
+        )
+    }
+    return sorted(stated - checked)
+
+
+def _audit_calls(result: AuditResult, root: Path) -> None:
+    directory = root / "proofs" / "calls"
+    if (directory / _CALL_CHECKS).is_file():
+        result.errors.extend(
+            f"proofs/calls/{_CALL_CHECKS} does not check {name} for oracles" for name in unchecked_calls(directory)
+        )
+    for path in sorted(p for d in _C_SOURCES for p in (root / d).rglob("*.[ch]")):
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"/\*\*(?!/)", text):
+            result.errors.append(
+                f"{path.relative_to(root)}:{_line_number(text, m.start())}: start this comment with '/*', "
+                "because the C parser takes '/**' for an instruction"
+            )
 
 
 def _audit_refinement(result: AuditResult, root: Path) -> None:
@@ -739,6 +782,7 @@ def audit(plan: dict | None = None, root: Path = ROOT) -> AuditResult:
             result.errors.extend(ml_errors)
             result.theorems_found.setdefault(thy.stem, []).extend(decls)
     _audit_refinement(result, root)
+    _audit_calls(result, root)
     _audit_library_imports(result, root)
 
     prov_data_by_rel: dict[str, dict] = {}

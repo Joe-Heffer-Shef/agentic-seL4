@@ -42,7 +42,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | `THM-01` to `THM-17` |
 | `prover/` | Snippet checker, premise search, proof orchestrator, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses, session membership, statements, hypotheses and provenance | Working |
-| `ml_guard.py` | The part of the audit that rejects ML in theories, apart from reviewed blocks | Working |
+| `ml_guard.py` | The part of the audit that rejects ML in theories, apart from known blocks | Working |
 | `libsel4.py` | Copies the functions of seL4’s library that the monitor uses into one C file for the proofs (`calls/libsel4/libsel4.c`), or checks that the file is up to date. Needs Docker | Working |
 | `layout.py` | Writes the description of the agent’s image, and the plan for the monitor’s slots, as an Isabelle theory (`calls/Agentic_Agent_Layout.thy`), or checks that the theory is up to date | Working |
 | `lint.py` | Style check: the source-level rules of the AFP, and warnings about unused lemmas | Working |
@@ -71,7 +71,7 @@ python3 -m proofs.prover check <file>   # check one snippet and show the remaini
 python3 -m proofs.prover watch <theory> # check a theory each time it changes, with its imports in saved heaps
 ```
 
-Theories may not contain ML, and may import only project files, `Main` and `Complex_Main`. Those in `refinement/` and `calls/` may also import AutoCorres2. The [specification](../docs/spec/proofs.md#keeping-ml-out-of-theories) says why, and what is allowed. To allow another command, or to change the reviewed ML, edit `ml_guard.py` and have a person review it.
+Theories may not contain ML, and may import only project files, `Main` and `Complex_Main`. Those in `refinement/` and `calls/` may also import AutoCorres2. The [specification](../docs/spec/proofs.md#keeping-ml-out-of-theories) says why, and what is allowed. To allow another command, or to change the ML in the check theories, edit `ml_guard.py` and have the change reviewed. Say in the [specification](../docs/spec/proofs.md#who-has-reviewed-the-ml) who reviewed it.
 
 `make test` runs `proofs/tests/` and `proofs/audit.py` with Python 3.11+ (standard library only) and does not require Isabelle to be installed. Machine-checked builds run via `scripts/isabelle.sh build` (`makarius/isabelle:Isabelle2025-2`) and in GitHub Actions (`.github/workflows/isabelle.yml`, metric V5) with `quick_and_dirty=false`.
 

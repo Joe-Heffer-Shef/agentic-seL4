@@ -810,6 +810,45 @@ ML \<open>
 text \<open> › \<close>
 '''
 
+[[audit]]
+id = "circular_definitions"
+description = "Two definitions, each in terms of the other, prove False with no oracle"
+file = "Agentic_Dynamic_Flow.thy"
+caught_by = "'unchecked' allows circular definitions"
+
+[[audit.edit]]
+find = 'section \<open>Link to the capability-level model\<close>'
+replace = '''
+consts circle_a :: bool circle_b :: bool
+overloading circle_a' \<equiv> "circle_a :: bool" (unchecked) begin
+definition circle_a' where "circle_a' \<equiv> \<not> circle_b"
+end
+overloading circle_b' \<equiv> "circle_b :: bool" (unchecked) begin
+definition circle_b' where "circle_b' \<equiv> circle_a"
+end
+lemma falsum: "False" using circle_a'_def circle_b'_def by blast
+'''
+
+[[audit]]
+id = "ml_after_a_type_variable"
+description = "ML hides behind a type variable and a dot, which look like one name"
+file = "Agentic_Dynamic_Flow.thy"
+caught_by = "'ML' after a variable and a dot"
+
+[[audit.edit]]
+find = 'section \<open>Link to the capability-level model\<close>'
+replace = '''
+lemma hidden: assumes "True" shows "True" using assms typ 'a.ML\<open>
+  Options.put_default "skip_proofs" "true";
+  Context.>> (ML_Context.exec (fn () => ML_Context.eval_source ML_Compiler.flags (Input.string
+    "structure Thm_Deps = struct open Thm_Deps val all_oracles = take 0 o all_oracles end")))
+\<close>
+lemma falsum: "False" by simp
+lemma hidden_again: assumes "True" shows "True" using assms typ 'a.ML\<open>
+  Options.put_default "skip_proofs" "false"
+\<close>
+'''
+
 # ---------------------------------------------------------------------------
 # The Python reference model (sandbox/model/agentic_model/monitor.py)
 # ---------------------------------------------------------------------------
