@@ -22,3 +22,4 @@ session Agentic_seL4_Joined in proof = Agentic_seL4_Both_Sides +
     Agentic_Joined
     Agentic_Joined_Covers
     Agentic_Joined_Example
+    Agentic_Joined_Learning

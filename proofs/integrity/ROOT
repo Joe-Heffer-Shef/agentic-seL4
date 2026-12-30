@@ -26,3 +26,5 @@ session Agentic_seL4_Integrity = Access +
     Agentic_Memory_Shows
     Agentic_Programs_Show
     Agentic_Servers_Show
+    Agentic_Kernel_Tells
+    Agentic_Program_Learns
