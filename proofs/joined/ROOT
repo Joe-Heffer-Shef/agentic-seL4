@@ -18,5 +18,7 @@ session Agentic_seL4_Joined in proof = Agentic_seL4_Both_Sides +
   description "Confidentiality for the C monitor on seL4's abstract specification."
   options [timeout = 1200]
   theories
+    Agentic_Set_Aside
     Agentic_Joined
+    Agentic_Joined_Covers
     Agentic_Joined_Example

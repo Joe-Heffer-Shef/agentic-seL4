@@ -97,13 +97,11 @@ text \<open>It can make each of them: for every change there is a program whose 
 
 theorem c_domain_can:
   assumes pd: "c_pd cf m c p = Some pd" "c_runs cf m c p" and change: "domain_changes (c_rules g cf m c pd) pd p (shown_of (c_plat c)) s'"
-  shows "\<exists>a c'. c_outside g cf m (\<lambda>_ _ _ _. a) (Go p) c c' \<and> shown_of (c_plat c') = s'"
-proof -
-  have "\<exists>a. shown_of (c_plat (dom_does g cf m p a c)) = s'"
+  shows "\<exists>a. a \<noteq> DIdle \<and> (\<forall>k R. a = DCopy k R \<longrightarrow> R = {}) \<and> shown_of (c_plat (dom_does g cf m p a c)) = s'"
     using change
   proof cases
     case domain_nothing
-    then show ?thesis by (intro exI[of _ DIdle]) simp
+    then show ?thesis by (intro exI[of _ "DCopy 0 {}"]) (simp add: shown_after)
   next
     case (domain_writes k x r b t)
     have "c_slot cf m c p (unat k) = Some (x, r, b)"
@@ -123,7 +121,5 @@ proof -
     then show ?thesis using domain_calls
       by (intro exI[of _ "DCall (unat k) t True"]) (simp add: c_rules_def Call_in_bits_to_rights shown_after Let_def, simp add: shown_of_def)
   qed
-  then show ?thesis using pd(2) by (auto simp: c_outside_def)
-qed
 
 end

@@ -187,7 +187,7 @@ class JoinedTests(SessionTests, unittest.TestCase):
     changes = (
         ("ROOT", "timeout = 7200", "timeout = 7200, skip_proofs", "differs from the session"),
         ("ROOT", "= Agentic_seL4_Integrity +", "= Refine +", "differs"),
-        ("Agentic_Both_Sides.thy", "Agentic_seL4_Refinement.Agentic_C_Servers", "Agentic_seL4_Refinement.Agentic_C_Kernel", "may import only"),
+        ("Agentic_Both_Sides.thy", "Agentic_seL4_Refinement.Agentic_C_Covers", "Agentic_seL4_Refinement.Agentic_C_Kernel", "may import only"),
         (
             "proof/Agentic_Joined.thy",
             "  by (rule kernel_confidentiality[OF c_sel4_follows assms])",
