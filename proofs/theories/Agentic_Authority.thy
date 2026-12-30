@@ -196,6 +196,9 @@ next
     then have "g_label g x \<subseteq> y_taint s (fst (snd m))" using plain_wait[OF s, of "fst m" "fst (snd m)" "snd (snd m)" x] by simp
     then show ?thesis unfolding VAnswer by (simp add: Some Let_def same_auth_idle)
   qed (simp add: VAnswer)
+next
+  case (VAccept b)
+  then show ?thesis by (simp add: same_auth_def split: option.split)
 qed simp_all
 
 lemma same_auth_leave_idle: "same_auth t s \<Longrightarrow> same_auth (leave g s t) s"

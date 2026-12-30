@@ -497,6 +497,28 @@ class TaintAndDeclassify(unittest.TestCase):
         self.assertEqual(m.answer("inbox", 1), "('r', ['from b', 'from a'])")
         m.assert_invariants()
 
+    def test_a_server_can_handle_one_message_without_an_answer(self):
+        m = system()
+        m.add_object(Obj("inbox", "tool", label=frozenset({"pii"})))
+        a = m.mint("a", "inbox", {"write", "call"}, badge=1)
+        b = m.mint("b", "inbox", {"write"}, badge=2)
+        m.call("a", a, "a call", hold=True)
+        m.send("a", a, "first")
+        m.send("b", b, "other")
+        m.send("a", a, "second")
+        m.accept("inbox", 1)
+        self.assertEqual(m.objects["inbox"].received, ["first"])
+        self.assertEqual([d for _, _, d in m.objects["inbox"].queue], ["other", "second"])
+        m.accept("inbox", 1)
+        self.assertFalse(m.check("no_inflight", pd="a", obj="inbox"))
+        m.accept("inbox", 1)  # nothing is queued, so the server takes the call
+        self.assertTrue(m.check("no_inflight", pd="a", obj="inbox"))
+        self.assertEqual(m.objects["inbox"].received, ["first", "second", "a call"])
+        with self.assertRaises(Denied):
+            m.accept("inbox", 1)
+        self.assertFalse([e for e in m.events if "drain" in e])
+        m.assert_invariants()
+
     def test_a_server_can_write_only_to_its_own_buffers(self):
         m = Monitor()
         m.add_object(Obj("tool", "tool", server="files"))

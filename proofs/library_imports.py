@@ -65,12 +65,13 @@ SESSIONS = {
             "Agentic_Domain_Shows": "Agentic_Domains Agentic_Kernel_Shows",
             "Agentic_Memory_Shows": "Agentic_Kernel_Shows Agentic_Memory",
             "Agentic_Programs_Show": "Agentic_Domain_Shows Agentic_Memory_Shows",
+            "Agentic_Servers_Show": "Agentic_Programs_Show",
         },
         root="session Agentic_seL4_Integrity = Access + description options [timeout = 1800] "
         "sessions Agentic_seL4 directories ../calls theories Agentic_Integrity Agentic_Monitor_Calls "
         "Agentic_Monitor_Plan Agentic_Monitor_Bounds Agentic_Monitor_At_Work Agentic_Start_Up Agentic_From_Boot "
         "Agentic_Suspend Agentic_Grants Agentic_Domains Agentic_Call_Again Agentic_Page_Calls Agentic_Memory "
-        "Agentic_Kernel_Shows Agentic_Domain_Shows Agentic_Memory_Shows Agentic_Programs_Show",
+        "Agentic_Kernel_Shows Agentic_Domain_Shows Agentic_Memory_Shows Agentic_Programs_Show Agentic_Servers_Show",
     ),
     "calls": Session(
         theories={

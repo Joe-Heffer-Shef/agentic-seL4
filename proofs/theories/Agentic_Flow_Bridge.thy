@@ -34,6 +34,7 @@ fun srv_act :: "obj_id \<Rightarrow> srv_action \<Rightarrow> action option" whe
   "srv_act x VTake = Some (SrvProcess x)"
 | "srv_act x VReply = Some (SrvReply x)"
 | "srv_act x (VAnswer b) = Some (SrvAnswer x b)"
+| "srv_act x (VAccept b) = Some (SrvAccept x b)"
 | "srv_act x (VFill y d) = Some (SrvFill x y d)"
 | "srv_act x VRest = None"
 
@@ -1115,6 +1116,42 @@ next
   qed
 qed
 
+lemma srv_accept: "linked s h \<Longrightarrow> srv_ok s h x (VAccept b)"
+proof (cases "m_objects s x")
+  case None
+  then show ?thesis by (simp add: attempt_raw_def exec_raw_def obj_field_def)
+next
+  case (Some ob)
+  assume L: "linked s h"
+  let ?find = "find (\<lambda>(b', _, _). b' = b)"
+  consider (queue) m where "?find (o_queue ob) = Some m"
+    | (call) m where "?find (o_queue ob) = None" "?find (o_inflight ob) = Some m"
+    | (none) "?find (o_queue ob) = None" "?find (o_inflight ob) = None" by fastforce
+  then show ?thesis
+  proof cases
+    case queue
+    let ?ob = "ob\<lparr>o_received := o_received ob @ [snd (snd m)], o_queue := remove1 m (o_queue ob)\<rparr>"
+    have a: "attempt_raw s (srv_act x (VAccept b)) = Some (RetUnit, set_obj s x ?ob)"
+      using Some queue by (simp add: attempt_raw_def exec_raw_def)
+    have "see (set_obj s x ?ob) h = srv_raw (cfg s) x (VAccept b) (see s h)"
+      unfolding see_set_obj using queue see_field[OF Some, of h] by (intro sys.equality) (simp_all add: obj_field_def fun_eq_iff Some)
+    then show ?thesis using a plain_set_obj[OF linkedD(2)[OF L] Some, of ?ob] cfg_set_obj[OF Some, of ?ob]
+      by (auto simp: answered_def dest: subsetD[OF set_remove1_subset])
+  next
+    case call
+    let ?ob = "ob\<lparr>o_received := o_received ob @ [snd (snd m)], o_inflight := remove1 m (o_inflight ob)\<rparr>"
+    have a: "attempt_raw s (srv_act x (VAccept b)) = Some (RetUnit, set_obj s x ?ob)"
+      using Some call by (simp add: attempt_raw_def exec_raw_def)
+    have "see (set_obj s x ?ob) h = srv_raw (cfg s) x (VAccept b) (see s h)"
+      unfolding see_set_obj using call see_field[OF Some, of h] by (intro sys.equality) (simp_all add: obj_field_def fun_eq_iff Some)
+    then show ?thesis using a plain_set_obj[OF linkedD(2)[OF L] Some, of ?ob] cfg_set_obj[OF Some, of ?ob]
+      by (auto simp: answered_def dest: subsetD[OF set_remove1_subset])
+  next
+    case none
+    then show ?thesis using see_field[OF Some, of h] by (simp add: attempt_raw_def exec_raw_def Some)
+  qed
+qed
+
 lemma srv_fill: "linked s h \<Longrightarrow> srv_ok s h x (VFill y d)"
 proof -
   assume L: "linked s h"
@@ -1149,7 +1186,7 @@ lemma see_sup: "linked s h \<Longrightarrow> sup_ok s h r"
   by (cases r) (simp_all only:)
 
 lemma see_srv: "linked s h \<Longrightarrow> srv_ok s h x a"
-  using srv_take srv_reply srv_answer srv_fill by (cases a) (simp_all only:, simp add: attempt_raw_def)
+  using srv_take srv_reply srv_answer srv_accept srv_fill by (cases a) (simp_all only:, simp add: attempt_raw_def)
 
 lemma see_dom:
   assumes "linked s h" "a \<noteq> DIdle"

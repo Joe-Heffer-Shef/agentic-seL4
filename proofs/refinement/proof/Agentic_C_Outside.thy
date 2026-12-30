@@ -119,6 +119,12 @@ fun srv_does :: "Agentic_Flow_System.config \<Rightarrow> c_cfg \<Rightarrow> ag
    | Some ob \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (plat_inflight (c_plat c) ob) of None \<Rightarrow> c
      | Some w \<Rightarrow> tells {fst (snd w)} (Data (g_answer g x (c_resp c x) (c_recv c x @ [snd (snd w)])))
          (on_plat (set_inflight ob (remove1 w (plat_inflight (c_plat c) ob))) (acts_on x [snd (snd w)] c))))"
+| "srv_does g cf m x (VAccept b) c = (case c_ob cf m c x of None \<Rightarrow> c
+   | Some ob \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (plat_queue (c_plat c) ob) of
+       Some w \<Rightarrow> on_plat (set_queue ob (remove1 w (plat_queue (c_plat c) ob))) (acts_on x [snd (snd w)] c)
+     | None \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (plat_inflight (c_plat c) ob) of
+         Some w \<Rightarrow> on_plat (set_inflight ob (remove1 w (plat_inflight (c_plat c) ob))) (acts_on x [snd (snd w)] c)
+       | None \<Rightarrow> c)))"
 | "srv_does g cf m x (VFill y d) c = (case c_ob cf m c y of None \<Rightarrow> c
    | Some ob \<Rightarrow> if g_kind g x = Some Tool \<and> g_kind g y = Some Buffer \<and> g_server g x \<noteq> None \<and> g_server g y = g_server g x
        then on_plat (set_contents ob d) c else c)"
@@ -974,6 +980,36 @@ proof -
         have "c_rel g cf m np no ((on_plat (set_inflight ob (remove1 w (o_inflight ao))) (acts_on (c_obj_name cf ob) [t] c))\<lparr>c_seen := log {p} ?r (c_seen c)\<rparr>) (rstep prog ?e x)"
           by (rule one_inflight[OF rel e fit st 2(1) ao]) (use did[OF _ ex] an in \<open>simp add: VAnswer\<close>)
         then show ?thesis unfolding VAnswer srv_does.simps 2(3) using d Some by (simp add: 2(2) on_plat_def acts_on_def tells_def w)
+      qed
+    next
+      case (VAccept b)
+      let ?find = "find (\<lambda>(b', _, _). b' = b)"
+      have none_told: "answered st y a (c_seen c) = c_seen c" by (simp add: VAccept answered_def)
+      consider (queue) w where "?find (o_queue ao) = Some w"
+        | (call) w where "?find (o_queue ao) = None" "?find (o_inflight ao) = Some w"
+        | (none) "?find (o_queue ao) = None" "?find (o_inflight ao) = None" by fastforce
+      then show ?thesis
+      proof cases
+        case queue
+        have ex: "exec_raw (SrvAccept y b) st = Some (RetUnit, st\<lparr>m_objects := (m_objects st)(c_obj_name cf ob \<mapsto>
+            ao\<lparr>o_queue := remove1 w (o_queue ao), o_received := o_received ao @ [snd (snd w)]\<rparr>)\<rparr>)"
+          using ao queue unfolding 2(2) by (simp add: exec_raw_def upd_order)
+        have "c_rel g cf m np no ((on_plat (set_queue ob (remove1 w (o_queue ao))) (acts_on (c_obj_name cf ob) [snd (snd w)] c))\<lparr>c_seen := c_seen c\<rparr>) (rstep prog ?e x)"
+          by (rule one_queue[OF rel e fit st 2(1) ao]) (use did[OF _ ex] none_told in \<open>simp add: VAccept\<close>)
+        then show ?thesis unfolding VAccept srv_does.simps 2(3) using d queue by (simp add: 2(2) on_plat_def acts_on_def)
+      next
+        case call
+        have ex: "exec_raw (SrvAccept y b) st = Some (RetUnit, st\<lparr>m_objects := (m_objects st)(c_obj_name cf ob \<mapsto>
+            ao\<lparr>o_inflight := remove1 w (o_inflight ao), o_received := o_received ao @ [snd (snd w)]\<rparr>)\<rparr>)"
+          using ao call unfolding 2(2) by (simp add: exec_raw_def upd_order)
+        have "c_rel g cf m np no ((on_plat (set_inflight ob (remove1 w (o_inflight ao))) (acts_on (c_obj_name cf ob) [snd (snd w)] c))\<lparr>c_seen := c_seen c\<rparr>) (rstep prog ?e x)"
+          by (rule one_inflight[OF rel e fit st 2(1) ao]) (use did[OF _ ex] none_told in \<open>simp add: VAccept\<close>)
+        then show ?thesis unfolding VAccept srv_does.simps 2(3) using d call by (simp add: 2(2) on_plat_def acts_on_def)
+      next
+        case none
+        then have "exec_raw (SrvAccept y b) st = None" using ao unfolding 2(2) by (simp add: exec_raw_def)
+        then have "c_rel g cf m np no c (rstep prog ?e x)" using quiet by (simp add: VAccept attempt_not)
+        then show ?thesis unfolding VAccept srv_does.simps 2(3) using d none by simp
       qed
     next
       case (VFill z d')

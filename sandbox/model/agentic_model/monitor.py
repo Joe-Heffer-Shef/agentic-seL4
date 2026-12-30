@@ -382,6 +382,18 @@ class Monitor:
             self._taint(caller, o.label)
         return answer
 
+    def accept(self, tool: str, badge: int) -> None:
+        """The server handles the oldest message with this badge, and answers nobody. If none is
+        queued, it takes a call: the holder of `call` can also send without waiting for an answer."""
+        o = self._object(tool)
+        for waiting in (o.queue, o.inflight):
+            message = next((m for m in waiting if m[0] == badge), None)
+            if message is not None:
+                o.received.append(message[2])
+                waiting.remove(message)
+                return
+        raise Denied(f"{tool} has no message with badge {badge}")
+
     def reply(self, tool: str) -> int:
         """The server completes every call that it holds, one after another."""
         o = self._object(tool)

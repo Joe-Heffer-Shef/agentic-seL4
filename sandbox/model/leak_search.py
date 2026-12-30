@@ -219,9 +219,11 @@ def serve(system: System, tool: str, seed: int) -> None:
     rng = random.Random(hashlib.sha256(repr(visible).encode()).digest())
     buffers = [b.name for b in m.objects.values()
                if b.kind == "buffer" and b.server == o.server and o.label <= b.label]
-    step = rng.choice(["receive", "answer", "answer", "fill", "fill", "wait"])
+    step = rng.choice(["receive", "accept", "answer", "answer", "fill", "fill", "wait"])
     if step == "receive":
         m.process(tool)
+    elif step == "accept" and o.queue + o.inflight:
+        m.accept(tool, rng.choice(o.queue + o.inflight)[0])
     elif step == "answer" and o.inflight:
         badge = rng.choice(o.inflight)[0]
         caller = next(c for b, c, _ in o.inflight if b == badge)

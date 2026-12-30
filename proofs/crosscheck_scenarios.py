@@ -479,6 +479,8 @@ def _sml_action_expr(step: dict[str, Any]) -> str:
         return f"M.SrvReply (isa_str {sml_escape(step['object'])})"
     if op == "answer":
         return f"M.SrvAnswer (isa_str {sml_escape(step['object'])}, nat_of_int {step['badge']})"
+    if op == "accept":
+        return f"M.SrvAccept (isa_str {sml_escape(step['object'])}, nat_of_int {step['badge']})"
     if op == "fill":
         return (
             f"M.SrvFill (isa_str {sml_escape(step['object'])}, "

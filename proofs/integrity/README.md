@@ -26,6 +26,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `Agentic_Programs_Show.thy` | The theorems about [the contents of shared memory](#what-a-domain-writes-to-shared-memory) while domains run |
 | `Agentic_Kernel_Shows.thy`, `Agentic_Memory_Shows.thy` | The theorems about [what seL4 shows the monitor](#what-sel4-shows-the-monitor) |
 | `Agentic_Domain_Shows.thy` | The theorems about [messages and grants](#messages-and-grants) |
+| `Agentic_Servers_Show.thy` | The theorems about [tool servers](#tool-servers), and the kernel that meets all six conditions |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 
 ## What is proved
@@ -307,7 +308,7 @@ A call can remove a message. Suspending a domain, for example, removes the messa
 
 These parts are not covered:
 
-* **What a server does with a message** ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)).
+* **What a server does with a message**, which is under [tool servers](#tool-servers).
 * **The contents of buffers and stores**, which are the next section.
 
 #### What a domain writes to shared memory
@@ -348,7 +349,7 @@ What `sel4` shows of memory, messages and programs is left open, as parameters. 
 | --- | --- |
 | `sel4_memory_stops_follow`, `sel4_memory_tools_follow` | The two results above also hold for `sel4_memory`, and `memory_keeps_tools` is no longer an assumption |
 | `sel4_memory_follows` | Each domain can reach exactly the shared pages that the core has recorded, with those rights. For a store these are the rights of its live grants together. This holds after any platform call, and untrusted programs cannot change it |
-| `sel4_contents_follow` | A wipe empties the page, and no other platform call changes a shared page. This assumes `asking_keeps_contents`: while the monitor asks a server to drop a message, the shared pages stay as they were ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)) |
+| `sel4_contents_follow` | A wipe empties the page, and no other platform call changes a shared page. This assumes `asking_keeps_contents`: while the monitor asks a server to drop a message, the shared pages stay as they were. `sel4_served` [below](#tool-servers) meets it |
 | `sel4_memory_witness` | The conditions can hold together, in a state from which the monitor suspends the agent |
 
 These are part of the definition of `sel4_memory`, and so are assumed of the real system:
@@ -356,8 +357,33 @@ These are part of the definition of `sel4_memory`, and so are assumed of the rea
 * **No other program runs during a platform call**, except while the monitor asks a server. The monitor has the [highest priority](../../docs/spec/sandbox.md) on the only core.
 * **The monitor’s own program writes to a shared page only to wipe it.** The [C proof](../calls/README.md#what-is-proved) shows this for the monitor’s addresses.
 * **The core asks for `write` only where the monitor’s capability to the page allows it.** The C code does not check. The kernel would then map the page to be read only, so the domain would get less than recorded, and not more.
-* **No thread has its message buffer in a shared page, and the monitor’s page tables lead only to its own.** This is part of what a state has to show (`hidden`). The platform calls keep it, and so do the [domains](#what-a-domain-writes-to-shared-memory). For the servers it is left to `programs_follow`.
+* **No thread has its message buffer in a shared page, and the monitor’s page tables lead only to its own.** This is part of what a state has to show (`hidden`). The platform calls keep it, and so do the [domains](#what-a-domain-writes-to-shared-memory). For the servers it is [assumed](#tool-servers).
 * **What the core records for a server’s own access** and for other pairs outside `shared` is not compared with the kernel.
+
+#### Tool servers
+
+`Agentic_Servers_Show.thy` adds the tool servers and what programs were told. Its kernel is `sel4_served`. A state of it also lists the calls that each server has taken from the kernel and not answered (the server’s desk), as the table in [`dispatch.c`](../../sandbox/tools/common/dispatch.c) does. It meets all six conditions of `THM-18`:
+
+| Theorem | What is proved |
+| --- | --- |
+| `served_stops_follow`, `served_tools_follow`, `served_memory_follows` | The first three results above also hold for `sel4_served` |
+| `served_contents_follow` | So does the fourth, and `asking_keeps_contents` is no longer an assumption (`asked_server_keeps_contents`) |
+| `served_messages_follow` | After any platform call, every message that waits in the kernel or lies on a server’s desk is one that the core knows of. That includes the call that asks a server to drop the messages of a client |
+| `served_changes_follow` | Each step between two calls changes what the state shows as its event says. The monitor’s own steps change nothing (`monitor_between_calls`), and a server’s steps do what `server_effect` in [`Agentic_Kernel_View.thy`](../theories/Agentic_Kernel_View.thy) says (`server_step_follows`). [`Agentic_C_Servers.thy`](../refinement/proof/Agentic_C_Servers.thy) turns this into `programs_follow` |
+| `server_step_covered` | Every step of a server that changes at most one shared page is one of those events. So a compromised server is covered too |
+| `sel4_served_witness` | The example state meets the conditions, and the monitor suspends the agent from it. The example has no tool server |
+
+The condition is an inclusion: the core may list messages that are gone. A server can receive a call and answer it much later. The core has it listed as a call in progress all the time, so receiving it is no event.
+
+These are part of the definition of `sel4_served`, and so are assumed of the real system:
+
+* **When a server says that it has dropped a client’s calls, it has** (`dropped`). [`proofs/calls/`](../calls/README.md#the-tool-servers) proves what the shared code, the sanitiser and `credential-store` do. For the other servers it is tested. A server that lies still learns nothing new: see [servers that remember](../../docs/spec/proofs.md#servers-that-remember-and-sanitisers-that-count).
+* **No message with the client’s badge waits in the kernel when a server is asked** (`none_waits`). The core asks only after it has suspended the client, and a suspended thread waits for nothing.
+* **A server that cleans up writes to no shared page, and no agent runs meanwhile** (`serving_step`). The servers have a higher priority than the agents. For a server with a buffer this is a condition on its code.
+* **A server’s step moves no thread’s message buffer** (`auth_ipc_buffers`). No server has a capability to a thread, so none can ask the kernel for that.
+* **Once a server has handled a message with a badge, no other message with that badge waits** (`handled`). The core gives each badge to one domain, and each domain has one thread.
+* **What a program was told is what the event says.** This is the meaning of an event, and not a fact about seL4. What seL4 lets a program see is [above](#what-a-domain-can-do-between-requests).
+* **Which pages a server can write to.** The C proof lets a server fill only its own buffers (`c_fills`), and the image’s description maps no other shared page for it. No theorem here says that a server cannot write elsewhere.
 
 ### The monitor’s slots at the start
 

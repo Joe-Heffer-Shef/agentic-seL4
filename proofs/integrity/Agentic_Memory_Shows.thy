@@ -591,7 +591,7 @@ text \<open>
 
 definition asking_keeps_contents :: bool where
   "asking_keeps_contents \<longleftrightarrow> (\<forall>x b drain abort k k' C. (k, k') \<in> memory_does (Plat_Ask_Server x b drain abort)
-     \<and> shows_contents k C \<longrightarrow> shows_contents k' C)"
+     \<and> may_go_on aag U (fst (fst k)) \<and> on_plan aag U use cn bits mt (snd (fst (fst (fst k)))) \<and> shows_contents k C \<longrightarrow> shows_contents k' C)"
 
 text \<open>A wipe empties the page. No other call of the platform changes what is in a shared page.\<close>
 
@@ -619,8 +619,11 @@ proof (intro allI impI)
   proof (cases c)
     case (Plat_Ask_Server x b drain abort)
     then have "s_contents (plat_effect c s) = s_contents s" by simp
-    then show "shows_contents k' (s_contents (plat_effect c s))"
-      using asked[unfolded asking_keeps_contents_def, rule_format, OF conjI[OF does[unfolded Plat_Ask_Server] here]] by (simp only:)
+    moreover have go: "may_go_on aag U (fst (fst k))" and planned: "on_plan aag U use cn bits mt (snd (fst (fst (fst k))))"
+      using plan by (simp_all add: k)
+    ultimately show "shows_contents k' (s_contents (plat_effect c s))"
+      using asked[unfolded asking_keeps_contents_def, rule_format, OF conjI[OF does[unfolded Plat_Ask_Server] conjI[OF go conjI[OF planned here]]]]
+      by (simp only:)
   next
     case (Plat_Wipe x)
     then have "(g, g') \<in> (leaving {x})\<^sup>*" "page_bytes (snd (fst g')) x = (\<lambda>_. 0)" using run by simp_all
@@ -672,14 +675,17 @@ proof (rule ccontr)
 qed
 
 theorem sel4_memory_witness:
+  fixes asks :: "32 word plat_call \<Rightarrow> (unit sel4_mem \<times> unit sel4_mem) set"
   defines "ker \<equiv> sel4_memory.sel4_memory example {Agent} example_use monitor_cnode 4 monitor_thread (\<lambda>_ :: unit. 4) (\<lambda>_. agent_cnode)
       (\<lambda>_. 1) (\<lambda>_. 2) (\<lambda>_. 6) (\<lambda>_. tool_endpoint) {0} 1 (\<lambda>_. 1) (\<lambda>_. 3) (\<lambda>_. agent_thread)
       (\<lambda>_. 1) (\<lambda>_. 9) (\<lambda>_. Agent) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) (\<lambda>_. False) {(2, ())}
-      {1} (\<lambda>f. if f = (\<lambda>_. 0) then '''' else ''written'') (\<lambda>_ :: unit. UNIV) (\<lambda>_. {}) (\<lambda>_ _ _. True) (\<lambda>_ (_ :: unit). True)"
+      {1} (\<lambda>f. if f = (\<lambda>_. 0) then '''' else ''written'') (\<lambda>_ :: unit. UNIV) asks (\<lambda>_ _ _. True) (\<lambda>_ (_ :: unit). True)"
   shows "sel4_memory example {Agent} example_use (\<lambda>_ :: unit. 4) (\<lambda>_. agent_cnode) (\<lambda>_. 1) (\<lambda>_. 2) (\<lambda>_. 6) {0} 1
       (\<lambda>_. 1) (\<lambda>_. 3) (\<lambda>_. agent_thread) (\<lambda>_. 1) (\<lambda>_. 9) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) {(2, ())}
       {1} (\<lambda>f. if f = (\<lambda>_. 0) then '''' else ''written'')"
-    and "\<exists>k k' s t. kernel_shows ker k s t \<and> (k, k') \<in> k_does ker (Plat_Suspend 1) \<and> \<not> k_stopped ker k 1 \<and> k_stopped ker k' 1"
+    and "\<exists>g h s. kernel_shows ker ((g, Map.empty), Map.empty) s () \<and> (((g, Map.empty), Map.empty), ((h, Map.empty), Map.empty)) \<in> k_does ker (Plat_Suspend 1)
+      \<and> \<not> k_stopped ker ((g, Map.empty), Map.empty) 1 \<and> k_stopped ker ((h, Map.empty), Map.empty) 1
+      \<and> (g, h) \<in> call_step example example_use monitor_thread (Suspend 3) \<and> snd (fst g) = monitor_at_work (Suspend 3) \<and> s_queue s = (\<lambda>_. [])"
 proof -
   let ?c = "Suspend 3"
   let ?g = "((call_context ?c, monitor_at_work ?c), KernelMode, Some (SyscallEvent SysCall))"
@@ -694,7 +700,7 @@ proof -
   interpret ex: sel4_memory example "{Agent}" example_use monitor_cnode 4 monitor_thread "\<lambda>_ :: unit. 4" "\<lambda>_. agent_cnode"
     "\<lambda>_. 1" "\<lambda>_. 2" "\<lambda>_. 6" "\<lambda>_. tool_endpoint" "{0}" 1 "\<lambda>_. 1" "\<lambda>_. 3" "\<lambda>_. agent_thread"
     "\<lambda>_. 1" "\<lambda>_. 9" "\<lambda>_. Agent" "\<lambda>_ _. 8" "\<lambda>_ _. 0x40000000" "\<lambda>_. tool_page" "\<lambda>_. False" "{(2, ())}"
-    "{1}" "\<lambda>f. if f = (\<lambda>_. 0) then '''' else ''written''" "\<lambda>_ :: unit. UNIV" "\<lambda>_. {}" "\<lambda>_ _ _. True" "\<lambda>_ (_ :: unit). True"
+    "{1}" "\<lambda>f. if f = (\<lambda>_. 0) then '''' else ''written''" "\<lambda>_ :: unit. UNIV" asks "\<lambda>_ _ _. True" "\<lambda>_ (_ :: unit). True"
     by (rule planned)
   have ker: "ker = ex.sel4_memory" by (simp add: ker_def)
   obtain tc s where step: "(?g, ((tc, s), UserMode, None)) \<in> library_step example example_use monitor_thread monitor_buffer"
@@ -746,8 +752,11 @@ proof -
     unfolding ker ex.sel4_memory_def ex.memory_does_def using a b by simp
   have "\<not> k_stopped ker ((?g, Map.empty), Map.empty) 1" "k_stopped ker ((?h, Map.empty), Map.empty) 1"
     unfolding ker ex.sel4_memory_def ex.sel4_def using before after by (auto simp: stopped_def states_def pred_tcb_at_def obj_at_def get_tcb_def)
-  then show "\<exists>k k' s t. kernel_shows ker k s t \<and> (k, k') \<in> k_does ker (Plat_Suspend 1) \<and> \<not> k_stopped ker k 1 \<and> k_stopped ker k' 1"
-    using fits does by blast
+  moreover have "snd (fst ?g) = monitor_at_work ?c" "s_queue ?s = (\<lambda>_. [])" by simp_all
+  ultimately show "\<exists>g h s. kernel_shows ker ((g, Map.empty), Map.empty) s () \<and> (((g, Map.empty), Map.empty), ((h, Map.empty), Map.empty)) \<in> k_does ker (Plat_Suspend 1)
+      \<and> \<not> k_stopped ker ((g, Map.empty), Map.empty) 1 \<and> k_stopped ker ((h, Map.empty), Map.empty) 1
+      \<and> (g, h) \<in> call_step example example_use monitor_thread ?c \<and> snd (fst g) = monitor_at_work ?c \<and> s_queue s = (\<lambda>_. [])"
+    using fits does call by blast
 qed
 
 end

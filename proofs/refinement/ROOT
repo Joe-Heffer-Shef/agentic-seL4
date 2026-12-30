@@ -34,4 +34,5 @@ session Agentic_seL4_Refinement in proof = Agentic_seL4_C_Base +
     Agentic_C_Domains
     Agentic_C_Refinement
     Agentic_C_Kernel
+    Agentic_C_Servers
     Agentic_C_Checks
