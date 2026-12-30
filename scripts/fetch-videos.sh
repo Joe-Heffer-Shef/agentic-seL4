@@ -7,7 +7,7 @@
 set -euo pipefail
 
 VIDEOS_TAG=videos-2026-12
-url="https://github.com/Joe-Heffer/agentic-seL4/releases/download/$VIDEOS_TAG"
+url="https://github.com/Joe-Heffer-Shef/agentic-seL4/releases/download/$VIDEOS_TAG"
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../docs-site/assets/videos"
 if sha256sum --check --status SHA256SUMS 2>/dev/null; then

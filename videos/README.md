@@ -63,7 +63,7 @@ The recordings and music are not committed.
 
 ### Putting a new version on the site
 
-The videos are files in a [GitHub release](https://github.com/Joe-Heffer/agentic-seL4/releases), so that Git does not keep every version. The site build downloads them with `scripts/fetch-videos.sh`, which compares them with `SHA256SUMS`, and serves its own copy.
+The videos are files in a [GitHub release](https://github.com/Joe-Heffer-Shef/agentic-seL4/releases), so that Git does not keep every version. The site build downloads them with `scripts/fetch-videos.sh`, which compares them with `SHA256SUMS`, and serves its own copy.
 
 1. Copy the `.mp4` and `.vtt` files from `build/out/` to `docs-site/assets/videos/`, with a still from each as a `.jpg` of the same name. Git ignores the `.mp4` files there.
 2. In that directory, run `sha256sum *.mp4 > SHA256SUMS`.
