@@ -33,7 +33,9 @@ Commands:
   integrity   Check proofs/integrity against seL4's own proofs (l4v). The first run also
               checks l4v's invariants and access control, which takes up to an hour
               and 16 GB of memory. Its results are always kept
-  typed-unifier [build|afp|refinement|calls|integrity ...]
+  joined      Check proofs/joined, which has the C proofs and those about seL4 in one session.
+              Runs integrity first, in the same cache
+  typed-unifier [build|afp|refinement|calls|integrity|joined ...]
               Check the proofs again in an Isabelle whose kernel has later soundness fixes
               and checks the types of its unifier's results (proofs/unifier). Default:
               build and afp. Needs Docker
@@ -257,7 +259,7 @@ cmd_typed_unifier() {
     [ "$#" -gt 0 ] || set -- build afp
     for part in "$@"; do
         case "$part" in
-            build | afp | refinement | calls | integrity) ;;
+            build | afp | refinement | calls | integrity | joined) ;;
             *) die "typed-unifier cannot check '$part'" ;;
         esac
     done
@@ -286,14 +288,11 @@ make ASpec-files design-spec >/build/generate.log 2>&1 || { tail -n 40 /build/ge
 
 # The build uses a copy of l4v, for the generated files. The copy stays where it is,
 # because Isabelle rebuilds a session whose directory has moved.
-cmd_integrity() {
-    if [ "$#" -ne 0 ]; then
-        die "unexpected argument(s) for integrity: $*"
-    fi
+prepare_l4v() {
     command -v docker >/dev/null 2>&1 || die "docker not found on PATH"
     "$ROOT/scripts/fetch-proof-sources.sh" integrity
     local sources="${PROOF_SOURCES_DIR:-$ROOT/workspace/proof-sources}" build="$ROOT/workspace/integrity"
-    local l4v sel4 cache="${ISABELLE_CACHE_DIR:-$INTEGRITY_CACHE_DIR}"
+    local l4v sel4
     l4v="$(sed -n 's/^ARG L4V_COMMIT=//p' "$ROOT/proofs/docker/Dockerfile")"
     sel4="$(sed -n 's/.*<project name="seL4.git" .*revision="\([0-9a-f]*\)".*/\1/p' "$ROOT/sel4/tutorials-manifest.xml")"
 
@@ -310,17 +309,58 @@ cmd_integrity() {
             "${SEL4_IMAGE:-trustworthysystems/camkes:latest}" -R a+rwX /build
         printf '%s %s\n' "$l4v" "$sel4" >"$build/ready"
     fi
+}
 
-    # With Isabelle's own limits, Poly/ML and Java together take more than 16 GB.
+# Usage: build_with_l4v IMAGE MAXHEAP [docker argument ...] -- [isabelle build argument ...]
+# With Isabelle's own limits, Poly/ML and Java together take more than 16 GB. MAXHEAP is Poly/ML's, in MB.
+build_with_l4v() {
+    local image="$1" heap="$2" cache="${ISABELLE_CACHE_DIR:-$INTEGRITY_CACHE_DIR}" docker_args=()
+    shift 2
+    while [ "$1" != -- ]; do
+        docker_args+=("$1")
+        shift
+    done
+    shift
     mkdir -p "$cache/etc"
-    printf '%s\n' 'ML_OPTIONS="--minheap 1000 --maxheap 7500 --gcthreads 2"' \
+    printf '%s\n' "ML_OPTIONS=\"--minheap 1000 --maxheap $heap --gcthreads 2\"" \
         'ISABELLE_TOOL_JAVA_OPTIONS="-Djava.awt.headless=true -Xms512m -Xmx2g -Xss16m"' >"$cache/etc/settings"
     chmod a+rwX "$cache"
     chmod -R a+rX "$cache/etc"
-    docker run --rm --entrypoint /bin/bash -e L4V_ARCH=AARCH64 -v "$ROOT:/work:ro" \
-        -v "$cache:/home/isabelle/.isabelle" "$ISABELLE_IMAGE" -c '
-        exec /home/isabelle/Isabelle/bin/isabelle build -b -v -o quick_and_dirty=false -o skip_proofs=false \
-            -d /work/workspace/integrity/l4v -d /work/proofs/theories -D /work/proofs/integrity'
+    docker run --rm --entrypoint /home/isabelle/Isabelle/bin/isabelle -e L4V_ARCH=AARCH64 -v "$ROOT:/work:ro" \
+        -v "$cache:/home/isabelle/.isabelle" ${docker_args[@]+"${docker_args[@]}"} "$image" \
+        build -b -v -o quick_and_dirty=false -o skip_proofs=false \
+        -d /work/workspace/integrity/l4v -d /work/proofs/theories "$@"
+}
+
+cmd_integrity() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for integrity: $*"
+    fi
+    prepare_l4v
+    build_with_l4v "$ISABELLE_IMAGE" 7500 -- -D /work/proofs/integrity
+}
+
+# The C proofs and the proofs about seL4 in one session. AutoCorres2 and l4v have theories with the
+# same names, so AutoCorres2 comes from a copy in which prepare.py has renamed them. Everything
+# in proofs/refinement/ that the joined theorem needs is checked again here, on that copy.
+cmd_joined() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for joined: $*"
+    fi
+    cmd_integrity
+    "$ROOT/scripts/fetch-proof-sources.sh" refinement
+    local version image=agentic-sel4-refinement copy="$ROOT/workspace/joined"
+    version="$(sed -n 's/^ARG AFP_VERSION=//p' "$ROOT/proofs/docker/Dockerfile")"
+    rm -rf "$copy"
+    mkdir -p "$copy"
+    python3 "$ROOT/proofs/joined/prepare.py" \
+        "${PROOF_SOURCES_DIR:-$ROOT/workspace/proof-sources}/afp-$version/thys" "$copy/afp"
+    [ -z "${AFP_PATCH:-}" ] || patch -d "$copy/afp" -p2 --fuzz=0 <"$ROOT/$AFP_PATCH"
+    # AutoCorres2 writes generated files beside its sources.
+    chmod -R a+rwX "$copy"
+    docker build -q -t "$image" --build-arg "ISABELLE_IMAGE=$ISABELLE_IMAGE" "$ROOT/proofs/refinement" >/dev/null
+    build_with_l4v "$image" 9500 -v "$copy/afp:/afp" -- \
+        -d /afp -d /work/proofs/refinement -d /work/proofs/integrity -D /work/proofs/joined
 }
 
 # Every session but the baseline is expected to fail, so the build's exit status
@@ -486,6 +526,9 @@ main() {
             ;;
         integrity)
             cmd_integrity "$@"
+            ;;
+        joined)
+            cmd_joined "$@"
             ;;
         planted)
             cmd_planted "$@"

@@ -20,8 +20,8 @@ Checks six invariants without requiring Isabelle to be installed:
    rests on still do.
 6. No theory runs ML, apart from known blocks (see ``proofs/ml_guard.py``).
 7. No theory in ``proofs/refinement/`` or ``proofs/calls/`` has a ``sorry`` or ``oops``.
-8. The sessions in ``proofs/afp/``, ``proofs/integrity/`` and ``proofs/calls/`` are as
-   ``proofs/library_imports.py`` allows, and meet 1 and 6.
+8. The sessions in ``proofs/afp/``, ``proofs/integrity/``, ``proofs/joined/`` and
+   ``proofs/calls/`` are as ``proofs/library_imports.py`` allows, and meet 1 and 6.
 9. ``Agentic_Call_Checks.thy`` checks every theorem in ``proofs/calls/`` for oracles.
 10. The C code that the proofs read has no comment that changes what the C parser proves.
 

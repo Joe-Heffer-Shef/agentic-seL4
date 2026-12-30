@@ -2,9 +2,9 @@
  * What the kernel has to show after each call of the platform layer, whatever the kernel is.
  *
  * Two proofs meet here. proofs/refinement/ proves confidentiality for the monitor's C code on any
- * kernel that meets the conditions below. proofs/integrity/ proves some of them of seL4's abstract
- * specification. The two sessions use different versions of the same library, and so cannot be
- * loaded together. This theory imports only HOL, and both read this file.
+ * kernel that meets the conditions below. proofs/integrity/ proves them of seL4's abstract
+ * specification. Each needs a large library of its own. This theory imports only HOL, so that both
+ * can read it. proofs/joined/ loads both and puts the one result into the other.
  *)
 
 theory Agentic_Kernel_View

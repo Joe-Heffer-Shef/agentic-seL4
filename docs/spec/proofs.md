@@ -309,6 +309,15 @@ The [C refinement proofs](#refinement-microkit-and-upstream-l4v-c6-c7) import [A
 * **Oracles**: Isabelle’s `Thm_Deps.all_oracles` reports none for the 362 theorems in the six theories in `proof/`, checked by hand on 26 December 2026. It reports `skip_proof` for two equations that Isabelle’s Quickcheck generates for C structures (`full_exhaustive_agentic_cap_C` and `full_exhaustive_agentic_reply_C`), which none of those theorems depends on. CI does not repeat this check. AutoCorres2 can skip proofs in ML when `skip_umm_proofs` or `quick_and_dirty` is set, and the build sets neither. Two functions (`export_prop` in `utils.ML` and `strip_all_fix` in `Polish.thy`) skip a proof whatever the settings. Each keeps only the proposition of the result and discards the theorem. `Apply_Trace.thy` also declares an oracle, `count_cheat`, for its tracing command. A proof that relied on any of these would show in `all_oracles`.
 * **Not reviewed**: the rest of the ML in these entries, and the commands and proof methods that they define. The entries hold about 120 ML files, nearly all in AutoCorres2. The C parser also runs the C preprocessor, and `clang` if it is installed, as external programs.
 
+### Both libraries in one session
+
+[`proofs/joined/`](../../proofs/joined/README.md) loads l4v’s `Access`, AutoCorres2 and Simpl together, at the releases above. The two approvals above do not cover this, so it is **waiting for Joe Heffer’s approval**. How it differs from the two uses above:
+
+* **A changed copy of AutoCorres2.** [`prepare.py`](../../proofs/joined/prepare.py) gives eight theories new names and changes one line of ML, so that AutoCorres2 knows the architecture by l4v’s name. It also shortens one proof by a step. The build makes the copy from the pinned release each time.
+* **One `Word_Lib`.** AutoCorres2 is checked against the copy of this library in l4v. The proofs that need another fact than the one they were written with would fail.
+* **The same C proofs, checked again.** The sources in `proofs/refinement/` are used as they are.
+* **Axioms, oracles and review.** What is said above of the two libraries holds here too. `Thm_Deps.all_oracles` reports `holds_by_evaluation`, from l4v, and nothing else for the theorems in the README. This was checked by hand on 30 December 2026. `THM-18` itself is still checked without l4v, in `Agentic_C_Checks.thy`.
+
 ## End-to-end confidentiality (`THM-09`)
 
 `Agentic_Confidentiality.thy` proves `dynamic_confidentiality`. Take two systems that look the same to an observer at level L, and run the same supervisor requests and the same domain programs in both. If the sanitisers release the same visible messages, the two still look the same to the observer at the end. The run can grant, mint, narrow, revoke, taint and declassify in any order, domains can pass capabilities on, and [tool servers](#tool-servers) can run any program. The corollary `external_service_learns_only_releases` starts from boot: what an external service receives depends on the secrets only through the released messages.
@@ -365,13 +374,7 @@ These theorems assume more than `THM-09` does: no domain passes on or copies a c
 
 ### How the two sides are joined
 
-One Isabelle session cannot hold both sides. We compared their libraries and did not try to build such a session:
-
-* AutoCorres2 (from the AFP) and l4v each bring a library called `Word_Lib`, and the two differ in 13 theories.
-* AutoCorres2 needs `L4V_ARCH=ARM64`, and l4v needs `AARCH64`.
-* A session builds on one parent, and each side has its own large one.
-
-So they meet in [`Agentic_Kernel_View.thy`](../../proofs/theories/Agentic_Kernel_View.thy), which uses neither library. It defines what the core is told of the kernel (`shown`), what each platform call should change (`plat_effect`), and the conditions. `THM-18` is proved for any kernel that meets them. [`Agentic_Kernel_Shows.thy`](../../proofs/integrity/Agentic_Kernel_Shows.thy) defines the kernel `sel4` from l4v’s specification and proves the first two conditions of it. [`Agentic_Memory_Shows.thy`](../../proofs/integrity/Agentic_Memory_Shows.thy) adds the calls about memory, as `sel4_memory`, and proves the next two. [`Agentic_Servers_Show.thy`](../../proofs/integrity/Agentic_Servers_Show.thy) adds the tool servers, as `sel4_served`, and proves all six of it.
+Each side is an Isabelle session with a large library of its own: AutoCorres2 (from the AFP) for the C code, and l4v for seL4. So they meet in [`Agentic_Kernel_View.thy`](../../proofs/theories/Agentic_Kernel_View.thy), which uses neither library. It defines what the core is told of the kernel (`shown`), what each platform call should change (`plat_effect`), and the conditions. `THM-18` is proved for any kernel that meets them. [`Agentic_Kernel_Shows.thy`](../../proofs/integrity/Agentic_Kernel_Shows.thy) defines the kernel `sel4` from l4v’s specification and proves the first two conditions of it. [`Agentic_Memory_Shows.thy`](../../proofs/integrity/Agentic_Memory_Shows.thy) adds the calls about memory, as `sel4_memory`, and proves the next two. [`Agentic_Servers_Show.thy`](../../proofs/integrity/Agentic_Servers_Show.thy) adds the tool servers, as `sel4_served`, and proves all six of it.
 
 | Condition | What it says, after any call and whatever untrusted programs do | State |
 | --- | --- | --- |
@@ -380,15 +383,16 @@ So they meet in [`Agentic_Kernel_View.thy`](../../proofs/theories/Agentic_Kernel
 | `memory_follows` | Each domain can reach the memory that the core has recorded, with those rights | Proved for `sel4_served` (`served_memory_follows`) |
 | `contents_follow` | A call changes the contents of memory only as it should, such as by a wipe | Proved for `sel4_served` (`served_contents_follow`) |
 | `messages_follow` | The messages that wait for a tool are the recorded ones, also after its server has been asked to drop some | Proved for `sel4_served` (`served_messages_follow`) |
-| `programs_follow` | Agents and servers change memory and messages only as `c_outside` says | Proved for `sel4_served`, in two parts. In the l4v session, each step between two calls shows the change that its event makes (`served_changes_follow`). In the C proof’s session, every kernel with that property (`changes_follow`) meets `programs_follow` (`programs_follow_from_changes`) |
+| `programs_follow` | Agents and servers change memory and messages only as `c_outside` says | Proved for `sel4_served`, in two parts. In `proofs/integrity/`, each step between two calls shows the change that its event makes (`served_changes_follow`). In `proofs/refinement/`, every kernel with that property (`changes_follow`) meets `programs_follow` (`programs_follow_from_changes`) |
 
 `Agentic_C_Checks.thy` has a counterexample for each of the 13 hypotheses. The witness is a kernel that keeps a copy of what the C proof says (`mirror`), so it shows that the conditions fit together, and says nothing about seL4. `sel4_kernel_witness` shows separately that `sel4` can be in a state that fits what the core is told, and that a call to suspend a domain starts from there. `sel4_memory_witness` and `sel4_served_witness` do the same for the other two.
 
-**No machine checks the join itself.** `THM-18` is not instantiated with `sel4`, because no session can name both. A reader has to check by hand that:
+**Isabelle checks the join.** [`proofs/joined/`](../../proofs/joined/README.md) loads both sides into one session. `c_sel4_follows` says that `sel4_served` meets the six conditions as the kernel under the C monitor, and `sel4_confidentiality` is `THM-18` for that kernel, with no condition on the kernel left. AutoCorres2 and l4v have theories with the same names, so this session uses [a copy of AutoCorres2 with new names](../../proofs/joined/README.md#how-both-libraries-fit-into-one-session).
 
-* both sessions import the same `Agentic_Kernel_View.thy` (`proofs/library_imports.py` fixes the import on the l4v side)
-* `sel4_does` lists the kernel calls that `platform_sel4.c` makes for each platform call. [`proofs/calls/`](../../proofs/calls/README.md#what-is-proved) proves the lists for suspending, resuming and grants of tools. For memory, compare `memory_runs` with the theorems about mapping and stores there
-* the numbers that `core.c` uses for domains, slots and objects mean the same on both sides (`num`, `keys`, `tools`).
+Isabelle cannot check that the definitions on the two sides describe the same system. A reader has to check by hand that:
+
+* `sel4_does` lists the kernel calls that `platform_sel4.c` makes for each platform call. [`proofs/calls/`](../../proofs/calls/README.md#what-is-proved) proves the lists for suspending, resuming and grants of tools, in a session of its own. For memory, compare `memory_runs` with the theorems about mapping and stores there
+* the numbers that `core.c` uses for domains, slots and objects mean the same on both sides (`num`, `keys`, `tools`). `sel4_served` takes them as parameters, and the theorem holds for any choice that meets its conditions.
 
 ### Everything that is still assumed
 
@@ -417,7 +421,7 @@ This list is for the image that runs an agent, from start-up to seL4’s abstrac
 | The hardware, including caches, TLBs and devices that write to memory | Everything | Not covered |
 | Isabelle, and the definitions themselves | Everything | [The kernel patch](#soundness-bugs-in-isabelle2025-2), and review by a person ([#78](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/78), [#92](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/92)) |
 
-The proofs about `sel4`, `sel4_memory` and `sel4_served` rest on the approach to integrity in [#90](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/90), whose approval is provisional. `THM-18` itself does not: a change to that approach would mean proving the six conditions again.
+The proofs about `sel4`, `sel4_memory` and `sel4_served` rest on the approach to integrity in [#90](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/90), whose approval is provisional. So does `sel4_confidentiality`. `THM-18` itself does not: a change to that approach would mean proving the six conditions again.
 
 ## Revocation as a covert channel (`THM-10`, `THM-13`, `THM-14`)
 
@@ -577,7 +581,7 @@ The kernel of `Isabelle2025-2` has bugs through which `False` can be proved with
 | Resolution can rename an unknown of a rule in one place and not in another | [isabelle-users, 27 October 2026](https://isabelle.systems/zulip-archive/stream/247541-Mirror.3A-Isabelle-Users-Mailing-List/topic/.5Bisabelle.5D.20Soundness-critical.20issues.20in.20thm.2EML.html) | Uses Isabelle’s own fix |
 | Higher-order unification can assign a variable a term that contains it | [isabelle-users, 25 November 2026](https://isabelle.systems/zulip-archive/stream/247541-Mirror.3A-Isabelle-Users-Mailing-List/topic/.5Bisabelle.5D.20Kernel.20soundness.20patches.html) | Uses Isabelle’s own fix |
 
-`make check-unifier` checks the proofs again in a copy of Isabelle with these changes, with Pure and HOL rebuilt in the same way. CI does this each night for every session that counts as proof: the main one, the AFP comparison, the C refinement proofs, the [kernel call proofs](../../proofs/calls/README.md) and the [integrity proofs](../../proofs/integrity/README.md). The last includes the parts of l4v that they rest on, and is the only build of them in CI.
+`make check-unifier` checks the proofs again in a copy of Isabelle with these changes, with Pure and HOL rebuilt in the same way. CI does this each night for every session that counts as proof: the main one, the AFP comparison, the C refinement proofs, the [kernel call proofs](../../proofs/calls/README.md), the [integrity proofs](../../proofs/integrity/README.md) and the [join](../../proofs/joined/README.md) of the C proofs with those. The last two include the parts of l4v that they rest on, and this is their only build in CI.
 
 The fixes for the last two are one commit in Isabelle’s development version, applied unchanged ([`soundness.patch`](../../proofs/unifier/soundness.patch)). `Isabelle2026` does not have them either, so moving to that release would not be enough. The author of the fixes says that the bugs are hard to trigger, and that users need not patch their release. We do, because AI agents write many of our proofs, and a search for proofs can come across what a person would not.
 

@@ -133,7 +133,7 @@ title = "A machine-checked confidentiality theorem covers dynamic tainting, revo
 objectives = ["O6", "O7", "O8", "O9"]
 metrics = ["V1", "V2", "V5", "V7", "V8"]
 status = "in-progress"
-note = "THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. THM-18 joins it with the kernel, for any kernel that meets six conditions. All six are proved of seL4’s specification, if the TLB and caches work and the tool servers keep their part of a clean-up. Not met yet: the two proofs share definitions but no session, so no machine checks the join (#123). THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100, #101)."
+note = "THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. THM-18 joins it with the kernel, for any kernel that meets six conditions. All six are proved of seL4’s specification, if the TLB and caches work and the tool servers keep their part of a clean-up, and Isabelle checks that the two proofs fit together (proofs/joined). Not met yet: THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100, #101)."
 
 [[criterion]]
 id = "S7"

@@ -3,6 +3,7 @@
 ``proofs/afp/`` may use a single theory of one approved AFP entry, and
 ``proofs/integrity/`` may use seL4's own access-control proofs. It also reads the list of
 kernel calls and the description of the agent's image in ``proofs/calls/``, theories of this project.
+``proofs/joined/`` may use ``proofs/integrity/`` and ``proofs/refinement/`` together.
 ``proofs/calls/`` may use AutoCorres2 and ``HOL-Library.Word``. This rejects any other import, any other session and any theory or option that is not on the lists below.
 ``scripts/isabelle.sh`` fixes the versions. docs/spec/proofs.md has the conditions for
 an import.
@@ -72,6 +73,18 @@ SESSIONS = {
         "Agentic_Monitor_Plan Agentic_Monitor_Bounds Agentic_Monitor_At_Work Agentic_Start_Up Agentic_From_Boot "
         "Agentic_Suspend Agentic_Grants Agentic_Domains Agentic_Call_Again Agentic_Page_Calls Agentic_Memory "
         "Agentic_Kernel_Shows Agentic_Domain_Shows Agentic_Memory_Shows Agentic_Programs_Show Agentic_Servers_Show",
+    ),
+    "joined": Session(
+        theories={
+            "Agentic_Both_Sides": "Agentic_seL4_Integrity.Agentic_Servers_Show Agentic_seL4_Refinement.Agentic_C_Servers",
+            "proof/Agentic_Joined": "Agentic_seL4_Both_Sides.Agentic_Both_Sides",
+            "proof/Agentic_Joined_Example": "Agentic_Joined",
+        },
+        root="session Agentic_seL4_Both_Sides = Agentic_seL4_Integrity + description options [timeout = 7200] "
+        "sessions Simpl AutoCorres2 AutoCorres2_Main Agentic_seL4_C_Core Agentic_seL4_C_Base Agentic_seL4_Refinement "
+        "theories Agentic_Both_Sides session Agentic_seL4_Joined in proof = Agentic_seL4_Both_Sides + description "
+        "options [timeout = 1200] theories Agentic_Joined Agentic_Joined_Example",
+        other_files=("prepare.py",),
     ),
     "calls": Session(
         theories={
