@@ -1,0 +1,29 @@
+name: Copy videos (temporary)
+
+# Runs once from this branch, and is removed before the branch is merged.
+on:
+  push:
+    branches: [claude/project-thread-3pwhmd]
+    paths: [.github/workflows/copy-videos.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Download the videos and check them against SHA256SUMS
+        run: scripts/fetch-videos.sh
+      - name: Publish them in this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create videos-2026-12 docs-site/assets/videos/*.mp4 \
+            --repo "$GITHUB_REPOSITORY" --target 845f3283a52fd0f21a2a35eec3ca1ed32053e239 --latest=false \
+            --title "Primer videos, December 2026" \
+            --notes "The six primer videos for the documentation site. scripts/fetch-videos.sh downloads them when the site is built. This is not a release of the software."
