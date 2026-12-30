@@ -311,7 +311,7 @@ The [C refinement proofs](#refinement-microkit-and-upstream-l4v-c6-c7) import [A
 
 ### Both libraries in one session
 
-[`proofs/joined/`](../../proofs/joined/README.md) loads l4v’s `Access`, AutoCorres2 and Simpl together, at the releases above. The two approvals above do not cover this, so it is **waiting for Joe Heffer’s approval**. How it differs from the two uses above:
+[`proofs/joined/`](../../proofs/joined/README.md) loads l4v’s `Access`, AutoCorres2 and Simpl together, at the releases above. Joe Heffer approved this on 30 December 2026, for these sessions only and at these releases. A new release, or use in another session, needs a new approval. How it differs from the two uses above:
 
 * **A changed copy of AutoCorres2.** [`prepare.py`](../../proofs/joined/prepare.py) gives eight theories new names and changes one line of ML, so that AutoCorres2 knows the architecture by l4v’s name. It also shortens one proof by a step. The build makes the copy from the pinned release each time.
 * **One `Word_Lib`.** AutoCorres2 is checked against the copy of this library in l4v. The proofs that need another fact than the one they were written with would fail.
