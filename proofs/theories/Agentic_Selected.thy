@@ -302,6 +302,9 @@ next
   case (SrvAnswer x b)
   show ?thesis using answer_form[OF st[unfolded SrvAnswer]] uses_trans[OF uses_reshape uses_reply] by blast
 next
+  case (SrvAccept x b)
+  show ?thesis using accept_form[OF st[unfolded SrvAccept]] by (rule uses_reshape)
+next
   case (SrvFill x y d)
   show ?thesis using fill_form[OF st[unfolded SrvFill]] by (rule uses_reshape)
 qed

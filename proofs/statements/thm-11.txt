@@ -411,6 +411,7 @@ datatype action =
   | SrvProcess   obj_id
   | SrvReply     obj_id
   | SrvAnswer    obj_id badge
+  | SrvAccept    obj_id badge
   | SrvFill      obj_id obj_id string
 
 [Agentic_Semantics]
@@ -636,6 +637,18 @@ definition exec_raw :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_va
                 in Some (RetStr (o_answer obj (o_response obj) (o_received obj')),
                          if m_pds s1 caller \<noteq> None then do_taint caller (o_label obj) s1 else s1)
             | None \<Rightarrow> None)
+        | None \<Rightarrow> None)
+
+    | SrvAccept oid b \<Rightarrow>
+        (case m_objects s oid of
+          Some obj \<Rightarrow>
+            (case find (\<lambda>(b', _, _). b' = b) (o_queue obj) of
+              Some m \<Rightarrow> Some (RetUnit, s\<lparr> m_objects := (m_objects s)(oid \<mapsto>
+                obj\<lparr> o_received := o_received obj @ [snd (snd m)], o_queue := remove1 m (o_queue obj) \<rparr>) \<rparr>)
+            | None \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (o_inflight obj) of
+                Some m \<Rightarrow> Some (RetUnit, s\<lparr> m_objects := (m_objects s)(oid \<mapsto>
+                  obj\<lparr> o_received := o_received obj @ [snd (snd m)], o_inflight := remove1 m (o_inflight obj) \<rparr>) \<rparr>)
+              | None \<Rightarrow> None))
         | None \<Rightarrow> None)
 
     | SrvFill oid buf dat \<Rightarrow>
@@ -883,6 +896,7 @@ datatype srv_action =
     VTake                             \<comment> \<open>handle the queue\<close>
   | VReply                            \<comment> \<open>answer all calls in flight\<close>
   | VAnswer badge                     \<comment> \<open>answer one call and leave the others waiting\<close>
+  | VAccept badge                     \<comment> \<open>handle one message, and give no answer\<close>
   | VFill obj_id string               \<comment> \<open>write to a buffer of the same server\<close>
   | VRest
 
@@ -991,6 +1005,11 @@ fun srv_raw :: "config \<Rightarrow> obj_id \<Rightarrow> srv_action \<Rightarro
        in raise g p (g_label g x) (tell {p} (Data (g_answer g x (y_resp s x) d))
             (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := remove1 m (y_calls s x))\<rparr>))
    | None \<Rightarrow> s)"
+| "srv_raw g x (VAccept b) s = (case find (\<lambda>(b', _, _). b' = b) (y_queue s x) of
+     Some m \<Rightarrow> s\<lparr>y_recv := (y_recv s)(x := y_recv s x @ [snd (snd m)]), y_queue := (y_queue s)(x := remove1 m (y_queue s x))\<rparr>
+   | None \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (y_calls s x) of
+       Some m \<Rightarrow> s\<lparr>y_recv := (y_recv s)(x := y_recv s x @ [snd (snd m)]), y_calls := (y_calls s)(x := remove1 m (y_calls s x))\<rparr>
+     | None \<Rightarrow> s))"
 | "srv_raw g x (VFill y d) s =
      (if g_kind g x = Some Tool \<and> g_kind g y = Some Buffer \<and> g_server g x \<noteq> None \<and> g_server g y = g_server g x
       then s\<lparr>y_mem := (y_mem s)(y := d)\<rparr> else s)"
@@ -1183,6 +1202,7 @@ fun srv_act :: "obj_id \<Rightarrow> srv_action \<Rightarrow> action option" whe
   "srv_act x VTake = Some (SrvProcess x)"
 | "srv_act x VReply = Some (SrvReply x)"
 | "srv_act x (VAnswer b) = Some (SrvAnswer x b)"
+| "srv_act x (VAccept b) = Some (SrvAccept x b)"
 | "srv_act x (VFill y d) = Some (SrvFill x y d)"
 | "srv_act x VRest = None"
 
@@ -1754,6 +1774,12 @@ fun srv_does :: "Agentic_Flow_System.config \<Rightarrow> c_cfg \<Rightarrow> ag
    | Some ob \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (plat_inflight (c_plat c) ob) of None \<Rightarrow> c
      | Some w \<Rightarrow> tells {fst (snd w)} (Data (g_answer g x (c_resp c x) (c_recv c x @ [snd (snd w)])))
          (on_plat (set_inflight ob (remove1 w (plat_inflight (c_plat c) ob))) (acts_on x [snd (snd w)] c))))"
+| "srv_does g cf m x (VAccept b) c = (case c_ob cf m c x of None \<Rightarrow> c
+   | Some ob \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (plat_queue (c_plat c) ob) of
+       Some w \<Rightarrow> on_plat (set_queue ob (remove1 w (plat_queue (c_plat c) ob))) (acts_on x [snd (snd w)] c)
+     | None \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (plat_inflight (c_plat c) ob) of
+         Some w \<Rightarrow> on_plat (set_inflight ob (remove1 w (plat_inflight (c_plat c) ob))) (acts_on x [snd (snd w)] c)
+       | None \<Rightarrow> c)))"
 | "srv_does g cf m x (VFill y d) c = (case c_ob cf m c y of None \<Rightarrow> c
    | Some ob \<Rightarrow> if g_kind g x = Some Tool \<and> g_kind g y = Some Buffer \<and> g_server g x \<noteq> None \<and> g_server g y = g_server g x
        then on_plat (set_contents ob d) c else c)"

@@ -59,6 +59,14 @@ end
             found = progress.proved_conditions(names, Path(tmp))
         self.assertEqual(found, {"programs_follow": ("b", ["servers_behave"]), "stops_follow": ("c", [])})
 
+    def test_the_form_that_the_kernel_session_states_counts_as_the_sixth_condition(self):
+        names = [c["name"] for c in self.plan["condition"]]
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "T.thy").write_text(
+                'theory T imports Main begin\ntheorem f: "changes_follow may sel4"\n  by simp\nend\n', encoding="utf-8")
+            found = progress.proved_conditions(names, Path(tmp))
+        self.assertEqual(found, {"programs_follow": ("f", [])})
+
     def test_every_condition_of_the_theorem_is_listed(self):
         self.plan["condition"].pop()
         self.assertIn("differ from those of THM-18", progress.check_conditions(self.plan)[0])

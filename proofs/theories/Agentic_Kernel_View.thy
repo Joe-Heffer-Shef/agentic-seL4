@@ -102,6 +102,47 @@ inductive domain_changes :: "('n :: zero) domain_rules \<Rightarrow> 'n \<Righta
 | domain_calls: "s_grants s d k = Some (x, r, b) \<Longrightarrow> r_slot R k \<Longrightarrow> r_tool R x \<Longrightarrow> r_calls R r \<Longrightarrow> b \<noteq> 0
     \<Longrightarrow> domain_changes R d name s (s\<lparr>s_inflight := (s_inflight s)(x := s_inflight s x @ [(r_number R b, name, t)])\<rparr>)"
 
+section \<open>What a tool server can do between two requests\<close>
+
+text \<open>
+  A server handles messages of its tool, or writes to a buffer. \<open>server_effect x act s\<close> is what \<open>s\<close> becomes when the server of the tool
+  \<open>x\<close> does \<open>act\<close>. A message is found by its badge. A server also takes a call out of the kernel and answers it later. The
+  core sees nothing of that, so it is not listed. \<open>proofs/refinement/\<close> shows that a server in the C proof does exactly these.
+\<close>
+
+datatype 'n server_act =
+    Rests
+  | Takes nat             \<comment> \<open>one message, which gets no answer\<close>
+  | Takes_All
+  | Answers nat           \<comment> \<open>one call\<close>
+  | Answers_All
+  | Fills 'n string       \<comment> \<open>writes to a buffer\<close>
+
+definition first_with :: "nat \<Rightarrow> waiting \<Rightarrow> (nat \<times> string \<times> string) option" where
+  "first_with b w = find (\<lambda>(b', _, _). b' = b) w"
+
+definition without_first :: "nat \<Rightarrow> waiting \<Rightarrow> waiting" where
+  "without_first b w = (case first_with b w of None \<Rightarrow> w | Some m \<Rightarrow> remove1 m w)"
+
+fun server_effect :: "'n \<Rightarrow> 'n server_act \<Rightarrow> 'n shown \<Rightarrow> 'n shown" where
+  "server_effect x Rests s = s"
+| "server_effect x (Takes b) s = (if first_with b (s_queue s x) = None
+     then s\<lparr>s_inflight := (s_inflight s)(x := without_first b (s_inflight s x))\<rparr>
+     else s\<lparr>s_queue := (s_queue s)(x := without_first b (s_queue s x))\<rparr>)"
+| "server_effect x Takes_All s = s\<lparr>s_queue := (s_queue s)(x := [])\<rparr>"
+| "server_effect x (Answers b) s = s\<lparr>s_inflight := (s_inflight s)(x := without_first b (s_inflight s x))\<rparr>"
+| "server_effect x Answers_All s = s\<lparr>s_inflight := (s_inflight s)(x := [])\<rparr>"
+| "server_effect x (Fills y t) s = s\<lparr>s_contents := (s_contents s)(y := t)\<rparr>"
+
+lemma others_stay:
+  assumes "m \<in> set w" "fst m \<noteq> b" shows "m \<in> set (without_first b w)"
+proof (cases "first_with b w")
+  case (Some n)
+  then have "fst n = b" unfolding first_with_def by (auto simp: find_Some_iff)
+  then have "m \<noteq> n" using assms(2) by blast
+  then show ?thesis using assms(1) Some by (simp add: without_first_def)
+qed (use assms in \<open>simp add: without_first_def\<close>)
+
 section \<open>A kernel\<close>
 
 text \<open>
@@ -194,6 +235,19 @@ definition contents_follow :: "('k, 'n :: zero, 'e, 't) kernel \<Rightarrow> boo
 
 definition messages_follow :: "('k, 'n :: zero, 'e, 't) kernel \<Rightarrow> bool" where
   "messages_follow K \<longleftrightarrow> after_calls K (messages_part K) \<and> after_calls K (told_part K)"
+
+text \<open>
+  \<open>programs_follow\<close> in terms of what a state shows. A \<open>change\<close> is \<open>(s, t, s', t')\<close>: what is shown, and what the programs
+  were told, before and after a step. \<open>may\<close> says which changes a domain or a server can make. If a step of the kernel is one in which a
+  program makes the change, the kernel shows the change. Any other step between two calls shows none.
+\<close>
+
+type_synonym ('n, 't) change = "'n shown \<times> 't \<times> 'n shown \<times> 't"
+
+definition changes_follow :: "('n shown \<Rightarrow> 'n shown \<Rightarrow> bool) \<Rightarrow> ('k, 'n, ('n, 't) change, 't) kernel \<Rightarrow> bool" where
+  "changes_follow may K \<longleftrightarrow> (\<forall>k k' s t. kernel_shows K k s t \<longrightarrow>
+     ((k, k') \<in> k_quiet K \<longrightarrow> contents_part K k' s t \<and> messages_part K k' s t \<and> told_part K k' s t) \<and>
+     (\<forall>s' t'. may s s' \<and> (k, k') \<in> k_acts K (s, t, s', t') \<longrightarrow> contents_part K k' s' t' \<and> messages_part K k' s' t' \<and> told_part K k' s' t'))"
 
 section \<open>Several calls\<close>
 

@@ -44,6 +44,7 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Boot.thy` | The states in which the monitor starts stand for [a model booted with the same table](#the-start-in-the-model) |
 | `Agentic_C_Outside.thy` | [What agents, tool servers and seL4 are assumed to do](#between-requests), and a proof that the model takes the same step |
 | `Agentic_C_Domains.thy` | [What a domain can change](#between-requests), in the words of the proof about seL4 |
+| `Agentic_C_Servers.thy` | The same for a tool server, and how the sixth condition of `THM-18` [follows from what a kernel shows](#with-the-kernel) |
 | `Agentic_C_Runs.thy` | Whole runs of the C monitor, and a proof that it meets the assumptions of `Agentic_Refinement.thy` |
 | `Agentic_C_Example.thy` | A small system and what its runs do, for the witnesses and counterexamples |
 | `Agentic_C_Refinement.thy` | [The three theorems](#the-main-theorems), which join all of the above, with their witnesses |
@@ -289,7 +290,7 @@ These definitions are the assumptions. [`proofs/integrity/`](../integrity/README
 | --- | --- |
 | `c_slot` | A domain can reach objects only through the slots that the monitor has filled, with the object, rights and badge that the platform holds for that slot. For a buffer, the right stands for the mapping |
 | `dom_does` | Using a slot needs the right for it. A message arrives with the badge of the capability it was sent with. A sanitiser passes on only what its filter lets through. A domain cannot copy a capability or pass one on |
-| `srv_does` | A tool server takes its messages, answers calls, or writes to a buffer that it serves |
+| `srv_does` | A tool server takes its messages, all or one at a time, answers calls, or writes to a buffer that it serves |
 | `c_outside` | An agent may be any program that knows what it has been told, its own taint and its own capabilities. A tool server may be any program that reads whatever its tool’s label covers. A suspended domain does nothing. The three theorems do not need that last part: every proof still passes if a suspended domain can act |
 | `c_silent` | Any other step leaves the monitor’s tables and the platform’s state alone. seL4 keeps other domains out of the monitor’s memory |
 
@@ -300,6 +301,7 @@ From these it is proved that:
 * the monitor’s safety invariant is kept, even after a platform call has failed (`c_outside_safe`)
 * steps that the model does not have change nothing that it describes (`c_silent_step`, `c_silent_safe`)
 * a domain changes exactly what `domain_changes` in [`Agentic_Kernel_View.thy`](../theories/Agentic_Kernel_View.thy) lists (`c_domain_changes`, `c_domain_can`). `proofs/integrity/` proves that seL4 lets a domain leave [no other message](../integrity/README.md#messages-and-grants)
+* a tool server changes only what `server_effect` there lists, and fills only its own buffers (`c_server_does`)
 
 These assumptions are not part of any definition. The [main theorems](#the-main-theorems) rest on them as well:
 
@@ -344,7 +346,7 @@ Each theorem has a witness (`…_nonvacuous`), a run that meets its assumptions.
 
 ### With the kernel
 
-`kernel_confidentiality` (`THM-18`) is `THM-17` for runs in which the C monitor and a kernel move together. It takes any kernel that meets the six conditions in [`Agentic_Kernel_View.thy`](../theories/Agentic_Kernel_View.thy) and `Agentic_C_Kernel.thy`, in place of the assumption that platform calls do what `Agentic_C_Plat.thy` says. It adds that the kernel’s state shows what the C proof says of it at the end of each run. [The specification](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) says which conditions are proved of seL4, and lists everything that is still assumed.
+`kernel_confidentiality` (`THM-18`) is `THM-17` for runs in which the C monitor and a kernel move together. It takes any kernel that meets the six conditions in [`Agentic_Kernel_View.thy`](../theories/Agentic_Kernel_View.thy) and `Agentic_C_Kernel.thy`, in place of the assumption that platform calls do what `Agentic_C_Plat.thy` says. It adds that the kernel’s state shows what the C proof says of it at the end of each run. [The specification](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) says which conditions are proved of seL4, and lists everything that is still assumed. `programs_follow_from_changes` reduces the sixth condition to `changes_follow`, which speaks only of what the kernel shows, so that the l4v session can prove it.
 
 `Agentic_C_Calls.thy` connects the two descriptions of the platform. It proves that each function in `Agentic_C_Plat.thy` has the effect that `plat_effect` gives its call (`shown_of_calls`), and `Agentic_C_Outcomes.thy` proves that, if no call fails, a request changes the platform as some list of calls would (`fixed`).
 

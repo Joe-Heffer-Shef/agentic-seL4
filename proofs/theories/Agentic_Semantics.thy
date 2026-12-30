@@ -314,10 +314,11 @@ datatype action =
   | ActSend      pd_id cap_id string
   | ActCopy      pd_id cap_id "right set option"
   | ActTransfer  pd_id cap_id cap_id pd_id
-  (* 4 tool-server actions *)
+  (* 5 tool-server actions *)
   | SrvProcess   obj_id
   | SrvReply     obj_id
   | SrvAnswer    obj_id badge          (* one call that the tool holds *)
+  | SrvAccept    obj_id badge          (* one message, which gets no answer *)
   | SrvFill      obj_id obj_id string  (* a buffer of the tool's server *)
 
 text \<open>What the request itself does. The clean-up below follows every request.\<close>
@@ -544,6 +545,18 @@ definition exec_raw :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_va
                 in Some (RetStr (o_answer obj (o_response obj) (o_received obj')),
                          if m_pds s1 caller \<noteq> None then do_taint caller (o_label obj) s1 else s1)
             | None \<Rightarrow> None)
+        | None \<Rightarrow> None)
+
+    | SrvAccept oid b \<Rightarrow>
+        (case m_objects s oid of
+          Some obj \<Rightarrow>
+            (case find (\<lambda>(b', _, _). b' = b) (o_queue obj) of
+              Some m \<Rightarrow> Some (RetUnit, s\<lparr> m_objects := (m_objects s)(oid \<mapsto>
+                obj\<lparr> o_received := o_received obj @ [snd (snd m)], o_queue := remove1 m (o_queue obj) \<rparr>) \<rparr>)
+            | None \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (o_inflight obj) of
+                Some m \<Rightarrow> Some (RetUnit, s\<lparr> m_objects := (m_objects s)(oid \<mapsto>
+                  obj\<lparr> o_received := o_received obj @ [snd (snd m)], o_inflight := remove1 m (o_inflight obj) \<rparr>) \<rparr>)
+              | None \<Rightarrow> None))
         | None \<Rightarrow> None)
 
     | SrvFill oid buf dat \<Rightarrow>

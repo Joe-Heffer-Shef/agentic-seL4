@@ -163,6 +163,7 @@ datatype srv_action =
     VTake                             \<comment> \<open>handle the queue\<close>
   | VReply                            \<comment> \<open>answer all calls in flight\<close>
   | VAnswer badge                     \<comment> \<open>answer one call and leave the others waiting\<close>
+  | VAccept badge                     \<comment> \<open>handle one message, and give no answer\<close>
   | VFill obj_id string               \<comment> \<open>write to a buffer of the same server\<close>
   | VRest
 
@@ -273,6 +274,11 @@ fun srv_raw :: "config \<Rightarrow> obj_id \<Rightarrow> srv_action \<Rightarro
        in raise g p (g_label g x) (tell {p} (Data (g_answer g x (y_resp s x) d))
             (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := remove1 m (y_calls s x))\<rparr>))
    | None \<Rightarrow> s)"
+| "srv_raw g x (VAccept b) s = (case find (\<lambda>(b', _, _). b' = b) (y_queue s x) of
+     Some m \<Rightarrow> s\<lparr>y_recv := (y_recv s)(x := y_recv s x @ [snd (snd m)]), y_queue := (y_queue s)(x := remove1 m (y_queue s x))\<rparr>
+   | None \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (y_calls s x) of
+       Some m \<Rightarrow> s\<lparr>y_recv := (y_recv s)(x := y_recv s x @ [snd (snd m)]), y_calls := (y_calls s)(x := remove1 m (y_calls s x))\<rparr>
+     | None \<Rightarrow> s))"
 | "srv_raw g x (VFill y d) s =
      (if g_kind g x = Some Tool \<and> g_kind g y = Some Buffer \<and> g_server g x \<noteq> None \<and> g_server g y = g_server g x
       then s\<lparr>y_mem := (y_mem s)(y := d)\<rparr> else s)"
@@ -939,6 +945,12 @@ next
     by (rule sys_ok_cong[OF ok]) (auto split: if_split_asm dest: subsetD[OF set_remove1_subset])
   then show ?thesis unfolding VAnswer using ok by (auto simp: Let_def sys_ok_raise split: option.split)
 next
+  case (VAccept b)
+  have "sys_ok g (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := remove1 m (y_calls s x))\<rparr>)"
+    "sys_ok g (s\<lparr>y_recv := (y_recv s)(x := d), y_queue := (y_queue s)(x := remove1 m (y_queue s x))\<rparr>)" for d m
+    by (rule sys_ok_cong[OF ok]; auto split: if_split_asm dest: subsetD[OF set_remove1_subset])+
+  then show ?thesis unfolding VAccept using ok by (auto split: option.split)
+next
   case (VFill y d)
   have "sys_ok g (s\<lparr>y_mem := m\<rparr>)" for m by (rule sys_ok_cong[OF ok]) auto
   then show ?thesis unfolding VFill using ok by simp
@@ -1391,6 +1403,12 @@ next
   have "callers_ok g L (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := remove1 m (y_calls s x))\<rparr>)" for d m
     by (rule callers_same[OF s]) (auto split: if_split_asm dest: subsetD[OF set_remove1_subset])
   then show ?thesis unfolding VAnswer using s by (auto simp: Let_def callers_raise split: option.split)
+next
+  case (VAccept b)
+  have "callers_ok g L (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := remove1 m (y_calls s x))\<rparr>)"
+    "callers_ok g L (s\<lparr>y_recv := (y_recv s)(x := d), y_queue := (y_queue s)(x := remove1 m (y_queue s x))\<rparr>)" for d m
+    by (rule callers_same[OF s]; auto split: if_split_asm dest: subsetD[OF set_remove1_subset])+
+  then show ?thesis unfolding VAccept using s by (auto split: option.split)
 next
   case (VFill y d)
   have "callers_ok g L (s\<lparr>y_mem := m\<rparr>)" for m by (rule callers_same[OF s]) simp_all

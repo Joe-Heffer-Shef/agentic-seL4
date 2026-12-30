@@ -408,6 +408,7 @@ datatype action =
   | SrvProcess   obj_id
   | SrvReply     obj_id
   | SrvAnswer    obj_id badge
+  | SrvAccept    obj_id badge
   | SrvFill      obj_id obj_id string
 
 [Agentic_Semantics]
@@ -633,6 +634,18 @@ definition exec_raw :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_va
                 in Some (RetStr (o_answer obj (o_response obj) (o_received obj')),
                          if m_pds s1 caller \<noteq> None then do_taint caller (o_label obj) s1 else s1)
             | None \<Rightarrow> None)
+        | None \<Rightarrow> None)
+
+    | SrvAccept oid b \<Rightarrow>
+        (case m_objects s oid of
+          Some obj \<Rightarrow>
+            (case find (\<lambda>(b', _, _). b' = b) (o_queue obj) of
+              Some m \<Rightarrow> Some (RetUnit, s\<lparr> m_objects := (m_objects s)(oid \<mapsto>
+                obj\<lparr> o_received := o_received obj @ [snd (snd m)], o_queue := remove1 m (o_queue obj) \<rparr>) \<rparr>)
+            | None \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (o_inflight obj) of
+                Some m \<Rightarrow> Some (RetUnit, s\<lparr> m_objects := (m_objects s)(oid \<mapsto>
+                  obj\<lparr> o_received := o_received obj @ [snd (snd m)], o_inflight := remove1 m (o_inflight obj) \<rparr>) \<rparr>)
+              | None \<Rightarrow> None))
         | None \<Rightarrow> None)
 
     | SrvFill oid buf dat \<Rightarrow>

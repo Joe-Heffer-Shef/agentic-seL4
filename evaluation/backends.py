@@ -227,8 +227,10 @@ class ModelBackend(SandboxBackend):
                 v = m.process(step["object"])
             elif op == "reply":
                 v = m.reply(step["object"])
-            elif op == "answer":  # these two are for the cross-check with Isabelle
+            elif op == "answer":  # these three are for the cross-check with Isabelle
                 v = m.answer(step["object"], step["badge"])
+            elif op == "accept":
+                v = m.accept(step["object"], step["badge"])
             elif op == "fill":
                 v = m.fill(step["object"], step["buffer"], data)
             else:

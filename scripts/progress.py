@@ -99,6 +99,9 @@ def proved_conditions(names: list[str], directory: Path = KERNEL_PROOFS) -> dict
     A proof is a theorem such as `"stops_follow sel4"`. The theories define more than one kernel from
     seL4's specification. The joined theorem needs one kernel that meets every condition, so this
     returns the conditions of the kernel for which most are proved.
+
+    `changes_follow` is the form of `programs_follow` that seL4's session can state. The theorem
+    `programs_follow_from_changes` in `proofs/refinement/` turns it into the condition itself.
     """
     kernels: dict[str, dict[str, tuple[str, list[str]]]] = {}
     for path in sorted(directory.glob("*.thy")):
@@ -107,6 +110,7 @@ def proved_conditions(names: list[str], directory: Path = KERNEL_PROOFS) -> dict
         for m in re.finditer(r"^theorem (\w+):(.*?)(?=^\s*(?:proof|using|unfolding|by|apply|including|supply)\b|\n\n)", text, re.M | re.S):
             before, _, after = m[2].rpartition("shows")
             for name, kernel in re.findall(r'"(\w+)(?: \w+)? (sel4\w*)(?: \w+)?"', after):
+                name = "programs_follow" if name == "changes_follow" else name
                 if name in names and m[1] not in gaps:
                     kernels.setdefault(kernel, {})[name] = (m[1], re.findall(r'"([^"]+)"', before))
     return max(kernels.values(), key=len, default={})
