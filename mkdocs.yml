@@ -132,6 +132,7 @@ nav:
       - Proof skeleton: proofs/theories/skeleton/index.md
       - Bounded-deducibility security: proofs/afp/index.md
       - seL4’s integrity theorem: proofs/integrity/index.md
+      - The C proofs and seL4 together: proofs/joined/index.md
       - Refinement to C: proofs/refinement/index.md
       - The monitor’s kernel calls: proofs/calls/index.md
       - HPC workflows: hpc/index.md

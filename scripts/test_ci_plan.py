@@ -28,6 +28,7 @@ class PlanTests(unittest.TestCase):
             "proofs/theories/skeleton/X.thy": {"isabelle"},
             "proofs/afp/Agentic_BD_Security.thy": {"isabelle"},
             "proofs/integrity/Agentic_Integrity.thy": {"isabelle"},
+            "proofs/joined/prepare.py": {"isabelle"},
             "evaluation/scenarios/x.toml": {"isabelle", "sel4"},
             "sandbox/model/agentic_model/monitor.py": {"isabelle"},
             "project/plan.toml": {"isabelle", "refinement"},

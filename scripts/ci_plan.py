@@ -31,6 +31,7 @@ PATTERNS: dict[str, list[str]] = {
         "proofs/theories/**",
         "proofs/afp/**",
         "proofs/integrity/**",
+        "proofs/joined/**",
         "proofs/library_imports.py",
         "scripts/fetch-proof-sources.sh",
         "proofs/audit.py",
