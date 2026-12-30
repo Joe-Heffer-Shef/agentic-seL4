@@ -201,6 +201,9 @@ proof -
       using reply_taints_settled[OF core_base settled_self core_flow] t(2) by blast
     then show ?thesis using re t(1) by blast
   next
+    case (SrvAccept x b)
+    then show ?thesis using accept_form st re settled_self reshape_core[OF core] by blast
+  next
     case (SrvFill x y d)
     then show ?thesis using fill_form st re settled_self reshape_core[OF core] by blast
   qed
@@ -311,6 +314,9 @@ next
 next
   case (SrvAnswer x b)
   show ?thesis using answer_form[OF st[unfolded SrvAnswer]] grows_reshape grows_trans[OF _ grows_reply] by blast
+next
+  case (SrvAccept x b)
+  show ?thesis using accept_form[OF st[unfolded SrvAccept]] by (rule grows_reshape)
 next
   case (SrvFill x y d)
   show ?thesis using fill_form[OF st[unfolded SrvFill]] by (rule grows_reshape)
@@ -586,6 +592,9 @@ next
 next
   case (SrvAnswer x b)
   show ?thesis using answer_form[OF st[unfolded SrvAnswer]] names_reshape names_trans[OF _ names_reply] by blast
+next
+  case (SrvAccept x b)
+  show ?thesis using accept_form[OF st[unfolded SrvAccept]] by (rule names_reshape)
 next
   case (SrvFill x y d)
   show ?thesis using fill_form[OF st[unfolded SrvFill]] by (rule names_reshape)
@@ -937,7 +946,7 @@ lemma raw_core:
   using assms
   by (cases a)
     (auto intro: grant_core mint_core narrow_core revoke_core taint_core declassify_core
-      read_core write_core call_core send_core copy_core transfer_core process_core reply_core answer_core fill_core)
+      read_core write_core call_core send_core copy_core transfer_core process_core reply_core answer_core accept_core fill_core)
 
 lemma step_core: "core_inv s \<Longrightarrow> step s a s' \<Longrightarrow> core_inv s'"
   using raw_core leave_core unfolding step_raw by blast

@@ -18,6 +18,7 @@ session Agentic_seL4 = HOL +
     Agentic_Flow_View
     Agentic_Flow_Bridge
     Agentic_Confidentiality
+    Agentic_Server_Code
     Agentic_Limits
     Agentic_Refinement
     Agentic_Export

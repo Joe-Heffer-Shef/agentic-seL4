@@ -385,6 +385,13 @@ next
     then show ?thesis by (simp add: VAnswer Some Let_def m(1))
   qed
 next
+  case (VAccept b)
+  have high: "\<not> y_taint s q \<subseteq> L" if "(b', q, e) \<in> set (y_calls s x)" for b' q e using waitingD[OF wait that] x by blast
+  have none: "filter (\<lambda>m. fst (snd m) = q) (remove1 m (y_calls s x)) = []"
+    "filter (\<lambda>m. fst (snd m) = q) (y_calls s x) = []" if "y_taint s q \<subseteq> L" for q m
+    using that high by (auto simp: filter_empty_conv dest: subsetD[OF set_remove1_subset])
+  then show ?thesis unfolding VAccept using x by (auto simp: ylow_defs fun_eq_iff split: option.split)
+next
   case (VFill y d)
   have "\<not> g_label g y \<subseteq> L"
     if "g_kind g x = Some Tool" "g_kind g y = Some Buffer" "g_server g x \<noteq> None" "g_server g y = g_server g x"

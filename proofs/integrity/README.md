@@ -16,12 +16,17 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `Agentic_Monitor_Bounds.thy` | The theorems about [what the monitor’s calls change](#what-the-monitors-calls-change) |
 | `Agentic_Monitor_At_Work.thy` | [An example in which the monitor makes a call](#an-example-in-which-the-monitor-makes-a-call) |
 | `Agentic_Start_Up.thy` | The theorems about [the slots at the start](#the-monitors-slots-at-the-start). It reads the description of the agent’s image from `../calls/Agentic_Agent_Layout.thy` |
+| `Agentic_From_Boot.thy` | The theorems about [the state after start-up, and runs from boot](#from-boot) |
 | `Agentic_Suspend.thy` | The theorems about [suspending and resuming a domain](#suspending-and-resuming-a-domain) |
 | `Agentic_Grants.thy` | The theorems about [giving and taking back a grant](#giving-and-taking-back-a-grant) |
+| `Agentic_Domains.thy` | The theorems about [what a domain can do between requests](#what-a-domain-can-do-between-requests) |
+| `Agentic_Call_Again.thy` | The theorems about [a call that is made again](#a-call-that-is-made-again) |
 | `Agentic_Page_Calls.thy` | What one call to map or unmap a page changes |
 | `Agentic_Memory.thy` | The theorems about [mapping, unmapping and wiping memory](#mapping-unmapping-and-wiping-memory) |
-| `Agentic_Call_Again.thy` | The theorems about [a call that is made again](#a-call-that-is-made-again) |
+| `Agentic_Programs_Show.thy` | The theorems about [the contents of shared memory](#what-a-domain-writes-to-shared-memory) while domains run |
 | `Agentic_Kernel_Shows.thy`, `Agentic_Memory_Shows.thy` | The theorems about [what seL4 shows the monitor](#what-sel4-shows-the-monitor) |
+| `Agentic_Domain_Shows.thy` | The theorems about [messages and grants](#messages-and-grants) |
+| `Agentic_Servers_Show.thy` | The theorems about [tool servers](#tool-servers), and the kernel that meets all six conditions |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 
 ## What is proved
@@ -49,7 +54,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `library_run_keeps_plan` | So `planned_run_keeps_plan` holds [without assuming `carries`](#the-message-of-each-call), for a monitor that enters the kernel through seL4’s library |
 | `planned_run_follows_plan` | So `follows_plan` and `alone`, which `listed_call_may_do` asks for, hold at each of the monitor’s turns |
 | `monitor_entry_calm` | One kernel entry of the monitor changes [no memory outside the threads’ message buffers](#what-the-monitors-calls-change) |
-| `monitor_entry_no_new_write` | It also gives nobody the right to write to memory that neither they nor the holder of the monitor’s CNode could write to before |
+| `monitor_entry_within` | It also gives nobody the right to write to memory, or to send to an endpoint, if neither they nor the holder of the monitor’s CNode had that right before |
 | `planned_run_memory_unchanged` | Over a run in which chosen untrusted parties and the monitor take turns, memory stays the same if none of them owns it or has the right to write to it at the start, and it is no thread’s message buffer. So what the monitor does for one domain leaves the private memory of another alone |
 | `planned_run_capabilities_unchanged` | Over such a run, every slot of a CNode that belongs to someone else, or to the monitor, keeps its capability, apart from [the slots that the monitor refills and three exceptions](#what-the-monitors-calls-change) |
 | `library_run_memory_unchanged`, `library_run_capabilities_unchanged` | The same for a monitor that enters the kernel through seL4’s library |
@@ -62,11 +67,21 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `install_undone` | If one of them fails, the monitor’s calls to undo the install always work, and the slots show the grants that they showed before |
 | `revoke_as_assumed` | The two calls that end a grant always work. Then the holder’s two slots and the monitor’s own copy are empty, and no other grant has changed |
 | `narrow_as_assumed`, `cut_off_as_assumed` | If each call works, the grant has the rights that were asked for. If one fails, it has at most those. No other grant changes |
+| `domain_gains_nothing` | Until the monitor changes a slot, a domain that gets grants [gains no capability](#what-a-domain-can-do-between-requests) |
+| `domain_request` | One request of such a domain adds at most one message, with the badge of a capability that it may send with, or takes at most one, from an endpoint that it may read |
+| `reads_only_its_pages`, `read_needs_right` | What a program does depends only on its registers and on memory that it has the right to read |
+| `interrupt_silent`, `interrupt_keeps_memory` | An interrupt changes no capability, no waiting message and no memory |
+| `only_the_supervisor_sends` | If only the supervisor can send to the monitor’s endpoint at the start, nobody else ever can |
 | `revoke_step` | When seL4 answers 0 to the call to revoke, nothing derived from the monitor’s copy is left. If an interrupt stops the call halfway, the monitor’s thread makes the same call again |
 | `grants_witness` | The example state meets the conditions of `install_as_assumed` just before the first call of an install |
 | `described_start_on_plan` | If the kernel’s state at the start is [as the image’s description says](#the-monitors-slots-at-the-start), the slots fit the plan. This holds for every description that passes a check, `layout_fits` |
 | `agent_start_on_plan`, `agent_image_keeps_plan` | The description of the image that runs an agent passes it. So in that image the slots fit the plan from the start, through the calls that `start.c` makes, and over any run after that |
 | `as_described_witness`, `described_start_witness` | The example state is as a small description says, and meets the other conditions of `described_start_on_plan` |
+| `kernel_invariants_from_boot` | The kernel’s invariants hold after [any steps at all](#from-boot), such as those of the loader, if they held when the kernel started its first thread |
+| `described_set_apart`, `described_may_run` | If the state is as the image’s description says, the [plain conditions](#plain-conditions) hold for every domain, and so do the three rules. This holds for every description that passes a check, `layout_apart` |
+| `request_run_is_planned` | [No virtual processor is active](#from-boot) while the monitor runs, if its thread has none at the start. So the theorems about runs need not assume it at each call |
+| `agent_image_from_boot` | The main result for the image that runs an agent: if start-up leaves the state that the description says, then the three rules hold and the monitor’s slots fit the plan over any run after that |
+| `from_boot_witness` | The example state meets the conditions of `agent_image_from_boot`, for a smaller description |
 | `agent_at_work_invs` | The kernel’s own invariants hold in an [example state with an agent](#an-example-with-an-agent) |
 | `agent_at_work_set_apart` | So do the plain conditions, for the agent |
 | `monitor_entry_witness` | The same state meets the conditions on the monitor’s entries for an interrupt, a yield and a reply. `monitor_call_witness` covers the other calls |
@@ -136,7 +151,7 @@ The monitor’s own calls change its spare slots, the slots for grants in the do
 | `only_channels` | The CNodes of a domain that gets grants hold only endpoints without the grant right, and notifications. So neither a CNode nor a thread that the domain could change is within its reach | The same |
 | `apart` | No endpoint or notification that the plan needs was derived from a slot that is spare, belongs to a thread, or belongs to an untrusted party | The same. The loader makes every capability from its own |
 
-At each entry of the monitor, three things are still assumed: `carries`, which [follows from the library’s C code](#the-message-of-each-call), that the thread that runs is the monitor’s, and `no_vcpu_active`.
+At each entry of the monitor, three things are still assumed: `carries`, which [follows from the library’s C code](#the-message-of-each-call), that the thread that runs is the monitor’s, and `no_vcpu_active`, which [follows from the state at the start](#from-boot).
 
 The theorem allows for untrusted parties and the monitor, and nobody else. In the images that test the sandbox, the supervisor or the scenario’s driver also holds capabilities to other domains’ CNodes or threads, so that it can run its tests. The plan does not allow that, so those images are not covered. In the image that runs an agent, nobody but the monitor has them.
 
@@ -148,7 +163,7 @@ The theorem allows for untrusted parties and the monitor, and nobody else. In th
 
 * It does not belong to a party in `R`, to the monitor, or to the owner of the monitor’s CNode, and none of these has the right to write to it (`out_of_reach`). A right to write comes from a mapping or from a capability to a page. So a buffer that the monitor holds a capability to is not covered. A page of another domain is, if only that domain can write to it.
 * It is in no thread’s message buffer. The kernel writes there when it passes on a message.
-* The monitor’s page tables lead only to its own page tables (`own_mappings`). This is about the monitor’s own program, which can write to whatever its tables map.
+* The monitor’s page tables lead only to its own page tables, and its thread has no virtual processor (`own_mappings`). The first part is about the monitor’s own program, which can write to whatever its tables map.
 
 **Capabilities.** The slots that the monitor refills are its spare ones and those for grants in a domain’s CNode (`changing_slot`). Any other slot of a CNode whose owner is not in `R` keeps its capability, and stays empty if it was empty. There are three exceptions (`settled`):
 
@@ -241,6 +256,81 @@ If a domain is suspended while its call waits, it makes the same call again once
 
 So a server can receive a request twice. The model has each request once, and what bridges the two is the [request number](../../docs/spec/sandbox.md#calls-that-are-repeated): a server that sees a number again sends the old reply and does nothing else. The number is in a message register, so by these theorems it is the same in both calls. That the servers’ C code handles numbers in this way is tested, and not proved.
 
+### What a domain can do between requests
+
+[`Agentic_C_Outside.thy`](../refinement/README.md#between-requests) says what agents and tool servers can do between two requests to the monitor, and `THM-11`, `THM-16`, `THM-17` and `THM-18` rest on it. `Agentic_Domains.thy` proves the parts of this that are about seL4. The conditions on the state are those of `planned_run_keeps_plan`.
+
+| What the model assumes | What is proved | Theorem |
+| --- | --- | --- |
+| A domain reaches objects only through slots that the monitor filled (`c_slot`) | Every message, signal or wait that a domain asks for uses a capability in its own CNode. While the monitor changes no slot, a domain that gets grants gains no capability, whatever it and every other untrusted party do. So it cannot copy one, or pass one on to another such domain | `own_asks`, `domain_request`, `domain_gains_nothing` |
+| Using a slot needs the right for it, and a message carries the badge of the capability (`dom_does`) | One request of such a domain changes the messages that wait at endpoints in at most one of two ways. It adds one message of its own at the end of a queue, with the badge of a capability that it holds with the write right. Or it takes the first message of a queue, through a capability with the read right. A thread that waited at an endpoint and is woken gets the badge of a capability that the domain holds with the write right | `domain_request` |
+| A domain reads only what it has the right to read (`dom_does`) | What a program does next depends only on its registers and on the memory that its page tables let it read. All of that memory is its own, or it has the read right there. No run of untrusted parties adds a read right | `reads_only_its_pages`, `read_needs_right`, `run_lacks` |
+| Any other step changes nothing (`c_silent`) | An interrupt, with the change of thread that can follow it, leaves every capability, waiting message and byte of memory as it was. It can signal, which may wake a thread that waited at an endpoint. That thread then has the badge of the interrupt’s own capability | `interrupt_silent`, `interrupt_keeps_memory` |
+| Only the supervisor sends requests | If nobody but the supervisor can send to the monitor’s endpoint at the start, this stays so over any run of untrusted parties and the monitor, with every call that the monitor makes. Then nobody else has a message waiting there either | `only_the_supervisor_sends` |
+
+`domains_witness` shows that the example state meets the conditions on the state in `domain_gains_nothing`, `domain_request` and `only_the_supervisor_sends`.
+
+These parts are still assumed, for the reasons given:
+
+* **Which domains the first two rows cover.** They are about domains whose CNode the monitor fills with grants, which in the agent’s image is the agent’s own domain. Tool servers get no grants. Their capabilities are what the image’s description gives them, and some hold a CNode of their own, in which they can move capabilities around. The model lets a tool server take, answer and write whatever its tool serves, so it needs no limit on slots.
+* **Who can send at the start.** The image’s description gives the capability to send to the monitor’s endpoint to the supervisor alone, and the monitor’s own capability to it can only receive. That the loader follows the description is [assumed](#what-is-not-proved). `only_the_supervisor_sends` needs the endpoint to have a party of its own, which is a choice of labels and not a condition on the system.
+* **A message without an answer through a `call` slot.** A holder of `call` alone has a capability that can write, so it can also send one way. `dom_does` refuses this. It is no more than a call whose answer never comes, which the model allows, since a server may never answer. The server cannot tell the two apart.
+* **What a call to the kernel tells a domain** besides messages and badges. An error, for example, can say that a slot is empty. `dom_does` gives a domain its own slots, so this adds nothing about its own CNode. Timing is out of scope.
+* **No domain has a virtual processor** (`no_vcpu_active`). The descriptions create none. For the monitor this [follows from the start](#from-boot), but the theorems about interrupts need it for whichever thread runs.
+* **When a message leaves a queue.** In the model, taking a message and answering it are separate steps of the server. In seL4 a server can answer one call and wait for the next in one request. `domain_request` covers both parts of it, and the model takes two steps.
+
+#### Messages and grants
+
+`Agentic_Domain_Shows.thy` says the same about messages in the words of the C proof. `domain_changes`, in [`Agentic_Kernel_View.thy`](../theories/Agentic_Kernel_View.thy), lists what one action of a domain can change: nothing, the contents of a buffer or store, or one more message for a tool. A message needs a grant of that tool with the right for it, and carries the badge of that grant. Both sessions import this definition:
+
+| Session | What is proved | Theorem |
+| --- | --- | --- |
+| `proofs/refinement/` | A domain in the C proof makes only these changes, and only while it runs. For each of them there is a program that makes it | `c_domain_changes`, `c_domain_can` |
+| Here | Every message that waits at a tool’s endpoint is one that the core knows of (`shows_messages`). After any step of an untrusted party this still holds, once the core’s record has changed as `domain_changes` allows for the domain that has the processor. The same holds over any number of such steps | `domain_changes_follow`, `domain_changes_run` |
+
+So seL4 lets a domain leave no message that the C proof does not allow for. `queued_step` is the main step: while a message waits, nobody changes it, although seL4 keeps it only in the sender’s registers.
+
+`shows_messages` includes two conditions on the start, which no such step changes. A domain has a capability to send to a tool only in its slots for grants (`only_by_grant`), and no other untrusted party can send to a tool (`others_cannot_send`). `domain_changes_witness` shows that the example state meets the conditions.
+
+`waits_answer` says whether the sender waits for a reply that a server is able to give. If it does, the core lists the message as a call in progress. If not, the message may be in either list, because a domain that may only call can also send without waiting.
+
+**The monitor’s own steps add no message.** These theorems are about `shows_messages` too:
+
+| Theorem | What is proved |
+| --- | --- |
+| `quiet_step_follows` | A step of the monitor that changes no slot leaves the core’s record right |
+| `tool_run_messages` | The same for any number of the monitor’s calls that give, narrow or take back a grant of a tool, one after the other. No message appears or changes, and the two conditions on who can send stay true |
+| `planned_entry_queued` | For every call on the monitor’s list and every thread: a message that waits after the call waited before it, with the same badge and text |
+
+A call can remove a message. Suspending a domain, for example, removes the message that it waits to send. The core’s record may then list a message that is gone, which `shows_messages` permits.
+
+`tool_run_messages` has no steps of a domain between the calls. A domain that runs in the middle of an install could send with the new capability before the core has recorded the grant. In the agent’s image every domain has a lower priority than the monitor, so none runs then.
+
+These parts are not covered:
+
+* **What a server does with a message**, which is under [tool servers](#tool-servers).
+* **The contents of buffers and stores**, which are the next section.
+
+#### What a domain writes to shared memory
+
+`Agentic_Programs_Show.thy` adds the contents of the shared pages. It is about one step while a domain has the processor. In that step its own program runs, or it enters the kernel, or an interrupt arrives:
+
+| Theorem | What is proved |
+| --- | --- |
+| `domain_entry_calm` | No request to the kernel, and no fault, changes a page that holds no thread’s message buffer. The kernel writes to memory only when it passes on a message |
+| `domain_step_pages` | If a shared page changes, the domain’s own program wrote to it. The page is shared with that domain, and it may write there at that moment |
+| `domain_step_changes` | After the step, the state again shows all that the core knows of tools, messages and memory (`shows_all`), once the core’s record has changed as `domain_changes` allows for this domain |
+| `domain_run_changes` | The same over any number of such steps, by any of the domains |
+| `domains_do_all` | So each step of a domain is one of the events that [`programs_follow`](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) is about |
+| `programs_witness` | The example state meets the conditions, and the agent can take a step from it. The agent has no access to the buffer there, so the example has no write in it |
+
+These parts are assumed:
+
+* **A step changes at most one shared page** (`one_page`). In l4v’s specification, one step of a program can write to every page that it may write to. The model has one action for each buffer or store. A processor writes a few bytes at a time, so a real program meets this. See [shared memory](../refinement/README.md#shared-memory).
+* **The core maps a buffer for writing only while the domain has a grant with that right** (`buffers_by_grant`). This is about the core’s own record, and not about seL4. The C proof keeps it: [its relation](../refinement/proof/Agentic_C_Relation.thy) between the table and the platform says that a domain’s access to a buffer is the rights of its live grants together (`c_memory_rights`), whenever the monitor waits for a request. Nothing joins the two by machine.
+* **No address of a party leads to a shared page that is not shared with it** (`unshared`). This is part of what `memory_follows` says of a state. The monitor’s calls and the programs keep it, so it is an assumption about the start alone. The image’s description gives a party no other mapping of these pages.
+* **No domain has a virtual processor**, as above.
+
 ### What seL4 shows the monitor
 
 `Agentic_Kernel_Shows.thy` puts these results into the form that the confidentiality theorem for the C monitor and the kernel needs ([`THM-18`](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18)). The definitions are in [`Agentic_Kernel_View.thy`](../theories/Agentic_Kernel_View.thy), which both sessions import. `sel4` is the kernel made from l4v’s specification, with the monitor’s calls for each platform call.
@@ -259,7 +349,7 @@ What `sel4` shows of memory, messages and programs is left open, as parameters. 
 | --- | --- |
 | `sel4_memory_stops_follow`, `sel4_memory_tools_follow` | The two results above also hold for `sel4_memory`, and `memory_keeps_tools` is no longer an assumption |
 | `sel4_memory_follows` | Each domain can reach exactly the shared pages that the core has recorded, with those rights. For a store these are the rights of its live grants together. This holds after any platform call, and untrusted programs cannot change it |
-| `sel4_contents_follow` | A wipe empties the page, and no other platform call changes a shared page. This assumes `asking_keeps_contents`: while the monitor asks a server to drop a message, the shared pages stay as they were ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)) |
+| `sel4_contents_follow` | A wipe empties the page, and no other platform call changes a shared page. This assumes `asking_keeps_contents`: while the monitor asks a server to drop a message, the shared pages stay as they were. `sel4_served` [below](#tool-servers) meets it |
 | `sel4_memory_witness` | The conditions can hold together, in a state from which the monitor suspends the agent |
 
 These are part of the definition of `sel4_memory`, and so are assumed of the real system:
@@ -267,14 +357,39 @@ These are part of the definition of `sel4_memory`, and so are assumed of the rea
 * **No other program runs during a platform call**, except while the monitor asks a server. The monitor has the [highest priority](../../docs/spec/sandbox.md) on the only core.
 * **The monitor’s own program writes to a shared page only to wipe it.** The [C proof](../calls/README.md#what-is-proved) shows this for the monitor’s addresses.
 * **The core asks for `write` only where the monitor’s capability to the page allows it.** The C code does not check. The kernel would then map the page to be read only, so the domain would get less than recorded, and not more.
-* **No thread has its message buffer in a shared page, and the monitor’s page tables lead only to its own.** This is part of what a state has to show (`hidden`). The platform calls keep it. That programs keep it is left to `programs_follow`.
+* **No thread has its message buffer in a shared page, and the monitor’s page tables lead only to its own.** This is part of what a state has to show (`hidden`). The platform calls keep it, and so do the [domains](#what-a-domain-writes-to-shared-memory). For the servers it is [assumed](#tool-servers).
 * **What the core records for a server’s own access** and for other pairs outside `shared` is not compared with the kernel.
+
+#### Tool servers
+
+`Agentic_Servers_Show.thy` adds the tool servers and what programs were told. Its kernel is `sel4_served`. A state of it also lists the calls that each server has taken from the kernel and not answered (the server’s desk), as the table in [`dispatch.c`](../../sandbox/tools/common/dispatch.c) does. It meets all six conditions of `THM-18`:
+
+| Theorem | What is proved |
+| --- | --- |
+| `served_stops_follow`, `served_tools_follow`, `served_memory_follows` | The first three results above also hold for `sel4_served` |
+| `served_contents_follow` | So does the fourth, and `asking_keeps_contents` is no longer an assumption (`asked_server_keeps_contents`) |
+| `served_messages_follow` | After any platform call, every message that waits in the kernel or lies on a server’s desk is one that the core knows of. That includes the call that asks a server to drop the messages of a client |
+| `served_changes_follow` | Each step between two calls changes what the state shows as its event says. The monitor’s own steps change nothing (`monitor_between_calls`), and a server’s steps do what `server_effect` in [`Agentic_Kernel_View.thy`](../theories/Agentic_Kernel_View.thy) says (`server_step_follows`). [`Agentic_C_Servers.thy`](../refinement/proof/Agentic_C_Servers.thy) turns this into `programs_follow` |
+| `server_step_covered` | Every step of a server that changes at most one shared page is one of those events. So a compromised server is covered too |
+| `sel4_served_witness` | The example state meets the conditions, and the monitor suspends the agent from it. The example has no tool server |
+
+The condition is an inclusion: the core may list messages that are gone. A server can receive a call and answer it much later. The core has it listed as a call in progress all the time, so receiving it is no event.
+
+These are part of the definition of `sel4_served`, and so are assumed of the real system:
+
+* **When a server says that it has dropped a client’s calls, it has** (`dropped`). [`proofs/calls/`](../calls/README.md#the-tool-servers) proves what the shared code, the sanitiser and `credential-store` do. For the other servers it is tested. A server that lies still learns nothing new: see [servers that remember](../../docs/spec/proofs.md#servers-that-remember-and-sanitisers-that-count).
+* **No message with the client’s badge waits in the kernel when a server is asked** (`none_waits`). The core asks only after it has suspended the client, and a suspended thread waits for nothing.
+* **A server that cleans up writes to no shared page, and no agent runs meanwhile** (`serving_step`). The servers have a higher priority than the agents. For a server with a buffer this is a condition on its code.
+* **A server’s step moves no thread’s message buffer** (`auth_ipc_buffers`). No server has a capability to a thread, so none can ask the kernel for that.
+* **Once a server has handled a message with a badge, no other message with that badge waits** (`handled`). The core gives each badge to one domain, and each domain has one thread.
+* **What a program was told is what the event says.** This is the meaning of an event, and not a fact about seL4. What seL4 lets a program see is [above](#what-a-domain-can-do-between-requests).
+* **Which pages a server can write to.** The C proof lets a server fill only its own buffers (`c_fills`), and the image’s description maps no other shared page for it. No theorem here says that a server cannot write elsewhere.
 
 ### The monitor’s slots at the start
 
 The capDL loader makes the first state, from a description that lists what every slot holds. `described_start_on_plan` proves that `on_plan` holds in a state that is as described, if the description passes the check `layout_fits`. The check compares the description with the plan, which is what `start.c` tells the monitor about its slots. Both come from [`agent.py`](../../sandbox/system/capdl/agent.py), and [`layout.py`](../layout.py) writes them to [`Agentic_Agent_Layout.thy`](../calls/Agentic_Agent_Layout.thy) for the Raspberry Pi 4. Isabelle proves there that they pass, and CI repeats that. A test fails if the file is out of date.
 
-What is assumed about the start is `as_described`, together with the kernel’s invariants and two of the [plain conditions](#plain-conditions), `no_grant` and `channels_apart`:
+What is assumed about the start is `as_described`, together with the kernel’s invariants and two of the [plain conditions](#plain-conditions), `no_grant` and `channels_apart`. [The next section](#from-boot) is about the last three:
 
 | Part | Meaning | Support |
 | --- | --- | --- |
@@ -284,13 +399,34 @@ What is assumed about the start is `as_described`, together with the kernel’s 
 
 The state is the one in which the loader has just suspended itself. No domain has run by then, because they all have a lower priority. The monitor has the same priority as the loader, so it may already have made some of `start.c`’s calls. Those change nothing that `as_described` speaks of.
 
-From there on `start.c` needs no theorem of its own, because the calls that it makes are on the list:
+From there on the theorem about runs covers `start.c`, because the calls that it makes are on the list:
 
 * To count the full slots, it copies from slot 0 to each of them. Slot 0 is always empty, so no copy succeeds. The plan calls such a slot `Unused`, and `planned_run_keeps_plan` proves that it stays empty.
 * It reads the program counter of each domain’s thread, without suspending it.
 * It maps the servers’ buffers, with a function that `proofs/calls/` covers.
 
-That `start.c` makes no other calls is a test that compares its text, and not a proof from the C code.
+That `start.c` makes no other calls is [proved from its C code](../calls/README.md#what-the-start-does).
+
+### From boot
+
+`agent_image_from_boot` is about the image that runs an agent, from the moment the kernel starts its first thread:
+
+1. **The kernel starts its first thread.** The kernel’s invariants are assumed for this moment (`sound`). l4v assumes the same: its model starts there, and no proof covers the kernel’s own start-up code. One part, `valid_cur_hyp`, is about virtual processors and is not in l4v’s list of starting conditions.
+2. **Start-up runs.** `kernel_invariants_from_boot` allows any steps here, by any threads. So the loader, which has far more rights than the monitor, may do anything and the invariants still hold.
+3. **The state is as the description says** (`agent_started`). This is assumed, since no proof covers the loader. It is the same moment as [above](#the-monitors-slots-at-the-start).
+4. **The domains and the monitor take turns**, for any number of steps. The three rules hold throughout, and the monitor’s slots fit the plan.
+
+`agent_started` consists of `as_described`, from the section above, and these:
+
+| Part | Meaning | Support |
+| --- | --- | --- |
+| `rest_as_described` | The untrusted parties are the domains. A domain’s thread has one of the domain’s CNodes and its own page tables. No slot outside the listed CNodes holds an endpoint capability with the grant right, and none lets its holder answer a call or change scheduling domains. No thread waits with the grant right. Endpoints and notifications belong to nobody with a thread. The page tables of a domain lead only to its own (`own_tables`), and it handles only its own interrupts | `make sandbox-capabilities` lists the page tables and most slots. It looks for endpoint capabilities with every right in the slots that start-up leaves behind |
+| `own_mappings` | The monitor’s page tables lead only to its own, and its thread has no virtual processor | The same list, for the tables. The description creates no virtual processor |
+| `policy_fits` | Choices about the policy, such as that each interrupt belongs to the party of its slot | How we name the parties |
+
+The description itself has to keep the domains apart. `layout_apart` checks that a domain holds only endpoints without the grant right, notifications, its own CNodes and devices, and that the monitor’s endpoints lack the grant right too. Isabelle proves this for the agent’s image (`agent_layout_apart`), next to `agent_layout_fits`.
+
+**Virtual processors.** `no_vcpu_active` was an assumption at every entry of the monitor. `own_mappings` now says that the monitor’s thread has no virtual processor. This stays so over a run, because the domains cannot change the monitor’s thread and none of the monitor’s calls gives it one. The kernel keeps the active virtual processor in step with the running thread, so none is active when the monitor enters the kernel. `request_run_is_planned` turns every run of `request_step`, which does not have the assumption, into one that the other theorems speak of.
 
 ### The message of each call
 
@@ -309,7 +445,7 @@ That `start.c` makes no other calls is a test that compares its text, and not a 
 
 ## Plain conditions
 
-`set_apart` asks for five things. The first two are about the whole system, and the others about one untrusted party. The last column says what supports each of them for the sandbox. None of it is a proof.
+`set_apart` asks for five things. The first two are about the whole system, and the others about one untrusted party. The last column says what supports each of them for the sandbox, besides [the theorem](#from-boot) that they follow if the state is as the image’s description says.
 
 | Condition | Meaning | Support |
 | --- | --- | --- |
@@ -324,10 +460,10 @@ That `start.c` makes no other calls is a test that compares its text, and not a 
 `agent_at_work` is one kernel state, written out object by object, in which an agent runs and the monitor waits for its request. It shows that no condition rules out an agent, so the theorems say something about systems that have one. It adds these to the kernel’s initial state in l4v:
 
 * An agent that is running. It holds a badged capability to call the monitor (`agent_can_call`), and nothing else in its CNode. Its address space has two page tables and one page that it can read and write.
-* A monitor that waits on the endpoint, with a message buffer. Its CNode follows the start-up plan in small, with a slot of each kind: the right to receive on the endpoint, its own thread and CNode, the agent’s thread, CNode and address space, an endpoint and a notification of a tool, a page, a spare slot, and one that is always empty.
+* A monitor that waits on the endpoint, with a message buffer. Its CNode follows the start-up plan in small, with a slot of each kind: the right to receive on the endpoint, its own thread and CNode, the agent’s thread, CNode and address space, an endpoint and a notification of a tool, a page, a spare slot, and one that is always empty. The monitor’s endpoint has a party of its own (`Requests`), and those of the tool share one (`Channel`).
 * A CNode that nobody can use, with the capabilities that start-up leaves behind.
 
-The state is smaller than the sandbox. It has one agent and no devices. The tool has an endpoint, a notification and a page, but no thread. The monitor has no address space of its own, and no capability is derived from another. We chose it by hand, and nothing connects it to the state that start-up really leaves.
+The state is smaller than the sandbox. It has one agent and no devices. The tool has an endpoint, a notification and a page, but no thread. The monitor has no address space of its own, and no capability is derived from another. We chose it by hand, and nothing connects it to the state that start-up really leaves. It meets the [conditions on that state](#from-boot), for a description of its own (`from_boot_witness`).
 
 ## An example in which the monitor makes a call
 
@@ -350,15 +486,15 @@ The agent does not wait for an answer in this state, as it would after a real re
 
 ## What is not proved
 
-* **That the sandbox keeps the rules when it starts.** That would need `set_apart` and the kernel’s invariants for the state that start-up leaves. The kernel’s list, which `make sandbox-capabilities` tests on x86-64 and on AArch64, comes from debug kernels, and no proof connects it to that state.
-* **That the loader does what the description says** (`as_described`). The monitor’s slots fit the plan if it does, which is [proved](#the-monitors-slots-at-the-start) for the image that runs an agent. seL4’s loader is a C program without a proof.
-* **That `start.c` makes only calls on the list.** A test compares its text.
+* **That the loader does what the description says** (`agent_started`). If it does, the rules hold from then on, which is [proved](#from-boot) for the image that runs an agent. seL4’s loader is a C program without a proof. The kernel’s list, which `make sandbox-capabilities` tests on x86-64 and on AArch64, supports this, but it comes from debug kernels.
+* **That the kernel’s start-up code leaves its invariants true.** l4v assumes this too.
+* **Anything about x86-64.** l4v proves integrity for 32-bit Arm, AArch64 and RISC-V, and not for x86-64, where it has the invariants and the correctness of the C code only. So none of these theorems holds for the sandbox’s x86-64 images, and more work here cannot change that. It would take a new proof of integrity in l4v.
 * **That the kernel starts from the registers and the memory that seL4’s library leaves** (`delivered`). [The table above](#the-message-of-each-call) has its parts. That the library puts the arguments there is proved, for AArch64.
 * **The two proofs meet only in the list.** They share the definition `listed`, but run in separate Isabelle sessions, because they need different versions of some libraries. No single theorem says that the C code keeps the rules.
 * **What the monitor’s other calls achieve.** [Suspending and resuming](#suspending-and-resuming-a-domain) have the effect that `THM-17` assumes, and so have the calls that [give and take back grants of tools](#giving-and-taking-back-a-grant) and those for [memory](#mapping-unmapping-and-wiping-memory). [`THM-18`](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) joins them with the C proofs, through conditions that both sessions share. What `plat_do_ask_server` assumes about the tool servers is not proved.
 * **That the TLB and the caches work.** The abstract specification has neither, so this is [assumed](#mapping-unmapping-and-wiping-memory).
 * **Everything that the monitor changes.** The [bounds](#what-the-monitors-calls-change) are about memory and the slots of CNodes. They do not say what happens to the registers of threads, to the slots inside threads, or to buffers that the monitor hands out. That the monitor’s page tables lead only to its own (`own_mappings`) is assumed for the start.
-* **That secrets stay secret.** Integrity is about changes, not about reading.
+* **That secrets stay secret.** Integrity is about changes, not about reading. What a program reads is limited by [its page tables](#what-a-domain-can-do-between-requests), but this session does not say what a domain can learn from the kernel’s answers.
 * **Anything below seL4’s abstract specification.** seL4’s refinement proofs connect that to the C code, and this session does not build them.
 
 The kernel configuration is the one of `SEL4_KERNEL=verified` for the Raspberry Pi 4 (`AARCH64_bcm2711_verified.cmake`).

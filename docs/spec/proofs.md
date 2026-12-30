@@ -15,14 +15,15 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Selected.thy` proves that a badge which selects a buffer works only for a domain that has the buffer (I9, `THM-15`). See [Badges and buffers](#badges-and-buffers-thm-15).
 * `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it. See [One authority, two views](#one-authority-two-views).
 * `Agentic_Authority.thy` proves that what each domain holds follows from the supervisor’s requests alone, and not from any data (`authority_ignores_data`). The proofs about the C monitor use it. See [Whether a run fits](#whether-a-run-fits).
+* `Agentic_Server_Code.thy` proves `THM-09` again for tool servers that remember everything they saw and sanitisers that count messages. See [Servers that remember, and sanitisers that count](#servers-that-remember-and-sanitisers-that-count).
 * `Agentic_Limits.thy` says which requests [fit](#whether-a-run-fits) what seL4 and the C monitor can carry out. `THM-11` and the proofs about the C code share it.
 * `Agentic_Flow_Cleanup.thy` proves that an observer learns nothing from the clean-up, including the cut-off of a domain that lost a buffer. The confidentiality theorems share it.
 * `Agentic_Declassification.thy` proves that a domain above an observer can show it only what a sanitiser accepted (`THM-08`). See [Declassification](#declassification-o8).
 * `Agentic_Confidentiality.thy` proves confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and that revocation is not a covert channel (`THM-10`, `THM-13`, `THM-14`). See [End-to-end confidentiality](#end-to-end-confidentiality-thm-09) and [Revocation as a covert channel](#revocation-as-a-covert-channel-thm-10-thm-13-thm-14).
-* `Agentic_Integrity_Policy.thy` is about seL4’s own integrity theorem, and stands apart from the others. It proves that a policy the theorem accepts exists if what the parties hold keeps three rules. See [sandbox.md](sandbox.md#conditions-of-sel4s-integrity-theorem). [`proofs/integrity/`](../../proofs/integrity/README.md) applies the theorem itself, and proves what seL4 makes of the monitor’s calls, that the monitor’s slots hold what they should if the system starts as described, which memory and capabilities the monitor’s calls leave alone, that a domain which the monitor suspends stays stopped until the monitor resumes it, and that the calls which give, narrow or take back a grant of a tool do what `THM-17` assumes. An example shows that these conditions can hold for every kind of call that the monitor makes.
+* `Agentic_Integrity_Policy.thy` is about seL4’s own integrity theorem, and stands apart from the others. It proves that a policy the theorem accepts exists if what the parties hold keeps three rules. See [sandbox.md](sandbox.md#conditions-of-sel4s-integrity-theorem). [`proofs/integrity/`](../../proofs/integrity/README.md) applies the theorem itself, and proves what seL4 makes of the monitor’s calls, that the monitor’s slots hold what they should if the system starts as described, which memory and capabilities the monitor’s calls leave alone, that a domain which the monitor suspends stays stopped until the monitor resumes it, and that the calls which give, narrow or take back a grant of a tool do what `THM-17` assumes. It also proves [what a domain can do between requests](../../proofs/integrity/README.md#what-a-domain-can-do-between-requests): which messages it can send and take, what it can read, and that only the supervisor can send requests to the monitor. An example shows that these conditions can hold for every kind of call that the monitor makes.
 * `Agentic_Refinement.thy` says what an implementation has to show and what follows from it. [`proofs/refinement/`](../../proofs/refinement/README.md) applies it to the C monitor (`THM-11`, `THM-16`, `THM-17`). See [Refinement](#refinement-microkit-and-upstream-l4v-c6-c7).
 * `Agentic_Kernel_View.thy` says what the kernel has to show after each platform call of the monitor. `THM-18` joins the proofs about the C monitor and about seL4 through it. See [The C monitor and the kernel together](#the-c-monitor-and-the-kernel-together-thm-18).
-* [`proofs/calls/`](../../proofs/calls/README.md) proves which kernel calls the rest of the monitor’s C code makes, and that seL4’s library passes each of them on to the kernel unchanged. No registered theorem depends on it.
+* [`proofs/calls/`](../../proofs/calls/README.md) proves which kernel calls the rest of the monitor’s C code makes, and that seL4’s library passes each of them on to the kernel unchanged. It also proves [contracts for the tool servers](../../proofs/calls/README.md#the-tool-servers) whose code the claims depend on. No registered theorem depends on it.
 * `Agentic_Export.thy` exports `Agentic_Semantics.thy` as Standard ML, so that it can be run. See [Scenario cross-check](#scenario-cross-check).
 
 ```mermaid
@@ -45,6 +46,9 @@ flowchart LR
     Clean --> Decl["Agentic_Declassification.thy<br/>(THM-08 &amp; witness)"]
     Decl --> Conf["Agentic_Confidentiality.thy<br/>(THM-09, THM-10, THM-13,<br/>THM-14 &amp; witnesses)"]
     Conf --> Audit
+    Conf --> Server["Agentic_Server_Code.thy<br/>(servers that remember,<br/>sanitisers that count)"]
+    Auth --> Server
+    Server --> Audit
     Conf --> Refine
     Bridge --> Refine["Agentic_Refinement.thy<br/>(what an implementation must show)"]
     Lim --> CStep["proofs/refinement/<br/>(core.c matches the model)"]
@@ -321,11 +325,24 @@ The proof shows that one step keeps the two systems alike:
 
 ### Tool servers
 
-A tool server is an arbitrary function from everything within its tool’s label to its next action (`server` in `Agentic_Flow_System.thy`), so a compromised server is included. It can take in its queue, answer one held call or all of them, write anything to its server’s buffers, or do nothing. The monitor takes no part.
+A tool server is an arbitrary function from everything within its tool’s label to its next action (`server` in `Agentic_Flow_System.thy`), so a compromised server is included. It can take in its whole queue or one message, answer one held call or all of them, write anything to its server’s buffers, or do nothing. The monitor takes no part.
+
+Taking one message (`SrvAccept`) gives no answer and names a badge. The server takes the oldest queued message with that badge, or, if there is none, the oldest call that it holds, because on seL4 the holder of `call` can also send one way. This is how the real servers work: they receive one message at a time.
 
 The proof needs one condition on the configuration, `covering_buffers`: each buffer of a tool’s server has at least the tool’s label. `needed_covering_buffers` proves that without it a server can copy a secret to a buffer that the observer sees. No tool in the seL4 system [has a label](../../sandbox/system/include/agentic/system.h), so the system meets it.
 
 The model gives each tool its own server program. A server with several tools is covered only as far as each tool acts on what is within its own label.
+
+### Servers that remember, and sanitisers that count
+
+In `THM-09` a server chooses its action from what it can read at that moment, and a sanitiser accepts a message by its filter alone. Real code differs in two ways, and `Agentic_Server_Code.thy` proves that neither matters.
+
+* **A server that has been taken over can say that it dropped a client’s messages, and keep them.** `confidentiality_with_memory` lets every server act on everything that it could read at each of its earlier turns, which includes every message it ever received. The result is the same as in `THM-09`. The server’s label already covers what it was sent, and it can only write where that label allows. `never_forgets` and `keeps_what_it_saw` show that these are more servers than `THM-09` has: one of them can still use a message after the clean-up. What a clean-up needs from an honest server is that its *other* clients are not disturbed, and that is in the [contract for the C code](../../proofs/calls/README.md#the-tool-servers).
+* **The real sanitiser lets eight messages through for each badge.** In the theorem a sanitiser may refuse a message for any reason that depends on the earlier messages with the same badge, which covers the quota. A refusal could tell one client what another had sent, but only if two domains held the same badge. `one_holder_sup` proves that they never do.
+
+`external_service_with_memory` starts from boot, as `external_service_learns_only_releases` does. `confidentiality_with_memory_nonvacuous` is an example run that meets the conditions.
+
+These theorems assume more than `THM-09` does: no domain passes on or copies a capability, and no request gives out the right to do so. seL4 enforces this for our agents, which hold no capability with the grant right. A shared badge could make the quota a channel between its holders. They are not registered theorems. They are about the model, and are not yet joined to `THM-17` or `THM-18`.
 
 ### Limits of the confidentiality theorem
 
@@ -333,7 +350,7 @@ The model gives each tool its own server program. A server with several tools is
   * **The agent image** meets the condition, with and without labels.
   * **The sandbox image** does not, so neither theorem covers it. The only cause is `credential-store`, whose endpoint admits `LABEL_CREDENTIALS` and has no label ([known limits](sandbox.md#local-tool-protection-domains)).
   * **The scenario image** takes its labels from each scenario, and some break the condition. A tool without a clearance, as in BEN-007, admits every label.
-* **A trusted server is not proved to deserve it.** What a tool holds from the start counts as visible at the tool’s label. `credential-store` holds secrets, and its endpoint has no label, so the theorem does not say that it keeps them. That needs a contract for the server’s own code. The same goes for the sanitiser.
+* **A trusted server is not proved to deserve it.** What a tool holds from the start counts as visible at the tool’s label. `credential-store` holds secrets, and its endpoint has no label, so the theorem does not say that it keeps them. The code of `credential-store` and the sanitiser has [contracts, proved from the C code](../../proofs/calls/README.md#the-tool-servers), but no theorem joins these to `THM-17` or `THM-18` yet. That each contract is what we need is for a person to judge. These parts are assumed: the code that receives messages and passes them to the tool (`main.c` and `agentic_tool_dispatch`) is only tested, and the clean-up in the other servers rests on what their own `drain` and `abort` functions do.
 * **The schedule and the supervisor’s requests are the same in both runs.** Timing channels, and a supervisor that reacts to secret data, are not covered.
 * **Every request completes.** A tool server that has seen a secret can choose not to answer the monitor’s clean-up request. The client then stays suspended, which others may notice, so each request that waits for a server can give away at most one bit. This is a covert channel next to timing.
 * **The filter is trusted**, as for `THM-08`.
@@ -354,18 +371,18 @@ One Isabelle session cannot hold both sides. We compared their libraries and did
 * AutoCorres2 needs `L4V_ARCH=ARM64`, and l4v needs `AARCH64`.
 * A session builds on one parent, and each side has its own large one.
 
-So they meet in [`Agentic_Kernel_View.thy`](../../proofs/theories/Agentic_Kernel_View.thy), which uses neither library. It defines what the core is told of the kernel (`shown`), what each platform call should change (`plat_effect`), and the conditions. `THM-18` is proved for any kernel that meets them. [`Agentic_Kernel_Shows.thy`](../../proofs/integrity/Agentic_Kernel_Shows.thy) defines the kernel `sel4` from l4v’s specification and proves the first two conditions of it. [`Agentic_Memory_Shows.thy`](../../proofs/integrity/Agentic_Memory_Shows.thy) adds the calls about memory, as `sel4_memory`, and proves the next two.
+So they meet in [`Agentic_Kernel_View.thy`](../../proofs/theories/Agentic_Kernel_View.thy), which uses neither library. It defines what the core is told of the kernel (`shown`), what each platform call should change (`plat_effect`), and the conditions. `THM-18` is proved for any kernel that meets them. [`Agentic_Kernel_Shows.thy`](../../proofs/integrity/Agentic_Kernel_Shows.thy) defines the kernel `sel4` from l4v’s specification and proves the first two conditions of it. [`Agentic_Memory_Shows.thy`](../../proofs/integrity/Agentic_Memory_Shows.thy) adds the calls about memory, as `sel4_memory`, and proves the next two. [`Agentic_Servers_Show.thy`](../../proofs/integrity/Agentic_Servers_Show.thy) adds the tool servers, as `sel4_served`, and proves all six of it.
 
 | Condition | What it says, after any call and whatever untrusted programs do | State |
 | --- | --- | --- |
-| `stops_follow` | A domain that the core has stopped is stopped | Proved for `sel4_memory` (`sel4_memory_stops_follow`) |
-| `tools_follow` | The holder’s slots hold exactly the grants of tools that the core has recorded | Proved for `sel4_memory` (`sel4_memory_tools_follow`) |
-| `memory_follows` | Each domain can reach the memory that the core has recorded, with those rights | Proved for `sel4_memory` (`sel4_memory_follows`) |
-| `contents_follow` | A call changes the contents of memory only as it should, such as by a wipe | Proved for `sel4_memory` (`sel4_contents_follow`), if the shared pages stay the same while the monitor asks a server (`asking_keeps_contents`, [#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)) |
-| `messages_follow` | The messages that wait for a tool are the recorded ones, also after its server has been asked to drop some | Assumed ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)) |
-| `programs_follow` | Agents and servers change memory and messages only as `c_outside` says | Assumed ([#121](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/121), [#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)) |
+| `stops_follow` | A domain that the core has stopped is stopped | Proved for `sel4_served` (`served_stops_follow`) |
+| `tools_follow` | The holder’s slots hold exactly the grants of tools that the core has recorded | Proved for `sel4_served` (`served_tools_follow`) |
+| `memory_follows` | Each domain can reach the memory that the core has recorded, with those rights | Proved for `sel4_served` (`served_memory_follows`) |
+| `contents_follow` | A call changes the contents of memory only as it should, such as by a wipe | Proved for `sel4_served` (`served_contents_follow`) |
+| `messages_follow` | The messages that wait for a tool are the recorded ones, also after its server has been asked to drop some | Proved for `sel4_served` (`served_messages_follow`) |
+| `programs_follow` | Agents and servers change memory and messages only as `c_outside` says | Proved for `sel4_served`, in two parts. In the l4v session, each step between two calls shows the change that its event makes (`served_changes_follow`). In the C proof’s session, every kernel with that property (`changes_follow`) meets `programs_follow` (`programs_follow_from_changes`) |
 
-`Agentic_C_Checks.thy` has a counterexample for each of the 13 hypotheses. The witness is a kernel that keeps a copy of what the C proof says (`mirror`), so it shows that the conditions fit together, and says nothing about seL4. `sel4_kernel_witness` shows separately that `sel4` can be in a state that fits what the core is told, and that a call to suspend a domain starts from there. `sel4_memory_witness` does the same for `sel4_memory`.
+`Agentic_C_Checks.thy` has a counterexample for each of the 13 hypotheses. The witness is a kernel that keeps a copy of what the C proof says (`mirror`), so it shows that the conditions fit together, and says nothing about seL4. `sel4_kernel_witness` shows separately that `sel4` can be in a state that fits what the core is told, and that a call to suspend a domain starts from there. `sel4_memory_witness` and `sel4_served_witness` do the same for the other two.
 
 **No machine checks the join itself.** `THM-18` is not instantiated with `sel4`, because no session can name both. A reader has to check by hand that:
 
@@ -379,23 +396,28 @@ This list is for the image that runs an agent, from start-up to seL4’s abstrac
 
 | What | Where it appears | Where it is dealt with |
 | --- | --- | --- |
-| `messages_follow`, `programs_follow` and `asking_keeps_contents` | Hypotheses of `THM-18` and `sel4_contents_follow` | [#121](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/121), [#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122) |
-| The start: when the monitor starts to wait, the kernel’s state shows what the core is told | `stands` in `real_run`. For `sel4` it includes the kernel’s invariants, `set_apart` and the plan of the slots (`in_place`), and that the monitor holds each domain’s thread (`threads_held`) | The plan is [proved](../../proofs/integrity/README.md#the-monitors-slots-at-the-start) if the loader does what the description says. The rest is supported by [tests](../../proofs/integrity/README.md#plain-conditions) ([#90](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/90)) |
+| The tool servers’ part in a clean-up: a server that says it has dropped a client’s calls has done so, and it writes to no shared page meanwhile. Outside a clean-up, a server writes only to its own buffers | The definition of `sel4_served`, and `c_fills` | [Proved from the C code](../../proofs/calls/README.md#the-tool-servers) of the shared part, the sanitiser and `credential-store`. For the others by tests, and by what the image’s description maps. [The full list](../../proofs/integrity/README.md#tool-servers) |
+| What a program is told in a step is what the event says | The definition of `sel4_served` | What seL4 lets a program see is [proved separately](../../proofs/integrity/README.md#what-a-domain-can-do-between-requests) |
+| The core maps a buffer for writing only while the domain has a grant with that right (`buffers_by_grant`) | `domains_do_all`, which says that every step of a domain is an event | The [C proof’s relation](../../proofs/refinement/proof/Agentic_C_Relation.thy) (`c_memory_rights`). Nothing joins the two by machine |
+| The start: when the monitor starts to wait, the kernel’s state shows what the core is told | `stands` in `real_run`. For `sel4` it includes the kernel’s invariants, `set_apart` and the plan of the slots (`in_place`), that the monitor holds each domain’s thread (`threads_held`), and that no party can reach a shared page that is not shared with it (`unshared`) | The plan, the kernel’s invariants and `set_apart` are [proved](../../proofs/integrity/README.md#from-boot) if the kernel’s own start-up code leaves its invariants true and the loader does what the description says. `threads_held` is supported by [tests](../../proofs/integrity/README.md#plain-conditions). `unshared` is what the image’s description says |
 | A request’s effect on the platform is that of a list of platform calls, and the kernel carries out such a list | `real_step`. That a list with this effect exists is proved from the C code. That it is the list the C code makes is not stated | By reading [`Agentic_C_Monitor.thy`](../../proofs/refinement/Agentic_C_Monitor.thy), which gives each platform function its effect |
 | `platform_sel4.c` makes the calls in `sel4_does`, and libsel4’s calls reach the kernel unchanged (`delivered`) | The definition of `sel4` | [`proofs/calls/`](../../proofs/calls/README.md) for the C code. `delivered` is about assembly, the processor and the monitor’s page tables |
 | During a platform call no other program runs, except while the monitor asks a server. The monitor’s own program writes to a shared page only to wipe it | The definition of `sel4_memory` | The monitor has the highest priority on one core. The [C proof](../../proofs/calls/README.md#what-is-proved) covers its writes, at the monitor’s own addresses |
 | The core asks for `write` only where the monitor’s capability to the page allows it | The definition of `sel4_memory` | If not, the domain gets less than recorded, and not more |
 | Every kernel call succeeds and returns | `c_works`, and steps of `sel4` exist only where the specification gives a result | `THM-16` covers calls that fail, for `write` and `call` only. Confidentiality is not claimed after a failure |
-| Only the supervisor sends requests, and each action of a program is one step | [`proofs/refinement/`](../../proofs/refinement/README.md#between-requests) | [#121](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/121) |
+| Only the supervisor can send requests at the start | [`proofs/refinement/`](../../proofs/refinement/README.md#between-requests) | seL4 [keeps it so](../../proofs/integrity/README.md#what-a-domain-can-do-between-requests) (`only_the_supervisor_sends`). For the start, the image’s description gives the capability to nobody else |
+| Each action of a program is one step | The same | Requests to the kernel are. For shared memory there is [an argument](../../proofs/refinement/README.md#shared-memory), which needs a single processor, with a proof of one part (`small_write`). On seL4 this is also [`one_page`](../../proofs/integrity/README.md#what-a-domain-writes-to-shared-memory): a step of a program changes at most one shared page |
+| What an answer from the kernel tells a program, besides messages and badges, is no more than its own slots | `dom_does` | By [reasoning](../../proofs/integrity/README.md#what-a-domain-can-do-between-requests), not by proof |
 | The supervisor’s requests, the schedule and which requests complete are the same in both runs | The two runs share the list of events | [Limits](#limits-of-the-confidentiality-theorem). Timing and a supervisor that reacts to secrets are not covered |
 | The table is `tight`, runs stay within the limits, and the sanitisers release the same | Hypotheses of `THM-18` | A test for the first. [Whether a run fits](#whether-a-run-fits) for the second. The third is the policy itself |
+| The code of the tool servers. Any server is allowed for in what it reads and writes. A clean-up is assumed to end what a server holds for one client and nothing else | The definition of `sel4_served`, which meets `messages_follow` | [Contracts](../../proofs/calls/README.md#the-tool-servers) for the clean-up code that all servers share, the sanitiser and `credential-store`, proved from the C code. Nothing joins them to `THM-18` by machine. In the model, [a server that keeps the messages](#servers-that-remember-and-sanitisers-that-count) changes nothing. `main.c`, `agentic_tool_dispatch` and what the other servers’ `drain` and `abort` do are only tested |
 | The loader puts the system into memory as described | `as_described`, through the start | No proof. `make sandbox-capabilities` compares part of it |
 | The C compiler, and AutoCorres2’s reading of C | Every proof about C code | Not proved for our code. seL4 has a proof of its own binary for some platforms |
 | seL4’s C code does what its abstract specification says | The definition of `sel4` | seL4’s own refinement proof, for `SEL4_KERNEL=verified`. We don’t build it |
 | The hardware, including caches, TLBs and devices that write to memory | Everything | Not covered |
 | Isabelle, and the definitions themselves | Everything | [The kernel patch](#soundness-bugs-in-isabelle2025-2), and review by a person ([#78](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/78), [#92](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/92)) |
 
-The proofs about `sel4` and `sel4_memory` rest on the approach to integrity in [#90](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/90), whose approval is provisional. `THM-18` itself does not: a change to that approach would mean proving the first four conditions again.
+The proofs about `sel4`, `sel4_memory` and `sel4_served` rest on the approach to integrity in [#90](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/90), whose approval is provisional. `THM-18` itself does not: a change to that approach would mean proving the six conditions again.
 
 ## Revocation as a covert channel (`THM-10`, `THM-13`, `THM-14`)
 
@@ -416,7 +438,7 @@ Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, t
 * **Refinement (`THM-11`, `THM-16`, `THM-17`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. An implementation is compared with `Agentic_Semantics.thy` alone. The abstract monitor policy theorems (`THM-01` to `THM-10`, `THM-13` and `THM-14`) connect to the C monitor in this way. The [theorems about the C monitor](../../proofs/refinement/README.md#the-main-theorems) prove the assumptions and draw the conclusions. The assumptions of its locale are in these groups:
   * **`monitor_step` and `monitor_safe`** cover the six requests that `core.c` handles. They are [proved from the C code](../../proofs/refinement/README.md#a-step-of-the-monitor), and so are `rel_*` and `safe_held`. `init_some` and `init_rel` are [proved for the set-up in `core.c`](../../proofs/refinement/README.md#the-start-in-the-model).
   * **`outside_step` and `outside_safe`** cover what `core.c` does not contain: agents’ actions, the kernel and the tool servers. They are [proved from stated assumptions](../../proofs/refinement/README.md#between-requests) about what seL4 lets a domain do. Its events include every action of a [tool server](#tool-servers), one at a time.
-  * **`silent_step` and `silent_safe`** cover steps that the model does not have, such as a change of thread. They must leave the model’s state as it is, which is [proved for any step that leaves the monitor’s tables alone](../../proofs/refinement/README.md#between-requests). A write to a shared buffer cannot be split into such steps, because the buffer’s client can read it half-way through.
+  * **`silent_step` and `silent_safe`** cover steps that the model does not have, such as a change of thread. They must leave the model’s state as it is, which is [proved for any step that leaves the monitor’s tables alone](../../proofs/refinement/README.md#between-requests). A write to part of a shared buffer is not such a step, because the buffer’s client can see it. It is [a step of the domain or the server](../../proofs/refinement/README.md#shared-memory) instead.
   * **`rel_taint`, `rel_held`, `rel_seen`, `rel_received` and `safe_held`** connect the relation with a domain’s taint, the capabilities it holds, what it has observed, whether it runs and what a tool has received. The conclusion is about these. Isabelle cannot check that they are defined from the C monitor, the kernel and the tool servers, so a person has to.
 
   Steps are relations and not functions, because a platform call can end in more than one way and AutoCorres2 gives the outcomes of C code as a set. Every outcome has to match. `monitor_some` and `outside_some` rule out an empty relation, of which everything would hold.
@@ -441,6 +463,27 @@ Each theorem is about one request. `THM-09` covers a whole run. Like `THM-09`, t
   * `seL4`: `6afa59fbcddffdb7029ab5559c10a0cad5caaa74`
 
   `make test` fails if the kernel pin in [`sel4/tutorials-manifest.xml`](../../sel4/tutorials-manifest.xml) or `hpc/stanage/env.sh` differs from this `seL4` commit, or the `l4v` pin in `proofs/docker/Dockerfile` differs from this `l4v` commit. Move these pins together, to a set taken from the verification manifest. The check reads only this repository: it does not run the `l4v` proofs or ask whether upstream has moved on.
+
+### What is assumed about the running system
+
+`outside_step` covers everything that happens between two requests. Its parts have separate owners:
+
+| Part | What is assumed |
+| --- | --- |
+| Agents | Nothing about their code. An agent is any program that acts on what it has been told and what it holds (`c_outside`) |
+| The kernel | It lets a domain do only what [`Agentic_C_Outside.thy`](../../proofs/refinement/README.md#between-requests) says (`c_slot`, `dom_does`, `c_silent`). `THM-18` [names the parts](#how-the-two-sides-are-joined) that are proved from seL4’s specification, which include this, and [what is still assumed](#everything-that-is-still-assumed) |
+| Tool servers that are not trusted | Nothing about their code. Each may be any program that reads whatever its tool’s label covers |
+| Trusted servers | The sanitiser passes on only what its filter lets through, and `credential-store` puts secrets only into its labelled buffers. [Contracts](../../proofs/calls/README.md#the-tool-servers) for both are proved from their C code. `THM-17` does not use them |
+
+seL4’s own theorems support the kernel’s part only in places. Its [integrity theorem](../../proofs/integrity/README.md) holds while permissions change, and limits what a domain can change. It says nothing about reading. seL4’s confidentiality theorem [does not apply to this system](../literature/reports/2026-12-27-p3-automated-review.md).
+
+[A longer list](#everything-that-is-still-assumed) has every assumption of `THM-18`. No proof here covers what lies below:
+
+* **Start-up.** The kernel’s start-up code has to leave the kernel’s invariants true, and seL4’s loader has to leave the state that the image’s description says. [What follows from both](../../proofs/integrity/README.md#from-boot) is proved. The [set-up in `core.c`](../../proofs/refinement/README.md#the-start-in-the-model) and [`start.c`](../../proofs/calls/README.md#what-the-start-does) have proofs too.
+* **The compiler and assembly on AArch64.** The proofs about C code assume that the compiler keeps its meaning. The kernel’s entry and exit code, and the instruction with which a program enters the kernel, are assembly.
+* **Devices with direct memory access.** The model of the hardware has none. A device that writes to memory by itself could change anything.
+* **Timing.** No theorem mentions time, so timing channels remain.
+* **x86-64.** seL4 has no proof of integrity for it, so [no theorem about the kernel](../../proofs/integrity/README.md#what-is-not-proved) covers the x86-64 images.
 
 ### Whether a run fits
 
@@ -520,7 +563,7 @@ The theories in `proofs/refinement/` follow the rules above, except where AutoCo
 * **Snapshots**: AutoCorres2 generates the definitions of the C functions, so a snapshot cannot show them. It shows the commands that read [`core.c`](../../sandbox/monitor/src/core.c) and its headers instead. A change to the C code also changes what these theorems say, and it appears only in the diff of the C code.
 * **`sorry`**: none is allowed. There is no skeleton for these proofs.
 
-The theories in `proofs/calls/` follow the same rules, for `Agentic_Platform_C.thy` and `Agentic_Serve_C.thy`, which read [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c) and [`serve.c`](../../sandbox/monitor/src/serve.c), and `Agentic_Library_C.thy`, which reads [`libsel4.c`](../../proofs/calls/libsel4/libsel4.c), a part of [seL4’s own library](../../proofs/calls/README.md#sel4s-library). The `setup` in the first says which kernel calls change only the record of calls. `Agentic_Call_Checks.thy` runs the check on oracles, and the audit makes sure that it covers every theorem in the directory. [`library_imports.py`](../../proofs/library_imports.py) fixes the sessions, their imports and their files. Their theorems are not registered, so there is no snapshot, and no proof that each hypothesis is needed.
+The theories in `proofs/calls/` follow the same rules, for `Agentic_Platform_C.thy` and `Agentic_Serve_C.thy`, which read [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c) and [`serve.c`](../../sandbox/monitor/src/serve.c), and `Agentic_Library_C.thy`, which reads [`libsel4.c`](../../proofs/calls/libsel4/libsel4.c), a part of [seL4’s own library](../../proofs/calls/README.md#sel4s-library). Three more theories read the code of the [tool servers](../../proofs/calls/README.md#the-tool-servers). The `setup` in the first says which kernel calls change only the record of calls. `Agentic_Call_Checks.thy` runs the check on oracles, and the audit makes sure that it covers every theorem in the directory. [`library_imports.py`](../../proofs/library_imports.py) fixes the sessions, their imports and their files. Their theorems are not registered, so there is no snapshot, and no proof that each hypothesis is needed.
 
 AutoCorres2 itself contains ML and is trusted, as Isabelle is. The proofs that it generates go through Isabelle’s kernel. Its translation of C into Isabelle does not, so it is trusted too.
 
@@ -579,7 +622,7 @@ A hypothesis can still be hidden in a definition, or in a conclusion such as `P 
 
 * Errors in the Python reference model are run by `make test`. Errors in the theories need Isabelle and run in `.github/workflows/isabelle.yml`, on pull requests that change a file they depend on (`planted` in `scripts/ci_plan.py`) and every night.
 * The C proofs have a list too, `[[c]]`, with errors in [`core.c`](../../sandbox/monitor/src/core.c), in the description of seL4 around it and in the definitions that `THM-11`, `THM-16` and `THM-17` rest on. `make check-planted-c` requires a named lemma in `proofs/refinement/` to fail for each. An error in the C code is slow to check, because AutoCorres2 has to read the code again. CI runs these in `.github/workflows/refinement.yml` (`planted_c` in `scripts/ci_plan.py`) and every night.
-* `[[calls]]` has errors in the C code that makes the [kernel calls](../../proofs/calls/README.md). `make check-planted-calls` runs them, and so does CI with the proofs in `proofs/calls/` (`.github/workflows/calls.yml`).
+* `[[calls]]` has errors in the C code that makes the [kernel calls](../../proofs/calls/README.md) and in the [tool servers](../../proofs/calls/README.md#the-tool-servers). `make check-planted-calls` runs them, and so does CI with the proofs in `proofs/calls/` (`.github/workflows/calls.yml`).
 * The host tests have [another list of errors in the C code](../../sandbox/README.md#testing-the-tests), which they must catch without Isabelle.
 * Another kind, `[[audit]]`, holds errors that Isabelle accepts, such as ML that turns off proof checking. `make test` requires the audit to reject each. The Isabelle run requires Isabelle to accept each, which shows that the audit is what catches it.
 * A caught error shows that a proof depends on the definition. It does not show that the theorem became false, since a proof can fail for a statement that is still true.

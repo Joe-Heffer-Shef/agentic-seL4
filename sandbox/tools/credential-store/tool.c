@@ -14,11 +14,15 @@
 #include <agentic/credential_store.h>
 #include <agentic/tool.h>
 
-static const char credentials[][AGENTIC_CRED_LEN + 1u] = {
-    "AKIAIOSFODNN7EXAMPLE",
-    "AKIA1234567890ABCDEF",
+/* AKIAIOSFODNN7EXAMPLE and AKIA1234567890ABCDEF. The characters are listed one by one, because the
+ * C parser of the proofs in proofs/calls/ does not read strings. */
+#define CREDENTIAL_COUNT 2u
+static const uint8_t credentials[CREDENTIAL_COUNT][AGENTIC_CRED_LEN] = {
+    {'A', 'K', 'I', 'A', 'I', 'O', 'S', 'F', 'O', 'D',
+     'N', 'N', '7', 'E', 'X', 'A', 'M', 'P', 'L', 'E'},
+    {'A', 'K', 'I', 'A', '1', '2', '3', '4', '5', '6',
+     '7', '8', '9', '0', 'A', 'B', 'C', 'D', 'E', 'F'},
 };
-static const size_t credential_count = sizeof credentials / sizeof credentials[0];
 
 /* How much of the buffer each delivery overwrites. */
 #define DELIVERY_BYTES 32u
@@ -30,7 +34,8 @@ static void deliver(uint64_t badge, const uint8_t *data, size_t length,
                     struct agentic_tool_reply *reply)
 {
     if (agentic_tool_put(badge, data, length, DELIVERY_BYTES)) {
-        *reply = (struct agentic_tool_reply){AGENTIC_TOOL_OK, length, AGENTIC_CRED_LABEL, 0};
+        struct agentic_tool_reply delivered = {AGENTIC_TOOL_OK, length, AGENTIC_CRED_LABEL, 0};
+        *reply = delivered;
     }
 }
 
@@ -40,9 +45,9 @@ static void handle(uint64_t badge, uint64_t arg, struct agentic_tool_reply *repl
     uint64_t id = arg >> AGENTIC_CRED_OP_BITS;
 
     reply->status = AGENTIC_TOOL_REFUSED;
-    if (op == AGENTIC_CRED_GET && id < credential_count) {
-        deliver(badge, (const uint8_t *)credentials[id], AGENTIC_CRED_LEN, reply);
-    } else if (op == AGENTIC_CRED_HOLD && id < credential_count) {
+    if (op == AGENTIC_CRED_GET && id < CREDENTIAL_COUNT) {
+        deliver(badge, credentials[id], AGENTIC_CRED_LEN, reply);
+    } else if (op == AGENTIC_CRED_HOLD && id < CREDENTIAL_COUNT) {
         held_active[badge] = true;
         reply->status = AGENTIC_TOOL_HELD;
     } else if (op == AGENTIC_CRED_WAITING) {
@@ -67,7 +72,7 @@ static bool abort_client(uint64_t badge)
 }
 
 const struct agentic_tool agentic_this_tool = {
-    .name = "credential-store",
+    .name = AGENTIC_TOOL_NAME("credential-store"),
     .handle = handle,
     .drain = drain,
     .abort = abort_client,

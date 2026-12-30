@@ -105,4 +105,26 @@ proof -
     using assms(1) u(2) unfolding layout_fits_def by auto
 qed
 
+section \<open>Whether the domains are kept apart\<close>
+
+text \<open>
+  A domain may hold endpoints without the grant right, notifications, its own CNodes and devices,
+  and nothing that leads to another domain. The monitor's endpoints lack the grant right too.
+\<close>
+
+fun domain_may_hold :: "layout \<Rightarrow> nat \<Rightarrow> thing \<times> access list \<Rightarrow> bool" where
+  "domain_may_hold l d (Endpoint_number n, rights) = (Grant \<notin> set rights)"
+| "domain_may_hold l d (Notification_number n, rights) = True"
+| "domain_may_hold l d (CNode_number k, rights) = (k < length (cnodes l) \<and> owner (cnodes l ! k) = d)"
+| "domain_may_hold l d (Device_of n, rights) = True"
+| "domain_may_hold l d _ = False"
+
+fun lacks_grant :: "thing \<times> access list \<Rightarrow> bool" where
+  "lacks_grant (Endpoint_number n, rights) = (Grant \<notin> set rights)"
+| "lacks_grant _ = True"
+
+definition layout_apart :: "layout \<Rightarrow> bool" where
+  "layout_apart l \<longleftrightarrow> (\<forall>(_, held) \<in> set (monitor_holds l). lacks_grant held)
+     \<and> (\<forall>c \<in> set (cnodes l). owner c < domains l \<and> (\<forall>(_, held) \<in> set (holds c). domain_may_hold l (owner c) held))"
+
 end

@@ -629,6 +629,12 @@ proof -
               ok(2)[OF assms(2) sub[unfolded m(1)] assms(4)] assms(5)]) simp_all
     qed
   next
+    case (VAccept b)
+    have "ylow g L (u\<lparr>y_recv := (y_recv u)(x := d), y_queue := (y_queue u)(x := ms)\<rparr>)
+        (v\<lparr>y_recv := (y_recv v)(x := d), y_queue := (y_queue v)(x := ms)\<rparr>)" if "ylow g L u v" for d ms u v
+      using that by (auto simp: ylow_defs fun_eq_iff split: if_splits)
+    then show ?thesis unfolding VAccept srv_raw.simps same using low rest by (simp split: option.split)
+  next
     case (VFill y d)
     then show ?thesis using low by (auto simp: ylow_defs fun_eq_iff split: if_splits)
   qed (simp add: low)

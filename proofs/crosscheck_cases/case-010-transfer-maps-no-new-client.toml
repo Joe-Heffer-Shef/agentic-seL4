@@ -1,0 +1,60 @@
+id = "CASE-010"
+title = "A transfer does not give a buffer to a new client"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+The agent has a buffer of one server and passes its capability to another. Only a grant from
+the monitor can give a buffer to a new client, so nothing arrives and nothing is mapped. The
+agent is not told, because that would tell it about the recipient.
+"""
+
+[[object]]
+name = "page"
+kind = "buffer"
+server = "elsewhere"
+
+[[object]]
+name = "pipe"
+kind = "tool"
+server = "helper"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "page"
+rights = ["read", "write"]
+as = "page"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "pipe"
+rights = ["grant"]
+badge = 1
+as = "pipe"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "transfer"
+cap = "page"
+via = "pipe"
+to = "helper"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "unmapped"
+pd = "helper"
+object = "page"
+expect = "pass"
+
+[[step]]
+actor = "check"
+property = "no_caps"
+pd = "helper"
+object = "page"
+expect = "pass"

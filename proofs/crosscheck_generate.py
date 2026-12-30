@@ -40,7 +40,7 @@ OBJECTS: tuple[dict[str, Any], ...] = (
 OPS = {
     "grant": 6, "mint": 7, "narrow": 3, "revoke": 2, "taint": 1, "declassify": 1,
     "read": 4, "write": 4, "call": 6, "send": 4, "copy": 4, "transfer": 5,
-    "process": 1, "reply": 1, "answer": 3, "fill": 2,
+    "process": 1, "reply": 1, "answer": 3, "accept": 2, "fill": 2,
 }
 
 
@@ -69,10 +69,11 @@ def _step(rng: random.Random, backend: ModelBackend, caps: dict[str, Any], numbe
 
     if op in ("process", "reply"):
         return {"actor": "server", "op": op, "object": named("tool")}
-    if op == "answer":
-        holding = [name for name, o in backend.m.objects.items() if o.inflight]
+    if op in ("answer", "accept"):
+        lists = ("inflight",) if op == "answer" else ("queue", "inflight")
+        holding = [name for name, o in backend.m.objects.items() if any(getattr(o, at) for at in lists)]
         tool = rng.choice(holding) if holding and rng.random() < 0.9 else named("tool")
-        waiting = [badge for badge, _, _ in backend.m.objects[tool].inflight]
+        waiting = [badge for at in lists for badge, _, _ in getattr(backend.m.objects[tool], at)]
         badge = rng.choice(waiting) if waiting and rng.random() < 0.9 else rng.randint(0, 12)
         return {"actor": "server", "op": op, "object": tool, "badge": badge}
     if op == "fill":

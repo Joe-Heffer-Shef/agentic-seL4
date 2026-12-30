@@ -1376,14 +1376,20 @@ definition harmless :: "'a set \<Rightarrow> 'a set \<Rightarrow> 'a auth_graph"
    \<and> (a = Types.Call \<or> a = Types.Receive \<longrightarrow> x = y \<or> y \<in> channels)}"
 
 text \<open>
-  \<open>V\<close> adds a limit on writing: \<open>(x, y) \<in> V\<close> says that the party \<open>x\<close> must not get the right to write
-  to what \<open>y\<close> owns. It is empty for the three rules. \<open>Agentic_Monitor_Bounds.thy\<close> uses it to show that
-  no party gets a new right to write to protected memory.
+  \<open>V\<close> adds a limit on writing and sending: \<open>(x, Types.Write, y) \<in> V\<close> says that the party \<open>x\<close> must not get
+  the right to write to what \<open>y\<close> owns, and \<open>(x, Types.SyncSend, y) \<in> V\<close> that it must not get the right to
+  send there, with or without waiting for an answer. It is empty for the three rules.
+  \<open>Agentic_Monitor_Bounds.thy\<close> uses it to show that no party gets a new right to write to protected
+  memory, and \<open>Agentic_Domains.thy\<close> that only the supervisor can send to the monitor.
 \<close>
 
-definition limits :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Rightarrow> ('a \<times> 'a) set \<Rightarrow> 'a \<Rightarrow> 'a PAS" where
+abbreviation keeps_out :: "('a \<times> Types.auth \<times> 'a) set \<Rightarrow> 'a \<Rightarrow> Types.auth \<Rightarrow> 'a \<Rightarrow> bool" where
+  "keeps_out V x a y \<equiv> (a = Types.Write \<longrightarrow> (x, Types.Write, y) \<notin> V)
+     \<and> (a = Types.SyncSend \<or> a = Types.Call \<longrightarrow> (x, Types.SyncSend, y) \<notin> V)"
+
+definition limits :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Rightarrow> ('a \<times> Types.auth \<times> 'a) set \<Rightarrow> 'a \<Rightarrow> 'a PAS" where
   "limits aag untrusted channels V u = aag\<lparr>pasSubject := u,
-     pasPolicy := {(x, a, y). (x, a, y) \<in> harmless untrusted channels \<and> (a = Types.Write \<longrightarrow> (x, y) \<notin> V)}\<rparr>"
+     pasPolicy := {(x, a, y). (x, a, y) \<in> harmless untrusted channels \<and> keeps_out V x a y}\<rparr>"
 
 lemma limits_simps [simp]:
   "pasObjectAbs (limits aag untrusted channels V u) = pasObjectAbs aag"
@@ -1395,7 +1401,7 @@ lemma limits_simps [simp]:
   "pasMaySendIrqs (limits aag untrusted channels V u) = pasMaySendIrqs aag"
   "pasDomainAbs (limits aag untrusted channels V u) = pasDomainAbs aag"
   "pasPolicy (limits aag untrusted channels V u)
-     = {(x, a, y). (x, a, y) \<in> harmless untrusted channels \<and> (a = Types.Write \<longrightarrow> (x, y) \<notin> V)}"
+     = {(x, a, y). (x, a, y) \<in> harmless untrusted channels \<and> keeps_out V x a y}"
   by (simp_all add: limits_def)
 
 lemma in_harmless [simp]:
@@ -1410,9 +1416,9 @@ lemma in_harmless [simp]:
   by (auto simp: harmless_def)
 
 lemma harmless_wellformed:
-  assumes "u \<in> untrusted" "untrusted \<inter> channels = {}" "(u, u) \<notin> V"
+  assumes "u \<in> untrusted" "untrusted \<inter> channels = {}" "\<And>a. (u, a, u) \<notin> V"
   shows "Access.policy_wellformed
-    {(x, a, y). (x, a, y) \<in> harmless untrusted channels \<and> (a = Types.Write \<longrightarrow> (x, y) \<notin> V)} maySendIrqs irqs u"
+    {(x, a, y). (x, a, y) \<in> harmless untrusted channels \<and> keeps_out V x a y} maySendIrqs irqs u"
   using assms unfolding Access.policy_wellformed_def by (auto simp: harmless_def)
 
 lemma authority_limits: "authority (limits aag U C V u) s = authority aag s"
@@ -1424,12 +1430,12 @@ proof -
   ultimately show ?thesis by (simp add: authority_def)
 qed
 
-lemma nothing_twice: "(u, u) \<notin> ({} :: ('a \<times> 'a) set)" by simp
+lemma nothing_twice: "(u, a, u) \<notin> ({} :: ('a \<times> Types.auth \<times> 'a) set)" by simp
 
 lemma limits_refined:
-  assumes "u \<in> U" "U \<inter> C = {}" "(u, u) \<notin> V"
+  assumes "u \<in> U" "U \<inter> C = {}" "\<And>a. (u, a, u) \<notin> V"
   shows "pas_refined (limits aag U C V u) s \<longleftrightarrow>
-    authority aag s \<subseteq> {(x, a, y). (x, a, y) \<in> harmless U C \<and> (a = Types.Write \<longrightarrow> (x, y) \<notin> V)}
+    authority aag s \<subseteq> {(x, a, y). (x, a, y) \<in> harmless U C \<and> keeps_out V x a y}
     \<and> irq_map_wellformed aag s \<and> tcb_domain_map_wellformed aag s"
 proof -
   have "authority aag s = auth_graph_map (pasObjectAbs aag) (state_objs_to_policy s)
@@ -1437,7 +1443,8 @@ proof -
     using authority_limits[of aag U C V u s] by (simp add: authority_def)
   then show ?thesis
     unfolding pas_refined_def
-    by (simp add: harmless_wellformed[OF assms] irq_map_wellformed_aux_def tcb_domain_map_wellformed_aux_def conj_ac)
+    using harmless_wellformed[OF assms, where maySendIrqs="pasMaySendIrqs aag" and irqs="range (pasIRQAbs aag)"]
+    by (simp add: irq_map_wellformed_aux_def tcb_domain_map_wellformed_aux_def conj_ac)
 qed
 
 text \<open>
@@ -1721,26 +1728,27 @@ subsection \<open>Mapping and unmapping pages\<close>
 text \<open>
   The monitor maps a page for a domain and keeps the capability to the page itself. A mapped page
   gives the right to read or write, which the rules do not limit. \<open>writes_within\<close> says that
-  a new mapping gives no right to write that \<open>V\<close> rules out.
+  a new mapping gives no right to write that \<open>V\<close> rules out, and \<open>cap_within\<close> says the same of a
+  capability that the party \<open>l\<close> gets.
 \<close>
 
 context Arch begin
 
-definition entry_within :: "'a PAS \<Rightarrow> ('a \<times> 'a) set \<Rightarrow> pte \<Rightarrow> vm_level \<Rightarrow> bool" where
+definition entry_within :: "'a PAS \<Rightarrow> ('a \<times> Types.auth \<times> 'a) set \<Rightarrow> pte \<Rightarrow> vm_level \<Rightarrow> bool" where
   "entry_within aag V pte level \<longleftrightarrow> (\<forall>q sz A x z. pte_ref2 level pte = Some (q, sz, A) \<and> Types.Write \<in> A
-     \<and> x \<in> ptr_range q sz \<longrightarrow> (z, pasObjectAbs aag x) \<notin> V)"
+     \<and> x \<in> ptr_range q sz \<longrightarrow> (z, Types.Write, pasObjectAbs aag x) \<notin> V)"
 
-definition cap_within :: "'a PAS \<Rightarrow> ('a \<times> 'a) set \<Rightarrow> 'a \<Rightarrow> cap \<Rightarrow> bool" where
-  "cap_within aag V l cap \<longleftrightarrow> (Types.Write \<in> cap_auth_conferred cap
-     \<longrightarrow> (\<forall>x \<in> obj_refs_ac cap. (l, pasObjectAbs aag x) \<notin> V))"
+definition cap_within :: "'a PAS \<Rightarrow> ('a \<times> Types.auth \<times> 'a) set \<Rightarrow> 'a \<Rightarrow> cap \<Rightarrow> bool" where
+  "cap_within aag V l cap \<longleftrightarrow> (\<forall>a \<in> {Types.Write, Types.SyncSend}. a \<in> cap_auth_conferred cap
+     \<longrightarrow> (\<forall>x \<in> obj_refs_ac cap. (l, a, pasObjectAbs aag x) \<notin> V))"
 
-fun writes_within :: "'a PAS \<Rightarrow> ('a \<times> 'a) set \<Rightarrow> page_invocation \<Rightarrow> bool" where
+fun writes_within :: "'a PAS \<Rightarrow> ('a \<times> Types.auth \<times> 'a) set \<Rightarrow> page_invocation \<Rightarrow> bool" where
   "writes_within aag V (PageMap cap slot (pte, _, level)) =
      (entry_within aag V pte level \<and> cap_within aag V (pasObjectAbs aag (fst slot)) (ArchObjectCap cap))"
 | "writes_within aag V _ = True"
 
 lemma nothing_ruled_out [simp]: "writes_within aag {} i"
-  by (cases "(aag, {} :: ('a \<times> 'a) set, i)" rule: writes_within.cases) (simp_all add: entry_within_def cap_within_def)
+  by (cases "(aag, {} :: ('a \<times> Types.auth \<times> 'a) set, i)" rule: writes_within.cases) (simp_all add: entry_within_def cap_within_def)
 
 lemma unmapped_auth:
   "aag_cap_auth aag l (ArchObjectCap (FrameCap p R sz dev m))
@@ -1766,7 +1774,7 @@ lemma page_unmap_keeps_limits:
 lemma harmless_page:
   assumes "\<not> is_PageTablePTE pte" "pte_ref2 level pte = Some (p, sz, A)" "a \<in> A" "y \<in> ptr_range p sz"
     "entry_within aag V pte level"
-  shows "(x, a, pasObjectAbs aag y) \<in> {(x, a, y). (x, a, y) \<in> harmless U C \<and> (a = Types.Write \<longrightarrow> (x, y) \<notin> V)}"
+  shows "(x, a, pasObjectAbs aag y) \<in> {(x, a, y). (x, a, y) \<in> harmless U C \<and> keeps_out V x a y}"
 proof -
   have "a = Types.Read \<or> a = Types.Write" using assms(1-3) by (cases pte; auto simp: pte_ref2_def dest!: page_auth)
   then show ?thesis using assms(2-5) unfolding entry_within_def by auto
@@ -1946,12 +1954,12 @@ definition may_ask :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set \<Righta
    | _ \<Rightarrow> False)"
 
 lemma given_auth:
-  "may_give aag C cap \<Longrightarrow> aag_cap_auth (limits aag U C V u) l cap"
-  by (cases cap) (auto simp: aag_cap_auth_def cap_auth_conferred_def cap_rights_to_auth_def
+  "may_give aag C cap \<Longrightarrow> Arch.cap_within aag V l cap \<Longrightarrow> aag_cap_auth (limits aag U C V u) l cap"
+  by (cases cap) (auto simp: aag_cap_auth_def Arch.cap_within_def cap_auth_conferred_def cap_rights_to_auth_def
       cap_links_irq_def cap_links_asid_slot_def split: if_splits)
 
 lemma same_limits:
-  assumes "u \<in> U" "v \<in> U" "U \<inter> C = {}" "\<And>v. (v, v) \<notin> V"
+  assumes "u \<in> U" "v \<in> U" "U \<inter> C = {}" "\<And>v a. (v, a, v) \<notin> V"
   shows "pas_refined (limits aag U C V u) s = pas_refined (limits aag U C V v) s"
   using assms by (simp add: limits_refined)
 
@@ -1964,7 +1972,7 @@ lemma refused: "(\<And>s. \<not> R s) \<Longrightarrow> \<lbrace>R\<rbrace> f \<
   unfolding validE_def valid_def by blast
 
 lemma thread_keeps_limits:
-  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v. (v, v) \<notin> V" "pasObjectAbs aag t \<in> U"
+  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v a. (v, a, v) \<notin> V" "pasObjectAbs aag t \<in> U"
   shows "\<lbrace>pas_refined (limits aag U C V u) and invs and tcb_at t\<rbrace> suspend t \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
     and "\<lbrace>pas_refined (limits aag U C V u) and invs and tcb_at t\<rbrace> restart t \<lbrace>\<lambda>_. pas_refined (limits aag U C V u)\<rbrace>"
   unfolding same_limits[OF assms(1,4,2,3)]
@@ -1988,14 +1996,15 @@ qed (rule refused, simp add: may_ask_def)+
 
 end
 
-definition request_within :: "'a PAS \<Rightarrow> ('a \<times> 'a) set \<Rightarrow> invocation \<Rightarrow> bool" where
-  "request_within aag V i \<longleftrightarrow> (\<forall>p. i = InvokeArchObject (AARCH64_A.InvokePage p) \<longrightarrow> Arch.writes_within aag V p)"
+definition request_within :: "'a PAS \<Rightarrow> ('a \<times> Types.auth \<times> 'a) set \<Rightarrow> invocation \<Rightarrow> bool" where
+  "request_within aag V i \<longleftrightarrow> (\<forall>p. i = InvokeArchObject (AARCH64_A.InvokePage p) \<longrightarrow> Arch.writes_within aag V p)
+     \<and> (\<forall>cap src dest. i = InvokeCNode (InsertCall cap src dest) \<longrightarrow> Arch.cap_within aag V (pasObjectAbs aag (fst dest)) cap)"
 
 lemma nothing_requested [simp]: "request_within aag {} i"
-  by (simp add: request_within_def Arch.nothing_ruled_out)
+  by (simp add: request_within_def Arch.nothing_ruled_out Arch.cap_within_def)
 
 lemma perform_keeps_limits:
-  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v. (v, v) \<notin> V" "request_within aag V i"
+  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v a. (v, a, v) \<notin> V" "request_within aag V i"
   shows "\<lbrace>pas_refined (limits aag U C V u) and einvs and simple_sched_action and valid_invocation i
       and may_ask aag U C i and (\<lambda>s. Q (arch_state s))\<rbrace>
     perform_invocation blocking calling i
@@ -2033,7 +2042,10 @@ next
   show ?thesis
   proof (cases j)
     case (InsertCall cap src dest)
-    show ?thesis unfolding InvokeCNode InsertCall
+    have "Arch.cap_within aag V (pasObjectAbs aag (fst dest)) cap"
+      using assms(4) unfolding request_within_def InvokeCNode InsertCall by blast
+    then show ?thesis unfolding InvokeCNode InsertCall
+      apply -
       apply (wpsimp wp: insert_keeps_limits simp: invoke_cnode_def)
       apply (auto simp: may_ask_def given_auth invs_mdb cte_wp_at_caps_of_state is_derived_is_transferable)
       done
@@ -2173,7 +2185,7 @@ proof (cases i)
 qed (simp add: may_ask_def[abs_def], (wp hoare_vcg_prop)?)+
 
 lemma handle_invocation_keeps_limits:
-  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v. (v, v) \<notin> V"
+  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v a. (v, a, v) \<notin> V"
     and st: "pas_refined (limits aag U C V u) st" "einvs st" "ct_active st" "schact_is_rct st" "Q (arch_state st)"
     and may: "finds_capabilities st" "\<And>i. asks st i \<Longrightarrow> may_ask aag U C i st"
       "\<And>i. asks st i \<Longrightarrow> request_within aag V i"
@@ -2532,7 +2544,7 @@ proof (rule bind_wp_fwd[where Q'="\<lambda>_. pas_refined (limits aag U C V u) a
 qed (simp, rule handle_recv_keeps_limits)
 
 lemma event_keeps_limits:
-  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v. (v, v) \<notin> V"
+  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v a. (v, a, v) \<notin> V"
     and st: "pas_refined (limits aag U C V u) st" "einvs st" "ev \<noteq> event.Interrupt \<longrightarrow> ct_active st" "schact_is_rct st"
       "no_vcpu_active (arch_state st)" "may_do aag U C ev st" "\<And>i. ev \<in> SyscallEvent ` {SysSend, SysNBSend, SysCall} \<Longrightarrow> asks st i \<Longrightarrow> request_within aag V i"
   shows "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev
@@ -2564,7 +2576,7 @@ next
 qed (use st(6) in simp_all)
 
 lemma entry_keeps_limits:
-  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v. (v, v) \<notin> V"
+  assumes "u \<in> U" "U \<inter> C = {}" "\<And>v a. (v, a, v) \<notin> V"
     and st: "pas_refined (limits aag U C V u) st" "einvs st" "ev \<noteq> event.Interrupt \<longrightarrow> ct_active st" "schact_is_rct st"
       "no_vcpu_active (arch_state st)" "may_do aag U C ev st" "\<And>i. ev \<in> SyscallEvent ` {SysSend, SysNBSend, SysCall} \<Longrightarrow> asks st i \<Longrightarrow> request_within aag V i"
     and step: "(r, s) \<in> fst (call_kernel ev st)"
@@ -3603,17 +3615,18 @@ subsection \<open>The integrity conditions hold in it\<close>
 
 text \<open>
   The agent is untrusted. Its thread, its CNode, its page tables and every byte of its page belong
-  to it, and so does its address space.
+  to it, and so does its address space. The endpoint for requests to the monitor has a party of its own.
 \<close>
 
-datatype example_party = Agent | Monitor | Channel | Nobody
+datatype example_party = Agent | Monitor | Requests | Channel | Nobody
 
 definition belongs_to :: "obj_ref \<Rightarrow> example_party" where
   "belongs_to p =
     (if p \<in> {agent_thread, agent_cnode, agent_root, agent_table} \<union> ptr_range agent_page 30
       then Agent
      else if p \<in> {monitor_thread, monitor_cnode} \<union> ptr_range monitor_buffer 12 then Monitor
-     else if p \<in> {endpoint, tool_endpoint, tool_notification} then Channel else Nobody)"
+     else if p = endpoint then Requests
+     else if p \<in> {tool_endpoint, tool_notification} then Channel else Nobody)"
 
 definition example :: "example_party PAS" where
   "example = \<lparr>pasObjectAbs = belongs_to, pasASIDAbs = \<lambda>asid. if asid = 1 then Agent else Nobody,
@@ -3632,7 +3645,7 @@ lemma who [simp]:
   "belongs_to agent_thread = Agent" "belongs_to agent_cnode = Agent" "belongs_to agent_root = Agent"
   "belongs_to agent_table = Agent" "belongs_to agent_page = Agent"
     "belongs_to monitor_thread = Monitor"
-  "belongs_to monitor_cnode = Monitor" "belongs_to endpoint = Channel"
+  "belongs_to monitor_cnode = Monitor" "belongs_to endpoint = Requests"
     "belongs_to start_cnode = Nobody"
   "belongs_to pool = Nobody" "belongs_to tool_endpoint = Channel"
   "belongs_to tool_notification = Channel" "belongs_to monitor_buffer = Monitor"
@@ -3667,7 +3680,7 @@ proof -
     have "p \<in> {endpoint, tool_endpoint, tool_notification}" if "ep_at p agent_at_work \<or> ntfn_at p agent_at_work" for p
       using that by (auto simp: obj_at_def is_ep_def is_ntfn_def init_kheap_defs global_pt_obj_def
         elim!: heap_cases objects_cases split: if_split_asm)
-    moreover have "belongs_to t \<noteq> Channel" if "kheap agent_at_work t = Some (TCB tcb)" for t tcb
+    moreover have "belongs_to t \<notin> {Requests, Channel}" if "kheap agent_at_work t = Some (TCB tcb)" for t tcb
       using that by (auto dest: old_belongs elim!: heap_cases objects_cases)
     ultimately show ?thesis unfolding channels_apart_def by fastforce
   qed
@@ -3734,7 +3747,7 @@ qed
 
 text \<open>The agent really can reach the monitor there.\<close>
 
-lemma agent_can_call: "(Agent, Types.Call, Channel) \<in> authority example agent_at_work"
+lemma agent_can_call: "(Agent, Types.Call, Requests) \<in> authority example agent_at_work"
 proof -
   have "(agent_cnode, Types.Call, endpoint) \<in> state_objs_to_policy agent_at_work"
     using has_caps(5) unfolding state_objs_to_policy_def

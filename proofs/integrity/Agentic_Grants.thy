@@ -1351,28 +1351,26 @@ abbreviation other_step :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> (cptr \<Ri
 lemma quiet_step_planned: "quiet_step aag use mt \<subseteq> planned_step aag use mt"
   by (rule subsetI, simp only: quiet_step_def planned_step_def mem_Collect_eq split_beta) blast
 
-lemma quiet_entry_same_grants:
+lemma quiet_entry_kept:
   assumes u: "u \<in> U" and run: "may_run aag U st" and plan: "on_plan aag U use cn bits mt st"
     and step: "(r, s) \<in> fst (call_kernel ev st)" and running: "ev \<noteq> event.Interrupt \<longrightarrow> ct_running st"
-    and ap: "grants_apart aag U use cn bits st"
+    and start: "kept aag (channels aag U st) {} N S st st"
     and ct: "ct_running st \<Longrightarrow> cur_thread st = mt" and vcpu: "no_vcpu_active (arch_state st)"
     and ev: "ev = event.Interrupt \<or> (\<exists>c. ev = call_event c \<and> listed use c \<and> carries c st \<and> \<not> changes_slots c)"
-  shows "same_grants aag U use cn bits st s"
+  shows "kept aag (channels aag U st) {} N S st s"
 proof -
   let ?C = "channels aag U st"
   have inv: "invs st" using run by (simp add: may_run_def)
-  note start = grants_kept[OF plan inv ap, of ?C]
   show ?thesis
   proof (cases "ev = event.Interrupt")
     case True
-    show ?thesis by (rule kept_same_grants[OF plan inv quiet_keeps[OF u run plan step running start True vcpu]])
+    show ?thesis by (rule quiet_keeps[OF u run plan step running start True vcpu])
   next
     case False
     then obtain c where c: "ev = call_event c" "listed use c" "carries c st" "\<not> changes_slots c" using ev by blast
     have r: "ct_running st" using False running by blast
     note follows = plan_follows(1)[OF u run plan step running ct[OF r]]
     have tcb: "tcb_at (cur_thread st) st" using inv by (simp add: tcb_at_invs)
-    let ?N = "needed use cn bits \<union> grant_slots use cn bits st" and ?S = "taken aag U use cn bits st - grant_slots use cn bits st"
     have active: "ct_active st" by (rule active_from_running[OF r])
     note f = facts[OF u run plan step running]
     have alone: "alone aag st" by (rule plan_follows(2)[OF u run plan step running ct[OF r]])
@@ -1382,7 +1380,7 @@ proof -
       by (rule listed_request_planned(2)[OF follows c(2,3) that(1,2) tcb that(3)])
     have none: "request_slot i = None" if "has_message c" "c \<noteq> Yield" "asks st i" for i
       by (rule names_no_slot[OF follows c(2,3) that(1,2) tcb c(4) that(3)])
-    have "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. kept aag ?C {} ?N ?S st\<rbrace>, \<lbrace>\<lambda>_. kept aag ?C {} ?N ?S st\<rbrace>"
+    have "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. kept aag ?C {} N S st\<rbrace>, \<lbrace>\<lambda>_. kept aag ?C {} N S st\<rbrace>"
       unfolding c(1)
       by (rule listed_event_kept[OF start f(1) active f(3,6) may, where use=use and cn=cn and bits=bits])
          (use request none in force)+
@@ -1390,11 +1388,24 @@ proof -
         \<lbrace>\<lambda>_ s. pas_refined (limits aag U ?C {} u) s \<and> no_vcpu_active (arch_state s)\<rbrace>"
       by (rule event_keeps_limits[OF u _ nothing_twice f(6,1,4,3) vcpu])
          (use may c(1) in \<open>auto simp: channels_def\<close>)
-    ultimately have "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. kept aag ?C {} ?N ?S st\<rbrace>,
-        \<lbrace>\<lambda>_ s. kept aag ?C {} ?N ?S st s \<and> no_vcpu_active (arch_state s)\<rbrace>"
+    ultimately have "\<lbrace>\<lambda>s. s = st\<rbrace> handle_event ev \<lbrace>\<lambda>_. kept aag ?C {} N S st\<rbrace>,
+        \<lbrace>\<lambda>_ s. kept aag ?C {} N S st s \<and> no_vcpu_active (arch_state s)\<rbrace>"
       by (rule hoare_strengthen_postE[OF both_outcomes]) auto
-    from call_kept[OF this f(2,4) step] show ?thesis by (rule kept_same_grants[OF plan inv])
+    from call_kept[OF this f(2,4) step] show ?thesis .
   qed
+qed
+
+lemma quiet_entry_same_grants:
+  assumes u: "u \<in> U" and run: "may_run aag U st" and plan: "on_plan aag U use cn bits mt st"
+    and step: "(r, s) \<in> fst (call_kernel ev st)" and running: "ev \<noteq> event.Interrupt \<longrightarrow> ct_running st"
+    and ap: "grants_apart aag U use cn bits st"
+    and more: "ct_running st \<Longrightarrow> cur_thread st = mt" "no_vcpu_active (arch_state st)"
+      "ev = event.Interrupt \<or> (\<exists>c. ev = call_event c \<and> listed use c \<and> carries c st \<and> \<not> changes_slots c)"
+  shows "same_grants aag U use cn bits st s"
+proof -
+  have inv: "invs st" using run by (simp add: may_run_def)
+  show ?thesis
+    by (rule kept_same_grants[OF plan inv quiet_entry_kept[OF u run plan step running grants_kept[OF plan inv ap] more]])
 qed
 
 lemma untrusted_entry_same_grants:

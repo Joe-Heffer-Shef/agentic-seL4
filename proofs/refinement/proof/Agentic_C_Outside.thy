@@ -119,6 +119,12 @@ fun srv_does :: "Agentic_Flow_System.config \<Rightarrow> c_cfg \<Rightarrow> ag
    | Some ob \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (plat_inflight (c_plat c) ob) of None \<Rightarrow> c
      | Some w \<Rightarrow> tells {fst (snd w)} (Data (g_answer g x (c_resp c x) (c_recv c x @ [snd (snd w)])))
          (on_plat (set_inflight ob (remove1 w (plat_inflight (c_plat c) ob))) (acts_on x [snd (snd w)] c))))"
+| "srv_does g cf m x (VAccept b) c = (case c_ob cf m c x of None \<Rightarrow> c
+   | Some ob \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (plat_queue (c_plat c) ob) of
+       Some w \<Rightarrow> on_plat (set_queue ob (remove1 w (plat_queue (c_plat c) ob))) (acts_on x [snd (snd w)] c)
+     | None \<Rightarrow> (case find (\<lambda>(b', _, _). b' = b) (plat_inflight (c_plat c) ob) of
+         Some w \<Rightarrow> on_plat (set_inflight ob (remove1 w (plat_inflight (c_plat c) ob))) (acts_on x [snd (snd w)] c)
+       | None \<Rightarrow> c)))"
 | "srv_does g cf m x (VFill y d) c = (case c_ob cf m c y of None \<Rightarrow> c
    | Some ob \<Rightarrow> if g_kind g x = Some Tool \<and> g_kind g y = Some Buffer \<and> g_server g x \<noteq> None \<and> g_server g y = g_server g x
        then on_plat (set_contents ob d) c else c)"
@@ -136,6 +142,33 @@ definition c_outside :: "Agentic_Flow_System.config \<Rightarrow> c_cfg \<Righta
 
 lemma c_outside_some: "\<not> by_monitor e \<Longrightarrow> \<exists>c'. c_outside g cf m prog e c c'"
   by (cases e) (simp_all add: c_outside_def by_monitor_def)
+
+section \<open>Reading and writing part of a buffer\<close>
+
+text \<open>
+  \<open>dom_does\<close> reads or writes a whole buffer at once, but a program reads and writes a few bytes at a time.
+  One processor runs one of these small accesses after another, so each is a step of its own, and
+  other parties may come in between. Each small access is already covered. A small read is \<open>DRead\<close> by a
+  program that uses only part of the answer. A small write is \<open>DRead\<close> and then \<open>DWrite\<close> of the same
+  contents with that part changed, which is what \<open>f\<close> does below. The program can choose this
+  \<open>DWrite\<close>, since it may depend on all that the domain has seen. It needs both rights, and the
+  monitor's kernel calls refuse a buffer with write and without read. A tool server sees its
+  buffers before it acts, so it does the same with one \<open>VFill\<close>.
+\<close>
+
+theorem small_write:
+  assumes slot: "c_slot cf m c p k = Some (ob, r, b)" "Read \<in> bits_to_rights r" "Write \<in> bits_to_rights r" "is_mem g (c_obj_name cf ob)"
+  defines "old \<equiv> plat_contents (c_plat c) ob"
+  shows "dom_does g cf m p (DWrite k (f old)) (dom_does g cf m p (DRead k) c)
+    = tells {p} Done (on_plat (set_contents ob (f old)) (tells {p} (Data [old]) c))"
+proof -
+  let ?c = "tells {p} (Data [old]) c"
+  have "dom_does g cf m p (DRead k) c = ?c" using slot by (simp add: old_def)
+  moreover have same: "c_mem ?c = c_mem c" "c_plat ?c = c_plat c" by (simp_all add: tells_def)
+  then have "c_pd cf m ?c p = c_pd cf m c p" by (simp only: c_pd_def)
+  then have "c_slot cf m ?c p k = c_slot cf m c p k" by (simp only: c_slot_def same)
+  ultimately show ?thesis using slot by simp
+qed
 
 section \<open>What they see is what the model shows them\<close>
 
@@ -947,6 +980,36 @@ proof -
         have "c_rel g cf m np no ((on_plat (set_inflight ob (remove1 w (o_inflight ao))) (acts_on (c_obj_name cf ob) [t] c))\<lparr>c_seen := log {p} ?r (c_seen c)\<rparr>) (rstep prog ?e x)"
           by (rule one_inflight[OF rel e fit st 2(1) ao]) (use did[OF _ ex] an in \<open>simp add: VAnswer\<close>)
         then show ?thesis unfolding VAnswer srv_does.simps 2(3) using d Some by (simp add: 2(2) on_plat_def acts_on_def tells_def w)
+      qed
+    next
+      case (VAccept b)
+      let ?find = "find (\<lambda>(b', _, _). b' = b)"
+      have none_told: "answered st y a (c_seen c) = c_seen c" by (simp add: VAccept answered_def)
+      consider (queue) w where "?find (o_queue ao) = Some w"
+        | (call) w where "?find (o_queue ao) = None" "?find (o_inflight ao) = Some w"
+        | (none) "?find (o_queue ao) = None" "?find (o_inflight ao) = None" by fastforce
+      then show ?thesis
+      proof cases
+        case queue
+        have ex: "exec_raw (SrvAccept y b) st = Some (RetUnit, st\<lparr>m_objects := (m_objects st)(c_obj_name cf ob \<mapsto>
+            ao\<lparr>o_queue := remove1 w (o_queue ao), o_received := o_received ao @ [snd (snd w)]\<rparr>)\<rparr>)"
+          using ao queue unfolding 2(2) by (simp add: exec_raw_def upd_order)
+        have "c_rel g cf m np no ((on_plat (set_queue ob (remove1 w (o_queue ao))) (acts_on (c_obj_name cf ob) [snd (snd w)] c))\<lparr>c_seen := c_seen c\<rparr>) (rstep prog ?e x)"
+          by (rule one_queue[OF rel e fit st 2(1) ao]) (use did[OF _ ex] none_told in \<open>simp add: VAccept\<close>)
+        then show ?thesis unfolding VAccept srv_does.simps 2(3) using d queue by (simp add: 2(2) on_plat_def acts_on_def)
+      next
+        case call
+        have ex: "exec_raw (SrvAccept y b) st = Some (RetUnit, st\<lparr>m_objects := (m_objects st)(c_obj_name cf ob \<mapsto>
+            ao\<lparr>o_inflight := remove1 w (o_inflight ao), o_received := o_received ao @ [snd (snd w)]\<rparr>)\<rparr>)"
+          using ao call unfolding 2(2) by (simp add: exec_raw_def upd_order)
+        have "c_rel g cf m np no ((on_plat (set_inflight ob (remove1 w (o_inflight ao))) (acts_on (c_obj_name cf ob) [snd (snd w)] c))\<lparr>c_seen := c_seen c\<rparr>) (rstep prog ?e x)"
+          by (rule one_inflight[OF rel e fit st 2(1) ao]) (use did[OF _ ex] none_told in \<open>simp add: VAccept\<close>)
+        then show ?thesis unfolding VAccept srv_does.simps 2(3) using d call by (simp add: 2(2) on_plat_def acts_on_def)
+      next
+        case none
+        then have "exec_raw (SrvAccept y b) st = None" using ao unfolding 2(2) by (simp add: exec_raw_def)
+        then have "c_rel g cf m np no c (rstep prog ?e x)" using quiet by (simp add: VAccept attempt_not)
+        then show ?thesis unfolding VAccept srv_does.simps 2(3) using d none by simp
       qed
     next
       case (VFill z d')

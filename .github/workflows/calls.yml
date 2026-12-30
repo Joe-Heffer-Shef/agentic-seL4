@@ -1,7 +1,8 @@
 name: Kernel call proofs
 
-# Called by ci.yml when scripts/ci_plan.py says so: when platform_sel4.c, serve.c, a header
-# they include, the pinned version of seL4 or the proofs in proofs/calls/ change.
+# Called by ci.yml when scripts/ci_plan.py says so: when platform_sel4.c, serve.c, start.c, the
+# C code of a tool server that has a proof, a header they include, the pinned version of seL4
+# or the proofs in proofs/calls/ change.
 on:
   workflow_call:
   workflow_dispatch:

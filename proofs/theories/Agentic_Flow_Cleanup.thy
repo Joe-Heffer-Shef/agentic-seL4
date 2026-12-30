@@ -281,6 +281,9 @@ proof (rule ready_callers[OF callers_srv_raw[OF assms]])
   next
     case (VAnswer b)
     then show ?thesis using raise_up by (auto simp: Let_def split: option.split intro: subsetD[OF up[where ps = "[_]", simplified]])
+  next
+    case (VAccept b)
+    then show ?thesis by (simp split: option.split)
   qed simp_all
 qed
 

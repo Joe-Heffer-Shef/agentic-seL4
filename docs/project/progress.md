@@ -11,7 +11,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | Question | Now | What limits it |
 | --- | --- | --- |
 | How close is it to finished? | 0/10 success criteria met, 5 in progress | The criteria are proposals. The project team has not agreed what “finished” means ([#124](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/124)) |
-| Is it proved from the policy down to seL4? | 4/6 conditions on the kernel are proved of seL4’s specification, under assumptions of their own. 2 are still assumed. 18/18 planned theorems are proved, with 0 gaps (`sorry`) and 0 added axioms | The theorem count covers only what was planned, and grows with the plan. Confidentiality for the C code and the kernel together needs every condition. Timing is not covered, and the compiler and hardware are trusted |
+| Is it proved from the policy down to seL4? | 6/6 conditions on the kernel are proved of seL4’s specification, under assumptions of their own. 0 are still assumed. 18/18 planned theorems are proved, with 0 gaps (`sorry`) and 0 added axioms | The theorem count covers only what was planned, and grows with the plan. Confidentiality for the C code and the kernel together needs every condition. Timing is not covered, and the compiler and hardware are trusted |
 | Have experts checked it? | 0/8 reviews done | Isabelle checks the proofs. Only a person can check that the definitions and assumptions say what we mean |
 | Does it contain a hostile agent? | 24/28 (86%) of our own test attacks contained on seL4. 4 got through: 4 by documented limits, 0 unexpected | The project wrote the attacks, so they show that known cases work and not that unknown ones would. They ran in QEMU |
 | Can an AI agent still do its work? | Tasks done by real models on seL4. claude-haiku-5.5: 132/160 (82%) of runs, against 145/160 (91%) without the policy; qwen4-35b-a3b: 130/160 (81%) of runs, against 156/160 (98%) without the policy | The tasks are few and short, the project wrote them, and the models are small |
@@ -35,7 +35,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including tools with many other grants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 5811 non-blank lines in 56 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 5835 non-blank lines in 56 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -58,12 +58,12 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
 | V1 | Lemmas and theorems proved against those planned | 18/18 proved (0 stated) | All planned theorems proved in Isabelle/HOL |
-| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 87 theory file(s) | 0 |
+| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 105 theory file(s) | 0 |
 | V3 | Axioms added | 0 (target: 0) | 0 |
 | V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 14/14 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
 | V5 | Proof check time in continuous integration | 24s cold Docker wall-clock (11s Agentic_seL4 session, Isabelle2025-2) (2026-12-20) | Tracked; kept practical for CI |
 | V6 | Lag behind upstream l4v, in commits or releases | 0 commits behind upstream l4v master (pinned 3f1683ca0e02, 2026-12-18; Isabelle2025-2) (2026-12-20) | Tracked; aligned with post-September 2026 l4v architecture split |
-| V7 | Conditions of the joined theorem (THM-18) that are proved of seL4’s specification | 4/6 proved; any others are assumed | All six |
+| V7 | Conditions of the joined theorem (THM-18) that are proved of seL4’s specification | 6/6 proved; any others are assumed | All six |
 | V8 | Reviews by a person of the definitions and assumptions behind the proofs | 0/8 done | All of them, each by a named person |
 
 ### AI-assisted proving
@@ -86,7 +86,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | S3 | The sandbox resists red-team escape attempts that succeed against containers or microVMs | O1, O5 | A1, A2, A4 | not-started |
 | S4 | The agent keeps enough of its usefulness under the policy that the design is practical to adopt | O2, O4 | A3, P2 | in-progress |
 | S5 | Open-source code and documentation are reused by other ARIA TA2 teams and outside groups | O4 | R1 | not-started |
-| S6 | A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation | O6, O7, O8, O9 | V1, V2, V5, V7, V8 | in-progress: THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. THM-18 joins it with the kernel, for any kernel that meets six conditions. Not met yet: four of the six are proved of seL4’s specification, for suspending, resuming, grants of tools and memory, if the TLB and caches work and a server that the monitor asks leaves shared pages alone. Those about messages and programs are assumed (#121, #122), and the two proofs share definitions but no session (#123). THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100, #101). |
+| S6 | A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation | O6, O7, O8, O9 | V1, V2, V5, V7, V8 | in-progress: THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. THM-18 joins it with the kernel, for any kernel that meets six conditions. All six are proved of seL4’s specification, if the TLB and caches work and the tool servers keep their part of a clean-up. Not met yet: the two proofs share definitions but no session, so no machine checks the join (#123). THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100, #101). |
 | S7 | No new axioms are added, and each new dynamic-policy theorem has a non-vacuity witness | O7, O8 | V3, V4, V8 | in-progress: Holds for every theorem so far, and CI checks it on each change. Not met yet: more theorems may follow, and an Isabelle expert has still to review the checks themselves (#104). |
 | S8 | Proofs are merged into, or maintained alongside, upstream l4v | O9 | V6 | not-started |
 | S9 | Clear evidence that AI assistance reduced the human effort needed for the proofs | O10 | AI1, AI2, AI3, AI4, AI5, AI6 | not-started |
@@ -166,12 +166,12 @@ The theorem holds for any kernel that meets these. A condition counts as proved 
 
 | Condition | What it says | Status | Issue |
 | --- | --- | --- | --- |
-| `stops_follow` | A domain that the monitor stopped stays stopped | proved: `sel4_memory_stops_follow` | [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) |
-| `tools_follow` | Grants of tools are what the monitor made them | proved: `sel4_memory_tools_follow` | [#119](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/119) |
-| `memory_follows` | Access to shared memory is what the monitor made it | proved: `sel4_memory_follows` | [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) |
-| `contents_follow` | Wiping empties a buffer, and no other call changes one | proved: `sel4_contents_follow`, if `asking_keeps_contents` | [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) |
-| `messages_follow` | Clean-up drops the messages of the client that lost access | assumed | [#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122) |
-| `programs_follow` | Agents and tool servers can do only what the model allows | assumed | [#121](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/121) |
+| `stops_follow` | A domain that the monitor stopped stays stopped | proved: `served_stops_follow` | [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) |
+| `tools_follow` | Grants of tools are what the monitor made them | proved: `served_tools_follow` | [#119](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/119) |
+| `memory_follows` | Access to shared memory is what the monitor made it | proved: `served_memory_follows` | [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) |
+| `contents_follow` | Wiping empties a buffer, and no other call changes one | proved: `served_contents_follow` | [#120](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/120) |
+| `messages_follow` | Clean-up drops the messages of the client that lost access | proved: `served_messages_follow` | [#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122) |
+| `programs_follow` | Agents and tool servers can do only what the model allows | proved: `served_changes_follow` | [#121](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/121) |
 
 ## Reviews and real-world tests (V8)
 
@@ -272,10 +272,10 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/system/src/console.c` | 34 |
 | `sandbox/system/src/snapshot.c` | 59 |
 | `sandbox/system/src/start.c` | 118 |
-| `sandbox/tools/common/dispatch.c` | 171 |
+| `sandbox/tools/common/dispatch.c` | 174 |
 | `sandbox/tools/common/main.c` | 169 |
 | `sandbox/tools/common/stream.c` | 54 |
-| `sandbox/tools/credential-store/tool.c` | 64 |
+| `sandbox/tools/credential-store/tool.c` | 69 |
 | `sandbox/tools/include/agentic/code_exec.h` | 16 |
 | `sandbox/tools/include/agentic/credential_store.h` | 16 |
 | `sandbox/tools/include/agentic/file_store.h` | 23 |
@@ -283,14 +283,14 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/tools/include/agentic/private.h` | 53 |
 | `sandbox/tools/include/agentic/sanitiser.h` | 24 |
 | `sandbox/tools/include/agentic/stream.h` | 44 |
-| `sandbox/tools/include/agentic/tool.h` | 140 |
+| `sandbox/tools/include/agentic/tool.h` | 148 |
 | `sandbox/tools/llm-inference/json.c` | 284 |
 | `sandbox/tools/llm-inference/json.h` | 38 |
 | `sandbox/tools/llm-inference/provider.c` | 68 |
 | `sandbox/tools/llm-inference/request.c` | 91 |
 | `sandbox/tools/llm-inference/request.h` | 15 |
 | `sandbox/tools/llm-inference/tool.c` | 25 |
-| `sandbox/tools/sanitiser/tool.c` | 138 |
+| `sandbox/tools/sanitiser/tool.c` | 146 |
 | `sandbox/tools/tls/crypto_config.h` | 58 |
 | `sandbox/tools/tls/http.c` | 179 |
 | `sandbox/tools/tls/http.h` | 30 |

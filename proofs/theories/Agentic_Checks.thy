@@ -11,7 +11,7 @@
  *)
 
 theory Agentic_Checks
-  imports Agentic_Dynamic_Flow Agentic_Confidentiality Agentic_Selected Agentic_Preservation
+  imports Agentic_Server_Code Agentic_Dynamic_Flow Agentic_Confidentiality Agentic_Selected Agentic_Preservation
 begin
 
 section \<open>THM-01 to THM-07\<close>
@@ -1036,7 +1036,9 @@ ML \<open>
       needed_tight_taint needed_sys_ok_taint needed_callers_ok_taint needed_high_taint
       check_dynamic_permission_noninterference
       check_dynamic_permission_noninterference_nonvacuous
-      needed_tight needed_flow_ok_s needed_flow_ok_t needed_low_equiv};
+      needed_tight needed_flow_ok_s needed_flow_ok_t needed_low_equiv
+      confidentiality_with_memory external_service_with_memory without_memory never_forgets
+      keeps_what_it_saw confidentiality_with_memory_nonvacuous};
   val _ =
     (case Thm_Deps.all_oracles checked of
       [] => writeln ("No oracles in " ^ string_of_int (length checked) ^ " checked facts")

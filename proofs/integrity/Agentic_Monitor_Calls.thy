@@ -844,6 +844,7 @@ definition planned_request :: "'a PAS \<Rightarrow> 'a set \<Rightarrow> 'a set 
     \<Rightarrow> invocation \<Rightarrow> det_state \<Rightarrow> bool" where
   "planned_request aag U C use cn bits i s = (case i of
      InvokeCNode (InsertCall cap src dest) \<Rightarrow> fst src = cn \<and> given_cap aag C cap \<and> changing_slot use cn bits s dest
+       \<and> (\<exists>old R. caps_of_state s src = Some old \<and> copy_of old R cap)
    | InvokeCNode (DeleteCall slot) \<Rightarrow> changing_slot use cn bits s slot \<and> cte_wp_at channel_cap slot s
    | InvokeCNode (RevokeCall slot) \<Rightarrow> changing_slot use cn bits s slot \<and> cte_wp_at channel_cap slot s
    | InvokeArchObject (AARCH64_A.InvokePage p) \<Rightarrow> (\<forall>slot. Arch.frame_slot p = Some slot
@@ -970,7 +971,7 @@ proof -
         unfolding changing_slot_def using to k(1) l(5) by blast
       then show "planned_request aag U C use cn bits (InvokeCNode (InsertCall new (cn, place bits src) (x, place (unat depth) j))) st"
         if "copy_of sc (data_to_rights rights) new" for new
-        using that sc(2) no_grant_right[OF l(4)] by (auto simp: planned_request_def copy_of_def)
+        using that sc no_grant_right[OF l(4)] unfolding planned_request_def by (auto simp: copy_of_def)
     qed
     qed
   next
@@ -988,7 +989,7 @@ proof -
       show "length (replicate (64 - bits) False) + bits = unat depth" "0 < bits" using own(3,4) l(6) by simp_all
       show "planned_request aag U C use cn bits (InvokeCNode (InsertCall new (cn, place bits src) (cn, place bits j))) st"
         if "copy_of (EndpointCap ep b R) (data_to_rights rights) new" for new
-        using that sc(2) no_grant_right[OF l(4)] l(7) by (auto simp: planned_request_def copy_of_def changing_slot_def)
+        using that sc no_grant_right[OF l(4)] l(7) unfolding planned_request_def by (auto simp: copy_of_def changing_slot_def)
     qed simp
   next
     case (Revoke root j depth)

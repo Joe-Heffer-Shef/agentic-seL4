@@ -1,4 +1,4 @@
-"""The proofs in proofs/calls/ cover every function and every C file that makes kernel calls."""
+"""The proofs in proofs/calls/ cover every function and every C file that they say they cover."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from prover.extraction import mask_source  # noqa: E402
 
 CALLS = ROOT / "proofs" / "calls"
 MONITOR = ROOT / "sandbox" / "monitor"
+START = ROOT / "sandbox" / "system" / "src" / "start.c"
 
 
 def theory(name: str) -> str:
@@ -49,21 +50,28 @@ class CoverageTests(unittest.TestCase):
             read |= set(re.findall(r'^install_C_file "\.\./\.\./([^"]+)"', theory(path.name), re.MULTILINE))
         make_calls = {
             path.relative_to(ROOT).as_posix()
-            for path in (MONITOR / "src").rglob("*.c")
+            for path in [*(MONITOR / "src").rglob("*.c"), START]
             if re.search(r"\bseL4_|sel4/|agentic/arch\.h", path.read_text(encoding="utf-8"))
         }
         self.assertEqual(read, make_calls)
-        self.assertEqual(len(read), 2)
+        self.assertEqual(len(read), 3)
 
-    def test_start_up_makes_only_two_kinds_of_call_itself(self):
-        """The list has both of them. No proof covers start.c, so its calls are compared as text."""
-        source = (ROOT / "sandbox/system/src/start.c").read_text(encoding="utf-8")
-        calls = {" ".join(call.split()) for call in re.findall(r"\bseL4_\w+\([^;]*\);", source)}
-        self.assertEqual(calls, {
-            "seL4_CNode_Copy(seL4_CapInitThreadCNode, slot, seL4_WordBits, seL4_CapInitThreadCNode, "
-            "seL4_CapNull, seL4_WordBits, seL4_NoRights);",
-            "seL4_TCB_ReadRegisters(d->thread, false, 0, 1, &regs);",
-        })
+    def test_what_start_up_uses_from_other_files_is_covered(self):
+        """Agentic_Start_C.thy says what each function does that start.c calls in another file."""
+        source = without_comments(START.read_text(encoding="utf-8"))
+        own = set(re.findall(r"^(?:static )?\w[\w ]*?\b(\w+)\([^;]*?\)\n\{", source, re.MULTILINE))
+        called = set(re.findall(r"\b((?:agentic|seL4)_\w+)\(", source)) - own
+        snapshot = {"agentic_snapshot_domains", "agentic_snapshot_self"}  # empty, and in the header
+        described = set(re.findall(r"^overloading (\w+)_body\b", theory("Agentic_Start_C.thy"), re.MULTILINE))
+        self.assertEqual(called - snapshot, described)
+        # Those of the monitor have proofs. The other one makes no kernel call.
+        elsewhere = called - snapshot - functions("platform.h") - functions("serve.h")
+        self.assertEqual(
+            elsewhere,
+            {"agentic_console_open", "agentic_set_up", "agentic_serve", "seL4_CNode_Copy", "seL4_TCB_ReadRegisters"},
+        )
+        console = without_comments((ROOT / "sandbox/system/src/console.c").read_text(encoding="utf-8"))
+        self.assertIsNone(re.search(r"\bseL4_\w+\(", console))
 
     def test_the_slots_of_the_monitors_own_thread_and_cnode(self):
         """own_thread and own_cnode are the numbers in the header that the proofs read."""
@@ -99,6 +107,44 @@ def prototypes(source: str) -> dict[str, list[str]]:
         listed = [] if arguments.strip() == "void" else arguments.split(",")
         found[name] = [resolve(result), *(resolve(re.sub(r"\w+\s*$", "", argument)) for argument in listed)]
     return found
+
+
+class ToolTests(unittest.TestCase):
+    """The proofs about the tool servers are about the code that runs."""
+
+    # Each file that a proof reads, the server's code that it includes, and the theory with the proof.
+    READ = {
+        "any_tool.c": ("common/dispatch.c", "Agentic_Dispatch_C", "Agentic_Clean_Up"),
+        "sanitiser.c": ("sanitiser/tool.c", "Agentic_Sanitiser_C", "Agentic_Sanitiser"),
+        "credential_store.c": ("credential-store/tool.c", "Agentic_Credentials_C", "Agentic_Credentials"),
+    }
+
+    def test_each_proof_reads_the_servers_own_code(self):
+        self.assertEqual({path.name for path in CALLS.glob("*.c")}, set(self.READ))
+        for name, (code, reader, _) in self.READ.items():
+            source = without_comments((CALLS / name).read_text(encoding="utf-8"))
+            self.assertEqual(re.findall(r'#include "([^"]+)"', source), [f"../../sandbox/tools/{code}"])
+            self.assertIn(f'install_C_file "{name}"', theory(f"{reader}.thy"))
+            if name != "any_tool.c":  # which also declares a tool that may do anything
+                self.assertEqual(len(source.split()), 2, "nothing else is in the file")
+
+    def test_every_function_of_a_server_with_a_proof_has_one(self):
+        """The functions in a server's table are the ones that the monitor and its clients reach."""
+        for name in ("sanitiser.c", "credential_store.c"):
+            code, reader, proof = self.READ[name]
+            source = (ROOT / "sandbox/tools" / code).read_text(encoding="utf-8")
+            table = source[source.index("agentic_this_tool = {") :]
+            reached = set(re.findall(r"\.(?!name)\w+ = (\w+)", table))
+            self.assertIn("handle", reached)
+            stated = set(re.findall(r"\b(\w+)' badge\b", " ".join(
+                re.findall(r"^theorem \w+:.*?^(?:proof|  unfolding|  by)\b", theory(f"proof/{proof}.thy"), re.MULTILINE | re.DOTALL)
+            )))
+            self.assertEqual(reached - stated, set(), name)
+
+    def test_the_words_for_the_c_parser_change_nothing_when_compiled(self):
+        header = (ROOT / "sandbox/tools/include/agentic/tool.h").read_text(encoding="utf-8")
+        self.assertIn("#define AGENTIC_TOOL_NAME(text) text\n", header)
+        self.assertIn("#define AGENTIC_TOOL_CALLS(function)\n", header)
 
 
 class LibraryTests(unittest.TestCase):

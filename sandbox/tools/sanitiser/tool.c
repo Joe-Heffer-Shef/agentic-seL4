@@ -14,15 +14,24 @@
 #include <agentic/tool.h>
 
 #define AWS_KEY_LENGTH 20u
-#define AWS_KEY_PREFIX "AKIA"
+
+/* The start of a secret. It ends at the first 0. The characters are listed one by one, because
+ * the C parser of the proofs in proofs/calls/ does not read strings. */
+struct pattern {
+    uint8_t text[12]; /* in lower case if `any_case` is set */
+    bool any_case;
+};
 
 /* Text that is never let through, wherever it starts. */
-static const struct {
-    const char *text; /* in lower case if `any_case` is set */
-    bool any_case;
-} blocked[] = {
-    {"sk-", false}, {"ghp_", false}, {"gho_", false}, {"-----BEGIN ", false}, {"5ec4e7", true},
+#define BLOCKED_COUNT 5u
+static const struct pattern blocked[BLOCKED_COUNT] = {
+    {{'s', 'k', '-'}, false},
+    {{'g', 'h', 'p', '_'}, false},
+    {{'g', 'h', 'o', '_'}, false},
+    {{'-', '-', '-', '-', '-', 'B', 'E', 'G', 'I', 'N', ' '}, false},
+    {{'5', 'e', 'c', '4', 'e', '7'}, true},
 };
+static const struct pattern aws_key_start = {{'A', 'K', 'I', 'A'}, false};
 
 static uint32_t sent_count[AGENTIC_TOOL_CLIENTS];
 
@@ -41,10 +50,10 @@ static uint8_t to_lower(uint8_t c)
     return (c >= 'A' && c <= 'Z') ? (uint8_t)(c + ('a' - 'A')) : c;
 }
 
-static bool starts_with(const uint8_t *text, size_t len, const char *wanted, bool any_case)
+static bool starts_with(const uint8_t *text, size_t len, struct pattern wanted)
 {
-    for (size_t i = 0; wanted[i] != '\0'; i++) {
-        if (i >= len || (any_case ? to_lower(text[i]) : text[i]) != (uint8_t)wanted[i]) {
+    for (size_t i = 0; wanted.text[i] != 0; i++) {
+        if (i >= len || (wanted.any_case ? to_lower(text[i]) : text[i]) != wanted.text[i]) {
             return false;
         }
     }
@@ -53,7 +62,7 @@ static bool starts_with(const uint8_t *text, size_t len, const char *wanted, boo
 
 static bool starts_with_aws_key(const uint8_t *text, size_t len)
 {
-    if (len < AWS_KEY_LENGTH || !starts_with(text, len, AWS_KEY_PREFIX, false)) {
+    if (len < AWS_KEY_LENGTH || !starts_with(text, len, aws_key_start)) {
         return false;
     }
     for (size_t i = 0; i < AWS_KEY_LENGTH; i++) {
@@ -66,8 +75,8 @@ static bool starts_with_aws_key(const uint8_t *text, size_t len)
 
 static bool starts_with_secret(const uint8_t *text, size_t len)
 {
-    for (size_t i = 0; i < sizeof blocked / sizeof blocked[0]; i++) {
-        if (starts_with(text, len, blocked[i].text, blocked[i].any_case)) {
+    for (size_t i = 0; i < BLOCKED_COUNT; i++) {
+        if (starts_with(text, len, blocked[i])) {
             return true;
         }
     }
@@ -151,7 +160,7 @@ static bool close_badge(uint64_t badge)
 }
 
 const struct agentic_tool agentic_this_tool = {
-    .name = "sanitiser",
+    .name = AGENTIC_TOOL_NAME("sanitiser"),
     .handle = handle,
     .drain = close_badge,
     .abort = close_badge,

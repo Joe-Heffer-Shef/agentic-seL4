@@ -21,6 +21,7 @@ text \<open>
   memory at \<open>p\<close> holds \<open>m\<close>, that \<open>p\<close> is in no thread's message buffer, and that the page tables of
   \<open>me\<close> lead only to its own page tables. The kernel writes to memory only when it passes on a
   message, so its calls keep \<open>calm\<close>. Each part is about one object at a time (\<open>calm_object\<close>).
+  \<open>calm\<close> also says that no thread of \<open>me\<close> has a virtual processor.
 \<close>
 
 definition buffer_in :: "cap \<Rightarrow> obj_ref \<Rightarrow> obj_ref set" where
@@ -44,15 +45,31 @@ definition message_buffer :: "tcb \<Rightarrow> obj_ref set" where
 definition own_root :: "'a PAS \<Rightarrow> 'a \<Rightarrow> cap \<Rightarrow> bool" where
   "own_root aag me c \<longleftrightarrow> (\<forall>r k d. c = ArchObjectCap (AARCH64_A.PageTableCap r k d) \<longrightarrow> pasObjectAbs aag r = me)"
 
-text \<open>\<open>leads_home\<close> says that an object of \<open>me\<close> does not lead to page tables of anyone else.\<close>
+definition no_vcpu :: "tcb \<Rightarrow> bool" where
+  "no_vcpu tcb \<longleftrightarrow> AARCH64_A.tcb_vcpu (tcb_arch tcb) = None"
+
+lemma no_vcpu_simps [simp]:
+  "no_vcpu (tcb\<lparr>tcb_ctable := c\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_vtable := c\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_reply := c\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_caller := c\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_ipcframe := c\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_state := x\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_fault_handler := y\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_ipc_buffer := z\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb_fault_update h tcb) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_bound_notification := n\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_mcpriority := p\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_priority := p\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_time_slice := k\<rparr>) = no_vcpu tcb" "no_vcpu (tcb\<lparr>tcb_domain := d\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_arch := arch_tcb_context_set r (tcb_arch tcb)\<rparr>) = no_vcpu tcb"
+  "no_vcpu (tcb\<lparr>tcb_arch := arch_tcb_set_registers q (tcb_arch tcb)\<rparr>) = no_vcpu tcb"
+  by (simp_all add: no_vcpu_def AARCH64_A.arch_tcb_context_set_def AARCH64_A.arch_tcb_set_registers_def)
+
+text \<open>\<open>leads_home\<close> says that an object of \<open>me\<close> does not lead to page tables of anyone else, and is
+  not a thread with a virtual processor.\<close>
 
 definition leads_home :: "'a PAS \<Rightarrow> 'a \<Rightarrow> kernel_object \<Rightarrow> bool" where
-  "leads_home aag me ko \<longleftrightarrow> (\<forall>tcb. ko = TCB tcb \<longrightarrow> own_root aag me (tcb_vtable tcb))
+  "leads_home aag me ko \<longleftrightarrow> (\<forall>tcb. ko = TCB tcb \<longrightarrow> own_root aag me (tcb_vtable tcb) \<and> no_vcpu tcb)
      \<and> (\<forall>pt n. ko = ArchObj (AARCH64_A.PageTable pt) \<and> Arch.entry_in (AARCH64_A.PageTablePTE n) pt
           \<longrightarrow> pasObjectAbs aag (ptrFromPAddr (AARCH64_A.paddr_from_ppn n)) = me)"
 
 lemma leads_home_simps [simp]:
-  "leads_home aag me (TCB tcb) = own_root aag me (tcb_vtable tcb)" "leads_home aag me (CNode k c)"
+  "leads_home aag me (TCB tcb) = (own_root aag me (tcb_vtable tcb) \<and> no_vcpu tcb)" "leads_home aag me (CNode k c)"
   "leads_home aag me (kernel_object.Endpoint e)" "leads_home aag me (kernel_object.Notification f)"
   by (simp_all add: leads_home_def)
 
@@ -72,7 +89,7 @@ definition calm_object :: "'a PAS \<Rightarrow> 'a \<Rightarrow> obj_ref \<Right
 
 lemma calm_object_simps [simp]:
   "calm_object aag me p x (TCB tcb) = (p \<notin> message_buffer tcb
-     \<and> (pasObjectAbs aag x = me \<longrightarrow> own_root aag me (tcb_vtable tcb)))"
+     \<and> (pasObjectAbs aag x = me \<longrightarrow> own_root aag me (tcb_vtable tcb) \<and> no_vcpu tcb))"
   "calm_object aag me p x (CNode k c)" "calm_object aag me p x (kernel_object.Endpoint e)"
   "calm_object aag me p x (kernel_object.Notification f)"
   by (simp_all add: calm_object_def)
@@ -137,7 +154,8 @@ lemma calm_thread: "calm aag me p m s \<Longrightarrow> kheap s t = Some (TCB tc
   unfolding calm_def by blast
 
 lemma thread_set_calm:
-  assumes "\<And>tcb. tcb_ipcframe (f tcb) = tcb_ipcframe tcb \<and> tcb_ipc_buffer (f tcb) = tcb_ipc_buffer tcb \<and> tcb_vtable (f tcb) = tcb_vtable tcb"
+  assumes "\<And>tcb. tcb_ipcframe (f tcb) = tcb_ipcframe tcb \<and> tcb_ipc_buffer (f tcb) = tcb_ipc_buffer tcb \<and> tcb_vtable (f tcb) = tcb_vtable tcb
+    \<and> no_vcpu (f tcb) = no_vcpu tcb"
   shows "thread_set f t \<lbrace>calm aag me p m\<rbrace>"
   unfolding thread_set_def
   apply (wpsimp wp: set_object_calm)
@@ -153,7 +171,8 @@ lemma plain_sets_calm [wp]:
   "thread_set_domain t d \<lbrace>calm aag me p m\<rbrace>"
 proof -
   have tcb: "\<lbrace>\<lambda>s. calm aag me p m s \<and> (\<exists>tcb. get_tcb t s = Some tcb \<and> tcb_ipcframe tcb' = tcb_ipcframe tcb
-      \<and> tcb_ipc_buffer tcb' = tcb_ipc_buffer tcb \<and> tcb_vtable tcb' = tcb_vtable tcb)\<rbrace>
+      \<and> tcb_ipc_buffer tcb' = tcb_ipc_buffer tcb \<and> tcb_vtable tcb' = tcb_vtable tcb
+      \<and> no_vcpu tcb' = no_vcpu tcb)\<rbrace>
     set_object t (TCB tcb') \<lbrace>\<lambda>_. calm aag me p m\<rbrace>" for tcb'
     apply (rule hoare_weaken_pre, rule set_object_calm)
     apply (elim conjE exE, drule get_tcb_SomeD, frule(1) calm_thread)
@@ -240,11 +259,12 @@ lemma caller_calm [wp]: "setup_caller_cap q r g \<lbrace>calm aag me p m\<rbrace
 
 context Arch begin
 
-lemma arch_thread_set_calm [wp]: "arch_thread_set g t \<lbrace>calm aag me p m\<rbrace>"
+lemma arch_thread_set_calm [wp]:
+  "\<lbrace>calm aag me p m and K (\<forall>a. tcb_vcpu a = None \<longrightarrow> tcb_vcpu (g a) = None)\<rbrace> arch_thread_set g t \<lbrace>\<lambda>_. calm aag me p m\<rbrace>"
   unfolding arch_thread_set_def
   apply (wpsimp wp: set_object_calm)
   apply (drule get_tcb_SomeD, drule(1) calm_thread)
-  by (simp add: message_buffer_def)
+  by (simp add: message_buffer_def no_vcpu_def)
 
 lemma set_vcpu_calm [wp]: "set_vcpu v x \<lbrace>calm aag me p m\<rbrace>"
   unfolding set_vcpu_def by (wpsimp wp: set_object_calm)
@@ -754,7 +774,7 @@ context Arch begin
 
 lemma page_within:
   assumes "\<forall>slot. frame_slot j = Some slot \<longrightarrow> fst slot = cn \<and> (\<exists>c. caps_of_state s slot = Some c \<and> page_from c slot j)"
-    and V: "\<And>x y. (pasObjectAbs aag cn, Types.Write, y) \<in> authority aag s \<Longrightarrow> (x, y) \<notin> V"
+    and V: "\<And>x y. (pasObjectAbs aag cn, Types.Write, y) \<in> authority aag s \<Longrightarrow> (x, Types.Write, y) \<notin> V"
   shows "writes_within aag V j"
 proof (cases j)
   case (PageMap cap slot x)
@@ -776,7 +796,7 @@ end
 
 context
   fixes aag :: "'a PAS" and U :: "'a set" and use :: "cptr \<Rightarrow> slot_use" and cn :: obj_ref and bits :: nat
-    and mt :: obj_ref and st :: det_state and ev :: event and r s and u and V :: "('a \<times> 'a) set"
+    and mt :: obj_ref and st :: det_state and ev :: event and r s and u and V :: "('a \<times> Types.auth \<times> 'a) set"
   assumes u: "u \<in> U" and run: "may_run aag U st" and plan: "on_plan aag U use cn bits mt st"
     and step: "(r, s) \<in> fst (call_kernel ev st)" and running: "ev \<noteq> event.Interrupt \<longrightarrow> ct_running st"
     and ct: "ct_running st \<Longrightarrow> cur_thread st = mt" and vcpu: "no_vcpu_active (arch_state st)"
@@ -810,26 +830,41 @@ qed
 
 text \<open>
   The monitor asks only for pages that it holds a capability to. So a new mapping gives no right to
-  write to anything that the monitor could not already write to.
+  write to anything that the monitor could not already write to. In the same way, a copy gives no
+  right to send to an endpoint unless the monitor has that right.
 \<close>
 
 lemma request_is_within:
   assumes "planned_request aag U C use cn bits i st"
-    and V: "\<And>x y. (pasObjectAbs aag cn, Types.Write, y) \<in> authority aag st \<Longrightarrow> (x, y) \<notin> V"
+    and V: "\<And>x y. (pasObjectAbs aag cn, Types.Write, y) \<in> authority aag st \<Longrightarrow> (x, Types.Write, y) \<notin> V"
+      "\<And>x y. (pasObjectAbs aag cn, Types.SyncSend, y) \<in> authority aag st \<Longrightarrow> (x, Types.SyncSend, y) \<notin> V"
   shows "request_within aag V i"
   unfolding request_within_def
-proof (intro allI impI)
+proof (intro conjI allI impI)
+  fix cap src dest assume i: "i = InvokeCNode (InsertCall cap src dest)"
+  obtain old R where old: "fst src = cn" "caps_of_state st src = Some old" "copy_of old R cap"
+    using assms(1) unfolding i planned_request_def by auto
+  have own: "(pasObjectAbs aag cn, a, pasObjectAbs aag x) \<in> authority aag st"
+    if "x \<in> obj_refs_ac old" "a \<in> cap_auth_conferred old" for a x
+    by (rule held[where i="snd src", OF _ that]) (use old(1,2) in auto)
+  have less: "x \<in> obj_refs_ac old \<and> a \<in> cap_auth_conferred old"
+    if "x \<in> obj_refs_ac cap" "a \<in> cap_auth_conferred cap" for a x
+    using old(3) that unfolding copy_of_def
+    by (auto simp: cap_auth_conferred_def cap_rights_to_auth_def split: if_split_asm)
+  show "Arch.cap_within aag V (pasObjectAbs aag (fst dest)) cap"
+    using V own less unfolding Arch.cap_within_def by blast
+next
   fix j assume i: "i = InvokeArchObject (AARCH64_A.InvokePage j)"
   have held: "\<forall>slot. Arch.frame_slot j = Some slot
       \<longrightarrow> fst slot = cn \<and> (\<exists>c. caps_of_state st slot = Some c \<and> Arch.page_from c slot j)"
     using assms(1) unfolding i Arch.planned_page .
   show "Arch.writes_within aag V j"
-    by (rule Arch.page_within[OF held V])
+    by (rule Arch.page_within[OF held V(1)])
 qed
 
 text \<open>
   The first result. One kernel entry of the monitor changes no memory outside the message buffers
-  of the threads, and gives nobody a new right to write that \<open>V\<close> rules out.
+  of the threads, and gives nobody a new right to write or to send that \<open>V\<close> rules out.
 \<close>
 
 lemma monitor_entry_calm:
@@ -856,11 +891,12 @@ proof (rule call_calm[OF _ step])
   qed
 qed
 
-lemma monitor_entry_no_new_write:
-  assumes "\<And>v. (v, v) \<notin> V" "\<And>x y. (x, Types.Write, y) \<in> authority aag st \<Longrightarrow> (x, y) \<notin> V"
-    and "\<And>x y. (pasObjectAbs aag cn, Types.Write, y) \<in> authority aag st \<Longrightarrow> (x, y) \<notin> V"
-    and "(x, Types.Write, y) \<in> authority aag s"
-  shows "(x, y) \<notin> V"
+lemma monitor_entry_within:
+  assumes "\<And>v a. (v, a, v) \<notin> V" "\<And>x a y. (x, a, y) \<in> authority aag st \<Longrightarrow> keeps_out V x a y"
+    and "\<And>x y. (pasObjectAbs aag cn, Types.Write, y) \<in> authority aag st \<Longrightarrow> (x, Types.Write, y) \<notin> V"
+      "\<And>x y. (pasObjectAbs aag cn, Types.SyncSend, y) \<in> authority aag st \<Longrightarrow> (x, Types.SyncSend, y) \<notin> V"
+    and "(x, a, y) \<in> authority aag s"
+  shows "keeps_out V x a y"
 proof -
   have L: "pas_refined (limits aag U C V u) st"
     using may_run_limits[OF run u] assms(2)
@@ -870,10 +906,10 @@ proof -
   proof -
     obtain c where c: "ev = call_event c" "listed use c" "carries c st" using ev e by auto
     have "has_message c \<and> c \<noteq> Yield" using e unfolding c(1) has_message_def by (cases c) auto
-    then show ?thesis using request_is_within[OF entry_request(2)[OF c] assms(3)] that(2) by blast
+    then show ?thesis using request_is_within[OF entry_request(2)[OF c] assms(3,4)] that(2) by blast
   qed
   from entry_keeps_limits[OF u entry_facts(5) assms(1) L entry_facts(1,4,3) vcpu may within step]
-  show ?thesis using assms(4) unfolding limits_refined[OF u entry_facts(5) assms(1)] by blast
+  show ?thesis using assms(5) unfolding limits_refined[OF u entry_facts(5) assms(1)] by blast
 qed
 
 end
@@ -881,8 +917,9 @@ end
 section \<open>Page tables of the monitor\<close>
 
 text \<open>
-  \<open>own_mappings\<close> is the part of \<open>calm\<close> about page tables. It keeps the monitor's own program away from
-  memory that it has no right to write to.
+  \<open>own_mappings\<close> is the part of \<open>calm\<close> about page tables and virtual processors. It keeps the
+  monitor's own program away from memory that it has no right to write to. \<open>Agentic_From_Boot\<close> uses
+  the part about virtual processors.
 \<close>
 
 definition own_mappings :: "'a PAS \<Rightarrow> 'a \<Rightarrow> det_state \<Rightarrow> bool" where
@@ -896,10 +933,14 @@ lemma calm_parts:
 lemma home_same: "own_mappings (for_state (running aag u) st) me s = own_mappings aag me s"
   by (simp add: own_mappings_def leads_home_def own_root_def)
 
+lemma no_vcpu_refs: "no_vcpu tcb \<longleftrightarrow> AARCH64.tcb_hyp_refs (tcb_arch tcb) = {}"
+  unfolding no_vcpu_def AARCH64.tcb_hyp_refs_def
+  by (cases "AARCH64_A.tcb_vcpu (tcb_arch tcb)") (simp_all add: AARCH64.tcb_vcpu_refs_def)
+
 lemma home_step:
   assumes "integrity_obj_atomic aag activate subjects l ko ko'" "l \<notin> subjects" "\<forall>k. ko = Some k \<longrightarrow> leads_home aag' me k"
   shows "\<forall>k. ko' = Some k \<longrightarrow> leads_home aag' me k"
-  using assms by (cases rule: integrity_obj_atomic.cases) (auto elim!: AARCH64.arch_integrity_obj_atomic.cases)
+  using assms by (cases rule: integrity_obj_atomic.cases) (auto simp: no_vcpu_refs elim!: AARCH64.arch_integrity_obj_atomic.cases)
 
 lemma home_kept:
   assumes "integrity aag X st s" "pasSubject aag \<noteq> me" "own_mappings aag me st"
@@ -1038,6 +1079,42 @@ lemma fewer_may_go_on: "may_go_on aag U g \<Longrightarrow> R \<subseteq> U \<Lo
 lemma fewer_step: "R \<subseteq> U \<Longrightarrow> untrusted_step aag R \<subseteq> untrusted_step aag U"
   unfolding untrusted_step_def by auto
 
+lemma machine_home: "only_machine st s \<Longrightarrow> own_mappings aag me s = own_mappings aag me st"
+  unfolding only_machine_def own_mappings_def by auto
+
+lemma saved_home:
+  assumes "(r, s) \<in> fst (save_registers tc t st)" "own_mappings aag me st"
+  shows "own_mappings aag me s"
+  using registers_saved[OF assms(1)] assms(2) unfolding own_mappings_def by (fastforce split: if_split_asm)
+
+lemma untrusted_step_home:
+  assumes step: "(g, g') \<in> untrusted_step aag R" and go: "may_go_on aag R g" and me: "me \<notin> R"
+    and home: "own_mappings aag me (snd (fst g))"
+  shows "own_mappings aag me (snd (fst g'))"
+proof -
+  obtain tc s k e tc' s' k' e' where g: "g = ((tc, s), k, e)" "g' = ((tc', s'), k', e')" by (metis prod.exhaust)
+  note c = home[unfolded g fst_conv snd_conv]
+  have "own_mappings aag me s'"
+    using step[unfolded g] go[unfolded g]
+  proof (cases rule: step_cases)
+    case (enter u ev s1 r r1)
+    have "integrity (for_state (running aag u) s1) {} s1 s'"
+      using use_valid[OF enter(3) kernel_entry_integrity] may_run_may_enter[OF enter(4,1,5)] by blast
+    then have "own_mappings (for_state (running aag u) s1) me s'"
+      by (rule home_kept) (use enter(1) me saved_home[OF enter(2) c] in \<open>auto simp: home_same\<close>)
+    then show ?thesis by (simp add: home_same)
+  next
+    case (compute u uop r)
+    have "only_machine s s'" by (rule use_valid[OF compute(4) program_only_machine]) (rule only_machine_refl)
+    with c show ?thesis by (simp add: machine_home)
+  next
+    case (interrupt r)
+    have "only_machine s s'" by (rule use_valid[OF interrupt(1) irq_only_machine]) (rule only_machine_refl)
+    with c show ?thesis by (simp add: machine_home)
+  qed
+  then show ?thesis by (simp add: g)
+qed
+
 lemma untrusted_step_calm:
   assumes step: "(g, g') \<in> untrusted_step aag R" and go: "may_go_on aag R g"
     and reach: "out_of_reach aag W (snd (fst g)) p" and W: "R \<subseteq> W" and me: "me \<notin> R"
@@ -1049,24 +1126,7 @@ proof -
   note c = calm[unfolded g fst_conv snd_conv]
   have memory: "underlying_memory (machine_state s') p = m" using after c unfolding calm_def by simp
   have "own_mappings aag me s'"
-    using step[unfolded g] go[unfolded g]
-  proof (cases rule: step_cases)
-    case (enter u ev s1 r r1)
-    have "own_mappings aag me s1" using use_valid[OF enter(2) saved_calm c] unfolding calm_parts by blast
-    moreover have int: "integrity (for_state (running aag u) s1) {} s1 s'"
-      using use_valid[OF enter(3) kernel_entry_integrity] may_run_may_enter[OF enter(4,1,5)] by blast
-    ultimately have "own_mappings (for_state (running aag u) s1) me s'"
-      by (intro home_kept[OF int]) (use enter(1) me in \<open>auto simp: home_same\<close>)
-    then show ?thesis by (simp add: home_same)
-  next
-    case (compute u uop r)
-    have "only_machine s s'" by (rule use_valid[OF compute(4) program_only_machine]) (rule only_machine_refl)
-    from machine_only_calm[OF this c memory] show ?thesis unfolding calm_parts by blast
-  next
-    case (interrupt r)
-    have "only_machine s s'" by (rule use_valid[OF interrupt(1) irq_only_machine]) (rule only_machine_refl)
-    from machine_only_calm[OF this c memory] show ?thesis unfolding calm_parts by blast
-  qed
+    using untrusted_step_home[OF step go me] c unfolding calm_parts g by simp
   then show ?thesis using after memory unfolding calm_parts g by (simp add: out_of_reach_def)
 qed
 
@@ -1101,9 +1161,9 @@ proof -
     have run1: "may_run aag U s1" using saved(1) by blast
     note facts = u run1 saved(2) enter(5) run conjunct1[OF now] conjunct2[OF now]
     have c2: "calm aag ?me p m s'" by (rule monitor_entry_calm[OF facts c1])
-    let ?V = "W \<times> {pasObjectAbs aag p}"
-    have "(x, y) \<notin> ?V" if "(x, Types.Write, y) \<in> authority aag s'" for x y
-      by (rule monitor_entry_no_new_write[OF facts _ _ _ that]) (use p1 W(2) in \<open>auto simp: out_of_reach_def\<close>)
+    let ?V = "W \<times> {Types.Write} \<times> {pasObjectAbs aag p}"
+    have "keeps_out ?V x a y" if "(x, a, y) \<in> authority aag s'" for x a y
+      by (rule monitor_entry_within[OF facts _ _ _ _ that]) (use p1 W(2) in \<open>auto simp: out_of_reach_def\<close>)
     then have "out_of_reach aag W s' p" using c2 p unfolding out_of_reach_def calm_parts by blast
     then show ?thesis using c2 by blast
   next
@@ -1457,7 +1517,8 @@ qed
 
 lemma example_home: "own_mappings example Monitor agent_at_work"
   unfolding own_mappings_def
-  by (auto dest: old_belongs elim!: heap_cases objects_cases simp: leads_home_def own_root_def monitor_tcb_def default_tcb_def)
+  by (auto dest: old_belongs elim!: heap_cases objects_cases simp: leads_home_def own_root_def no_vcpu_def monitor_tcb_def
+           default_tcb_def default_arch_tcb_def)
 
 theorem monitor_bounds_witness:
   "may_go_on example {Agent} ((tc, agent_at_work), UserMode, None)

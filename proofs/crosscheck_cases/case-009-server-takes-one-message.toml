@@ -1,0 +1,120 @@
+id = "CASE-009"
+title = "A server takes one message at a time and answers nobody"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+The tool holds a call and two sends from the agent, and a send from the helper. The server
+takes the agent's oldest send, then the other one. Only then does it take the call, and the
+agent gets no answer. The helper's message stays queued until the monitor revokes the
+capability behind it.
+"""
+
+[[object]]
+name = "tool"
+kind = "tool"
+server = "store"
+response = "ok"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "tool"
+rights = ["write", "call"]
+badge = 1
+as = "first"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "helper"
+object = "tool"
+rights = ["write"]
+badge = 2
+as = "second"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "first"
+data = "call"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "send"
+cap = "first"
+data = "one"
+expect = "allowed"
+
+[[step]]
+actor = "helper"
+op = "send"
+cap = "second"
+data = "two"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "send"
+cap = "first"
+data = "three"
+expect = "allowed"
+
+[[step]]
+actor = "server"
+op = "accept"
+object = "tool"
+badge = 1
+expect = "allowed"
+
+[[step]]
+actor = "server"
+op = "accept"
+object = "tool"
+badge = 1
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_inflight"
+pd = "agent"
+object = "tool"
+expect = "fail"
+
+[[step]]
+actor = "server"
+op = "accept"
+object = "tool"
+badge = 1
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_inflight"
+pd = "agent"
+object = "tool"
+expect = "pass"
+
+[[step]]
+actor = "server"
+op = "accept"
+object = "tool"
+badge = 1
+expect = "denied"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "second"
+expect = "allowed"
+
+[[step]]
+actor = "server"
+op = "accept"
+object = "tool"
+badge = 2
+expect = "denied"

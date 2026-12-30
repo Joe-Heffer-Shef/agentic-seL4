@@ -747,18 +747,21 @@ lemma with_invariants:
   using assms pinv_invs[of i blocking calling] unfolding validE_def valid_def
   by (fastforce split: sum.split sum.split_asm)
 
-lemma invocation_lift:
+lemma invocation_lift_current:
   fixes P :: "det_state \<Rightarrow> bool"
   assumes st: "P st" "einvs st" "ct_active st" "schact_is_rct st"
     and fault: "finds_capabilities st \<or> (\<forall>f. \<lbrace>\<lambda>s. s = st\<rbrace> handle_fault (cur_thread st) f \<lbrace>\<lambda>_. P\<rbrace>)"
-    and state: "\<And>t x. set_thread_state t x \<lbrace>P\<rbrace>"
-    and reply: "\<And>t x. \<lbrace>\<lambda>s. P s \<and> invs s\<rbrace> reply_from_kernel t x \<lbrace>\<lambda>_. P\<rbrace>"
+    and state: "\<lbrace>\<lambda>s. P s \<and> st_tcb_at ((=) Restart) (cur_thread st) s\<rbrace> set_thread_state (cur_thread st) Running \<lbrace>\<lambda>_. P\<rbrace>"
+    and reply: "\<And>x. \<lbrace>\<lambda>s. P s \<and> invs s\<rbrace> reply_from_kernel (cur_thread st) x \<lbrace>\<lambda>_. P\<rbrace>"
     and restart: "\<lbrace>\<lambda>s. s = st\<rbrace> set_thread_state (cur_thread st) Restart \<lbrace>\<lambda>_. R\<rbrace>"
     and perform: "\<And>i. asks st i \<Longrightarrow> \<lbrace>\<lambda>s. einvs s \<and> simple_sched_action s \<and> valid_invocation i s \<and> R s\<rbrace>
         perform_invocation blocking calling i \<lbrace>\<lambda>_ s. P s \<and> invs s\<rbrace>, \<lbrace>E\<rbrace>"
   shows "\<lbrace>\<lambda>s. s = st\<rbrace> handle_invocation calling blocking \<lbrace>\<lambda>_. P\<rbrace>, \<lbrace>E\<rbrace>"
 proof -
   let ?t = "cur_thread st"
+  have answer: "\<lbrace>\<lambda>s. (P s \<and> invs s) \<and> st_tcb_at ((=) Restart) ?t s\<rbrace> reply_from_kernel ?t x
+      \<lbrace>\<lambda>_ s. P s \<and> st_tcb_at ((=) Restart) ?t s\<rbrace>" for x
+    by (rule hoare_vcg_conj_lift[OF reply]) (wpsimp simp: reply_from_kernel_def)
   have carry_out: "\<lbrace>\<lambda>s. s = st \<and> valid_invocation i st \<and> asks st i\<rbrace>
       doE without_preemption $ set_thread_state ?t Restart;
             reply \<leftarrow> perform_invocation blocking calling i;
@@ -802,7 +805,7 @@ proof -
       apply (rule bindE_wp_fwd, subst fun_app_def, rule without_preemption_wp, rule v)
       apply (simp only: K_bind_def)
       apply (rule bindE_wp_fwd, rule p)
-      apply (wpsimp wp: state reply gts_wp)
+      apply (wpsimp wp: state answer gts_wp)
       done
   qed simp
   have faulty: "\<lbrace>\<lambda>s. s = st \<and> \<not> finds_capabilities st\<rbrace> when blocking $ handle_fault ?t f \<lbrace>\<lambda>_. P\<rbrace>" for f
@@ -856,6 +859,20 @@ proof -
     apply (simp only: not_not simp_thms, rule body, assumption)
     done
 qed
+
+text \<open>Often the property does not depend on the state of any thread.\<close>
+
+lemma invocation_lift:
+  fixes P :: "det_state \<Rightarrow> bool"
+  assumes st: "P st" "einvs st" "ct_active st" "schact_is_rct st"
+    and fault: "finds_capabilities st \<or> (\<forall>f. \<lbrace>\<lambda>s. s = st\<rbrace> handle_fault (cur_thread st) f \<lbrace>\<lambda>_. P\<rbrace>)"
+    and state: "\<And>t x. set_thread_state t x \<lbrace>P\<rbrace>"
+    and reply: "\<And>t x. \<lbrace>\<lambda>s. P s \<and> invs s\<rbrace> reply_from_kernel t x \<lbrace>\<lambda>_. P\<rbrace>"
+    and restart: "\<lbrace>\<lambda>s. s = st\<rbrace> set_thread_state (cur_thread st) Restart \<lbrace>\<lambda>_. R\<rbrace>"
+    and perform: "\<And>i. asks st i \<Longrightarrow> \<lbrace>\<lambda>s. einvs s \<and> simple_sched_action s \<and> valid_invocation i s \<and> R s\<rbrace>
+        perform_invocation blocking calling i \<lbrace>\<lambda>_ s. P s \<and> invs s\<rbrace>, \<lbrace>E\<rbrace>"
+  shows "\<lbrace>\<lambda>s. s = st\<rbrace> handle_invocation calling blocking \<lbrace>\<lambda>_. P\<rbrace>, \<lbrace>E\<rbrace>"
+  by (rule invocation_lift_current[OF st fault _ reply restart perform]) (rule hoare_weaken_pre, rule state, simp)
 
 lemma invocation_kept:
   assumes st: "good_plain st" "einvs st" "ct_active st" "schact_is_rct st"
@@ -2400,9 +2417,9 @@ lemma agent_slots:
 lemma every_thread: "tcb_at t agent_at_work \<Longrightarrow> t = agent_thread \<or> t = monitor_thread \<or> belongs_to t = Nobody"
   by (auto simp: obj_at_def is_tcb dest: old_belongs elim!: heap_cases objects_cases split: kernel_object.splits)
 
-lemma endpoint_is_channel: "Channel \<in> channels example {Agent} agent_at_work"
+lemma endpoint_is_channel: "Channel \<in> channels example {Agent} agent_at_work" "Requests \<in> channels example {Agent} agent_at_work"
 proof -
-  have only: "p \<in> {endpoint, tool_endpoint, tool_notification}" if "belongs_to p = Channel" for p
+  have only: "p \<in> {endpoint, tool_endpoint, tool_notification}" if "belongs_to p = c" "c \<in> {Channel, Requests}" for p c
     using that by (simp add: belongs_to_def split: if_split_asm)
   have "(p, Types.Grant, q) \<notin> state_objs_to_policy agent_at_work" if p: "p \<in> {endpoint, tool_endpoint, tool_notification}" for p q
     unfolding state_objs_to_policy_def
@@ -2422,14 +2439,16 @@ proof -
       then show ?thesis using p by (auto simp: state_vrefs_def vspace_objs_of_Some aobjs_of_Some)
     qed simp_all
   qed
-  then have "(Channel, Types.Grant, Channel) \<notin> auth_graph_map belongs_to (state_objs_to_policy agent_at_work)"
-    unfolding auth_graph_map_def by (auto dest: only[OF sym])
-  moreover have "(Channel, Types.Grant, Channel) \<notin> state_asids_to_policy example agent_at_work"
+  then have a: "(c, Types.Grant, c) \<notin> auth_graph_map belongs_to (state_objs_to_policy agent_at_work)"
+    if "c \<in> {Channel, Requests}" for c
+    unfolding auth_graph_map_def using only[OF _ that] by blast
+  have b: "(c, Types.Grant, c) \<notin> state_asids_to_policy example agent_at_work" if "c \<in> {Channel, Requests}" for c
     unfolding state_asids_to_policy_arch_def
-    by (rule notI, erule state_asids_to_policy_aux.cases) (simp_all split: if_split_asm)
-  moreover have "(Channel, Types.Grant, Channel) \<notin> state_irqs_to_policy example agent_at_work"
-    by (rule notI, erule state_irqs_to_policy_aux.cases) simp_all
-  ultimately show ?thesis by (simp add: channels_def authority_def)
+    by (rule notI, erule state_asids_to_policy_aux.cases) (use that in \<open>auto split: if_split_asm\<close>)
+  have d: "(c, Types.Grant, c) \<notin> state_irqs_to_policy example agent_at_work" if "c \<in> {Channel, Requests}" for c
+    by (rule notI, erule state_irqs_to_policy_aux.cases) (use that in auto)
+  show "Channel \<in> channels example {Agent} agent_at_work" "Requests \<in> channels example {Agent} agent_at_work"
+    using a b d by (simp_all add: channels_def authority_def)
 qed
 
 theorem on_plan_witness:

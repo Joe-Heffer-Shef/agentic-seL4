@@ -1049,6 +1049,9 @@ proof -
   ultimately show ?thesis by blast
 qed
 
+lemma accept_form: "raw_step s (SrvAccept x b) s' \<Longrightarrow> reshape s s'"
+  by (auto simp: step_simps shape_def split: if_split_asm option.split_asm dest: subsetD[OF set_remove1_subset] intro!: reshapeI)
+
 lemma fill_form: "raw_step s (SrvFill x y d) s' \<Longrightarrow> reshape s s'"
   by (auto simp: step_simps shape_def split: if_split_asm option.split_asm intro!: reshapeI)
 
@@ -1414,6 +1417,9 @@ lemma reply_core: "\<lbrakk> core_inv s; raw_step s (SrvReply x) s' \<rbrakk> \<
 
 lemma answer_core: "\<lbrakk> core_inv s; raw_step s (SrvAnswer x b) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   using answer_form reshape_core reply_taints_settled[OF _ settled_refl] settledD(1) unfolding core_inv_def by metis
+
+lemma accept_core: "\<lbrakk> core_inv s; raw_step s (SrvAccept x b) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+  using accept_form reshape_core by blast
 
 lemma fill_core: "\<lbrakk> core_inv s; raw_step s (SrvFill x y d) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   using fill_form reshape_core by blast

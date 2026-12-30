@@ -38,7 +38,7 @@ A server that never answers must not stop the monitor, and a kernel without MCS 
 2. The monitor lowers its own priority to that of the tool servers and gives up the processor with `seL4_Yield`, at most 100 times. Agents have a lower priority than tool servers, so they still do not run.
 3. The server does what the mailbox says, writes the result, and copies the message number to show that it has finished.
 
-If the number does not appear in time, the clean-up fails and the holder stays suspended. A late answer carries an old number, so it is never taken for the answer to a later message, and the monitor can ask the same server again. An unanswered message is replaced by the next one. The monitor keeps its own copy of the number, because the server can write to the whole page. A dishonest server can say that it has cleaned up when it has not, as it could in a reply.
+If the number does not appear in time, the clean-up fails and the holder stays suspended. A late answer carries an old number, so it is never taken for the answer to a later message, and the monitor can ask the same server again. An unanswered message is replaced by the next one. The monitor keeps its own copy of the number, because the server can write to the whole page. A dishonest server can say that it has cleaned up when it has not, as it could in a reply. That does not break [confidentiality](proofs.md#servers-that-remember-and-sanitisers-that-count).
 
 This limits the processor time a server gets, which is about one second with the default time slice, and not elapsed time. A server that never stops costs that much at every later revocation. A server that blocks on a device gives up the processor, so the monitor would stop waiting almost immediately. That fails safely, but every clean-up would fail. **A tool server must therefore wait for nothing except its own endpoint and the notification bound to it.** A tool that needs a device holds the client’s call and goes on receiving, and [another domain waits for the device](#networked-tools). The server is then always ready for the monitor, however long the device takes, and the monitor needs no timer. The limit also relies on the kernel’s timer interrupt to take the processor from a server that never stops.
 
@@ -442,7 +442,7 @@ Each local tool runs in its own protection domain, selects per-client shared buf
 These tools have known limits:
 
 * **`credential-store` does not meet the `tight` condition**, so the [confidentiality theorems do not cover the sandbox image](proofs.md#limits-of-the-confidentiality-theorem). Its clearance is `LABEL_CREDENTIALS` and its label is empty, because a client is tainted by its buffer and then has to call the server. Tainted and untainted clients can therefore share it. The server must not let a reply depend on another client: it returns the number of held calls through the labelled buffer, and one client cannot end another’s held call. Labelling the endpoint `LABEL_CREDENTIALS` as well would meet the condition, but would taint a client as soon as it could call the server. This has not been tried.
-* **The sanitiser’s filter can be avoided on purpose.** It checks each message alone, so a secret that is encoded, or split over two messages, passes. A one-byte code is not checked against the text rules. The quota limits this to 8 messages of at most 256 bytes for each badge, and a new badge has a new quota.
+* **The sanitiser’s filter can be avoided on purpose.** It checks each message alone, so a secret that is encoded, or split over two messages, passes. A one-byte code is not checked against the text rules. The quota limits this to 8 messages of at most 256 bytes for each badge, and a new badge has a new quota. That the C code applies exactly these rules is [proved](../../proofs/calls/README.md#the-tool-servers).
 
 ### Networked tools
 
@@ -546,7 +546,7 @@ sequenceDiagram
 
 If any step fails, the monitor reports `AGENTIC_CLEANUP_FAILED` and leaves the agent suspended rather than resuming it in an unknown state.
 
-Steps 4 and 5 depend on tool servers cooperating. A server that ignores the request can still act on a message it already holds. Tool servers are therefore small, and their clean-up handling is part of what the evaluation and, eventually, the proofs must cover.
+Steps 4 and 5 depend on tool servers cooperating. A server that ignores the request can still act on a message it already holds. Tool servers are therefore small. What the code that they share does in a clean-up is [proved](../../proofs/calls/README.md#the-tool-servers), and the evaluation covers the rest.
 
 ## Invariants
 
