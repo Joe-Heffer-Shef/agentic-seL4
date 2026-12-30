@@ -3,15 +3,17 @@
 
 #include <agentic/tool.h>
 
+enum session_state {
+    ANSWERED = 0, /* or no request yet                */
+    HELD,         /* being carried out, not answered  */
+    DUE,          /* `last` still has to be sent      */
+};
+
 /* The last request of each client, which has one request at a time. It has
  * the role of the client table in Viewstamped Replication (docs/related-work.md). */
 struct session {
     uint64_t number;
-    enum {
-        ANSWERED = 0, /* or no request yet                */
-        HELD,         /* being carried out, not answered  */
-        DUE,          /* `last` still has to be sent      */
-    } state;
+    enum session_state state;
     struct agentic_tool_reply last; /* sent again if the request is */
 };
 static struct session sessions[AGENTIC_TOOL_CLIENTS];
@@ -39,7 +41,7 @@ static struct agentic_tool_reply request(const struct agentic_tool *tool, uint64
     }
     s->number = number;
     s->last = only_status(AGENTIC_TOOL_FAILED);
-    tool->handle(badge, arg, &s->last);
+    AGENTIC_TOOL_CALLS(handle) tool->handle(badge, arg, &s->last);
     s->state = s->last.status == AGENTIC_TOOL_HELD ? HELD : ANSWERED;
     return s->last;
 }
@@ -61,16 +63,18 @@ struct agentic_tool_reply agentic_tool_dispatch(const struct agentic_tool *tool,
 bool agentic_tool_clean_up(const struct agentic_tool *tool, uint64_t steps, uint64_t badge)
 {
     bool ok = true;
+    bool aborted = false;
 
     if (!is_client(badge) || steps == 0
         || (steps & ~(uint64_t)(AGENTIC_TOOL_DRAIN | AGENTIC_TOOL_ABORT)) != 0) {
         return false;
     }
     if ((steps & AGENTIC_TOOL_DRAIN) != 0) {
-        ok = tool->drain != NULL && tool->drain(badge);
+        AGENTIC_TOOL_CALLS(drain) ok = tool->drain != NULL && tool->drain(badge);
     }
     if ((steps & AGENTIC_TOOL_ABORT) != 0) {
-        if (tool->abort == NULL || !tool->abort(badge)) {
+        AGENTIC_TOOL_CALLS(abort) aborted = tool->abort != NULL && tool->abort(badge);
+        if (!aborted) {
             ok = false;
         } else {
             if (sessions[badge].state == HELD) {

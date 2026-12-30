@@ -2,7 +2,7 @@
 
 The proof that the monitor’s C code makes only the kernel calls on a [stated list](#the-list), whatever it is asked and whichever calls fail. It covers the three C files that make the monitor’s kernel calls: [`platform_sel4.c`](../../sandbox/monitor/src/platform_sel4.c), [`serve.c`](../../sandbox/monitor/src/serve.c), and [`start.c`](../../sandbox/system/src/start.c), which runs before the first request. The [refinement proofs](../refinement/README.md) are about `core.c`, which makes none.
 
-It also covers the next step down: [seL4’s own library](#sel4s-library) turns each of these calls into the registers and memory that the kernel reads.
+It also covers the next step down: [seL4’s own library](#sel4s-library) turns each of these calls into the registers and memory that the kernel reads. The same tools prove what the code of the [tool servers that we trust](#the-tool-servers) does.
 
 [`proofs/integrity/`](../integrity/README.md#the-monitors-own-calls) proves that the monitor’s calls keep the rules of seL4’s integrity theorem, if they are of certain kinds. It also proves that every call on the list is of those kinds, [under stated conditions](../integrity/README.md#from-the-c-codes-calls-to-the-kernels-requests).
 
@@ -11,7 +11,7 @@ mkdir -p workspace/.isabelle && chmod 0777 workspace/.isabelle
 ISABELLE_CACHE_DIR=$PWD/workspace/.isabelle make check-calls
 ```
 
-This uses the same tools and cache as the [refinement proofs](../refinement/README.md#checking-the-proofs). With AutoCorres2 in the cache it takes about two minutes.
+This uses the same tools and cache as the [refinement proofs](../refinement/README.md#checking-the-proofs). With AutoCorres2 in the cache it takes about six minutes.
 
 | File | Contents |
 | --- | --- |
@@ -26,6 +26,11 @@ This uses the same tools and cache as the [refinement proofs](../refinement/READ
 | `proof/Agentic_Start_Calls.thy` | The proof for `start.c` |
 | `proof/Agentic_Library_Calls.thy` | The proof for seL4’s library |
 | `proof/Agentic_Call_Checks.thy` | Checks that the results depend on no oracle, and so on no `sorry`. `proofs/audit.py` checks that it covers every theorem here |
+| `Agentic_Tool_Contracts.thy` | What we rely on in the sanitiser and `credential-store`, without any C: the filter, the quota, and what each request asks for |
+| `any_tool.c`, `sanitiser.c`, `credential_store.c` | What the parser reads for each tool server. They only include the server’s own code from [`sandbox/tools/`](../../sandbox/tools). `any_tool.c` also declares a tool of which nothing is known |
+| `Agentic_Dispatch_C.thy`, `Agentic_Sanitiser_C.thy`, `Agentic_Credentials_C.thy` | Read these files with AutoCorres2, and say what the functions outside them do |
+| `Agentic_Tool_Memory.thy` | How a write changes what is read from memory |
+| `proof/Agentic_Clean_Up.thy`, `proof/Agentic_Sanitiser.thy`, `proof/Agentic_Credentials.thy` | The [proofs about the tool servers](#the-tool-servers) |
 | `c-include/` | Small versions of headers that the C parser cannot read |
 
 ## The list
@@ -100,12 +105,42 @@ There is one theorem for each function, such as `mint_passes`. It says that, for
 
 The proofs found one difference from what we had assumed: `seL4_Yield` sets no register but the one with the system call’s number. `proofs/integrity/` had assumed that a yield also sends zeros. It now assumes nothing about a yield, because the kernel does not look.
 
+## The tool servers
+
+A tool server that is not trusted is contained by its label, whatever its code does. The claims do depend on three pieces of server code. Each has a contract, proved from the C code.
+
+| Code | Contract | Theorems |
+| --- | --- | --- |
+| [`dispatch.c`](../../sandbox/tools/common/dispatch.c), which all servers share | A clean-up asks the tool to drop the messages or end the call of the client that it names, once, and of no other client. It reports success exactly if every step that was asked for exists and the tool says that it worked. The server’s records of the other clients stay as the tool left them. After a successful abort, no answer goes to that client: one that was due is not sent, and a later one is ignored | `clean_up`, `no_answer_after_abort` |
+| [`sanitiser`](../../sandbox/tools/sanitiser/tool.c) | Only what the filter (`accepts`) passes is written to the page for output, exactly as it was checked. Each badge gets at most eight messages through, and none after a clean-up. A request changes nothing else but the reply | `sanitiser_handle`, `sanitiser_close`, `at_most_eight` |
+| [`credential-store`](../../sandbox/tools/credential-store/tool.c) | Data goes only to the buffer of the client that asked. The reply does not depend on the credentials or on how many clients wait. An abort ends the held call of that client and of no other | `credentials_handle`, `credentials_abort`, `reply_says_nothing` |
+
+`shared_take`, `shared_put`, `shared_wipe` and `shared_sink` prove what the last two rows use from `dispatch.c`: a copy goes to or from the buffer that the badge selects, and stays inside it. `shared_answer` and `shared_next_answer` are about calls that a server holds.
+
+**The clean-up proof trusts no tool.** In `any_tool.c` each function of the tool may return anything and write anywhere, except to the table with the tool’s own functions. So the contract says what the shared code adds, and not that the tool dropped anything. For the sanitiser and `credential-store`, the other two proofs say what their functions do. For the rest, see [what a server that lies can do](../../docs/spec/proofs.md#servers-that-remember-and-sanitisers-that-count).
+
+**The filter is stated, not judged.** `accepts` passes a text of 1 to 256 printable bytes in which no known secret starts. It also passes any single byte, because `AGENTIC_SANITISER_SEND` applies no rule to it. Whether these rules are enough cannot be proved, and [they can be avoided on purpose](../../docs/spec/sandbox.md#local-tool-protection-domains).
+
+The theorems assume that:
+
+* the pointers that a function is given are valid, and the places they point to do not overlap each other, the stack or the server’s own tables (`placed`, `table`, `usable`)
+* badges are below 256, which `dispatch.c` checks before it calls a tool
+* the sanitiser’s counters start at 8 or less. They start at 0, and every request keeps this (`at_most_eight`).
+
+For `credential-store`, a client can still learn how many clients wait, by asking. The answer goes to its labelled buffer. This server is only in the sandbox image, which [`THM-17` does not cover](../../docs/spec/proofs.md#limits-of-the-confidentiality-theorem).
+
+These parts of the servers are only tested, by [`test_tools.py`](../../sandbox/tests/test_tools.py):
+
+* **`agentic_tool_dispatch`**, which passes each request to the tool and recognises one that is repeated. AutoCorres2 fails on the function that it calls, `request`.
+* **[`main.c`](../../sandbox/tools/common/main.c)**, which receives messages and answers the monitor.
+* **The set-up functions**, which record where the buffers and the page for output are.
+
 ## What is tested, and not proved
 
 * **What the start tells the monitor fits a plan.** The theorem asks this of each call to the set-up functions in [`serve.h`](../../sandbox/monitor/include/agentic/serve.h) (`told`). `test_capdl_description.py` checks it for the description of every image: each number that `start.c` passes on names a slot with a capability of the right kind, and the spare slots start empty. For the image that runs an agent, Isabelle also checks that these numbers fit the description (`agent_layout_fits`).
 * **The proofs cover every function.** `proofs/tests/test_calls.py` compares the requests in the theorem with the functions in `platform.h` and `serve.h`, and checks that no other C file of the monitor, and no function that `start.c` calls, makes kernel calls without a proof.
 * **The proofs about the monitor and about the library are about the same functions.** The first read a small header of ours, and the second seL4’s code. `proofs/tests/test_calls.py` compares the types of each function’s arguments, and checks that every function has a theorem.
-* **The proofs notice a wrong call.** `make check-planted-calls` plants seventeen errors in the C code, such as a copy with the grant right, a call on the wrong slot or two arguments in each other’s registers, and requires a named lemma to fail for each. CI runs it with the proofs.
+* **The proofs notice a wrong call.** `make check-planted-calls` plants seventeen errors in the C code, such as a copy with the grant right, a call on the wrong slot or two arguments in each other’s registers, and requires a named lemma to fail for each. CI runs it with the proofs. Five more are in the code of the tool servers.
 
 ## What is not proved
 

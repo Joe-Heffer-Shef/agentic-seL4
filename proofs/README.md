@@ -20,6 +20,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/Agentic_Flow_System.thy` | The same rules in the form that `THM-08` to `THM-10`, `THM-13` and `THM-14` use | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Flow_View.thy`, `theories/Agentic_Flow_Bridge.thy` | Every run of the semantics is a run of the flow system | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Authority.thy` | What each domain holds does not depend on any data | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Server_Code.thy` | `THM-09` for tool servers that remember what they were told to drop, and for sanitisers that refuse a message because of earlier ones | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Limits.thy` | Which requests fit what seL4 and the C monitor can carry out | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Refinement.thy` | What an implementation has to show, and what it gets in return | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Flow_Cleanup.thy` | Clean-up, and the cut-off after a lost buffer, show an observer nothing new | Checked by `Isabelle2025-2` |
@@ -33,7 +34,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | [`afp/`](afp/README.md) | `THM-09` and the run bound of `THM-08` as instances of the AFP’s bounded-deducibility security | Working; the only session that imports it |
 | [`integrity/`](integrity/README.md) | seL4’s own integrity theorem, applied to the policy in `Agentic_Integrity_Policy.thy` | Working; the only session that imports l4v; CI checks it each night, as part of `make check-unifier` |
 | [`refinement/`](refinement/README.md) | Proofs about the monitor’s C code, abstracted by AutoCorres2 (`THM-11`, `THM-16`, `THM-17`, `THM-18`), with checks like those of `Agentic_Checks.thy` | Proved from [stated assumptions](refinement/README.md#the-main-theorems) |
-| [`calls/`](calls/README.md) | Which kernel calls the monitor’s C code makes, from the code as AutoCorres2 reads it, and that seL4’s library passes them on. Not a registered theorem | Proved for any requests; [what is only tested](calls/README.md#what-is-tested-and-not-proved) |
+| [`calls/`](calls/README.md) | Which kernel calls the monitor’s C code makes, from the code as AutoCorres2 reads it, that seL4’s library passes them on, and what the code of the trusted tool servers does. Not a registered theorem | Proved for any requests; [what is only tested](calls/README.md#what-is-tested-and-not-proved) |
 | `unifier/` | Isabelle with later soundness fixes to its kernel, and a type check on what the kernel takes from the unifier ([why](../docs/spec/proofs.md#soundness-bugs-in-isabelle2025-2)) | Working; CI checks the proofs with it each night |
 | `crosscheck_scenarios.py`, `crosscheck_generate.py` | Comparison of the exported semantics with [`sandbox/model`](../sandbox/model), and its random scenarios | Working |
 | `crosscheck_cases/`, `crosscheck_planted.toml` | Extra edge-case scenarios, and deliberate errors that the comparison must catch | Working |

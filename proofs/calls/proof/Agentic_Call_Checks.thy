@@ -1,5 +1,5 @@
 (*
- * The main results about the monitor's kernel calls depend on no oracle, so on no sorry either.
+ * The main results about the monitor's kernel calls and the tool servers depend on no oracle, so on no sorry either.
  * proofs/ml_guard.py knows the ML below, which Claude, an AI agent, has reviewed.
  * proofs/audit.py checks that every theorem in proofs/calls/ is in one of these lists.
  *)
@@ -11,6 +11,9 @@ theory Agentic_Call_Checks
     Agentic_Serve_Calls
     Agentic_Start_Calls
     Agentic_Library_Calls
+    Agentic_Clean_Up
+    Agentic_Sanitiser
+    Agentic_Credentials
 begin
 
 lemmas platform_results =
@@ -63,9 +66,31 @@ lemmas library_results =
   libsel4_global_addresses.read_registers_passes
   libsel4_global_addresses.library_witness
 
+lemmas shared_tool_results =
+  any_tool_global_addresses.clean_up
+  any_tool_global_addresses.shared_answer
+  any_tool_global_addresses.shared_next_answer
+  any_tool_global_addresses.shared_take
+  any_tool_global_addresses.shared_put
+  any_tool_global_addresses.shared_wipe
+  any_tool_global_addresses.shared_sink
+  any_tool_global_addresses.no_answer_after_abort
+
+lemmas sanitiser_results =
+  released_accepted
+  sanitiser_global_addresses.sanitiser_handle
+  sanitiser_global_addresses.sanitiser_close
+  at_most_eight
+
+lemmas credentials_results =
+  reply_says_nothing
+  credential_store_global_addresses.credentials_handle
+  credential_store_global_addresses.credentials_abort
+
 ML \<open>
   val checked =
-    @{thms agent_layout_fits agent_layout_apart platform_results serve_results start_results library_results};
+    @{thms agent_layout_fits agent_layout_apart platform_results serve_results start_results library_results
+      shared_tool_results sanitiser_results credentials_results};
   val _ =
     (case Thm_Deps.all_oracles checked of
       [] => writeln ("No oracles in " ^ string_of_int (length checked) ^ " checked facts")

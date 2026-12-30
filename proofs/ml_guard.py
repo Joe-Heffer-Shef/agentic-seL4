@@ -32,7 +32,8 @@ from prover.extraction import mask_source
 CHECK_THEORIES = frozenset({"Agentic_Checks", "Agentic_C_Checks", "Agentic_Call_Checks"})
 # The theory that reads core.c, and all those that may read C code.
 C_THEORY = "Agentic_C_Monitor"
-C_THEORIES = frozenset({C_THEORY, "Agentic_Platform_C", "Agentic_Serve_C", "Agentic_Start_C", "Agentic_Library_C"})
+C_THEORIES = frozenset({C_THEORY, "Agentic_Platform_C", "Agentic_Serve_C", "Agentic_Start_C", "Agentic_Library_C",
+                        "Agentic_Dispatch_C", "Agentic_Sanitiser_C", "Agentic_Credentials_C"})
 
 # ALLOWED and OTHER_COMMANDS are together every command of Main in this version.
 # When it changes, list the commands again, and check each new one before allowing it:

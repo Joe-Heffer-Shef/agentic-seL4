@@ -715,7 +715,7 @@ _C_SOURCES = (
     "sandbox/monitor",
     "sandbox/system/include",
     "sandbox/system/src",
-    "sandbox/tools/include",
+    "sandbox/tools",
     "sandbox/tests/kernel",
     "proofs/calls",
     "proofs/refinement",
