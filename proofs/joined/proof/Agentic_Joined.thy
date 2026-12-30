@@ -6,7 +6,7 @@
  *)
 
 theory Agentic_Joined
-  imports Agentic_Set_Aside
+  imports Agentic_Set_Aside Agentic_seL4_Both_Sides.Agentic_Both_Sides
 begin
 
 section \<open>seL4 as the kernel under the C monitor\<close>

@@ -77,8 +77,8 @@ SESSIONS = {
     "joined": Session(
         theories={
             "Agentic_Both_Sides": "Agentic_seL4_Integrity.Agentic_Servers_Show Agentic_seL4_Refinement.Agentic_C_Covers",
-            "proof/Agentic_Set_Aside": "Agentic_seL4_Both_Sides.Agentic_Both_Sides",
-            "proof/Agentic_Joined": "Agentic_Set_Aside",
+            "proof/Agentic_Set_Aside": "Agentic_seL4.Agentic_Kernel_View",
+            "proof/Agentic_Joined": "Agentic_Set_Aside Agentic_seL4_Both_Sides.Agentic_Both_Sides",
             "proof/Agentic_Joined_Covers": "Agentic_Joined",
             "proof/Agentic_Joined_Example": "Agentic_Joined_Covers",
         },

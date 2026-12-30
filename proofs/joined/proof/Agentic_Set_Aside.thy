@@ -4,7 +4,7 @@
  *)
 
 theory Agentic_Set_Aside
-  imports Agentic_seL4_Both_Sides.Agentic_Both_Sides
+  imports Agentic_seL4.Agentic_Kernel_View
 begin
 
 section \<open>Messages that the core has no record of\<close>
