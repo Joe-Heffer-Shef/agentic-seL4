@@ -76,14 +76,16 @@ SESSIONS = {
     ),
     "joined": Session(
         theories={
-            "Agentic_Both_Sides": "Agentic_seL4_Integrity.Agentic_Servers_Show Agentic_seL4_Refinement.Agentic_C_Servers",
-            "proof/Agentic_Joined": "Agentic_seL4_Both_Sides.Agentic_Both_Sides",
-            "proof/Agentic_Joined_Example": "Agentic_Joined",
+            "Agentic_Both_Sides": "Agentic_seL4_Integrity.Agentic_Servers_Show Agentic_seL4_Refinement.Agentic_C_Covers",
+            "proof/Agentic_Set_Aside": "Agentic_seL4.Agentic_Kernel_View",
+            "proof/Agentic_Joined": "Agentic_Set_Aside Agentic_seL4_Both_Sides.Agentic_Both_Sides",
+            "proof/Agentic_Joined_Covers": "Agentic_Joined",
+            "proof/Agentic_Joined_Example": "Agentic_Joined_Covers",
         },
         root="session Agentic_seL4_Both_Sides = Agentic_seL4_Integrity + description options [timeout = 7200] "
         "sessions Simpl AutoCorres2 AutoCorres2_Main Agentic_seL4_C_Core Agentic_seL4_C_Base Agentic_seL4_Refinement "
         "theories Agentic_Both_Sides session Agentic_seL4_Joined in proof = Agentic_seL4_Both_Sides + description "
-        "options [timeout = 1200] theories Agentic_Joined Agentic_Joined_Example",
+        "options [timeout = 1200] theories Agentic_Set_Aside Agentic_Joined Agentic_Joined_Covers Agentic_Joined_Example",
         other_files=("prepare.py",),
     ),
     "calls": Session(

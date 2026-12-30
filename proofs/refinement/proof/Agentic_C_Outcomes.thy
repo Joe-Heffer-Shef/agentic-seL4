@@ -193,11 +193,22 @@ text \<open>
   objects, once start-up is over. This holds whether or not platform calls fail. Nor does it
   decide whether they do. If none of them fails, all that has changed on the platform is what the calls
   are meant to change.
+
+  \<open>fills m s t\<close>: no count of filled slots goes down, and a slot in which the kernel holds a grant is one that held a
+  grant before, or is within the count.
 \<close>
+
+definition fills :: "agentic_monitor_C ptr \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "fills m s t \<longleftrightarrow> (\<forall>pd < 16. slots_C (get_c_pd s m pd) \<le> slots_C (get_c_pd t m pd) \<and>
+    (\<forall>k. plat_caps (phantom_machine_state_'' t) pd k \<noteq> None \<longrightarrow>
+       plat_caps (phantom_machine_state_'' s) pd k \<noteq> None \<or> 1 \<le> k \<and> k \<le> slots_C (get_c_pd t m pd)))"
+
+lemma fills_trans: "fills m s t \<Longrightarrow> fills m t t' \<Longrightarrow> fills m s t'"
+  unfolding fills_def by (meson order_trans)
 
 definition fixed :: "agentic_monitor_C ptr \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "fixed m s t \<longleftrightarrow> plat_ok (phantom_machine_state_'' t) = plat_ok (phantom_machine_state_'' s) \<and>
-    by_calls (phantom_machine_state_'' s) (phantom_machine_state_'' t) \<and>
+    by_calls (phantom_machine_state_'' s) (phantom_machine_state_'' t) \<and> fills m s t \<and>
     pd_cnt t m = pd_cnt s m \<and> obj_cnt t m = obj_cnt s m \<and>
     (\<forall>ob. kind_C (get_c_obj t m ob) = kind_C (get_c_obj s m ob) \<and>
       label_C (get_c_obj t m ob) = label_C (get_c_obj s m ob) \<and>
@@ -205,7 +216,7 @@ definition fixed :: "agentic_monitor_C ptr \<Rightarrow> lifted_globals \<Righta
 
 lemma fixed_refl: "fixed m s s"
   and fixed_trans: "fixed m s t \<Longrightarrow> fixed m t t' \<Longrightarrow> fixed m s t'"
-  unfolding fixed_def by (simp, auto intro: by_calls_trans)
+  unfolding fixed_def by (simp add: fills_def, auto intro: by_calls_trans fills_trans)
 
 definition fixes_setup :: "agentic_monitor_C ptr \<Rightarrow> ('e::default, 'a, lifted_globals) spec_monad \<Rightarrow> bool" where
   "fixes_setup m f \<longleftrightarrow> (\<forall>s. f \<bullet> s ?\<lbrace> \<lambda>_ t. fixed m s t \<rbrace>)"
@@ -280,7 +291,7 @@ lemma fixed_map_object [setup_intros]:
   shows "fixed m s (heap_agentic_monitor_C_map m (\<lambda>_. objects_C_update (fupdate (unat ob) f) (heap_agentic_monitor_C s m)) s)"
 proof (cases "ob < 32")
   case True
-  show ?thesis unfolding monitor_map_one_object[OF True] fixed_def using assms by simp
+  show ?thesis unfolding monitor_map_one_object[OF True] fixed_def fills_def using assms by simp
 next
   case False
   then have "\<not> unat ob < 32" by (simp add: word_less_nat_alt)
@@ -294,7 +305,7 @@ lemma fixed_map_cap [setup_intros]:
     (\<lambda>_. pds_C_update (fupdate (unat pd) (caps_C_update (fupdate (unat sl) f))) (heap_agentic_monitor_C s m)) s)"
 proof (cases "pd < 16 \<and> sl < 65")
   case True
-  then show ?thesis by (simp add: monitor_map_one_cap fixed_def)
+  then show ?thesis by (simp add: monitor_map_one_cap fixed_def fills_def)
 next
   case False
   then consider "\<not> unat pd < 16" | "\<not> unat sl < 65" by (auto simp: word_less_nat_alt)
@@ -314,15 +325,16 @@ qed
 lemma fixes_platform:
   assumes "\<And>s v t'. (v, t') \<in> F s \<Longrightarrow> plat_ok t' = plat_ok (phantom_machine_state_'' s)"
     and "\<And>s v t'. (v, t') \<in> F s \<Longrightarrow> by_calls (phantom_machine_state_'' s) t'"
+    and "\<And>s v t' pd k. (v, t') \<in> F s \<Longrightarrow> plat_caps t' pd k \<noteq> None \<Longrightarrow> plat_caps (phantom_machine_state_'' s) pd k \<noteq> None"
   shows "fixes_setup m (assume_result_and_state (\<lambda>s. {(v, s'). \<exists>t'. (v, t') \<in> F s \<and> s' = s\<lparr>phantom_machine_state_'' := t'\<rparr>}))"
   unfolding fixes_setup_def
-  by (auto intro!: runs_to_partial_weaken[OF runs_to_partial_assume_result_and_state] simp: fixed_def assms)
+  by (auto intro!: runs_to_partial_weaken[OF runs_to_partial_assume_result_and_state] simp: fixed_def fills_def assms)
 
 lemmas plat_ops = plat_set_cap_def plat_do_install_def plat_do_revoke_def plat_do_set_rights_def plat_do_suspend_def
   plat_do_resume_def plat_do_map_def plat_do_unmap_def plat_do_wipe_def plat_do_ask_server_def
 
 method fixes_setup = (intro setup_intros allI impI conjI | assumption | (split if_split) | (split prod.split)
-  | (simp; fail) | (simp add: fixed_def fun_upd_def; fail))+
+  | (simp; fail) | (simp add: fixed_def fills_def fun_upd_def; fail))+
 
 lemma plat_ask_server_setup [setup_intros]: "fixes_setup m (agentic_plat_ask_server' a b c d)"
   unfolding agentic_plat_ask_server'_def
@@ -330,10 +342,6 @@ lemma plat_ask_server_setup [setup_intros]: "fixes_setup m (agentic_plat_ask_ser
 
 lemma plat_cut_off_setup [setup_intros]: "fixes_setup m (agentic_plat_cut_off' a b c)"
   unfolding agentic_plat_cut_off'_def
-  by (rule fixes_platform; (erule by_plat_call | (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits; fail)))
-
-lemma plat_install_setup [setup_intros]: "fixes_setup m (agentic_plat_install' a b c d e)"
-  unfolding agentic_plat_install'_def
   by (rule fixes_platform; (erule by_plat_call | (auto simp: plat_outcome_def plat_ops plat_less_cap_def plat_less_access_def plat_part_answer_def split: if_splits; fail)))
 
 lemma plat_map_setup [setup_intros]: "fixes_setup m (agentic_plat_map' a b c)"
@@ -436,8 +444,47 @@ lemma evict_setup [setup_intros]: "fixes_setup x0 (evict' x0 x1 x2)"
 lemma change_client_setup [setup_intros]: "fixes_setup x0 (change_client' x0 x1 x2)"
   unfolding change_client'_def by fixes_setup
 
+text \<open>\<open>issue\<close> alone fills a slot. It counts the slot when the platform call has succeeded.\<close>
+
+lemma install_same: "plat_ok (plat_do_install d k ob rs b ps) = plat_ok ps"
+  by (simp add: plat_do_install_def plat_set_cap_def)
+
+lemma install_caps: "plat_caps (plat_do_install d k ob rs b ps) d' k' = (if d' = d \<and> k' = k then Some (ob, rs, b) else plat_caps ps d' k')"
+  by (simp add: plat_do_install_def plat_set_cap_def)
+
+lemma install_by_calls: "by_calls ps (plat_do_install d k x r b ps)"
+proof (rule by_plat_call(3))
+  show "(1, plat_do_install d k x r b ps) \<in> plat_outcome ps (plat_do_install d k x r b ps) {}" unfolding plat_outcome_def by (rule UnI1) (rule singletonI)
+qed
+
+lemma one_more: "\<not> 64 \<le> x \<Longrightarrow> 1 \<le> x + 1 \<and> x \<le> x + 1" for x :: "32 word"
+  by unat_arith auto
+
+lemma fixes_issue: "issue' m holder ob rs b \<bullet> s ?\<lbrace> \<lambda>_ t. fixed m s t \<rbrace>"
+  unfolding issue'_def
+  supply agentic_plat_install'_gen[THEN runs_to_partial_of_runs_to, runs_to_vcg]
+    reply'_spec[THEN runs_to_partial_of_runs_to, runs_to_vcg]
+  apply runs_to_vcg
+  apply (simp_all only: fixed_refl)
+  subgoal premises p
+  proof -
+    let ?sl = "slots_C (get_c_pd s m holder) + 1"
+    have c: "by_calls (phantom_machine_state_'' s) (plat_do_install holder ?sl ob rs b (phantom_machine_state_'' s))"
+      by (rule install_by_calls)
+    note o = install_same install_caps
+    have n: "1 \<le> ?sl" "slots_C (get_c_pd s m holder) \<le> ?sl" using one_more[OF p(4)] by blast+
+    show ?thesis unfolding field_lvalue_caps_nest[OF p(1,5)] cap_fields_upd fixed_def fills_def
+      apply (intro conjI allI impI)
+      apply (simp add: o; fail)
+      apply (simp add: c; fail)
+      subgoal for pd by (cases "pd = holder") (use n(2) p(1) in \<open>simp_all add: upd_fun_def\<close>)
+      subgoal for pd k by (cases "pd = holder"; cases "k = ?sl") (use n(1) p(1) in \<open>simp_all add: o upd_fun_def\<close>)
+      by simp_all
+  qed
+  done
+
 lemma issue_setup [setup_intros]: "fixes_setup x0 (issue' x0 x1 x2 x3 x4)"
-  unfolding issue'_def by fixes_setup
+  unfolding fixes_setup_def using fixes_issue by blast
 
 lemma use_badge_setup [setup_intros]: "fixes_setup m (use_badge' x0 x1)"
   unfolding use_badge'_def by fixes_setup

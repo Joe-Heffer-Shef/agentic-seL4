@@ -6,7 +6,7 @@
  *)
 
 theory Agentic_Joined
-  imports Agentic_seL4_Both_Sides.Agentic_Both_Sides
+  imports Agentic_Set_Aside Agentic_seL4_Both_Sides.Agentic_Both_Sides
 begin
 
 section \<open>seL4 as the kernel under the C monitor\<close>
@@ -17,10 +17,16 @@ begin
 text \<open>
   seL4 with the tool servers, whose steps between two requests are now the events of the C proof. What the programs are told is
   what the C proof says that they are told.
+
+  In the C proof, a call to a sanitiser is answered at once, so nothing ever waits there. On seL4 the call waits until the sanitiser
+  runs. So the messages at the sanitisers are set aside: no state is ruled out for them, and the theorem says nothing of them.
 \<close>
 
+definition sanitisers :: "system \<Rightarrow> 32 word set" where
+  "sanitisers i = {ob. g_kind (config_of i) (c_obj_name (i_names i) ob) = Some Sanitiser}"
+
 definition c_sel4 :: "system \<Rightarrow> (pd_id \<Rightarrow> program) \<Rightarrow> ('d, told) sel4_served c_kernel" where
-  "c_sel4 i prog = on_c i prog sel4_served"
+  "c_sel4 i prog = on_c i prog (set_aside (sanitisers i) sel4_served)"
 
 text \<open>It meets all six conditions, for every system and all programs.\<close>
 
@@ -28,8 +34,8 @@ theorem c_sel4_follows:
   "stops_follow (c_sel4 i prog)" "tools_follow (c_sel4 i prog)" "memory_follows (c_sel4 i prog)"
   "contents_follow (c_sel4 i prog)" "messages_follow (c_sel4 i prog)" "programs_follow i (c_sel4 i prog) prog"
   unfolding c_sel4_def
-  by (rule on_c_follows served_stops_follow served_tools_follow served_memory_follows served_contents_follow served_messages_follow
-      programs_follow_from_changes served_changes_follow)+
+  by (rule on_c_follows set_aside_follows served_stops_follow served_tools_follow served_memory_follows served_contents_follow served_messages_follow
+      programs_follow_from_changes set_aside_changes_follow served_changes_follow)+
 
 section \<open>Confidentiality for the C monitor on seL4\<close>
 
