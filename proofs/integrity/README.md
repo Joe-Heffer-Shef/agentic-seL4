@@ -27,6 +27,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `Agentic_Kernel_Shows.thy`, `Agentic_Memory_Shows.thy` | The theorems about [what seL4 shows the monitor](#what-sel4-shows-the-monitor) |
 | `Agentic_Domain_Shows.thy` | The theorems about [messages and grants](#messages-and-grants) |
 | `Agentic_Servers_Show.thy` | The theorems about [tool servers](#tool-servers), and the kernel that meets all six conditions |
+| `Agentic_Kernel_Tells.thy`, `Agentic_Program_Learns.thy` | The theorems about [what a program learns from seL4](#what-a-program-learns-from-sel4) |
 | `ROOT` | The session. `proofs/library_imports.py` fixes its text |
 
 ## What is proved
@@ -70,6 +71,7 @@ The first run also checks the parts of l4v that the theorem rests on. That takes
 | `domain_gains_nothing` | Until the monitor changes a slot, a domain that gets grants [gains no capability](#what-a-domain-can-do-between-requests) |
 | `domain_request` | One request of such a domain adds at most one message, with the badge of a capability that it may send with, or takes at most one, from an endpoint that it may read |
 | `reads_only_its_pages`, `read_needs_right` | What a program does depends only on its registers and on memory that it has the right to read |
+| `domain_learns` | After any step of an untrusted party, whichever it is, [five cases](#what-a-program-learns-from-sel4) cover what a domain’s thread finds in its registers |
 | `interrupt_silent`, `interrupt_keeps_memory` | An interrupt changes no capability, no waiting message and no memory |
 | `only_the_supervisor_sends` | If only the supervisor can send to the monitor’s endpoint at the start, nobody else ever can |
 | `revoke_step` | When seL4 answers 0 to the call to revoke, nothing derived from the monitor’s copy is left. If an interrupt stops the call halfway, the monitor’s thread makes the same call again |
@@ -275,7 +277,7 @@ These parts are still assumed, for the reasons given:
 * **Which domains the first two rows cover.** They are about domains whose CNode the monitor fills with grants, which in the agent’s image is the agent’s own domain. Tool servers get no grants. Their capabilities are what the image’s description gives them, and some hold a CNode of their own, in which they can move capabilities around. The model lets a tool server take, answer and write whatever its tool serves, so it needs no limit on slots.
 * **Who can send at the start.** The image’s description gives the capability to send to the monitor’s endpoint to the supervisor alone, and the monitor’s own capability to it can only receive. That the loader follows the description is [assumed](#what-is-not-proved). `only_the_supervisor_sends` needs the endpoint to have a party of its own, which is a choice of labels and not a condition on the system.
 * **A message without an answer through a `call` slot.** A holder of `call` alone has a capability that can write, so it can also send one way. `dom_does` refuses this. It is no more than a call whose answer never comes, which the model allows, since a server may never answer. The server cannot tell the two apart.
-* **What a call to the kernel tells a domain** besides messages and badges. An error, for example, can say that a slot is empty. `dom_does` gives a domain its own slots, so this adds nothing about its own CNode. Timing is out of scope.
+* **What a call to the kernel tells a domain** besides messages and badges. An error, for example, can say that a slot is empty. `dom_does` gives a domain its own slots, so this adds nothing about its own CNode. What the answers can be is [proved](#what-a-program-learns-from-sel4), but not joined to `dom_does`. Timing is out of scope.
 * **No domain has a virtual processor** (`no_vcpu_active`). The descriptions create none. For the monitor this [follows from the start](#from-boot), but the theorems about interrupts need it for whichever thread runs.
 * **When a message leaves a queue.** In the model, taking a message and answering it are separate steps of the server. In seL4 a server can answer one call and wait for the next in one request. `domain_request` covers both parts of it, and the model takes two steps.
 
@@ -330,6 +332,58 @@ These parts are assumed:
 * **The core maps a buffer for writing only while the domain has a grant with that right** (`buffers_by_grant`). This is about the core’s own record, and not about seL4. The C proof keeps it: [its relation](../refinement/proof/Agentic_C_Relation.thy) between the table and the platform says that a domain’s access to a buffer is the rights of its live grants together (`c_memory_rights`), whenever the monitor waits for a request. [`proofs/joined/`](../joined/README.md#what-programs-do-on-sel4) now proves it for every state that a run can reach (`buffers_only_by_grant`). It is an assumption only of the theorems here.
 * **No address of a party leads to a shared page that is not shared with it** (`unshared`). This is part of what `memory_follows` says of a state. The monitor’s calls and the programs keep it, so it is an assumption about the start alone. The image’s description gives a party no other mapping of these pages.
 * **No domain has a virtual processor**, as above.
+
+#### What a program learns from seL4
+
+The sections above are about what a program changes. `Agentic_Kernel_Tells.thy` and `Agentic_Program_Learns.thy` are about what it finds. A program can learn something in two ways: from memory that it can read, and from its registers, where the kernel puts its answers.
+
+seL4 has a confidentiality theorem of its own (the l4v session `InfoFlow`). It does not apply here. It needs a fixed schedule of time slices for separate domains of the kernel, and a policy that never changes. Our system has one such domain, and the monitor changes the policy while it runs.
+
+`domain_learns` is about any step that an untrusted party takes while no virtual processor is active. For the thread of each domain, one of these cases holds:
+
+| Case | What the thread finds in its registers |
+| --- | --- |
+| `same` | What was there before. At most, the kernel has set the address where the thread goes on to the address of its own request, so that it makes the request again |
+| `waited` | The thread was waiting for a message, a signal or an answer. The theorem says nothing more about this case |
+| `asked` | The thread made a request itself, and has the kernel’s answer. The next table says what it can be |
+| `computed` | Its own program computed. What it can compute depends only on its registers and on the memory that it can read (`program_step_same`) |
+| `checked` | The processor looked for an interrupt during the thread’s turn. The theorem says nothing here, because of [a gap in l4v’s model](#a-gap-in-the-model-of-interrupts) |
+
+So a step of one party tells another party’s thread nothing through its registers, unless that thread was waiting. This also holds for the kernel’s own work after a request.
+
+`request_tells` says what a domain’s own request can bring:
+
+| Answer | When | What changes |
+| --- | --- | --- |
+| None | Any request | Nothing. If the thread now waits, the answer comes later |
+| Accepted | The thread called a notification that it may signal | The registers for a message say “no error”, and are the same each time |
+| Refused | The thread called with a capability that it cannot send with, such as an empty slot | The registers for a message say “invalid capability”, and are the same each time |
+| A message | The request was to receive, and the thread holds a capability that it may receive with | Only the registers for a message and its badge |
+
+| Theorem | What is proved |
+| --- | --- |
+| `others_tell_nothing` | What seL4’s integrity theorem allows one party to do to another’s thread leaves its registers alone, unless it waits |
+| `invocation_tells`, `wait_brings`, `request_tells` | The kernel’s answer to a request, as in the table |
+| `interrupt_tells` | An interrupt tells a thread nothing, unless it waits |
+| `program_step_same` | If a program finds the same in two states (`same_sight`), then whatever it can do in one, it can do in the other, and it finds the same again afterwards |
+| `looks_the_same` | Two states look the same to a domain if its address space and private memory are the same (`own_same`), and so is each shared page that the monitor lets it read |
+| `domain_learns_witness` | The example state meets the conditions of `domain_learns`, and there is such a step |
+
+[`proofs/joined/`](../joined/README.md#what-programs-learn-from-sel4) uses the last two rows about memory to compare two runs with different secrets.
+
+##### A gap in the model of interrupts
+
+l4v describes a processor that looks for an interrupt by the set `check_active_irq_A`, which is `{((tc, s), (irq, (tc, s'))). …}`. The name `tc` stands for the thread’s registers and occurs twice. The second hides the first, so the set does not say that the registers stay the same. It allows them to become anything. `irq_check_leaves_open` proves this.
+
+A real processor keeps the registers, and we assume that it does. But it follows neither from l4v’s model nor from any theorem here. The integrity theorems are not affected, because they are about memory, capabilities and other parties’ threads.
+
+##### What this leaves out
+
+* **What a waiting thread is told.** That a message has the sender’s words and the right badge is the subject of [messages and grants](#messages-and-grants) and of the tool servers. No theorem says that a waiting thread gets nothing besides that.
+* **That the answer depends on the domain’s own slots alone.** The theorem says which capabilities can lead to which answer. It does not say that two states with the same slots give the same answer.
+* **The monitor’s own steps.** `domain_learns` is about untrusted parties. When the monitor suspends or resumes a domain, that thread may be made to repeat its request, and a program could notice.
+* **Time.** How long something takes, and when a thread gets its turn, can tell a program something. seL4’s abstract specification has no clock time.
+* **Other ways to look into the processor**, such as caches. The specification has none.
 
 ### What seL4 shows the monitor
 
@@ -494,7 +548,7 @@ The agent does not wait for an answer in this state, as it would after a real re
 * **What the monitor’s other calls achieve.** [Suspending and resuming](#suspending-and-resuming-a-domain) have the effect that `THM-17` assumes, and so have the calls that [give and take back grants of tools](#giving-and-taking-back-a-grant) and those for [memory](#mapping-unmapping-and-wiping-memory). [`THM-18`](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) joins them with the C proofs, through conditions that both sides share, in [`proofs/joined/`](../joined/README.md). What `plat_do_ask_server` assumes about the tool servers is not proved.
 * **That the TLB and the caches work.** The abstract specification has neither, so this is [assumed](#mapping-unmapping-and-wiping-memory).
 * **Everything that the monitor changes.** The [bounds](#what-the-monitors-calls-change) are about memory and the slots of CNodes. They do not say what happens to the registers of threads, to the slots inside threads, or to buffers that the monitor hands out. That the monitor’s page tables lead only to its own (`own_mappings`) is assumed for the start.
-* **That secrets stay secret.** Integrity is about changes, not about reading. What a program reads is limited by [its page tables](#what-a-domain-can-do-between-requests), but this session does not say what a domain can learn from the kernel’s answers.
+* **That secrets stay secret.** Integrity is about changes, not about reading. What a program reads is limited by [its page tables](#what-a-domain-can-do-between-requests), and [what the kernel’s answers can be](#what-a-program-learns-from-sel4) is proved too. This is not a theorem about secrets, which compares two runs. [`proofs/joined/`](../joined/README.md#what-programs-learn-from-sel4) has what we know about that.
 * **Anything below seL4’s abstract specification.** seL4’s refinement proofs connect that to the C code, and this session does not build them.
 
 The kernel configuration is the one of `SEL4_KERNEL=verified` for the Raspberry Pi 4 (`AARCH64_bcm2711_verified.cmake`).
