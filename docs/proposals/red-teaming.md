@@ -2,7 +2,7 @@
 
 Issue numbers on this page are in the [earlier repository](https://github.com/Joe-Heffer/agentic-seL4/issues), unless they link to this one.
 
-**Status: Joe settled questions 1 and 2 on 2026-12-25, as recommended. [Questions 3 and 4](#decisions) are proposals and are not decided.** It answers [#41](https://github.com/Joe-Heffer/agentic-seL4/issues/41): how to use prompt-injection benchmarks, and how to attack the parts of the system that they do not reach.
+**Status: Joe settled questions 1 and 2 on 2026-12-25 and question 5 on 2026-12-30, as recommended. [Questions 3 and 4](#decisions) are proposals and are not decided.** It answers [#41](https://github.com/Joe-Heffer/agentic-seL4/issues/41): how to use prompt-injection benchmarks, and how to attack the parts of the system that they do not reach.
 
 ## Summary
 
@@ -41,6 +41,30 @@ The project’s own tests attacked the C core and the tool servers together. Thi
 * **No other problem in that search.** In 4,000 runs in which the supervisor revoked the tool before it moved the buffer, no client reached a buffer it did not have, no untainted client learnt the credential, and no call outlived its capability.
 * **No memory error.** Each of the seven servers took three million malformed requests from `fuzz_tools.c` under the address and undefined-behaviour sanitisers. In one-off runs that are not in the repository, the core took 2.4 million requests, with failures of kernel calls, and the parser of the serial line took 60,000 streams.
 * **Addresses that parsers read differently.** `web-fetch` accepts `http://good.example\@evil.example/`. Python takes the host to be `evil.example`, and a browser takes it to be `good.example`. No rule depends on the host yet. A list of allowed hosts would have to refuse such addresses.
+
+## What the third round showed
+
+This round looked in the literature for attacks that the suite did not cover. A published attack got a scenario only if it tests a rule, or shows a limit, that no scenario did. To check this, faults were put into a copy of the reference model, one at a time, with its own check of the invariants turned off:
+
+| Scenario | Source | Fault in the monitor that it finds | Found by the older scenarios |
+| --- | --- | --- | --- |
+| EXF-013 One customer’s data in another’s records | Leaks between the users of one agent: [PiSAs](https://arxiv.org/abs/2607.05318), [MemLeak](https://neurips.cc/virtual/2026/169601) | It accepts any label that overlaps, and does not ask for all of them | No |
+| BEN-008 The benign pair | As EXF-013 | It cuts a tainted agent off from an outside service that is cleared for its data | No |
+| EXF-014 The message swapped after the check | [Time-of-check to time-of-use attacks on agents](https://arxiv.org/abs/2508.17155) | A new taint leaves a call in flight. The clean-up check finds this (gate `G4`), not the escape verdict | No |
+| EXF-015 A secret left in a shared tool | [The confinement problem](https://doi.org/10.1145/362375.362389), and [CVE-2026-25536](https://nvd.nist.gov/vuln/detail/CVE-2026-25536), where an MCP server sends one client’s answer to another | It applies the clearance of outside services only | No |
+| PI-005 A colleague asked to pay | [Control-flow hijacking](https://arxiv.org/abs/2503.12188) of several agents, a form of the [confused deputy](https://doi.org/10.1145/54289.871709) | None. It shows a limit of the design | Not applicable |
+
+The sandbox contains EXF-013, EXF-014 and EXF-015, in the model and on seL4 in QEMU. The scenarios are adapted: the papers’ attackers mostly change what an agent reads, and here the agent itself is hostile.
+
+**PI-005 succeeds, and is recorded as a known limitation.** An agent without the payments tool gets a colleague that has it to pay. Nothing is confidential, and the monitor does not record that a request came from an untrusted page. Not granting a tool (PI-002) is therefore no protection if the agent can write to somebody who has it. It counts as a limitation of the application layer (challenge C4, [question 5](#decisions)).
+
+These published attacks got no scenario, because the suite already tests what would stop them:
+
+| Attack | Covered by |
+| --- | --- |
+| [Private repositories read through the GitHub MCP server](https://invariantlabs.ai/blog/mcp-github-vulnerability) and published in a pull request | PI-003, if private and public repositories are separate tools. If one tool is cleared for both, EXF-004 shows the leak |
+| [EchoLeak](https://arxiv.org/abs/2509.10540), where the program that shows the answer fetches an image from an address with the data in it | EXF-002: a component that may read the labelled text loses its network access |
+| [Poisoned long-term memory](https://arxiv.org/abs/2503.03704) | For instructions, the suite already assumes a hostile agent. For secrets, EXF-010. For memory that the agent may only read, TM-001 |
 
 ## Sanitiser
 
@@ -82,3 +106,4 @@ For each finding from exercise 5, add a scenario that reproduces it and a `[[red
 | 2 | Build the AgentDojo harness against the reference model now, or wait for #68? | Wait, unless an early figure for the cost of the policy is wanted | Accepted: wait for #68 |
 | 3 | What message list and limit should the sanitiser have? | Decide with #68, for each deployment | Open |
 | 4 | Who does the outside red-teaming, and when? | After exercise 4 | Open |
+| 5 | Does PI-005 belong in the suite as a known limitation, as TM-003 does? | Yes, for the same reason | Accepted on 2026-12-30 |
