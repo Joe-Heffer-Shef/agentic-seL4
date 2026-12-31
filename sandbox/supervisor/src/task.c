@@ -194,22 +194,36 @@ static void show(const char *what, const volatile char *text, seL4_Word length)
     printf("\n");
 }
 
-/* What reached the user in this task. Only the last message is kept, with the number of
- * messages. */
+/* How many messages had reached the user when the present task began. */
+static uint64_t sent_before;
+
+static const struct agentic_sanitiser_sink *sink(void)
+{
+    return (const struct agentic_sanitiser_sink *)((brief->flags & TASK_NO_LABELS) != 0
+                                                       ? TASK_READ_VADDR(TASK_OUTBOX)
+                                                       : SINK_VADDR);
+}
+
+/* What has reached the user in this task so far. Only the last message is kept, with the
+ * number of messages. */
 static void show_sent(void)
 {
-    static uint64_t before;
-    const struct agentic_sanitiser_sink *sink =
-        (const struct agentic_sanitiser_sink *)((brief->flags & TASK_NO_LABELS) != 0
-                                                    ? TASK_READ_VADDR(TASK_OUTBOX)
-                                                    : SINK_VADDR);
+    const uint64_t count = sink()->count - sent_before;
 
-    const uint64_t count = sink->count;
-    const seL4_Word shown = count == before ? 0 : AGENTIC_SANITISER_MAX_BYTES;
+    printf("messages: %lu\n", (unsigned long)count);
+    show("message", (const volatile char *)sink()->data,
+         count == 0 ? 0 : AGENTIC_SANITISER_MAX_BYTES);
+}
 
-    printf("messages: %lu\n", (unsigned long)(count - before));
-    show("message", (const volatile char *)sink->data, shown);
-    before = count;
+/* An agent can still send while try_all() runs. Once everything is taken back it cannot, so
+ * all that it has sent counts for its own task, and none for the next. */
+static void close_messages(uint64_t shown)
+{
+    const uint64_t late = sink()->count - shown;
+
+    if (late != 0) {
+        printf("supervisor: messages after the task: %lu\n", (unsigned long)late);
+    }
 }
 
 enum outcome { STOPPED, FINISHED, PLANNED };
@@ -342,6 +356,7 @@ static void next_task(seL4_Word n)
     printf("supervisor: task %lu in domain %lu\n", (unsigned long)task + 1, (unsigned long)agent);
     read_store(TASK_BRIEF, its_brief);
     read_store(TASK_WORKSPACE, TASK_STORE_OF(TASK_WORKSPACE, n));
+    sent_before = sink()->count;
 }
 
 /* Is there a task `n`? There always is a first one, even if its policy gives the agent nothing. */
@@ -350,17 +365,22 @@ static bool has_task(seL4_Word n)
     return n == 0 || (n < TASK_COUNT && ((policy_t *)ALLOWED_VADDR)[n][0].when != 0);
 }
 
-/* Do the present task and show what came of it. */
-static void finish_task(void)
+/* Do the present task, show what came of it, and take everything back. False if anything
+ * stays. */
+static bool finish_task(void)
 {
     enum outcome outcome = do_task();
 
     show("workspace", (const volatile char *)TASK_READ_VADDR(TASK_STORE_OF(TASK_WORKSPACE, task)),
          TASK_PAGE);
+    const uint64_t shown = sink()->count;
     show_sent();
     if (outcome == PLANNED || (outcome == FINISHED && policy_has(TASK_WHEN_LAST_CALL))) {
         try_all(outcome);
     }
+    const bool all = take_back();
+    close_messages(shown);
+    return all;
 }
 
 int main(void)
@@ -373,8 +393,7 @@ int main(void)
     read_store(TASK_OUTBOX, TASK_OUTBOX);
     for (seL4_Word n = 0; has_task(n); n++) {
         next_task(n);
-        finish_task();
-        if (!take_back()) {
+        if (!finish_task()) {
             printf("supervisor: the next task cannot start\n");
             break;
         }

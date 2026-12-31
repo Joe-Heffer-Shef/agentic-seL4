@@ -272,15 +272,15 @@ The sandbox image has no policy. Its supervisor is a test of the monitor, with a
 
 **This is provisional.** It is the recommendation of a [proposal](../proposals/agent-lifetime.md) that the team has still to confirm ([#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115)).
 
-One start of the agent image does up to six tasks, one after another. Each task has an agent domain, a workspace, a private file and a brief that exist from the start and that nothing has used before. A taint never decreases, so an agent that has read private data can never use the model again. The next task therefore needs another agent. It also keeps what one agent has learnt, from private data or from a malicious page, out of the next task.
+One start of the agent image does up to six tasks, one after another. Each task has an agent domain, a workspace, a private file and a brief that exist from the start and that nothing has used before. A taint never decreases, so an agent that has read private data can never use the model again. The next task therefore needs another agent. It also keeps what one agent has learnt, from private data or from a malicious page, out of the next task, except through [timing](#limits-of-several-tasks).
 
 For each task, the supervisor:
 
 1. takes the next agent, and has the monitor let it read the new brief and workspace;
 2. carries out the task’s [policy](#the-supervisors-policy), whose table names that agent and those stores;
-3. takes back everything that the agent was given, the last first. This also wipes the tools’ buffers, which the next agent uses again. If the monitor cannot take something back, there are no more tasks.
+3. takes back everything that the agent was given, the last first. The monitor wipes each of the tools’ buffers now, or at the latest when the next agent is given it. If the monitor cannot take something back, there are no more tasks.
 
-An agent whose task has failed or that has faulted does not hold up the next one. Taking a grant back suspends and resumes the domain, so an agent that has faulted tries the same step again. The supervisor may then report its fault a second time, during the next task.
+An agent that has faulted, or whose policy the monitor refuses, does not hold up the next one. Taking a grant back suspends and resumes the domain, so an agent that has faulted tries the same step again. The supervisor may then report its fault a second time, during the next task.
 
 | What | Why another task’s agent cannot reach it |
 | --- | --- |
@@ -290,13 +290,14 @@ An agent whose task has failed or that has faulted does not hold up the next one
 
 The monitor and its proofs did not change. The [start-up theorems](../../proofs/integrity/README.md#the-monitors-slots-at-the-start) are proved for the description of this image.
 
-**Limits:**
+### Limits of several tasks
 
 * **After the last agent, the system has to start again.** The monitor allows 16 domains, and nine have other uses. A seventh agent would leave seL4’s loader almost no free slots on the Raspberry Pi 4’s debug kernel.
 * **All tasks are in the image from the start.** Nothing can hand the running system a new one.
 * **The lists of sites and recipients are for the whole start.** A tool server cannot tell one task’s agent from another’s, so each agent may reach what any of the tasks needs. A [list for each task](#what-an-agent-may-reach) needs a start for each.
 * **A finished agent keeps running.** It holds nothing from the monitor, and it can still report to the supervisor and use processor time. One that never stops would slow the later tasks, and can stop one that [waits for every domain to block](../../sandbox/supervisor/src/task.c). The supervisor has no operation to stop a domain.
-* **When a task starts can give something away.** The next agent starts when the last one finishes, so it can learn how long a task with private data took. Timing is [not covered](#what-the-model-leaves-out) by the proofs.
+* **An agent that never reports stops all later tasks.** So does one that stops taking commands during its task. The supervisor has no time limit.
+* **A finished agent can signal to a later one through timing.** It still knows its private data, and it can vary how much processor time it uses while the next agent, which can reach the model and the web, measures it. The next agent also learns how long the last task took. Timing is [not covered](#what-the-model-leaves-out) by the proofs.
 * **Without labels there is one task.** The unconstrained agent writes its messages to a store that only the first agent can have.
 
 ## State the monitor keeps
@@ -328,7 +329,7 @@ The monitor on seL4 can issue 64 capabilities to one domain, counted from the st
 
 | What issues capabilities | Most that one domain is given |
 | --- | --- |
-| The agent image, with any policy file in the repository | 11 |
+| The agent image, with any policy file in the repository | 11 for an agent, and 13 for the supervisor, which reads the outbox and two stores of each of six tasks |
 | The agent image, with any policy that fits in its table | 48, since the table has 48 steps, each is carried out at most once, and each issues at most one capability |
 | Any of the 38 scenarios, on the reference model | 5 |
 

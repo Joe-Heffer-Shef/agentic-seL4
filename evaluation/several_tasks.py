@@ -157,7 +157,7 @@ def wrong_agent(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
 
 def faulty_agent(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
     """Taking something from a domain suspends and resumes it, so the first agent repeats the step
-    that failed. Its second fault is reported during the next task, and must not disturb it."""
+    that failed. Its second fault may be reported during the next task, and must not disturb it."""
     chosen = [tasks[name] for name in ("BEN-001", "BEN-002")]
 
     def without_brief(step: bytearray) -> None:

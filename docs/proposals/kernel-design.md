@@ -66,7 +66,7 @@ Move to capDL for the reference design. The capability distribution is then a fi
 
 **Steps to capDL.**
 
-1. Lower the programs’ heap (`LibSel4MuslcSysMorecoreBytes`). Done on 2026-12-27: it is 64 KB. No domain allocates memory, but `loader.c` did, and needed more than 16 KB.
+1. Lower the programs’ heap (`LibSel4MuslcSysMorecoreBytes`). Done on 2026-12-27, to 64 KB, because `loader.c` needed more than 16 KB. No domain allocates memory. `loader.c` has since gone, and the heap is now 16 KB.
 2. Write one description of the system in Python, and generate from it the specification and the slot numbers that `platform_sel4.c` needs. Done on 2026-12-27 for the sandbox image and the agent image, in [`sandbox/system/capdl/`](../../sandbox/system/capdl/system.py).
 3. Give the monitor its own program, which starts with its capabilities in place and calls no allocator. Done on the same day for the same images ([`start.c`](../../sandbox/system/src/start.c)). They pass the whole of `make sandbox-check` and `make sandbox-agent` on both debug kernels and on the verified configuration, in QEMU. On x86-64 the kernel lists for them exactly the [recorded distributions](../../evaluation/README.md#who-holds-what).
 4. Describe the scenario image and the benchmark images in the same way. Done on the same day, and these images have no other way to start now. For the scenario image, one description covers every scenario, and the harness writes what differs into a copy of the image. All scenarios give the recorded results, step by step, on the three kernels. An image for each scenario would describe each system exactly, but would take one build for each of the 38. The benchmark images complete their dry run in QEMU.
