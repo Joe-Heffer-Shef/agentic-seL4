@@ -102,10 +102,11 @@ static void set_link(uintptr_t pages, seL4_CPtr wake, uint64_t seconds, const ch
         return;
     }
     network = wake;
-    agentic_tool_set_link((struct agentic_tool_link){
+    struct agentic_tool_link link = {
         (struct agentic_link_page *)pages,
         (const struct agentic_link_page *)(pages + sizeof(struct agentic_link_page)), wake_network,
-        seconds, allowed});
+        seconds, allowed};
+    agentic_tool_set_link(link);
 }
 
 /* Keep the caller's reply capability, to answer later. A repeated call replaces the
@@ -142,12 +143,51 @@ static void take_signals(seL4_Word badge, struct agentic_tool_mailbox *box, seL4
         answer_monitor(box, replies);
     }
     if ((badge & AGENTIC_TOOL_LINK_BADGE) != 0 && agentic_this_tool.wake != NULL) {
-        agentic_this_tool.wake();
+        AGENTIC_TOOL_CALLS(wake) agentic_this_tool.wake();
     }
     if ((badge & AGENTIC_TOOL_CLOCK_BADGE) != 0 && agentic_this_tool.tick != NULL) {
-        agentic_this_tool.tick();
+        AGENTIC_TOOL_CALLS(tick) agentic_this_tool.tick();
     }
     send_answers(replies);
+}
+
+/* What this file does not need itself. */
+static void set_up_tool(int argc, char **argv)
+{
+    void *buffers = (void *)argument(argc, argv, ARG_BUFFERS);
+    const seL4_Word buffer_count = argument(argc, argv, ARG_BUFFER_COUNT);
+    void *sink = (void *)argument(argc, argv, ARG_SINK);
+    const void *private_pages = (const void *)argument(argc, argv, ARG_PRIVATE);
+    const seL4_Word link = argument(argc, argv, ARG_LINK);
+    const seL4_CPtr wake = argument(argc, argv, ARG_NETWORK);
+    const seL4_Word seconds = argument(argc, argv, ARG_SECONDS);
+    const char *allowed = (const char *)argument(argc, argv, ARG_ALLOWED);
+
+    agentic_tool_set_buffers(buffers, buffer_count);
+    agentic_tool_set_sink(sink);
+    agentic_tool_set_private(private_pages);
+    set_link(link, wake, seconds, allowed);
+}
+
+/* Do what one message asks, and wait for the next. */
+static seL4_MessageInfo_t serve_one(seL4_CPtr endpoint, seL4_CPtr replies,
+                                    struct agentic_tool_mailbox *box, seL4_MessageInfo_t info,
+                                    seL4_Word *badge)
+{
+    const seL4_Word from = *badge;
+
+    /* A notification. The kernel delivers it before any request that is queued, and
+     * nobody waits for a reply to it. */
+    if (from >= AGENTIC_TOOL_CLIENTS) {
+        take_signals(from, box, replies);
+        return seL4_Recv(endpoint, badge);
+    }
+    struct agentic_tool_reply reply = serve_client(info, from, replies);
+    if (reply.status == AGENTIC_TOOL_HELD) {
+        hold_caller(replies, from);
+        return seL4_Recv(endpoint, badge);
+    }
+    return seL4_ReplyRecv(endpoint, set_message(reply), badge);
 }
 
 int main(int argc, char **argv)
@@ -156,34 +196,15 @@ int main(int argc, char **argv)
         printf("%s: arguments missing\n", agentic_this_tool.name);
         return 1;
     }
-    seL4_CPtr endpoint = argument(argc, argv, ARG_ENDPOINT);
-    seL4_CPtr replies = argument(argc, argv, ARG_REPLIES);
+    const seL4_CPtr endpoint = argument(argc, argv, ARG_ENDPOINT);
+    const seL4_CPtr replies = argument(argc, argv, ARG_REPLIES);
     struct agentic_tool_mailbox *box =
         (struct agentic_tool_mailbox *)argument(argc, argv, ARG_MAILBOX);
-    agentic_tool_set_buffers((void *)argument(argc, argv, ARG_BUFFERS),
-                             argument(argc, argv, ARG_BUFFER_COUNT));
-    agentic_tool_set_sink((void *)argument(argc, argv, ARG_SINK));
-    agentic_tool_set_private((const void *)argument(argc, argv, ARG_PRIVATE));
-
-    set_link(argument(argc, argv, ARG_LINK), argument(argc, argv, ARG_NETWORK),
-             argument(argc, argv, ARG_SECONDS), (const char *)argument(argc, argv, ARG_ALLOWED));
+    set_up_tool(argc, argv);
 
     seL4_Word badge;
     seL4_MessageInfo_t info = seL4_Recv(endpoint, &badge);
     for (;;) {
-        /* A notification. The kernel delivers it before any request that is queued, and
-         * nobody waits for a reply to it. */
-        if (badge >= AGENTIC_TOOL_CLIENTS) {
-            take_signals(badge, box, replies);
-            info = seL4_Recv(endpoint, &badge);
-            continue;
-        }
-        struct agentic_tool_reply reply = serve_client(info, badge, replies);
-        if (reply.status == AGENTIC_TOOL_HELD) {
-            hold_caller(replies, badge);
-            info = seL4_Recv(endpoint, &badge);
-        } else {
-            info = seL4_ReplyRecv(endpoint, set_message(reply), &badge);
-        }
+        info = serve_one(endpoint, replies, box, info, &badge);
     }
 }

@@ -262,7 +262,7 @@ context
   fixes v :: secrets and prog :: "pd_id \<Rightarrow> program" and es :: "sys_event list" and c :: c_state
     and g g1 :: "det_state global_state" and m :: "'d \<times> 32 word \<Rightarrow> 64 word option" and h :: "'d stored" and w :: desk and d :: 'd
   assumes r: "reached i (c_sel4 i) pool v prog es c (((g, m), h), w, told_of c)" and room: "in_reach (shown_of (c_plat c))"
-    and step: "(g, g1) \<in> domain_steps {d}"
+    and step: "(g, g1) \<in> small_steps {d}"
 begin
 
 abbreviation "acts_as a \<equiv> (\<forall>q. c_outside (config_of i) (i_names i) (i_mon i) q (Go (named d)) c (c_does i (named d) a c)
@@ -291,7 +291,7 @@ lemma as_event:
   shows "acts_as a"
 proof (intro allI impI)
   fix q assume out: "c_outside (config_of i) (i_names i) (i_mon i) q (Go (named d)) c (c_does i (named d) a c)"
-  have "domain_steps {d} \<subseteq> domain_steps UNIV" unfolding domain_steps_def by auto
+  have "small_steps {d} \<subseteq> small_steps UNIV" unfolding small_steps_def domain_steps_def by auto
   then have "(((g, m), h), ((g1, m), h)) \<in> domains_do UNIV named said (s, s')" using assms(3) unfolding domains_do_def by auto
   then have "((((g, m), h), w, told_of c), (((g1, m), h), w, told_of (c_does i (named d) a c))) \<in> domain_acts (s, s')" unfolding domain_acts_def by blast
   from real_event[OF out assms(1) at assms(2) disjI1[OF this]]
@@ -427,7 +427,7 @@ proof -
   have all: "pages_in_place g (full_access (s_access s) h)" "hidden (snd (fst g))"
     using shows_all_shown[OF s(2)] unfolding shows_all_def shows_contents_def by auto
   have st: "(g, g1) \<in> untrusted_step aag U" "no_vcpu_active (arch_state (snd (fst g)))" "ct_running (snd (fst g)) \<Longrightarrow> cur_thread (snd (fst g)) = thread d"
-    using step unfolding domain_steps_def by auto
+    using step unfolding small_steps_def domain_steps_def by auto
   have "page_bytes (snd (fst g1)) x \<noteq> page_bytes (snd (fst g)) x" using x(2) unfolding text_of_def by auto
   from domain_step_pages(2)[OF st(1) all st(2,3) x(1) this] have "can_write (full_access (s_access s) h) x d" by blast
   moreover have "s_access s = plat_access (c_plat c)" using but_at_same(3)[OF s(1)] by (simp add: shown_of_def)
@@ -518,7 +518,7 @@ text \<open>A step of a domain in one run alone. If the domain is within \<open>
 
 lemma domain_alone:
   assumes t: "twinned L v v' c (((g, m), h), w, t) c' (k', w', t')" and room: "in_reach (shown_of (c_plat c))"
-    and step: "(g, g1) \<in> domain_steps {d}"
+    and step: "(g, g1) \<in> small_steps {d}"
     and quiet: "\<And>x. c_taint (i_names i) (i_mon i) c (named d) \<subseteq> L \<Longrightarrow> x \<in> objects \<Longrightarrow> text_of g1 x = text_of g x"
   shows "\<exists>c1 c1'. twinned L v v' c1 (((g1, m), h), w, told_of c1) c1' (k', w', told_of c1') \<and> data_only c c1 \<and> data_only c' c1'"
 proof -
@@ -572,7 +572,7 @@ text \<open>A domain within \<open>L\<close> has its turn in both runs. If it ch
 
 lemma domain_both:
   assumes t: "twinned L v v' c (((g, m), h), w, t) c' (((g', m'), h'), w', t')" and room: "in_reach (shown_of (c_plat c))" "in_reach (shown_of (c_plat c'))"
-    and step: "(g, g1) \<in> domain_steps {d}" "(g', g1') \<in> domain_steps {d}" and low: "c_taint (i_names i) (i_mon i) c (named d) \<subseteq> L"
+    and step: "(g, g1) \<in> small_steps {d}" "(g', g1') \<in> small_steps {d}" and low: "c_taint (i_names i) (i_mon i) c (named d) \<subseteq> L"
     and same: "\<And>x. x \<in> objects \<Longrightarrow> text_of g1 x \<noteq> text_of g x \<or> text_of g1' x \<noteq> text_of g' x
       \<Longrightarrow> text_of g1 x = text_of g1' x \<and> text_of g x = text_of g' x"
   shows "\<exists>c1 c1'. twinned L v v' c1 (((g1, m), h), w, told_of c1) c1' (((g1', m'), h'), w', told_of c1') \<and> data_only c c1 \<and> data_only c' c1'"

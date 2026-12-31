@@ -76,7 +76,7 @@ lemma example_stands:
   fixes told :: told and tc :: user_context
   defines "g \<equiv> ((tc, agent_at_work), UserMode, None)"
   shows "kernel_shows (example_kernel said) (((g, Map.empty), Map.empty), (\<lambda>_. []), told) at_start told"
-    and "\<exists>g'. (g, g') \<in> sel4_memory.domain_steps example {Agent} (\<lambda>_ :: unit. agent_thread) (\<lambda>_. tool_page) {(0, ())} UNIV"
+    and "\<exists>g'. (g, g') \<in> sel4_memory.small_steps example {Agent} (\<lambda>_ :: unit. agent_thread) (\<lambda>_. tool_page) {(0, ())} UNIV"
 proof -
   let ?wording = "\<lambda>f :: 12 word \<Rightarrow> 8 word. if f = (\<lambda>_. 0) then '''' else ''written''"
   interpret ex: sel4_served example "{Agent}" example_use monitor_cnode 4 monitor_thread "\<lambda>_ :: unit. 4" "\<lambda>_. agent_cnode"
@@ -123,10 +123,10 @@ proof -
     unfolding ex.shows_waiting_def using quiet only by (simp add: ex.messages_shown_def ex.others_cannot_send_def)
   ultimately show "kernel_shows ex.sel4_served (?k, (\<lambda>_. []), told) at_start told"
     unfolding kernel_shows_def ex.served_parts by simp
-  obtain g' where "(g, g') \<in> old.domain_steps {()}" using moves by blast
-  then have "(g, g') \<in> ex.domain_steps UNIV"
-    unfolding ex.domain_steps_def old.domain_steps_def ex.one_page_def old.one_page_def ex.objects_def old.objects_def by auto
-  then show "\<exists>g'. (g, g') \<in> ex.domain_steps UNIV" by blast
+  obtain g' where "(g, g') \<in> old.small_steps {()}" using moves by blast
+  then have "(g, g') \<in> ex.small_steps UNIV"
+    unfolding ex.small_steps_def old.small_steps_def ex.domain_steps_def old.domain_steps_def ex.one_page_def old.one_page_def ex.objects_def old.objects_def by auto
+  then show "\<exists>g'. (g, g') \<in> ex.small_steps UNIV" by blast
 qed
 
 section \<open>The hypotheses hold\<close>
@@ -162,7 +162,7 @@ proof -
   let ?g = "((undefined :: user_context, agent_at_work), UserMode, None)"
   have start: "reached i (ex.c_sel4 i) pool v (\<lambda>_ _ _ _. DIdle) [] a (((?g, Map.empty), Map.empty), (\<lambda>_. []), told_of a) \<and> ex.in_reach (shown_of (c_plat a))"
     by (rule ex.start_covered[OF numbers a(1)]) (simp_all add: a(2) example_stands(1), simp add: at_start_def)
-  obtain g' where g': "(?g, g') \<in> ex.domain_steps UNIV" using example_stands(2) by blast
+  obtain g' where g': "(?g, g') \<in> ex.small_steps UNIV" using example_stands(2) by blast
   obtain prog e c t where "reached i (ex.c_sel4 i) pool v prog ([] @ [e]) c (((g', Map.empty), Map.empty), (\<lambda>_. []), t)"
     using ex.domain_step_event[OF numbers conjunct1[OF start] conjunct2[OF start] g'] by blast
   from reached_run[OF this[unfolded append_Nil]] show "\<exists>prog e c k. run_fits (config_of i) (limits_of i pool) prog [e] (see_run (model_of i v)) \<and> real_run i (ker prog) prog [e] v c k"

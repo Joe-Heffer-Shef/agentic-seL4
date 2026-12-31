@@ -15,14 +15,15 @@ abbreviation machine_of :: "'d world \<Rightarrow> det_state global_state" where
   "machine_of k \<equiv> fst (fst (fst k))"
 
 text \<open>
-  \<open>alone i D X k k1\<close>: a step of one run, while the other run stays where it is. It can be any step of a domain, of the monitor's thread or of a server.
+  \<open>alone i D X k k1\<close>: a step of one run, while the other run stays where it is. It can be a step of the monitor's thread, of a server, or
+  of a domain that writes to at most one shared page.
   Only the domains in \<open>D\<close> and the servers of the tools in \<open>X\<close> have a limit. Such a domain changes no text on a shared page in a step like this,
   and such a server handles no message and writes to no shared page. A domain in \<open>D\<close> can still ask a tool for something.
 \<close>
 
 definition alone :: "system \<Rightarrow> 'd set \<Rightarrow> 32 word set \<Rightarrow> 'd world \<Rightarrow> 'd world \<Rightarrow> bool" where
   "alone i D X = (\<lambda>(k, w) (k1, w1).
-     (\<exists>g m h g1 d. k = ((g, m), h) \<and> k1 = ((g1, m), h) \<and> w1 = w \<and> (g, g1) \<in> domain_steps {d}
+     (\<exists>g m h g1 d. k = ((g, m), h) \<and> k1 = ((g1, m), h) \<and> w1 = w \<and> (g, g1) \<in> small_steps {d}
         \<and> (d \<in> D \<longrightarrow> (\<forall>x \<in> objects. text_of g1 x = text_of g x)))
      \<or> ((k, w, ()), (k1, w1, ())) \<in> monitor_quiet
      \<or> (\<exists>x \<in> tools. \<exists>act. ((k, w, ()), (k1, w1, ())) \<in> server_does x act \<and> (x \<in> X \<longrightarrow> act = Rests)
@@ -41,7 +42,7 @@ definition spared :: "'d \<Rightarrow> det_state global_state \<Rightarrow> det_
 text \<open>\<open>computes uop d g g1\<close>: the program \<open>uop\<close> of \<open>d\<close> runs on the processor until it stops for the kernel.\<close>
 
 definition computes :: "user_transition \<Rightarrow> 'd \<Rightarrow> det_state global_state \<Rightarrow> det_state global_state \<Rightarrow> bool" where
-  "computes uop d g g1 \<longleftrightarrow> (g, g1) \<in> domain_steps {d} \<and> ct_running (snd (fst g))
+  "computes uop d g g1 \<longleftrightarrow> (g, g1) \<in> small_steps {d} \<and> ct_running (snd (fst g))
      \<and> (\<exists>ev. ((ev, fst (fst g1)), snd (fst g1)) \<in> fst (do_user_op uop (fst (fst g)) (snd (fst g))))"
 
 text \<open>\<open>same_place_too g g'\<close>: the parts of the registers that \<open>alike\<close> does not compare. The first is where the program goes on, the second is the floating-point unit.\<close>
@@ -161,8 +162,8 @@ proof -
     using bytes reads_alike[OF numbers f(3,5,6) view taint filled(1) mapped(1) can] can unfolding can_read_def by blast
   have read': "page_bytes ?s x = page_bytes ?s' x" if can: "can_read ?A' x d" for x
     using bytes reads_alike[OF numbers f(4,6,5) view[symmetric] taint' filled(2) mapped(2) can] can unfolding can_read_def by simp
-  have go: "ct_running ?s" "ct_running ?s'" "(g, g1) \<in> domain_steps {d}" "(g', g1') \<in> domain_steps {d}" using run unfolding computes_def by blast+
-  then have cur: "cur_thread ?s = thread d" "cur_thread ?s' = thread d" unfolding domain_steps_def by auto
+  have go: "ct_running ?s" "ct_running ?s'" "(g, g1) \<in> small_steps {d}" "(g', g1') \<in> small_steps {d}" using run unfolding computes_def by blast+
+  then have cur: "cur_thread ?s = thread d" "cur_thread ?s' = thread d" unfolding small_steps_def domain_steps_def by auto
   have own: "own_same d ?s ?s'" using cur alike unfolding own_same_alike alike_def by blast
   have regs: "program_regs a (thread d) = Some (user_regs_of (fst (fst a)))" if "ct_running (snd (fst a))" "cur_thread (snd (fst a)) = thread d" for a
     using that unfolding program_regs_def by (cases a; cases "fst a") auto
@@ -215,7 +216,7 @@ lemma alone_covered:
   using step unfolding alone_def prod.case
 proof (elim disjE exE bexE conjE)
   fix g m h g1 d
-  assume s: "k = ((g, m), h)" "k1 = ((g1, m), h)" "w1 = w" "(g, g1) \<in> domain_steps {d}" "d \<in> low_domains L c \<longrightarrow> (\<forall>x \<in> objects. text_of g1 x = text_of g x)"
+  assume s: "k = ((g, m), h)" "k1 = ((g1, m), h)" "w1 = w" "(g, g1) \<in> small_steps {d}" "d \<in> low_domains L c \<longrightarrow> (\<forall>x \<in> objects. text_of g1 x = text_of g x)"
   from domain_alone[OF numbers tight t[unfolded s(1)] room s(4)] s(5) show ?thesis unfolding s(2,3) low_domains_def by blast
 next
   assume "((k, w, ()), (k1, w1, ())) \<in> monitor_quiet"
@@ -301,7 +302,7 @@ proof -
     have a: "alike d g g'" using same d unfolding s by simp
     have r: "reads_mapped (shown_of (c_plat c)) d" "reads_mapped (shown_of (c_plat c')) d" using mapped d(1) by blast+
     note both = computes_alike[OF t[unfolded s(1,4)] room d(1) r a compute(9-13)]
-    have steps: "(g, g1) \<in> domain_steps {d}" "(g', g1') \<in> domain_steps {d}" using compute(10,11) unfolding computes_def by blast+
+    have steps: "(g, g1) \<in> small_steps {d}" "(g', g1') \<in> small_steps {d}" using compute(10,11) unfolding computes_def by blast+
     have low: "c_taint (i_names i) (i_mon i) c (named d) \<subseteq> L" using d(1) unfolding low_domains_def by simp
     obtain c1 c1' where n: "twins i (c_sel4 i) pool L v v' c1 (((g1, m), h), w, told_of c1) c1' (((g1', m'), h'), w', told_of c1')" "data_only c c1" "data_only c' c1'"
       using domain_both[OF numbers tight t[unfolded s(1,4)] room steps low both(2)] by blast
@@ -324,11 +325,13 @@ proof -
     have both: "alike d g1 g1'" by (rule same_request_alike[OF steps(1) here ev(1) home(1) kept(1) steps(2) here' ev(2) home(2) kept(2) a holds])
     have texts: "text_of g1 x = text_of g x" "text_of g1' x = text_of g' x" if "x \<in> objects" for x
       unfolding text_of_def by (simp_all only: entry_pages[OF steps(1) here ev(1) hid(1) that] entry_pages[OF steps(2) here' ev(2) hid(2) that])
+    have small: "(g, g1) \<in> small_steps {d}" "(g', g1') \<in> small_steps {d}"
+      using steps entry_pages[OF steps(1) here ev(1) hid(1)] entry_pages[OF steps(2) here' ev(2) hid(2)] unfolding small_steps_def one_page_def by blast+
     have low: "c_taint (i_names i) (i_mon i) c (named d) \<subseteq> L" using d(1) unfolding low_domains_def by simp
     have still: "text_of g1 x = text_of g1' x \<and> text_of g x = text_of g' x"
       if "x \<in> objects" "text_of g1 x \<noteq> text_of g x \<or> text_of g1' x \<noteq> text_of g' x" for x using texts[OF that(1)] that(2) by simp
     obtain c1 c1' where n: "twins i (c_sel4 i) pool L v v' c1 (((g1, m), h), w, told_of c1) c1' (((g1', m'), h'), w', told_of c1')" "data_only c c1" "data_only c' c1'"
-      using domain_both[OF numbers tight t[unfolded s(1,4)] room steps low still] by blast
+      using domain_both[OF numbers tight t[unfolded s(1,4)] room small low still] by blast
     have all: "\<forall>e \<in> ?D - W1. alike e g1 g1'"
       by (rule rest_alike[OF _ same[unfolded s fst_conv] both]) (use rest spare[unfolded s fst_conv] spare'[unfolded s fst_conv] in blast)
     show ?thesis by (rule so[OF n(1)[folded s(2,3,5,6)] n(2,3)]) (use all in \<open>simp only: s(2,5) fst_conv\<close>)

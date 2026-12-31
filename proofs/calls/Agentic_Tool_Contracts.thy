@@ -94,4 +94,35 @@ definition wishes :: "64 word \<Rightarrow> 8 word \<Rightarrow> (nat \<Rightarr
      else if kind = 3 then Give [waiting]
      else Refuse)"
 
+section \<open>The calls that a tool server makes to the kernel\<close>
+
+text \<open>
+  \<open>main.c\<close> makes only these. The endpoint and the CNode for reply capabilities are its arguments. A message has a word that describes it, and
+  four registers with the reply. The last component of the two calls about slots says whether they worked.
+\<close>
+
+datatype (plugins only: code) server_call =
+    Receives "64 word"
+  | Replies_Receives "64 word" "64 word" "64 word list"
+  | Sends "64 word" "64 word" "64 word list"
+  | Signals "64 word"
+  | Deletes "64 word" "64 word" "8 word" bool
+  | Saves_Caller "64 word" "64 word" "8 word" bool
+
+text \<open>
+  \<open>server_may endpoint replies c\<close>: a server waits only at its own endpoint, and touches only the slots of clients in its own CNode. A
+  reply never says that the call is held, which is for the server alone to know.
+\<close>
+
+definition says :: "64 word list \<Rightarrow> bool" where
+  "says ws \<longleftrightarrow> length ws = 4 \<and> hd ws \<noteq> 4"
+
+fun server_may :: "64 word \<Rightarrow> 64 word \<Rightarrow> server_call \<Rightarrow> bool" where
+  "server_may endpoint replies (Receives e) \<longleftrightarrow> e = endpoint"
+| "server_may endpoint replies (Replies_Receives e i ws) \<longleftrightarrow> e = endpoint \<and> i = 4 \<and> says ws"
+| "server_may endpoint replies (Sends e i ws) \<longleftrightarrow> (\<exists>client < 256. e = replies + client) \<and> i = 4 \<and> length ws = 4"
+| "server_may endpoint replies (Signals n) \<longleftrightarrow> False"
+| "server_may endpoint replies (Deletes root i depth ok) \<longleftrightarrow> root = replies \<and> 0 < i \<and> i < 256 \<and> depth = 8"
+| "server_may endpoint replies (Saves_Caller root i depth ok) \<longleftrightarrow> root = replies \<and> 0 < i \<and> i < 256 \<and> depth = 8"
+
 end

@@ -124,7 +124,7 @@ proof -
   ultimately have "(?g, ?g1) \<in> untrusted_step example {Agent}" unfolding untrusted_step_def by auto
   moreover have "ex.one_page ?g ?g1" unfolding ex.one_page_def ex.objects_def by auto
   moreover have "no_vcpu_active (arch_state (snd (fst ?g)))" using domain_changes_witness(3)[where tc=undefined] by simp
-  ultimately have step: "(?g, ?g1) \<in> ex.domain_steps {()}" unfolding ex.domain_steps_def by auto
+  ultimately have step: "(?g, ?g1) \<in> ex.small_steps {()}" unfolding ex.small_steps_def ex.domain_steps_def by auto
   have run: "ex.computes idles () ?g ?g1" unfolding ex.computes_def using step s' go by (auto simp: may_run_def)
   have settled: "ex.settled_program idles" unfolding ex.settled_program_def idles_def by auto
   have "ex.pair_step i {()} X ((?k, \<lambda>_. []), (?k, \<lambda>_. []), {}) ((((?g1, Map.empty), Map.empty), \<lambda>_. []), (((?g1, Map.empty), Map.empty), \<lambda>_. []), {})" for X
