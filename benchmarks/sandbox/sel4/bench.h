@@ -24,13 +24,13 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <sel4/sel4.h>
 #include <sel4bench/sel4bench.h>
 
 #include <agentic/system.h>
 #include <agentic/tool.h>
-#include <agentic/uart.h>
 
 #define BENCH_RUNS 1000
 #define BENCH_WARM_UP 100 /* runs before them, not reported */
@@ -60,9 +60,7 @@ enum { BENCH_TOOL, BENCH_BUFFER, BENCH_OBJECT_COUNT };
 #define BENCH_FORGET 100u
 
 /* The driver's CSpace, besides what system.h gives every domain. */
-#define BENCH_SLOT_UART 11
-#define BENCH_SLOT_TOOL 12
-#define BENCH_UART UART_HANDLE(BENCH_SLOT_UART)
+#define BENCH_SLOT_TOOL 11
 
 /* Commands to a client. Reports have the same label, and the result in the first
  * register. */
@@ -87,9 +85,11 @@ enum {
  * counts it. */
 #define BENCH_FILLED (BENCH_MESSAGES + AGENTIC_TOOL_BUF_SIZE / sizeof(seL4_Word))
 
+/* Output goes to the console. A Raspberry Pi 4 has the pins of one serial port on its header
+ * unless it is told otherwise, and seL4's boot loader needs that to be the console. */
 static inline void bench_put(char c)
 {
-    uart_send(BENCH_UART, (uint8_t)c);
+    (void)putchar(c);
 }
 
 static inline void bench_puts(const char *text)

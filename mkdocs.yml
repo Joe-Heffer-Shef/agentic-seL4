@@ -105,6 +105,7 @@ nav:
       - Core concepts: docs/concepts.md
       - Capabilities and the CDT: docs/capabilities-and-cdt.md
       - Running seL4: docs/running-sel4.md
+      - Raspberry Pi 4: docs/raspberry-pi.md
       - Tutorials: tutorials/index.md
   - Sandbox:
       - sandbox/index.md

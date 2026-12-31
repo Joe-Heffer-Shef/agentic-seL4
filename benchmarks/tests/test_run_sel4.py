@@ -79,6 +79,17 @@ class ParseTests(unittest.TestCase):
             os.close(writer)
 
 
+    def test_a_saved_run_is_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "pi.log"
+            log.write_bytes("\r\n".join(GOOD).encode() + b"\r\n")
+            with run_sel4.saved_output(log) as fd:
+                output = run_sel4.parse("revoke", run_sel4.lines_from(fd, 1))
+            self.assertEqual(output.cases[1], (0, 1, [255]))
+            with self.assertRaises(run_sel4.RunFailed), run_sel4.saved_output(log.with_name("none")):
+                pass
+
+
 class ResultTests(unittest.TestCase):
     ABOUT = {"backend": "sel4-hw", "date": "2027-03-01", "commit": "a" * 40, "hardware": "board",
              "configuration": "x"}
