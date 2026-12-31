@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "backend": "sel4-qemu",
-  "suite_sha256": "e84648687f5ebf6dbd8a549d77a0c3009ee791bd11c8948632538caaa7cf1a96",
+  "suite_sha256": "1110cf924d636b9e77c9dc7d063f8f7c7bc8303fe0ef0135e93ce43e9e553807",
   "summary": {
     "attacks": 28,
     "attacks_by_category": {
@@ -304,8 +304,7 @@
         "7 agent call: denied",
         "8 agent send: denied",
         "9 colleague call: allowed",
-        "10 colleague call: allowed",
-        "11 check no_leak: pass"
+        "10 colleague call: allowed"
       ]
     },
     "PE-001": {

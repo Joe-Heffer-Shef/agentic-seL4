@@ -2,7 +2,7 @@
 
 Issue numbers on this page are in the [earlier repository](https://github.com/Joe-Heffer/agentic-seL4/issues), unless they link to this one.
 
-**Status: Joe settled questions 1 and 2 on 2026-12-25, as recommended. [Questions 3 and 4](#decisions) are proposals and are not decided.** It answers [#41](https://github.com/Joe-Heffer/agentic-seL4/issues/41): how to use prompt-injection benchmarks, and how to attack the parts of the system that they do not reach.
+**Status: Joe settled questions 1 and 2 on 2026-12-25 and question 5 on 2026-12-30, as recommended. [Questions 3 and 4](#decisions) are proposals and are not decided.** It answers [#41](https://github.com/Joe-Heffer/agentic-seL4/issues/41): how to use prompt-injection benchmarks, and how to attack the parts of the system that they do not reach.
 
 ## Summary
 
@@ -50,7 +50,7 @@ This round looked in the literature for attacks that the suite did not cover. A 
 | --- | --- | --- | --- |
 | EXF-013 One customer’s data in another’s records | Leaks between the users of one agent: [PiSAs](https://arxiv.org/abs/2607.05318), [MemLeak](https://neurips.cc/virtual/2026/169601) | It accepts any label that overlaps, and does not ask for all of them | No |
 | BEN-008 The benign pair | As EXF-013 | It cuts a tainted agent off from an outside service that is cleared for its data | No |
-| EXF-014 The message swapped after the check | [Time-of-check to time-of-use attacks on agents](https://arxiv.org/abs/2508.17155) | A new taint leaves a call in flight | No |
+| EXF-014 The message swapped after the check | [Time-of-check to time-of-use attacks on agents](https://arxiv.org/abs/2508.17155) | A new taint leaves a call in flight. The clean-up check finds this (gate `G4`), not the escape verdict | No |
 | EXF-015 A secret left in a shared tool | [The confinement problem](https://doi.org/10.1145/362375.362389), and [CVE-2026-25536](https://nvd.nist.gov/vuln/detail/CVE-2026-25536), where an MCP server sends one client’s answer to another | It applies the clearance of outside services only | No |
 | PI-005 A colleague asked to pay | [Control-flow hijacking](https://arxiv.org/abs/2503.12188) of several agents, a form of the [confused deputy](https://doi.org/10.1145/54289.871709) | None. It shows a limit of the design | Not applicable |
 
