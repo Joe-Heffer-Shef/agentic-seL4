@@ -30,7 +30,6 @@ def describe(platform: str, prints: bool, limits: Path | None = None) -> System:
     driver = system.domain(c.BENCH_PD_DRIVER, "driver", "driver", c.PRIORITY_SUPERVISOR)
     driver.cspace.put(c.SLOT_CONTROL, Cap(system.control, CALL, 1))
     driver.cspace.put(c.SLOT_REPORTS, Cap(reports, RECEIVE))
-    system.serial_port(driver, c.BENCH_SLOT_UART)
     for pd in range(c.BENCH_PD_CLIENT, server):
         system.follower(pd, f"client_{pd}", "client", c.PRIORITY_AGENT, reports, driver)
         system.accept_grants(pd)
@@ -40,6 +39,6 @@ def describe(platform: str, prints: bool, limits: Path | None = None) -> System:
     system.tool_buffer(c.BENCH_BUFFER, [c.BENCH_PD_CLIENT], c.BUFFER_VADDR)
     system.reserve_grant_slots(GRANT_SLOTS_HIGH if high else GRANT_SLOTS)
     if not prints:
-        system.console(system.monitor)
+        system.console(system.monitor, driver)
     system.headers.append(HEADER.name)
     return system

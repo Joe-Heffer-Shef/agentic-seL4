@@ -21,7 +21,7 @@ The seL4 project publishes Docker images with all of this from [seL4-CAmkES-L4v-
 | Dev container / GitHub Codespaces | Supported through `.devcontainer/`. Useful on Apple Silicon, where the amd64-only image runs slowly under emulation. |
 | Installing the toolchain natively | Possible on Debian or Ubuntu, but it means reproducing the Docker image by hand, including a Haskell build of the capDL tool. Not worth it at this stage. |
 | Claude Code cloud sessions | Supported for building, booting and proof checking, with the same images and scripts. The Docker daemon has to be started in each session; see [Claude Code cloud sessions](#claude-code-cloud-sessions). |
-| Real hardware | Needed only for the performance figures P1 and P2. They will use a [Raspberry Pi 4](proposals/performance-hardware.md), which is not set up yet. The `zynq7000` and `pc99` targets both simulate in QEMU. |
+| Real hardware | Needed only for the performance figures P1 and P2. They will use a [Raspberry Pi 4](proposals/performance-hardware.md), which has a [guide to its first boot](raspberry-pi.md). The `zynq7000` and `pc99` targets both simulate in QEMU. |
 
 ## How the pieces fit
 
@@ -99,7 +99,7 @@ The expected output and the recorded scenario results are the same files as for 
 * **Serial ports.** The kernel’s console is the board’s second UART. The line out of the system is the first, a PL011. While nothing reads that line, QEMU stops the whole machine.
 * **System timer.** QEMU 10.0 has the board’s timer but does not connect it to the interrupt controller. The [clock domain](spec/sandbox.md#a-limit-on-waiting) reads it instead.
 
-Nothing here has run on a board.
+Nothing here has run on a board. [The first boot on a Raspberry Pi 4](raspberry-pi.md) says how to try it.
 
 ### On the verified configuration
 
