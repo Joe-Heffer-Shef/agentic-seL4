@@ -6,7 +6,7 @@ from __future__ import annotations
 import struct
 
 from c_constants import Constants
-from system import CALL, READ, RECEIVE, SEND, Cap, Monitored, Object, Setup, System, constants
+from system import CALL, READ, RECEIVE, SEND, Cap, Domain, Monitored, Object, Setup, System, constants
 
 PROGRAMS = ("supervisor-task", "agent-loop", "llm-inference", "web-fetch", "email", "sanitiser",
             "network", "clock", "random")
@@ -27,7 +27,8 @@ TASK_FIELDS = (("brief.flags", "Q"), ("brief.prompt", "2600s"), ("brief.second",
 def fields(tasks: int) -> list[tuple[str, str]]:
     return [("magic", "16s"), ("request_seconds", "8s"),
             *((f"task[{task}].{name}", form) for task in range(tasks) for name, form in TASK_FIELDS),
-            ("may_fetch", "1000s"), ("may_email", "500s"), ("policy", f"{384 * tasks}s"),
+            ("may_fetch", "1000s"), ("may_email", "500s"), ("rules.policy", f"{384 * tasks}s"),
+            ("rules.seconds", "I"),
             ("provider", "3720s"), ("web", "3080s"), ("mail", "3592s")]
 
 
@@ -40,6 +41,8 @@ def _setup(tasks: int) -> tuple[dict[str, Setup], bytes, list[str]]:
     for brief in (f"task[{task}].brief" for task in range(tasks)):
         parts[brief] = Setup(parts[f"{brief}.flags"].offset, sum(
             part.length for name, part in parts.items() if name.startswith(f"{brief}.")))
+    parts["rules"] = Setup(parts["rules.policy"].offset,
+                           parts["rules.policy"].length + parts["rules.seconds"].length)
     checks = [f"offsetof(struct task_setup, {name}) == {part.offset}" for name, part in parts.items()]
     checks.append(f'sizeof(TASK_MAGIC) == {len(MAGIC) + 1}')
     start = MAGIC.ljust(parts["request_seconds"].offset, b"\0") + SECONDS
@@ -74,14 +77,39 @@ def _objects(c: Constants) -> dict[int, Monitored]:
     }
 
 
-def _load_agent(system: System, pd: int, name: str, priority: int, reports: Object) -> None:
-    c = system.c
-    commands = Object("endpoint", f"{name} commands")
-    domain = system.domain(pd, name, "agent-loop", priority, fault=reports)
+def _load_agent(system: System, pd: int, name: str) -> None:
+    """Each agent has endpoints of its own, so the supervisor chooses whom it listens to."""
+    c, supervisor = system.c, system.domains[system.c.TASK_PD_SUPERVISOR]
+    commands, reports = Object("endpoint", f"{name} commands"), Object("endpoint", f"{name} reports")
+    domain = system.domain(pd, name, "agent-loop", c.PRIORITY_AGENT, fault=reports)
     domain.stack_pages = AGENT_STACK_PAGES
     domain.cspace.put(c.SLOT_REPORTS, Cap(reports, SEND, c.BADGE_REPORT(pd)))
     domain.cspace.put(c.SLOT_COMMANDS, Cap(commands, RECEIVE))
-    system.domains[c.TASK_PD_SUPERVISOR].cspace.put(c.SLOT_COMMANDS_TO(pd), Cap(commands, SEND))
+    supervisor.cspace.put(c.SLOT_COMMANDS_TO(pd), Cap(commands, SEND))
+    supervisor.cspace.put(c.TASK_SLOT_REPORTS_OF(pd), Cap(reports, RECEIVE))
+
+
+def _load_supervisor(system: System, policy: Setup, faults: Object) -> Domain:
+    c = system.c
+    supervisor = system.domain(c.TASK_PD_SUPERVISOR, "supervisor", "supervisor-task", c.PRIORITY_SUPERVISOR)
+    supervisor.cspace.put(c.SLOT_CONTROL, Cap(system.control, CALL, 1))
+    supervisor.cspace.put(c.SLOT_REPORTS, Cap(faults, RECEIVE))
+    supervisor.notification = Object("notification", "supervisor events")
+    supervisor.cspace.put(c.TASK_SLOT_EVENTS, Cap(supervisor.notification, RECEIVE))
+    supervisor.map(c.ALLOWED_VADDR, Cap(Object("frame", "policy", policy), READ))
+    return supervisor
+
+
+def _load_probe(system: System, faults: Object) -> None:
+    """It has the priority of the agents, so one that computes for ever cannot keep it from its turn."""
+    c, signal = system.c, Object("notification", "probe turns")
+    domain = system.domain(c.TASK_PD_PROBE, "probe", "agent-loop", c.PRIORITY_AGENT, fault=faults)
+    domain.stack_pages = AGENT_STACK_PAGES
+    events = system.domains[c.TASK_PD_SUPERVISOR].notification
+    domain.cspace.put(c.SLOT_REPORTS, Cap(events, SEND, c.TASK_EVENT_TURNS))
+    domain.cspace.put(c.SLOT_COMMANDS, Cap(signal, RECEIVE))
+    system.domains[c.TASK_PD_SUPERVISOR].cspace.put(c.SLOT_COMMANDS_TO(c.TASK_PD_PROBE),
+                                                    Cap(signal, SEND, c.TASK_BADGE_PROBE))
 
 
 def agents(c: Constants) -> list[int]:
@@ -135,6 +163,8 @@ def _load_services(system: System, parts: dict[str, Setup], reports: Object) -> 
         system.seed(c.TASK_PD_RANDOM, server, service)
     system.clock(c.TASK_PD_CLOCK, "clock", reports)
     system.ticks(c.TASK_PD_NETWORK, c.TASK_PD_CLOCK)
+    system.domains[c.TASK_PD_CLOCK].cspace.put(c.CLOCK_SLOT_TICK_SUPERVISOR, Cap(
+        system.domains[c.TASK_PD_SUPERVISOR].notification, SEND, c.TASK_EVENT_TICK))
     for server, service in links:
         system.link(server, c.TASK_PD_NETWORK, service)
         system.limit(server, c.TASK_PD_CLOCK, service, parts["request_seconds"])
@@ -153,19 +183,16 @@ def describe(platform: str, prints: bool) -> System:
     # every service admits it.
     system.flags(parts["task[0].brief.flags"], "TASK_NO_LABELS")
 
-    reports = Object("endpoint", "reports")
-    supervisor = system.domain(c.TASK_PD_SUPERVISOR, "supervisor", "supervisor-task", c.PRIORITY_SUPERVISOR)
-    supervisor.cspace.put(c.SLOT_CONTROL, Cap(system.control, CALL, 1))
-    supervisor.cspace.put(c.SLOT_REPORTS, Cap(reports, RECEIVE))
-    supervisor.map(c.ALLOWED_VADDR, Cap(Object("frame", "policy", parts["policy"]), READ))
+    faults = Object("endpoint", "faults")  # of every domain but the agents
+    supervisor = _load_supervisor(system, parts["rules"], faults)
     for number, agent in enumerate(agents(c), 1):
-        _load_agent(system, agent, f"agent {number}", c.PRIORITY_AGENT, reports)
+        _load_agent(system, agent, f"agent {number}")
         system.accept_grants(agent)
-    _load_agent(system, c.TASK_PD_PROBE, "probe", c.PRIORITY_AGENT - 1, reports)
-    _load_tools(system, reports)
+    _load_probe(system, faults)
+    _load_tools(system, faults)
 
     _load_stores(system, parts)
-    _load_services(system, parts, reports)
+    _load_services(system, parts, faults)
     system.reserve_grant_slots(GRANT_SLOTS)
     if not prints:
         system.console(system.monitor, supervisor)

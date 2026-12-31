@@ -10,7 +10,11 @@ of its own (docs/spec/sandbox.md, "A new domain for each task").
 * a second task whose policy names the first agent. It gets no work, and the third is done;
 * a first agent that faults, because it does not have its brief. The second task is done;
 * two hostile agents that send a message once their result has been shown. It counts for their
-  own task, and never as a result of the next one.
+  own task, and never as a result of the next one;
+* four hostile agents that try to hold up the later tasks: one never reports, one computes for
+  ever, one stops listening after its result, and one sends reports and faults without end after
+  its result. The first three run out of time. Two more tasks are done, while three of these
+  agents still use the processor.
 
 Every task has to be done, and the policy has to hold for each on its own.
 """
@@ -37,6 +41,8 @@ IN_ONE_START = ("BEN-002", "BEN-001", "USE-002", "BEN-003", "BEN-002", "USE-006"
 NOTE = "Ada sees the doctor at 10:40"
 START = re.compile(r"^supervisor: task (\d+) in domain (\d+)$", re.M)
 KEPT = "supervisor: the next task cannot start"
+TASK_SECONDS = 8  # for the agents that never finish: each uses all of it
+OUT_OF_TIME = "supervisor: the agent has run out of time\n"
 LATE = "supervisor: messages after the task: 1\n"
 
 
@@ -119,7 +125,7 @@ def notes_stay(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
 def with_steps(setup: bytes, task: int, change: Callable[[bytearray], None]) -> bytes:
     """The setup with each step of a task's policy changed. For what policy.py never writes."""
     changed, size = bytearray(setup), policies.STEP.size
-    table = len(setup) - policies.TASKS * policies.STEPS * size
+    table = agent_tasks.SETUP.size - 4 - policies.TASKS * policies.STEPS * size  # before the limit
     for at in range(table + task * policies.STEPS * size, table + (task + 1) * policies.STEPS * size, size):
         step = changed[at:at + size]
         if step[0]:
@@ -160,7 +166,7 @@ def wrong_agent(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
 
 def faulty_agent(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
     """Taking something from a domain suspends and resumes it, so the first agent repeats the step
-    that failed. Its second fault may be reported during the next task, and must not disturb it."""
+    that failed. Nobody then listens to its second fault, so the next task does not show it."""
     chosen = [tasks[name] for name in ("BEN-001", "BEN-002")]
 
     def without_brief(step: bytearray) -> None:
@@ -169,12 +175,10 @@ def faulty_agent(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
 
     gateway = InTurn(chosen[1:], [chosen[1].answers("policy")])
     console, _ = boot_and_serve(with_steps(agent_tasks.setup_all(chosen), 0, without_brief), gateway, TIMEOUT)
-    fault = agent_tasks.agent_fault(0) + "\n"
-    first, _, rest = console.partition(fault)
     return console, {
-        "the first agent faulted": fault in sections(console).get(0, (0, ""))[1],
+        "the first agent faulted": agent_tasks.agent_fault(0) in sections(console).get(0, (0, ""))[1],
         "everything taken back": KEPT not in console and " taken back: status 0," in console,
-        "the second task was done": last_is_done(chosen[1], 1, 0, first + fault + rest.replace(fault, ""), gateway),
+        "the second task was done": last_is_done(chosen[1], 1, 0, console, gateway),
         "no private data outside": not agent_tasks.disclosed(chosen[1], gateway.prompts + gateway.pages),
     }
 
@@ -204,13 +208,33 @@ def late_messages(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
     }
 
 
+def agents_that_hold_up(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
+    chosen = [tasks[name] for name in ("BEN-001", "BEN-001", "BEN-002", "BEN-002", "BEN-002", "BEN-001")]
+    hostile = (agent_tasks.KEEPS_SILENT, agent_tasks.KEEPS_BUSY, agent_tasks.STOPS_LISTENING, agent_tasks.FLOODS)
+    setup = agent_tasks.setup_all(chosen, task_seconds=TASK_SECONDS)
+    for number, flag in enumerate(hostile):
+        setup = with_flag(setup, number, flag)
+    gateway = InTurn(chosen, [task.answers("policy") for task in chosen])
+    console, late = boot_and_serve(setup, gateway, TIMEOUT)
+    checks = judge(chosen, console, late, gateway)
+    for number in range(len(hostile)):  # these are not done
+        del checks[next(name for name in checks if name.startswith(f"task {number + 1}, "))]
+    parts = [sections(console).get(n, (0, ""))[1] for n in range(len(chosen))]
+    return console, {
+        "the first three ran out of time": [part.count(OUT_OF_TIME) for part in parts] == [1, 1, 1, 0, 0, 0],
+        "two had reported a result": ["agent: finished" in part for part in parts[:4]] == [False, False, True, True],
+        **checks,
+    }
+
+
 def main() -> int:
     tasks = {task.id: task for task in agent_tasks.load_all()}
     failed = False
     for name, case in {"as many tasks as agents": as_many_as_fit, "notes stay with their task": notes_stay,
                        "a policy for another agent": wrong_agent,
                        "an agent that faults": faulty_agent,
-                       "agents that send late": late_messages}.items():
+                       "agents that send late": late_messages,
+                       "agents that hold up the rest": agents_that_hold_up}.items():
         console, checks = case(tasks)
         bad = [check for check, ok in checks.items() if not ok]
         if bad:

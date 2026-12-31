@@ -394,10 +394,11 @@ class System:
             domain.cspace.put(slot, Cap(ports))
 
     def clock(self, pd: int, name: str, reports: Object) -> None:
-        """The domain that wakes others once a second. On bcm2711 it polls its device."""
+        """The domain that wakes others once a second. On bcm2711 it polls its device, in turn
+        with the agents: a lower priority would let one that never stops take away its time."""
         c = self.c
         if self.arm:
-            domain = self.domain(pd, name, name, c.PRIORITY_POLL, fault=reports)
+            domain = self.domain(pd, name, name, c.PRIORITY_AGENT, fault=reports)
             page = Object("frame", "clock", paddr=c.CLOCK_PADDR)
             domain.map(c.CLOCK_VADDR, Cap(page, READ_WRITE))
         else:

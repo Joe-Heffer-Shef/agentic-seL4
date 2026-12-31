@@ -4,7 +4,7 @@ What each release contains, and what its proofs do and do not show. Versions fol
 
 ## Unreleased
 
-* **Several tasks in one run.** One start of the agent image does up to six tasks, each with [an agent domain and stores of its own](docs/spec/sandbox.md#a-new-domain-for-each-task). The start-up proofs cover this image. The team has still to confirm this design.
+* **Several tasks in one run.** One start of the agent image does up to six tasks, each with [an agent domain and stores of its own](docs/spec/sandbox.md#a-new-domain-for-each-task). The start-up proofs cover this image. Each task has [a time limit](docs/spec/sandbox.md#a-time-limit-for-each-task) of one hour, so that an agent that never finishes does not stop the later ones. The team has still to confirm this design.
 
 ## 0.1.0
 

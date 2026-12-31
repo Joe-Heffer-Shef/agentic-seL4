@@ -23,7 +23,7 @@
 
 /* Section 10.2 of "BCM2711 ARM Peripherals". The device can interrupt, but QEMU 10.0 does not
  * connect it to the interrupt controller. So nothing here uses the interrupt, and the domain
- * reads the counter whenever no other domain has work (CLOCK_POLLED). */
+ * reads the counter in turn with the agents (CLOCK_POLLED). */
 #define CLOCK_POLLED
 #define CLOCK_PADDR 0xfe003000ul
 
@@ -46,13 +46,16 @@ static inline void clock_init(seL4_Word clock)
 }
 
 /* Has a second passed since the last? If the domain could not run for several, this is true
- * once for each. */
+ * only once for all of them. Otherwise an agent that has kept the clock from running would
+ * shorten the time of the next task. */
 static inline bool clock_passed(seL4_Word clock)
 {
-    if (clock_count(clock) - clock_second < CLOCK_SECOND) {
+    const uint32_t passed = clock_count(clock) - clock_second;
+
+    if (passed < CLOCK_SECOND) {
         return false;
     }
-    clock_second += CLOCK_SECOND;
+    clock_second += passed - passed % CLOCK_SECOND;
     return true;
 }
 

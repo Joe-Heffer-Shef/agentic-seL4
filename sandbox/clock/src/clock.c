@@ -1,12 +1,13 @@
 /*
  * clock: signals each networked tool once a second, so that a tool can stop waiting for an
  * outside service (sandbox/network/src/remote.c). It signals the network domain too, which
- * needs to know when to send a lost packet again. It is a domain of its own because the
+ * needs to know when to send a lost packet again, and the
+ * supervisor, which limits how long a task takes. It is a domain of its own because the
  * network domain handles bytes from outside the system. If that domain stops or is taken
- * over, the tools still get their signals. Nothing sends this domain anything.
+ * over, the others still get their signals. Nothing sends this domain anything.
  *
- * It is not trusted for containment. If it stops, requests have no time limit. If it
- * signals too often, they fail early.
+ * It is not trusted for containment. If it stops, requests and tasks have no
+ * time limit. If it signals too often, they end early.
  */
 
 #include <stdbool.h>
@@ -34,8 +35,11 @@ int main(void)
         }
         if (passed) {
             seL4_Signal(CLOCK_SLOT_TICK_NETWORK);
+            seL4_Signal(CLOCK_SLOT_TICK_SUPERVISOR);
         }
-#ifndef CLOCK_POLLED
+#ifdef CLOCK_POLLED
+        seL4_Yield(); /* to the agents, which have the same priority */
+#else
         seL4_Wait(CLOCK_SLOT_EVENTS, NULL);
 #endif
     }

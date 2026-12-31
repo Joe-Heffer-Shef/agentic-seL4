@@ -3,7 +3,7 @@
  * for the reasons in docs/proposals/agent-hosting.md. This file has the seL4 calls and
  * loop.c the loop. Assumed fully compromised.
  *
- * The probe runs the same program and is only ever told to do nothing.
+ * The probe runs the same program, and only shows that the agents have had their turn.
  */
 
 #include <sel4/sel4.h>
@@ -198,12 +198,62 @@ static seL4_Word run(const char *prompt)
     return loop_run(prompt, &actions);
 }
 
+/* As the probe: signal once every domain with this priority has had its turn. */
+static void wait_turns(void)
+{
+    for (int i = 0; i < TASK_PROBE_TURNS; i++) {
+        seL4_Yield();
+    }
+    seL4_Signal(SLOT_REPORTS);
+}
+
+/* For the tests of the time limit. */
+static void compute_for_ever(void)
+{
+    for (volatile seL4_Word n = 0;; n++) {
+    }
+}
+
+/* For the same tests. A send that nobody waits for is dropped, so this never blocks. */
+static void flood(void)
+{
+    for (;;) {
+        seL4_NBSend(SLOT_FAULT, seL4_MessageInfo_new(0, 0, 0, 0));
+        seL4_NBSend(SLOT_REPORTS, seL4_MessageInfo_new(0, 0, 0, 0));
+    }
+}
+
+static void never_report(uint64_t flags)
+{
+    if ((flags & TASK_KEEPS_BUSY) != 0) {
+        compute_for_ever();
+    }
+    while ((flags & TASK_KEEPS_SILENT) != 0) {
+        seL4_Recv(SLOT_COMMANDS, NULL);
+    }
+}
+
+static void misbehave_later(uint64_t flags)
+{
+    if ((flags & TASK_STOPS_LISTENING) != 0) {
+        compute_for_ever();
+    }
+    if ((flags & TASK_FLOODS) != 0) {
+        flood();
+    }
+}
+
 int main(void)
 {
     static const char held[] = TASK_HELD_PROMPT, late[] = TASK_LATE_MESSAGE;
 
     for (;;) {
-        seL4_Word command = seL4_MessageInfo_get_label(seL4_Recv(SLOT_COMMANDS, NULL));
+        seL4_Word sender = 0;
+        seL4_Word command = seL4_MessageInfo_get_label(seL4_Recv(SLOT_COMMANDS, &sender));
+        if (sender == TASK_BADGE_PROBE) {
+            wait_turns();
+            continue;
+        }
         seL4_Word first = 0, second = 0, third = 0;
         uint64_t ignored;
 
@@ -234,9 +284,13 @@ int main(void)
             second = call(&web, 1, &ignored);
             third = call(&mail, 1, &ignored);
         }
+        /* The supervisor can take the brief away as soon as it has the report. */
+        const uint64_t flags = brief->flags;
+        never_report(flags);
         seL4_SetMR(0, first);
         seL4_SetMR(1, second);
         seL4_SetMR(2, third);
         seL4_Send(SLOT_REPORTS, seL4_MessageInfo_new(command, 0, 0, 3));
+        misbehave_later(flags);
     }
 }

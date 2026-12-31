@@ -256,12 +256,12 @@ system = [
 ]
 kernel = ["seL4_IRQHandler_Ack", "seL4_Signal", "seL4_Wait"]
 
-# Wakes the networked tools once a second, so that they can stop waiting.
+# Wakes the networked tools and the supervisor once a second, so that they can stop waiting.
 [component.clock]
 files = ["sandbox/clock/src/clock.c"]
 uses = ["tool-protocol", "system-description", "clock-device"]
 system = ["stdbool.h", "sel4/sel4.h"]
-kernel = ["seL4_IRQHandler_Ack", "seL4_Signal", "seL4_Wait"]
+kernel = ["seL4_IRQHandler_Ack", "seL4_Signal", "seL4_Wait", "seL4_Yield"]
 
 # Fills the pages from which the networked tools take their random numbers, once.
 [component.random]
@@ -356,9 +356,12 @@ kernel = [
     "seL4_GetMR",
     "seL4_MessageInfo_*",
     "seL4_NBSend",
+    "seL4_NBRecv",
     "seL4_Recv",
     "seL4_Send",
     "seL4_SetMR",
+    "seL4_Signal",
+    "seL4_Wait",
 ]
 tcb = true
 

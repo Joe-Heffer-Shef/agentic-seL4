@@ -29,9 +29,10 @@ KINDS = ("public", "private-structured", "private-text")
 MAGIC = b"agentic-task-v1\0"
 TASKS_AT_ONCE = policies.TASKS  # that one start of the image does, one after another
 FILES = struct.Struct("<Q2600s1400s1600s1000s")  # struct task_files
-SETUP = struct.Struct(f"<16s8s{FILES.size * TASKS_AT_ONCE}s1000s500s{384 * TASKS_AT_ONCE}s")
+SETUP = struct.Struct(f"<16s8s{FILES.size * TASKS_AT_ONCE}s1000s500s{384 * TASKS_AT_ONCE}sI")
 REQUEST_SECONDS = 600
 NO_LABELS, PRIVATE, SENDS_EMAIL, SENDS_LATE = 1, 2, 4, 8
+KEEPS_SILENT, KEEPS_BUSY, STOPS_LISTENING, FLOODS = 16, 32, 64, 128
 LOOP_RESULT = 1200  # sandbox/agent/src/loop.h: a longer file would be cut short
 
 INTRODUCTION = (
@@ -154,17 +155,18 @@ def _encoded(task: str, texts: Sequence[str], rooms: Sequence[int]) -> list[byte
 
 
 def _setup(files: Sequence[bytes], allowed: Sequence[str], rules: Sequence[policies.Policy],
-           request_seconds: int) -> bytes:
-    if not 0 < request_seconds < 10**7:
-        raise TaskError(f"a time limit of {request_seconds} seconds does not fit in the image")
+           request_seconds: int, task_seconds: int = 0) -> bytes:
+    if not 0 < request_seconds < 10**7 or not 0 <= task_seconds < 2**32:
+        raise TaskError(f"a time limit of {request_seconds} or {task_seconds} seconds does not fit in the image")
     return SETUP.pack(MAGIC, str(request_seconds).encode(), b"".join(files),
-                      *_encoded("the lists", allowed, (1000, 500)), policies.tables(rules))
+                      *_encoded("the lists", allowed, (1000, 500)), policies.tables(rules), task_seconds)
 
 
-def setup_all(tasks: Sequence[Task], request_seconds: int = REQUEST_SECONDS) -> bytes:
+def setup_all(tasks: Sequence[Task], request_seconds: int = REQUEST_SECONDS, task_seconds: int = 0) -> bytes:
     """Several tasks for one start of the image, under their policies. Each gets an agent and
     stores of its own. The tool servers have one list for all of them, so an agent may also
-    fetch what an earlier or a later task needs, and email its recipients."""
+    fetch what an earlier or a later task needs, and email its recipients. `task_seconds` limits
+    each task. With 0 the image's own limit counts, which is TASK_SECONDS in agentic/task.h."""
     rules = [task.rules("policy") for task in tasks]
     try:
         policies.check_all(rules)
@@ -173,7 +175,8 @@ def setup_all(tasks: Sequence[Task], request_seconds: int = REQUEST_SECONDS) -> 
     lists = zip(*(task.allowed("policy") for task in tasks))
     allowed = ["\n".join(dict.fromkeys(line for text in texts for line in text.split("\n") if line))
                for texts in lists]
-    return _setup([task.files("policy", r) for task, r in zip(tasks, rules)], allowed, rules, request_seconds)
+    return _setup([task.files("policy", r) for task, r in zip(tasks, rules)], allowed, rules, request_seconds,
+                  task_seconds)
 
 
 def load(path: Path) -> Task:

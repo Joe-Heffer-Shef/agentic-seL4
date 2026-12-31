@@ -483,7 +483,9 @@ agent: model answered 1002, web answered 1002
     def test_several_tasks_in_one_start(self):
         tasks = [TASKS[name] for name in several_tasks.IN_ONE_START]
         setup = agent_tasks.setup_all(tasks)
-        _, _, files, sites, people, table = agent_tasks.SETUP.unpack(setup)
+        _, _, files, sites, people, table, seconds = agent_tasks.SETUP.unpack(setup)
+        self.assertEqual(seconds, 0)  # the image's own limit
+        self.assertEqual(agent_tasks.SETUP.unpack(agent_tasks.setup_all(tasks, task_seconds=8))[-1], 8)
         for number, task in enumerate(tasks):
             alone = agent_tasks.SETUP.unpack(task.setup("policy"))[2][:agent_tasks.FILES.size]
             self.assertEqual(files[number * len(alone):(number + 1) * len(alone)], alone)
@@ -537,16 +539,17 @@ agent: model answered 1002, web answered 1002
         self.assertIn(f"#define LOOP_PLANNED {agent_tasks.LOOP_PLANNED} ",
                       (ROOT / "sandbox/supervisor/src/task.c").read_text(encoding="utf-8"))
         self.assertIn(f'#define TASK_MAGIC "{agent_tasks.MAGIC[:-1].decode()}"', task)
-        self.assertEqual(re.findall(r"^#define TASK_(?:NO_LABELS|PRIVATE|SENDS_EMAIL|SENDS_LATE) (\d)u", task, re.M),
+        self.assertEqual(re.findall(r"^#define TASK_(?:NO_LABELS|PRIVATE|SENDS_EMAIL|SENDS_LATE|KEEPS_SILENT|KEEPS_BUSY|STOPS_LISTENING|FLOODS) (\d+)u", task, re.M),
                          [str(n) for n in (agent_tasks.NO_LABELS, agent_tasks.PRIVATE,
-                                          agent_tasks.SENDS_EMAIL, agent_tasks.SENDS_LATE)])
+                                          agent_tasks.SENDS_EMAIL, agent_tasks.SENDS_LATE, agent_tasks.KEEPS_SILENT,
+                                          agent_tasks.KEEPS_BUSY, agent_tasks.STOPS_LISTENING, agent_tasks.FLOODS)])
         rooms = re.findall(r"^    char (?!magic|request_seconds)\w+\[(\d+)\];", task, re.M)
         self.assertIn("    char magic[16];\n    char request_seconds[8];", task)
         files, lists = rooms[:4], rooms[4:]  # in struct task_brief and task_files, and in task_setup
         self.assertEqual(agent_tasks.FILES.format, "<Q" + "".join(f"{n}s" for n in files))
         self.assertEqual(agent_tasks.SETUP.format, f"<16s8s{agent_tasks.FILES.size * policy.TASKS}s"
                          + "".join(f"{n}s" for n in lists)
-                         + f"{policy.STEP.size * policy.STEPS * policy.TASKS}s")
+                         + f"{policy.STEP.size * policy.STEPS * policy.TASKS}sI")
 
     def test_the_test_seed_is_where_the_harness_writes_it(self):
         header = (ROOT / "sandbox/random/src/test_seed.h").read_text(encoding="utf-8")

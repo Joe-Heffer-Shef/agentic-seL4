@@ -124,36 +124,43 @@ definition agent_layout :: layout where
     [\<lparr>owner = 0, size_bits = 8, holds =
       [(8, Endpoint_number 0, [Send, Grant_Reply]),
        (9, Endpoint_number 5, [Receive]),
-       (17, Endpoint_number 6, [Send]),
-       (25, Endpoint_number 7, [Send]),
-       (26, Endpoint_number 8, [Send]),
-       (27, Endpoint_number 9, [Send]),
-       (28, Endpoint_number 10, [Send]),
-       (29, Endpoint_number 11, [Send]),
-       (30, Endpoint_number 12, [Send])]\<rparr>,
+       (12, Notification_number 4, [Receive]),
+       (17, Notification_number 5, [Send]),
+       (25, Endpoint_number 6, [Send]),
+       (26, Endpoint_number 7, [Send]),
+       (27, Endpoint_number 8, [Send]),
+       (28, Endpoint_number 9, [Send]),
+       (29, Endpoint_number 10, [Send]),
+       (30, Endpoint_number 11, [Send]),
+       (41, Endpoint_number 12, [Receive]),
+       (42, Endpoint_number 13, [Receive]),
+       (43, Endpoint_number 14, [Receive]),
+       (44, Endpoint_number 15, [Receive]),
+       (45, Endpoint_number 16, [Receive]),
+       (46, Endpoint_number 17, [Receive])]\<rparr>,
      \<lparr>owner = 1, size_bits = 8, holds =
       [(2, Endpoint_number 5, [Send, Grant_Reply]),
-       (9, Endpoint_number 5, [Send]),
-       (10, Endpoint_number 6, [Receive])]\<rparr>,
+       (9, Notification_number 4, [Send]),
+       (10, Notification_number 5, [Receive])]\<rparr>,
      \<lparr>owner = 2, size_bits = 8, holds =
       [(0, Endpoint_number 5, [Send, Grant_Reply]),
        (1, Endpoint_number 1, [Receive]),
        (2, CNode_number 3, []),
-       (4, Notification_number 4, [Send])]\<rparr>,
+       (4, Notification_number 6, [Send])]\<rparr>,
      \<lparr>owner = 2, size_bits = 8, holds =
       [(0, CNode_number 3, [])]\<rparr>,
      \<lparr>owner = 3, size_bits = 8, holds =
       [(0, Endpoint_number 5, [Send, Grant_Reply]),
        (1, Endpoint_number 2, [Receive]),
        (2, CNode_number 5, []),
-       (4, Notification_number 4, [Send])]\<rparr>,
+       (4, Notification_number 6, [Send])]\<rparr>,
      \<lparr>owner = 3, size_bits = 8, holds =
       [(0, CNode_number 5, [])]\<rparr>,
      \<lparr>owner = 4, size_bits = 8, holds =
       [(0, Endpoint_number 5, [Send, Grant_Reply]),
        (1, Endpoint_number 3, [Receive]),
        (2, CNode_number 7, []),
-       (4, Notification_number 4, [Send])]\<rparr>,
+       (4, Notification_number 6, [Send])]\<rparr>,
      \<lparr>owner = 4, size_bits = 8, holds =
       [(0, CNode_number 7, [])]\<rparr>,
      \<lparr>owner = 5, size_bits = 8, holds =
@@ -165,7 +172,7 @@ definition agent_layout :: layout where
      \<lparr>owner = 6, size_bits = 8, holds =
       [(2, Endpoint_number 5, [Send, Grant_Reply]),
        (9, Device_of 0, []),
-       (10, Notification_number 4, [Receive]),
+       (10, Notification_number 6, [Receive]),
        (12, Notification_number 0, [Send]),
        (13, Notification_number 1, [Send]),
        (14, Notification_number 2, [Send])]\<rparr>,
@@ -174,34 +181,35 @@ definition agent_layout :: layout where
        (12, Notification_number 0, [Send]),
        (13, Notification_number 1, [Send]),
        (14, Notification_number 2, [Send]),
-       (15, Notification_number 4, [Send])]\<rparr>,
+       (15, Notification_number 6, [Send]),
+       (16, Notification_number 4, [Send])]\<rparr>,
      \<lparr>owner = 8, size_bits = 8, holds =
       [(2, Endpoint_number 5, [Send, Grant_Reply]),
-       (10, Notification_number 5, [Receive])]\<rparr>,
+       (10, Notification_number 7, [Receive])]\<rparr>,
      \<lparr>owner = 9, size_bits = 8, holds =
-      [(2, Endpoint_number 5, [Send, Grant_Reply]),
-       (9, Endpoint_number 5, [Send]),
-       (10, Endpoint_number 7, [Receive])]\<rparr>,
+      [(2, Endpoint_number 12, [Send, Grant_Reply]),
+       (9, Endpoint_number 12, [Send]),
+       (10, Endpoint_number 6, [Receive])]\<rparr>,
      \<lparr>owner = 10, size_bits = 8, holds =
-      [(2, Endpoint_number 5, [Send, Grant_Reply]),
-       (9, Endpoint_number 5, [Send]),
-       (10, Endpoint_number 8, [Receive])]\<rparr>,
+      [(2, Endpoint_number 13, [Send, Grant_Reply]),
+       (9, Endpoint_number 13, [Send]),
+       (10, Endpoint_number 7, [Receive])]\<rparr>,
      \<lparr>owner = 11, size_bits = 8, holds =
-      [(2, Endpoint_number 5, [Send, Grant_Reply]),
-       (9, Endpoint_number 5, [Send]),
-       (10, Endpoint_number 9, [Receive])]\<rparr>,
+      [(2, Endpoint_number 14, [Send, Grant_Reply]),
+       (9, Endpoint_number 14, [Send]),
+       (10, Endpoint_number 8, [Receive])]\<rparr>,
      \<lparr>owner = 12, size_bits = 8, holds =
-      [(2, Endpoint_number 5, [Send, Grant_Reply]),
-       (9, Endpoint_number 5, [Send]),
-       (10, Endpoint_number 10, [Receive])]\<rparr>,
+      [(2, Endpoint_number 15, [Send, Grant_Reply]),
+       (9, Endpoint_number 15, [Send]),
+       (10, Endpoint_number 9, [Receive])]\<rparr>,
      \<lparr>owner = 13, size_bits = 8, holds =
-      [(2, Endpoint_number 5, [Send, Grant_Reply]),
-       (9, Endpoint_number 5, [Send]),
-       (10, Endpoint_number 11, [Receive])]\<rparr>,
+      [(2, Endpoint_number 16, [Send, Grant_Reply]),
+       (9, Endpoint_number 16, [Send]),
+       (10, Endpoint_number 10, [Receive])]\<rparr>,
      \<lparr>owner = 14, size_bits = 8, holds =
-      [(2, Endpoint_number 5, [Send, Grant_Reply]),
-       (9, Endpoint_number 5, [Send]),
-       (10, Endpoint_number 12, [Receive])]\<rparr>]\<rparr>"
+      [(2, Endpoint_number 17, [Send, Grant_Reply]),
+       (9, Endpoint_number 17, [Send]),
+       (10, Endpoint_number 11, [Receive])]\<rparr>]\<rparr>"
 
 text \<open>What \<open>start.c\<close> tells the monitor that its slots are for.\<close>
 
