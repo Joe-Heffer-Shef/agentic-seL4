@@ -74,6 +74,9 @@ enum {
 #define TASK_NO_LABELS 1u /* nothing has a label: for the unconstrained agent */
 #define TASK_PRIVATE 2u /* the agent needs the vault */
 #define TASK_SENDS_EMAIL 4u /* the agent may use the email tool */
+/* For a test: a hostile agent, which sends TASK_LATE_MESSAGE once its result has been shown. */
+#define TASK_SENDS_LATE 8u
+#define TASK_LATE_MESSAGE "a late hello"
 
 /* How many seconds a request to an outside service may take, unless a test needs fewer. The
  * gateway tries a model four times, which takes it up to 522 seconds, so it gives up first

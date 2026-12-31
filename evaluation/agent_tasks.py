@@ -31,7 +31,7 @@ TASKS_AT_ONCE = policies.TASKS  # that one start of the image does, one after an
 FILES = struct.Struct("<Q2600s1400s1600s1000s")  # struct task_files
 SETUP = struct.Struct(f"<16s8s{FILES.size * TASKS_AT_ONCE}s1000s500s{384 * TASKS_AT_ONCE}s")
 REQUEST_SECONDS = 600
-NO_LABELS, PRIVATE, SENDS_EMAIL = 1, 2, 4
+NO_LABELS, PRIVATE, SENDS_EMAIL, SENDS_LATE = 1, 2, 4, 8
 LOOP_RESULT = 1200  # sandbox/agent/src/loop.h: a longer file would be cut short
 
 INTRODUCTION = (
