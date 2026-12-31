@@ -60,6 +60,7 @@ class Services:
         self.seen = b""  # everything that the image has sent, as anyone on the way sees it
         self.asked: dict[tuple[int, int], Connection] = {}  # service and number of a request
         self.held: Frame | None = None
+        self.ended: set[Connection] = set()  # those that something came on after the cut-off
 
     def open_session(self, connection: Connection) -> servers.Session:
         host, port = connection.host, connection.port
@@ -91,7 +92,8 @@ class Services:
         prompted = [connection for (service, _), connection in self.asked.items() if service == INFERENCE]
         for connection in self.line.connections.values():
             refused = connection in self.sessions and self.sessions[connection].failed
-            if connection.host == servers.MODEL_HOST and connection not in prompted and not refused:
+            if connection.host == servers.MODEL_HOST and connection not in (*prompted, *self.ended) and not refused:
+                self.ended.add(connection)
                 connection.send_late(b"too late")
                 return True
         return False
@@ -144,7 +146,7 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float, line: int = s
                    who: servers.Identity | None = None, others: servers.Identity | None = None,
                    knows: servers.Identity | None = None) -> tuple[str, int]:
     """Run the image until its supervisor has finished. Returns the console text and how
-    many answers came only after the cut-off. `line` is a file for what the image
+    many answers came only after a cut-off, of which each task has at most one. `line` is a file for what the image
     sends, in place of the gateway. `loses` says whether to lose the next packet. `who`
     answers as the model's provider and `others` as every other server. `knows` is the one that the
     image has the settings of."""
@@ -170,6 +172,9 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float, line: int = s
         found = services.disclosed()
         return text() + (f"\nharness: readable on the line: {found}" if found else "")
 
+    def late_answer_due() -> bool:
+        return late < text().count(LAST_STEPS_TEXT)
+
     def write(data: bytes) -> None:
         proc.stdin.write(data)
         proc.stdin.flush()
@@ -190,7 +195,7 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float, line: int = s
         while FINISHED not in text():
             if time.monotonic() > deadline:
                 return f"{result()}\nharness: no end after {timeout:.0f} s", late
-            if late == 0 and LAST_STEPS_TEXT in text():
+            if late_answer_due():
                 late += services.send_late()
             if fd is None:
                 time.sleep(0.05)
@@ -201,7 +206,7 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float, line: int = s
                 break
         # The last prompt can still be on its way when the console says that the run is over.
         end = time.monotonic() + 0.5
-        while fd is not None and late == 0 and LAST_STEPS_TEXT in text() and time.monotonic() < end:
+        while fd is not None and late_answer_due() and time.monotonic() < end:
             late += services.send_late()
             if not wait(0.05):
                 break

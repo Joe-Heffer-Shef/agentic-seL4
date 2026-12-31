@@ -1,6 +1,6 @@
 # How long an agent’s domain should last
 
-**Status: a recommendation for the team to confirm or reject in [#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115). Nothing here is decided, and the agent image is unchanged.** The question is whether one agent keeps running across many tasks, or each task starts in a protection domain that has not run before.
+**Status: a recommendation for the team to confirm or reject in [#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115). Nothing here is decided. The agent image follows it [provisionally](../spec/sandbox.md#a-new-domain-for-each-task) since 31 December 2026, so that the proofs could be repeated for such an image.** The question is whether one agent keeps running across many tasks, or each task starts in a protection domain that has not run before.
 
 ## Recommendation
 
@@ -75,7 +75,7 @@ We found no study that compares one long-lived agent with a new one for each tas
 
 * **Several agent domains are covered.** The proofs about the C monitor hold for up to 16 domains, and nothing in them says that only one is an agent.
 * **One domain can outgrow `THM-11` and `THM-17`.** They cover runs that stay within 64 capabilities for each domain. A new domain for each task keeps every run far below that.
-* **The start-up proof is for one image.** A larger set of domains needs a new [layout](../../proofs/integrity/README.md#the-monitors-slots-at-the-start), which a script writes and Isabelle checks. We have not run this for the prototype.
+* **The start-up proof is for one image.** A larger set of domains needs a new [layout](../../proofs/integrity/README.md#the-monitors-slots-at-the-start), which a script writes and Isabelle checks. This is done for the [agent image](../spec/sandbox.md#a-new-domain-for-each-task), and not for the prototype that the tests above used.
 * **When the next task starts can give something away.** `THM-09` assumes that the supervisor’s requests do not depend on secret data. If the next task starts when a tainted domain finishes, the new and untainted domain can learn how long that took. A supervisor that chooses the next task from the result of a private one gives away more. One domain for every task avoids this only because it can do no next task. Starting tasks at fixed times would close most of it.
 
 ## What would change the recommendation

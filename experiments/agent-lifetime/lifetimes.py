@@ -36,8 +36,8 @@ C, IMAGE = policies.C, policies._SYSTEM
 OBJECTS, RIGHTS, LABELS = policies.OBJECTS, policies.RIGHTS, policies.LABELS
 KINDS = ("BUFFER", "STORE", "TOOL", "SANITISER")
 EVERY_LABEL, NO_SERVER = 2**64 - 1, 2**32 - 1
-# The domains that a system can have beside those of the image, and the agent's own.
-AGENTS = [C.TASK_PD_AGENT, *range(C.TASK_PD_COUNT, C.AGENTIC_MAX_PDS)]
+# The agents' domains, if the image had as many as the monitor has room for.
+AGENTS = list(range(C.TASK_PD_AGENT, C.AGENTIC_MAX_PDS))
 SHARES = (0, 5, 25, 50, 100)  # percent of the tasks that have a private file
 TASKS, STREAMS = 200, 50
 

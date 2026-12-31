@@ -33,8 +33,8 @@ IMAGES = {"sandbox": sandbox, "agent": agent, "scenario": scenario, "benchmark":
 # Every domain has these at the same addresses, clear of its program and of what
 # agentic/system.h places.
 IPC_BUFFER_VADDR = 0x10000000
-STACK_VADDR = 0x10010000
-STACK_PAGES = 16
+STACK_TOP = 0x10020000
+MOST_STACK_PAGES = 30  # so that nothing is mapped between them and the IPC buffer's page
 
 # The auxiliary vector, which tells a program's C library how to make system calls, and
 # where its IPC buffer and ELF headers are (sel4runtime, include/sel4runtime/auxv.h).
@@ -268,15 +268,17 @@ class Writer:
         program = Program(str(path), path.name, self.arch_name)
         vspace, thread = self.object(domain.vspace), self.object(domain.thread)
         space = AddressSpaceAllocator(name, vspace)
-        top = STACK_VADDR + STACK_PAGES * PAGE
+        top, count = STACK_TOP, domain.stack_pages
+        if not 0 < count <= MOST_STACK_PAGES:
+            raise ValueError(f"{name} cannot have {count} pages of stack")
         page, pointer, parts = first_stack_page(top, domain.arguments, [
             AT_SYSINFO, program.get_symbol_vaddr("sel4_vsyscall"),
             AT_SEL4_IPC_BUFFER_PTR, IPC_BUFFER_VADDR], program_headers(path.read_bytes()))
         ipc_buffer = Cap(Object("frame", f"{name}_ipc"), "RW")
         pages = {IPC_BUFFER_VADDR: ipc_buffer, **domain.pages}
-        for i in range(STACK_PAGES):
-            data = page if i == STACK_PAGES - 1 else b""
-            pages[STACK_VADDR + i * PAGE] = Cap(Object("frame", f"{name}_stack_{i}", data), "RW")
+        for i in range(count):
+            data = page if i == count - 1 else b""
+            pages[top - (count - i) * PAGE] = Cap(Object("frame", f"{name}_stack_{i}", data), "RW")
         last = self.object(pages[top - PAGE].to)
         last.fill = last.fill + [self._fill(at, part) for at, part in parts.items()]
         for vaddr, cap in pages.items():
