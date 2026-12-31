@@ -1,6 +1,6 @@
 # One domain for many tasks, or a new one each time?
 
-Tests for [#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115). What the results mean is in the [proposal](../../docs/proposals/agent-lifetime.md). This is test code, and nothing in `sandbox/` uses it.
+Tests for [#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115). What the results mean is in the [proposal](../../docs/proposals/agent-lifetime.md). This is test code, and nothing in `sandbox/` uses it. The agent image now follows the recommendation, and [`several_tasks.py`](../../evaluation/several_tasks.py) tests that.
 
 ## Run it
 
@@ -13,9 +13,6 @@ python3 evaluation/run_scenarios.py experiments/agent-lifetime/scenarios/*.toml
 
 # The same on seL4 in QEMU. Needs Docker and `make fetch`
 make sandbox-scenarios ARGS="$(echo experiments/agent-lifetime/scenarios/*.toml)"
-
-# Six tasks in one boot of a changed agent image. Needs Docker and `make fetch`, takes 1 to 2 minutes
-experiments/agent-lifetime/run.sh
 ```
 
 ## Results on 2026-12-29
@@ -64,14 +61,14 @@ These are not in `evaluation/scenarios/`, because that suite tests what the moni
 
 ### Several tasks in one boot
 
-`pool.patch` gives the agent image six agent domains in place of one. The supervisor does the same task, BEN-002, up to six times, and takes everything back after each. The model is a fixed script. The patch changes the supervisor and the system description, raises the loader’s limit on objects, and leaves the monitor alone.
+A patch gave the agent image six agent domains in place of one. It is no longer here, because the image now has [a domain for each task](../../docs/spec/sandbox.md#a-new-domain-for-each-task). To repeat these figures, use the [version of 29 December](https://github.com/Joe-Heffer-Shef/agentic-seL4/tree/16a1243/experiments/agent-lifetime). The supervisor does the same task, BEN-002, up to six times, and takes everything back after each. The model is a fixed script. The patch changes the supervisor and the system description, raises the loader’s limit on objects, and leaves the monitor alone.
 
 | | Tasks done | Start of QEMU to the first prompt | One task’s first prompt to the next one’s |
 | --- | --- | --- | --- |
 | All in one domain | 1 of 6, in each of 10 boots | 1.17 s (1.15 to 1.22) | |
 | Each in a new domain | 6 of 6, in each of 10 boots | 1.19 s (1.14 to 1.25) | 0.50 s (0.44 to 0.64) |
 
-Times are medians with the range, from an emulator on a cloud machine with 4 CPUs. They say nothing about a real board. `run.sh` does 5 boots of each unless told otherwise with `--boots`.
+Times are medians with the range, from an emulator on a cloud machine with 4 CPUs. They say nothing about a real board.
 
 * With seven agent domains the loader stopped with “Ran out of free slots!”.
-* The six-domain image also ran on seL4’s verified configuration for the Raspberry Pi 4 in QEMU, once, with BEN-001 and all six tasks done. `run.sh` does not repeat that.
+* The six-domain image also ran on seL4’s verified configuration for the Raspberry Pi 4 in QEMU, once, with BEN-001 and all six tasks done.

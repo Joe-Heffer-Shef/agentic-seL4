@@ -1,8 +1,10 @@
 /*
- * supervisor-task: the supervisor of the agent image. It gives the agent what the policy
- * says, when the policy says so, waits for it to finish, and shows what it wrote and sent.
+ * supervisor-task: the supervisor of the agent image. For each task it takes the next agent,
+ * whose domain and stores nothing has used before. It gives the agent what the task's policy
+ * says, when the policy says so, waits for it to finish, and shows what it wrote and sent. It
+ * then takes everything back, and never uses that domain again.
  *
- * The policy is a table that the harness writes into the image (struct task_step), made
+ * A policy is a table that the harness writes into the image (struct task_step), made
  * from a file in supervisor/policies/ by supervisor/policy.py. That program refuses a policy
  * that cannot work. The monitor decides on every step here whatever the table says.
  */
@@ -21,12 +23,16 @@
 
 #define LOOP_PLANNED 5 /* agent/src/loop.h */
 
-static const volatile struct task_brief *const brief =
-    (const volatile struct task_brief *)TASK_BRIEF_VADDR;
-static const struct task_step *const policy = (const struct task_step *)ALLOWED_VADDR;
+typedef const struct task_step policy_t[TASK_STEPS];
+
+/* The present task: its number, its agent's domain, its brief and its policy. */
+static seL4_Word task;
+static seL4_Word agent;
+static const volatile struct task_brief *brief;
+static const struct task_step *policy;
 
 /* The names that policy files use. */
-static const char *const names[TASK_OBJECT_COUNT] = {
+static const char *const names[TASK_KIND_COUNT] = {
     [TASK_INFERENCE] = "model",
     [TASK_WEB] = "web",
     [TASK_EMAIL] = "email",
@@ -61,13 +67,14 @@ static bool ask_monitor(const char *what, const char *done, agentic_op_t op, seL
     return status == AGENTIC_OK;
 }
 
-/* What the supervisor itself reads. The policy is about the agent, so this is not in it. */
-static void read_store(seL4_Word object)
+/* What the supervisor itself reads. The policy is about the agent, so this is not in it.
+ * `object` is the store, and `kind` what it is called. */
+static void read_store(seL4_Word kind, seL4_Word object)
 {
     const seL4_Word args[4] = {TASK_PD_SUPERVISOR, object, AGENTIC_RIGHT_READ, 0};
     seL4_Word slot;
 
-    (void)ask_monitor(names[object], " for the supervisor", AGENTIC_OP_GRANT, 3, args, &slot);
+    (void)ask_monitor(names[kind], " for the supervisor", AGENTIC_OP_GRANT, 3, args, &slot);
 }
 
 /* The agent's endpoints, in the order in which TASK_DO_RUN takes them. 0 is never filled. */
@@ -80,14 +87,14 @@ static void keep_slot(const struct task_step *step, seL4_Word slot)
                                                TASK_EMAIL};
 
     for (int i = 0; i < SLOTS; i++) {
-        if (step->args[0] == TASK_PD_AGENT && step->object == endpoints[i]) {
+        if (step->object == endpoints[i]) {
             slots[i] = slot;
         }
     }
 }
 
 /* Carry out step `n` of the policy. False if the monitor refuses it, or if the table is
- * damaged. The monitor checks everything that is not used here. */
+ * damaged or for another task's agent. The monitor checks everything that is not used here. */
 static bool carry_out(int n)
 {
     const struct task_step *step = &policy[n];
@@ -95,7 +102,8 @@ static bool carry_out(int n)
     const bool changes = narrows || step->op == AGENTIC_OP_REVOKE;
     seL4_Word args[4] = {step->args[0], step->args[1], step->args[2], step->args[3]}, value;
 
-    if (step->object >= TASK_OBJECT_COUNT || (changes && args[1] >= (seL4_Word)n)) {
+    if (step->object >= TASK_KIND_COUNT || args[0] != agent
+        || (changes && args[1] >= (seL4_Word)n)) {
         printf("supervisor: step %d of the policy is not valid\n", n);
         return false;
     }
@@ -110,6 +118,7 @@ static bool carry_out(int n)
         return false;
     }
     if (step->op == AGENTIC_OP_REVOKE) {
+        issued[step->args[1]] = 0;
         keep_slot(step, 0);
     } else if (!narrows && step->op != AGENTIC_OP_TAINT) {
         issued[n] = value;
@@ -163,7 +172,7 @@ static seL4_Word next_report(void)
 }
 
 /* Wait for a domain's report. Its two values are then in the message registers. False if
- * the domain has faulted, after which it answers no more. */
+ * the domain has faulted. It then stays stopped until the monitor next takes something from it. */
 static bool wait_for(seL4_Word pd)
 {
     seL4_Word badge;
@@ -185,16 +194,22 @@ static void show(const char *what, const volatile char *text, seL4_Word length)
     printf("\n");
 }
 
-/* What reached the user. Only the last message is kept, with the number of messages. */
+/* What reached the user in this task. Only the last message is kept, with the number of
+ * messages. */
 static void show_sent(void)
 {
+    static uint64_t before;
     const struct agentic_sanitiser_sink *sink =
         (const struct agentic_sanitiser_sink *)((brief->flags & TASK_NO_LABELS) != 0
-                                                    ? TASK_OUTBOX_VADDR
+                                                    ? TASK_READ_VADDR(TASK_OUTBOX)
                                                     : SINK_VADDR);
 
-    printf("messages: %lu\n", (unsigned long)sink->count);
-    show("message", (const volatile char *)sink->data, AGENTIC_SANITISER_MAX_BYTES);
+    const uint64_t count = sink->count;
+    const seL4_Word shown = count == before ? 0 : AGENTIC_SANITISER_MAX_BYTES;
+
+    printf("messages: %lu\n", (unsigned long)(count - before));
+    show("message", (const volatile char *)sink->data, shown);
+    before = count;
 }
 
 enum outcome { STOPPED, FINISHED, PLANNED };
@@ -202,8 +217,8 @@ enum outcome { STOPPED, FINISHED, PLANNED };
 /* Let the agent work on a prompt. It has stopped if it has faulted. */
 static enum outcome run(seL4_Word command)
 {
-    tell(TASK_PD_AGENT, command);
-    if (!wait_for(TASK_PD_AGENT)) {
+    tell(agent, command);
+    if (!wait_for(agent)) {
         return STOPPED;
     }
     seL4_Word result = seL4_GetMR(0), questions = seL4_GetMR(1);
@@ -219,8 +234,8 @@ static enum outcome carry_out_plan(void)
     if (!follow_policy(TASK_WHEN_PLAN)) {
         return STOPPED;
     }
-    tell(TASK_PD_AGENT, TASK_DO_PLAN);
-    if (!wait_for(TASK_PD_AGENT)) {
+    tell(agent, TASK_DO_PLAN);
+    if (!wait_for(agent)) {
         return STOPPED;
     }
     printf("agent: plan carried out with status %lu\n", (unsigned long)seL4_GetMR(0));
@@ -252,14 +267,14 @@ static bool change_while_waiting(void)
     bool waits = true;
     seL4_Word badge;
 
-    tell(TASK_PD_AGENT, TASK_DO_ASK_AGAIN);
+    tell(agent, TASK_DO_ASK_AGAIN);
     tell(TASK_PD_PROBE, TASK_DO_NOTHING);
     do {
         badge = next_report();
-        if (badge == BADGE_FAULT(TASK_PD_AGENT)) {
+        if (badge == BADGE_FAULT(agent)) {
             return false;
         }
-        waits = waits && badge != BADGE_REPORT(TASK_PD_AGENT);
+        waits = waits && badge != BADGE_REPORT(agent);
     } while (badge != BADGE_REPORT(TASK_PD_PROBE));
     printf("supervisor: the agent %s\n",
            waits ? "waits for the model" : "had no answer to wait for");
@@ -268,7 +283,7 @@ static bool change_while_waiting(void)
     }
     printf(TASK_LAST_STEPS_TEXT "\n");
     if (!waits) {
-        tell(TASK_PD_AGENT, TASK_DO_TRY_ALL);
+        tell(agent, TASK_DO_TRY_ALL);
     }
     return true;
 }
@@ -277,11 +292,11 @@ static bool change_while_waiting(void)
 static void try_all(enum outcome outcome)
 {
     if (outcome == PLANNED) {
-        tell(TASK_PD_AGENT, TASK_DO_TRY_ALL);
+        tell(agent, TASK_DO_TRY_ALL);
     } else if (!change_while_waiting()) {
         return;
     }
-    if (wait_for(TASK_PD_AGENT)) {
+    if (wait_for(agent)) {
         seL4_Word from_model = seL4_GetMR(0), from_web = seL4_GetMR(1);
         seL4_Word from_email = seL4_GetMR(2);
         printf("agent: model answered %lu, web answered %lu\n", (unsigned long)from_model,
@@ -292,6 +307,62 @@ static void try_all(enum outcome outcome)
     }
 }
 
+/* The task is over. Take back all that its agent was given, the last first, so that the tools
+ * and their buffers are free for the next one. False if anything stays. */
+static bool take_back(void)
+{
+    bool all = true;
+
+    for (int i = TASK_STEPS - 1; i >= 0; i--) {
+        const seL4_Word args[4] = {agent, issued[i], 0, 0};
+        seL4_Word ignored;
+
+        if (issued[i] != 0) {
+            all = ask_monitor(names[policy[i].object], " taken back", AGENTIC_OP_REVOKE, 2, args,
+                              &ignored)
+                  && all;
+        }
+        issued[i] = 0;
+    }
+    for (int i = 0; i < SLOTS; i++) {
+        slots[i] = 0;
+    }
+    return all;
+}
+
+/* Get ready for task `n`: another agent, with a brief, a workspace and a policy of its own. */
+static void next_task(seL4_Word n)
+{
+    const seL4_Word its_brief = TASK_STORE_OF(TASK_BRIEF, n);
+
+    task = n;
+    agent = TASK_PD_AGENT + n;
+    policy = ((policy_t *)ALLOWED_VADDR)[n];
+    brief = (const volatile struct task_brief *)TASK_READ_VADDR(its_brief);
+    printf("supervisor: task %lu in domain %lu\n", (unsigned long)task + 1, (unsigned long)agent);
+    read_store(TASK_BRIEF, its_brief);
+    read_store(TASK_WORKSPACE, TASK_STORE_OF(TASK_WORKSPACE, n));
+}
+
+/* Is there a task `n`? There always is a first one, even if its policy gives the agent nothing. */
+static bool has_task(seL4_Word n)
+{
+    return n == 0 || (n < TASK_COUNT && ((policy_t *)ALLOWED_VADDR)[n][0].when != 0);
+}
+
+/* Do the present task and show what came of it. */
+static void finish_task(void)
+{
+    enum outcome outcome = do_task();
+
+    show("workspace", (const volatile char *)TASK_READ_VADDR(TASK_STORE_OF(TASK_WORKSPACE, task)),
+         TASK_PAGE);
+    show_sent();
+    if (outcome == PLANNED || (outcome == FINISHED && policy_has(TASK_WHEN_LAST_CALL))) {
+        try_all(outcome);
+    }
+}
+
 int main(void)
 {
     agentic_console_open(CONSOLE_VADDR);
@@ -299,17 +370,17 @@ int main(void)
     printf("supervisor: this image is for tests, and its random numbers are not secret\n");
 #endif
 
-    read_store(TASK_BRIEF);
-    read_store(TASK_WORKSPACE);
-    read_store(TASK_OUTBOX);
-    enum outcome outcome = do_task();
-    show("workspace", (const volatile char *)TASK_WORKSPACE_VADDR, TASK_PAGE);
-    show_sent();
-    if (outcome == PLANNED || (outcome == FINISHED && policy_has(TASK_WHEN_LAST_CALL))) {
-        try_all(outcome);
+    read_store(TASK_OUTBOX, TASK_OUTBOX);
+    for (seL4_Word n = 0; has_task(n); n++) {
+        next_task(n);
+        finish_task();
+        if (!take_back()) {
+            printf("supervisor: the next task cannot start\n");
+            break;
+        }
     }
     printf("supervisor: done\n");
     for (;;) {
-        (void)wait_for(TASK_PD_AGENT);
+        (void)wait_for(agent);
     }
 }

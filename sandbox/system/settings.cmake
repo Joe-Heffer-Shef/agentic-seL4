@@ -81,8 +81,9 @@ include(${KERNEL_SOURCE}/configs/seL4Config.cmake)
 
 set(LibSel4MuslcSysDebugHalt FALSE CACHE BOOL "" FORCE)
 # The library's heap is 1 MB by default, or 256 pages in every domain. No program of the
-# sandbox allocates from it.
-set(LibSel4MuslcSysMorecoreBytes 65536 CACHE STRING "" FORCE)
+# sandbox allocates from it, and seL4's loader needs two slots for each page. With 64 KB, the
+# agent image ran out of them on the debug kernel for bcm2711.
+set(LibSel4MuslcSysMorecoreBytes 16384 CACHE STRING "" FORCE)
 if(AGENTIC_KERNEL STREQUAL "verified")
   # The programs print through src/console.c instead.
   set(LibSel4PlatSupportUseDebugPutChar false CACHE BOOL "" FORCE)

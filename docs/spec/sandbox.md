@@ -100,7 +100,7 @@ Every image starts this way: the sandbox image, the agent image, the scenario im
 * [`start.c`](../../sandbox/system/src/start.c) is the start of the monitor, which is then a program like the others. It never holds free memory or any other capability that it does not use. It counts what it holds and stops if the number is not the one in the description, or if any domain has run. The core sets up its tables in one call (`agentic_set_up`), which is [proved](../../proofs/refinement/README.md#setting-up-from-a-table) to leave the state that the proofs about the operations start from.
 * [`capdl_finish.c`](../../sandbox/system/src/capdl_finish.c) runs at the end of the loader and deletes what the integrity theorem does not allow. The build adds the call to seL4’s source, and stops if that has changed.
 
-The harness writes each task for the agent into the finished image. The loader copies the parts to where they belong: the stores, the brief, the lists of allowed sites and recipients, and the time limit. The monitor can read only the page with the flags, one of which starts the system without labels, to measure what the policy changes.
+The harness writes the tasks for the agents into the finished image. The loader copies the parts to where they belong: each task’s [own stores](#a-new-domain-for-each-task) and brief, the lists of allowed sites and recipients, and the time limit. The monitor can read only the page with the flags, one of which starts the system without labels, to measure what the policy changes.
 
 One scenario image serves every [scenario](../../evaluation/README.md#results-on-sel4). Its domains and capabilities are fixed, and a scenario leaves some of them unused. The harness writes the rest into a copy of the image: the labels, which domain serves each buffer, and the contents of the stores. In this image the monitor therefore reads its tables of objects from the setup, and not from its own program. In the other images the harness cannot change them.
 
@@ -247,7 +247,7 @@ rights = ["read"]
 
 The file also has a `title`, a `description` if wanted, and `labels = false` for the unconstrained agent, in which nothing has a label.
 
-**What a policy cannot say.** The label and clearance of each object belong to the [system description](#starting-the-system), because the monitor relies on them and the supervisor is not trusted with them. The sites and recipients that an agent may reach are [lists for the tool servers](#what-an-agent-may-reach), and come with each task.
+**What a policy cannot say.** The label and clearance of each object belong to the [system description](#starting-the-system), because the monitor relies on them and the supervisor is not trusted with them. The sites and recipients that an agent may reach are [lists for the tool servers](#what-an-agent-may-reach), and come with the tasks.
 
 **A policy is checked before the image starts.** [`policy.py`](../../sandbox/supervisor/policy.py) carries out its steps on the reference model, with the objects, labels and badges of the image’s [description](#starting-from-a-capdl-specification), for each order in which the points above can come. It refuses a policy if:
 
@@ -256,9 +256,9 @@ The file also has a `title`, a `description` if wanted, and `labels = false` for
 * the kernel or the image cannot do it, for example a grant that can only be written;
 * the agent could not start, because it has no model or cannot read its task.
 
-**The policy is a table in the finished image.** `policy.py` writes each step as eight bytes (`struct task_step` in [`task.h`](../../sandbox/system/include/agentic/task.h)), and the harness puts the table into the image with the rest of the task. The supervisor has it on a page that it can only read, and no other domain has that page.
+**The policy is a table in the finished image.** `policy.py` writes each step as eight bytes (`struct task_step` in [`task.h`](../../sandbox/system/include/agentic/task.h)), and the harness puts the table into the image with the rest of the task. There is one table for each task, with the numbers of that task’s domain and stores and with badges that no other task uses. The supervisor has them on a page that it can only read, and no other domain has that page.
 
-**If the monitor refuses a step, the supervisor stops there.** The agent gets no more work, because the step may have been the one that takes something away. The monitor’s invariants do not depend on the check or on the table. A wrong policy can still give an agent too much, as any supervisor can.
+**If the monitor refuses a step, the supervisor ends the task there.** The agent gets no more work, because the step may have been the one that takes something away. The monitor’s invariants do not depend on the check or on the table. A wrong policy can still give an agent too much, as any supervisor can.
 
 ### Why this format
 
@@ -267,6 +267,37 @@ The file also has a `title`, a `description` if wanted, and `labels = false` for
 * **Each file is complete.** Files cannot include one another, so what an agent gets can be read in one place. The cost is that the files repeat some steps.
 
 The sandbox image has no policy. Its supervisor is a test of the monitor, with a fixed sequence of requests while calls are in flight.
+
+## A new domain for each task
+
+**This is provisional.** It is the recommendation of a [proposal](../proposals/agent-lifetime.md) that the team has still to confirm ([#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115)).
+
+One start of the agent image does up to six tasks, one after another. Each task has an agent domain, a workspace, a private file and a brief that exist from the start and that nothing has used before. A taint never decreases, so an agent that has read private data can never use the model again. The next task therefore needs another agent. It also keeps what one agent has learnt, from private data or from a malicious page, out of the next task.
+
+For each task, the supervisor:
+
+1. takes the next agent, and has the monitor let it read the new brief and workspace;
+2. carries out the task’s [policy](#the-supervisors-policy), whose table names that agent and those stores;
+3. takes back everything that the agent was given, the last first. This also wipes the tools’ buffers, which the next agent uses again. If the monitor cannot take something back, there are no more tasks.
+
+An agent whose task has failed or that has faulted does not hold up the next one. Taking a grant back suspends and resumes the domain, so an agent that has faulted tries the same step again. The supervisor may then report its fault a second time, during the next task.
+
+| What | Why another task’s agent cannot reach it |
+| --- | --- |
+| The stores of a task | The monitor has a capability to map each of them for that task’s agent, and for the supervisor except for the private file. It has none for another agent. So no request makes it possible, whatever the supervisor asks for. A [test](../../sandbox/tests/test_capdl_description.py) checks this in the description |
+| The tools and their buffers | The agents take turns. The monitor wipes a buffer when it changes hands, and a badge is never used twice |
+| An agent’s own memory | It is mapped for that agent only |
+
+The monitor and its proofs did not change. The [start-up theorems](../../proofs/integrity/README.md#the-monitors-slots-at-the-start) are proved for the description of this image.
+
+**Limits:**
+
+* **After the last agent, the system has to start again.** The monitor allows 16 domains, and nine have other uses. A seventh agent would leave seL4’s loader almost no free slots on the Raspberry Pi 4’s debug kernel.
+* **All tasks are in the image from the start.** Nothing can hand the running system a new one.
+* **The lists of sites and recipients are for the whole start.** A tool server cannot tell one task’s agent from another’s, so each agent may reach what any of the tasks needs. A [list for each task](#what-an-agent-may-reach) needs a start for each.
+* **A finished agent keeps running.** It holds nothing from the monitor, and it can still report to the supervisor and use processor time. One that never stops would slow the later tasks, and can stop one that [waits for every domain to block](../../sandbox/supervisor/src/task.c). The supervisor has no operation to stop a domain.
+* **When a task starts can give something away.** The next agent starts when the last one finishes, so it can learn how long a task with private data took. Timing is [not covered](#what-the-model-leaves-out) by the proofs.
+* **Without labels there is one task.** The unconstrained agent writes its messages to a store that only the first agent can have.
 
 ## State the monitor keeps
 
@@ -313,7 +344,7 @@ Only the supervisor can ask for a capability, so an agent cannot use up its own 
 
 A badge is not used again either. An endpoint has 255, but only 63 of them select any one buffer, so a client with one buffer at a server runs out after 63.
 
-**Such a system should give each task a new domain, rather than reuse the numbers.** The monitor needs no new operation for this, if start-up makes several domains and the supervisor takes the next one for each task. [Tests](../proposals/agent-lifetime.md) show that this works, and what it costs. The team has still to confirm it ([#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115)). The reasons are:
+**The agent image gives [each task a new domain](#a-new-domain-for-each-task) instead, and does not reuse the numbers.** The monitor needs no new operation for this. The team has still to confirm it ([#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115)). The reasons are:
 
 * A taint never decreases, so a domain that has read private data has lost the model and the web for good. It needs a replacement after one task, long before it runs out of capabilities. A new domain starts with no taint and with all of its places.
 * If numbers were reused, a late request to revoke or narrow could change a newer capability. The proofs would also need a new relation between the C code and the model, which numbers every capability afresh.
@@ -486,7 +517,7 @@ Labels decide whether an agent can use the web or email at all. They do not stop
 * **An allowed address can still be misused.** The agent chooses the text of an email and the rest of an address on an allowed site. A redirect is not followed.
 * **A server without a list has no limit.** The scenario image is like that.
 
-In `make sandbox-agent` the lists come with each task. An [agent that a web page has taken over](../../evaluation/README.md#an-agent-that-a-web-page-has-taken-over) tests them.
+In `make sandbox-agent` the lists come with the tasks. If one start does several, the lists are those of [all of them together](#a-new-domain-for-each-task). An [agent that a web page has taken over](../../evaluation/README.md#an-agent-that-a-web-page-has-taken-over) tests them.
 
 #### A limit on waiting
 
@@ -580,7 +611,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
-| Whether an agent keeps its domain for more than one task ([proposal](../proposals/agent-lifetime.md)) | The agent image does one task for each start. The recommendation is a new domain for each task, which the team has to confirm ([#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115)) |
+| Whether an agent keeps its domain for more than one task ([proposal](../proposals/agent-lifetime.md)) | The agent image has [a new domain for each task](#a-new-domain-for-each-task), for six tasks in one start. The team has to confirm that ([#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115)) |
 | The [capDL loader](#starting-from-a-capdl-specification) and the tools that write its specification are trusted, and no proof covers them | The result is recorded and checked against the kernel’s own list, on a debug kernel |
 
 ## What the model leaves out

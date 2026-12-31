@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Reads a policy file, refuses it if it cannot work, and makes the table that the supervisor
-of the agent image follows (struct task_step in agentic/task.h).
+of the agent image follows (struct task_step in agentic/task.h). For several tasks in one start,
+it makes a table for each, and checks that they can follow one another.
 
     python3 sandbox/supervisor/policy.py [file ...]      # check files, by default all
 
@@ -16,7 +17,9 @@ import copy
 import struct
 import sys
 import tomllib
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 SANDBOX = Path(__file__).resolve().parents[1]
@@ -34,6 +37,7 @@ C = Constants([*HEADERS, SANDBOX / "monitor/include/agentic/monitor.h"], KERNEL)
 POLICIES = Path(__file__).resolve().parent / "policies"
 STEP = struct.Struct("<8B")  # struct task_step
 STEPS = C.TASK_STEPS
+TASKS = C.TASK_COUNT  # that one start can do
 
 # The points at which the supervisor carries out steps, in order, and the ways in which a task
 # can go through them.
@@ -100,13 +104,14 @@ class Policy:
     def has(self, op: str, name: str, when: str | None = None) -> bool:
         return any(s.op == op and s.object == name and when in (None, s.when) for s in self.steps)
 
-    def table(self) -> bytes:
-        """What goes into the image: struct task_step policy[]."""
+    def table(self, task: int = 0) -> bytes:
+        """What goes into the image: struct task_step policy[]. `task` says whose it is."""
         rows = []
         for s in self.steps:
-            obj = OBJECTS[s.object] if s.object else 0
+            kind = OBJECTS[s.object] if s.object else 0
+            obj = number(s.object, task) if s.object else 0
             rights = _bits(s.rights, RIGHTS)
-            args = [HOLDERS[s.holder]] + {
+            args = [HOLDERS[s.holder] + task] + {
                 "grant": [obj, rights],
                 "mint": [obj, rights, s.badge],
                 "declassify": [obj, s.badge],
@@ -114,12 +119,29 @@ class Policy:
                 "revoke": [s.cap],
                 "taint": [_bits(s.labels, LABELS)],
             }[s.op]
-            rows.append(STEP.pack(WHEN[s.when], getattr(C, f"AGENTIC_OP_{s.op.upper()}"), len(args), obj,
+            rows.append(STEP.pack(WHEN[s.when], getattr(C, f"AGENTIC_OP_{s.op.upper()}"), len(args), kind,
                                   *args, *[0] * (4 - len(args))))
         return b"".join(rows).ljust(STEP.size * STEPS, b"\0")
 
 
 _SYSTEM = image.describe("pc99", prints=True)
+
+
+def number(name: str, task: int) -> int:
+    """The object that a policy's name means in a task. Each task has its own stores."""
+    kind = OBJECTS[name]
+    if name == "outbox" and task > 0:
+        raise PolicyError("only the first task has an outbox")
+    return C.TASK_STORE_OF(kind, task) if kind >= C.TASK_WORKSPACE else kind
+
+
+def _own(name: str, task: int) -> str:
+    """What the reference model calls something that each task has its own of."""
+    return f"{name} of task {task + 1}" if task else name
+
+
+def _name(name: str, task: int) -> str:
+    return _own(name, task) if number(name, task) != OBJECTS[name] else name
 
 
 def _bits(names: frozenset, constants: dict[str, int]) -> int:
@@ -218,15 +240,18 @@ def _labels(text: str) -> frozenset | None:
 def _model(labels: bool) -> Monitor:
     """The reference model with the image's objects, before the first request."""
     monitor = Monitor()
-    for name, number in OBJECTS.items():
-        o = _SYSTEM.objects[number]
+    everything = {_name(name, task): number(name, task) for task in range(TASKS) for name in OBJECTS
+                  if name != "outbox" or task == 0}
+    for name, object_number in everything.items():
+        o = _SYSTEM.objects[object_number]
         kind = o.kind.removeprefix("AGENTIC_KIND_").lower()
         monitor.add_object(Obj(
             name, kind, label=_labels(o.label) if labels else frozenset(), clearance=_labels(o.clearance),
             server=None if o.server is None else _SYSTEM.domains[o.server].name,
             selected_by=o.badges if kind == "buffer" else None))
     for holder in HOLDERS:
-        monitor.add_pd(holder)
+        for task in range(TASKS):
+            monitor.add_pd(_own(holder, task))
     return monitor
 
 
@@ -290,6 +315,68 @@ def check(policy: Policy) -> None:
 
 
 _START = {labels: _model(labels) for labels in (True, False)}
+
+
+def _buffer(step: Step) -> str:
+    """The buffer that a step's badge selects."""
+    server = _SYSTEM.objects[OBJECTS[step.object]].server
+    for name, kind in OBJECTS.items():
+        first, last = _SYSTEM.objects[kind].badges
+        if last and _SYSTEM.objects[kind].server == server and first <= step.badge <= last:
+            return name
+    raise PolicyError(f"no buffer has badge {step.badge} of {step.object}")
+
+
+def _with_new_badges(rules: Sequence[Policy]) -> list[Policy]:
+    """The policies with badges that no policy before has used, since the monitor takes each once."""
+    used: Counter[str] = Counter()
+    result = []
+    for policy in rules:
+        before, steps = used.copy(), []
+        for step in policy.steps:
+            if step.badge:
+                buffer = _buffer(step)
+                used[buffer] += 1
+                step = replace(step, badge=step.badge + before[buffer])
+                if step.badge > _SYSTEM.objects[OBJECTS[buffer]].badges[1]:
+                    raise PolicyError(f"the tasks need too many badges for {buffer}")
+            steps.append(step)
+        result.append(replace(policy, steps=tuple(steps)))
+    return result
+
+
+def tables(rules: Sequence[Policy]) -> bytes:
+    """What goes into the image for tasks with these policies, one after another."""
+    if not 0 < len(rules) <= TASKS:
+        raise PolicyError(f"one start does 1 to {TASKS} tasks, and not {len(rules)}")
+    return b"".join(policy.table(task) for task, policy in enumerate(_with_new_badges(rules))
+                    ).ljust(STEP.size * STEPS * TASKS, b"\0")
+
+
+def check_all(rules: Sequence[Policy]) -> None:
+    """Refuse tasks that cannot follow one another in one start, although each policy passes
+    `check`. The supervisor takes back all that one agent has before it starts the next."""
+    if len(rules) > 1 and not all(policy.labels for policy in rules):
+        raise PolicyError("a task without labels has to be the only one")
+    if not all(policy.steps for policy in rules[1:]):
+        raise PolicyError("a policy without steps would end the list of tasks")
+    tables(rules)
+    for path in PATHS:
+        monitor = copy.deepcopy(_START[rules[0].labels])
+        for task, policy in enumerate(_with_new_badges(rules)):
+            steps = tuple(replace(step, holder=_own(step.holder, task),
+                                  object=_name(step.object, task) if step.object else "")
+                          for step in policy.steps)
+            issued: dict[int, tuple[str, int]] = {}
+            try:
+                for when in path:
+                    _check_stage(monitor, steps, when, issued)
+                for cap in reversed(issued.values()):
+                    monitor.revoke(cap)
+            except (PolicyError, Denied) as e:
+                raise PolicyError(f"task {task + 1}: {e}") from e
+            if left := [c for holder in HOLDERS for c in monitor.holder_caps(_own(holder, task))]:
+                raise PolicyError(f"task {task + 1} leaves {len(left)} capabilities behind")
 
 
 def parse(text: str) -> Policy:

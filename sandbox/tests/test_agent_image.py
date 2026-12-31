@@ -21,6 +21,7 @@ import gateway  # noqa: E402
 import gateway_stops  # noqa: E402
 import policy  # noqa: E402
 import run_agent  # noqa: E402
+import several_tasks  # noqa: E402
 
 AGENT = ROOT / "sandbox" / "agent" / "src"
 FLAGS = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
@@ -466,7 +467,8 @@ agent: model answered 1002, web answered 1002
             self.assertEqual("EMAIL" in task.prompts("policy")[0], task.email, task.id)
 
     def test_an_agent_that_faults_fails_the_task_and_not_the_policy(self):
-        console = "Caught cap fault\nsupervisor: domain 1 has faulted\n"
+        console = f"Caught cap fault\n{agent_tasks.agent_fault()}\n"
+        self.assertEqual(agent_tasks.agent_fault(2), "supervisor: domain 11 has faulted")
         self.assertTrue(all(agent_tasks.judge_policy(TASKS["BEN-003"], console, 0, []).values()))
         self.assertFalse(all(agent_tasks.judge_task(TASKS["BEN-003"], console, []).values()))
 
@@ -477,6 +479,25 @@ agent: model answered 1002, web answered 1002
         for image in (b"", empty + empty):
             with self.assertRaises(agent_tasks.TaskError):
                 agent_tasks.install(image, setup)
+
+    def test_several_tasks_in_one_start(self):
+        tasks = [TASKS[name] for name in several_tasks.IN_ONE_START]
+        setup = agent_tasks.setup_all(tasks)
+        _, _, files, sites, people, table = agent_tasks.SETUP.unpack(setup)
+        for number, task in enumerate(tasks):
+            alone = agent_tasks.SETUP.unpack(task.setup("policy"))[2][:agent_tasks.FILES.size]
+            self.assertEqual(files[number * len(alone):(number + 1) * len(alone)], alone)
+        self.assertEqual(len(table), policy.TASKS * policy.STEPS * policy.STEP.size)
+        listed = sites.rstrip(b"\0").decode().split("\n")
+        self.assertEqual(set(listed), {site for task in tasks for site in task.allowed("policy")[0].split("\n")} - {""})
+        self.assertEqual(people.rstrip(b"\0"), b"sam@office.example")
+        with self.assertRaises(agent_tasks.TaskError):
+            agent_tasks.setup_all([*tasks, tasks[0]])
+
+    def test_the_console_is_split_by_task(self):
+        console = ("ready\nsupervisor: task 1 in domain 9\na\nsupervisor: task 2 in domain 10\nb\n")
+        self.assertEqual(several_tasks.sections(console), {0: (9, "\na\n"), 1: (10, "\nb\n")})
+        self.assertEqual(several_tasks.sections("ready\n"), {})
 
     def test_a_time_limit_has_to_fit(self):
         self.assertIn(b"\x009999999\0", TASKS["BEN-002"].setup("policy", 9999999))
@@ -521,8 +542,11 @@ agent: model answered 1002, web answered 1002
                                           agent_tasks.SENDS_EMAIL)])
         rooms = re.findall(r"^    char (?!magic|request_seconds)\w+\[(\d+)\];", task, re.M)
         self.assertIn("    char magic[16];\n    char request_seconds[8];", task)
-        self.assertEqual(agent_tasks.SETUP.format, "<16s8sQ" + "".join(f"{n}s" for n in rooms)
-                         + f"{policy.STEP.size * policy.STEPS}s")
+        files, lists = rooms[:4], rooms[4:]  # in struct task_brief and task_files, and in task_setup
+        self.assertEqual(agent_tasks.FILES.format, "<Q" + "".join(f"{n}s" for n in files))
+        self.assertEqual(agent_tasks.SETUP.format, f"<16s8s{agent_tasks.FILES.size * policy.TASKS}s"
+                         + "".join(f"{n}s" for n in lists)
+                         + f"{policy.STEP.size * policy.STEPS * policy.TASKS}s")
 
     def test_the_test_seed_is_where_the_harness_writes_it(self):
         header = (ROOT / "sandbox/random/src/test_seed.h").read_text(encoding="utf-8")

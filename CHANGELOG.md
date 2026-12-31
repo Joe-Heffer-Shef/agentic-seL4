@@ -2,6 +2,10 @@
 
 What each release contains, and what its proofs do and do not show. Versions follow [Semantic Versioning](https://semver.org/). While the first number is 0, anything may change between releases.
 
+## Unreleased
+
+* **Several tasks in one run.** One start of the agent image does up to six tasks, each with [an agent domain and stores of its own](docs/spec/sandbox.md#a-new-domain-for-each-task). The start-up proofs cover this image. The team has still to confirm this design.
+
 ## 0.1.0
 
 The first release: a prototype sandbox for AI agents on the seL4 microkernel, with a machine-checked confidentiality proof of its policy code, under stated assumptions.

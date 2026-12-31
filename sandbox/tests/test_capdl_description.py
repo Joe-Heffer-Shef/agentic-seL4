@@ -98,6 +98,40 @@ class AgentDescription(unittest.TestCase):
     def test_everyone_starts_with_what_is_recorded(self):
         check_records(self, "agent", agent.describe)
 
+    def test_each_task_has_an_agent_and_stores_of_its_own(self):
+        """The monitor can map a page only where it has a window for it. So whatever the supervisor
+        asks for, no agent reaches the store of another task."""
+        system = agent.describe("pc99", prints=True)
+        c, agents = system.c, agent.agents(system.c)
+        reach: dict[int, set[int]] = {}
+        frames: dict[Object, set[int]] = {}
+        for window in system.windows:
+            reach.setdefault(window.object, set()).add(window.domain)
+            frames.setdefault(system.monitor.cspace.slots[window.frame].to, set()).add(window.object)
+        self.assertEqual({len(objects) for objects in frames.values()}, {1})
+        self.assertEqual((len(set(agents)), agents[-1] + 1), (c.TASK_COUNT, len(system.domains)))
+        for task, own in enumerate(agents):
+            supervisor = c.TASK_PD_SUPERVISOR
+            self.assertEqual(reach[c.TASK_STORE_OF(c.TASK_WORKSPACE, task)], {supervisor, own})
+            self.assertEqual(reach[c.TASK_STORE_OF(c.TASK_BRIEF, task)], {supervisor, own})
+            self.assertEqual(reach[c.TASK_STORE_OF(c.TASK_VAULT, task)], {own})
+        self.assertEqual(reach[c.TASK_OUTBOX], {c.TASK_PD_SUPERVISOR, agents[0]})
+        stores = {n for n, o in enumerate(system.objects) if o.kind == "AGENTIC_KIND_STORE"}
+        self.assertEqual(stores, {c.TASK_OUTBOX, *range(c.TASK_WORKSPACE, c.TASK_OBJECT_COUNT)})
+
+    def test_agents_share_no_page_and_no_endpoint_to_receive_on(self):
+        system = agent.describe("pc99", prints=True)
+        own = [system.domains[pd] for pd in agent.agents(system.c)]
+        for one in own:
+            for other in own:
+                if one is other:
+                    continue
+                self.assertFalse({cap.to for cap in one.pages.values()} & {cap.to for cap in other.pages.values()})
+                both = {cap.to for cap in one.cspace.slots.values()} & {cap.to for cap in other.cspace.slots.values()}
+                # They can all send to the supervisor, and only the supervisor receives there.
+                self.assertEqual({thing.name for thing in both}, {"reports"})
+                self.assertFalse([cap for cap in one.cspace.slots.values() if cap.to in both and "R" in cap.rights])
+
     def test_on_arm_the_devices_are_pages(self):
         system = agent.describe("bcm2711", prints=False)
         c, held = system.c, []
