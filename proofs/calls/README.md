@@ -26,11 +26,12 @@ This uses the same tools and cache as the [refinement proofs](../refinement/READ
 | `proof/Agentic_Start_Calls.thy` | The proof for `start.c` |
 | `proof/Agentic_Library_Calls.thy` | The proof for seL4’s library |
 | `proof/Agentic_Call_Checks.thy` | Checks that the results depend on no oracle, and so on no `sorry`. `proofs/audit.py` checks that it covers every theorem here |
-| `Agentic_Tool_Contracts.thy` | What we rely on in the sanitiser and `credential-store`, without any C: the filter, the quota, and what each request asks for |
-| `any_tool.c`, `sanitiser.c`, `credential_store.c` | What the parser reads for each tool server. They only include the server’s own code from [`sandbox/tools/`](../../sandbox/tools). `any_tool.c` also declares a tool of which nothing is known |
-| `Agentic_Dispatch_C.thy`, `Agentic_Sanitiser_C.thy`, `Agentic_Credentials_C.thy` | Read these files with AutoCorres2, and say what the functions outside them do |
+| `Agentic_Tool_Contracts.thy` | What we rely on in the tool servers, without any C: the filter, the quota, what each request asks for, and the kernel calls that a server may make (`server_may`) |
+| `any_tool.c`, `sanitiser.c`, `credential_store.c`, `code_exec.c`, `file_store.c`, `networked_tool.c` | What the parser reads for each tool server. They only include the server’s own code from [`sandbox/tools/`](../../sandbox/tools) and [`remote.c`](../../sandbox/network/src/remote.c). `any_tool.c` also declares a tool of which nothing is known, and `networked_tool.c` the two functions that `remote.c` calls through a pointer |
+| `Agentic_Dispatch_C.thy`, `Agentic_Sanitiser_C.thy`, `Agentic_Credentials_C.thy`, `Agentic_Code_Exec_C.thy`, `Agentic_File_Store_C.thy`, `Agentic_Remote_C.thy` | Read these files with AutoCorres2, and say what the functions outside them do |
 | `Agentic_Tool_Memory.thy` | How a write changes what is read from memory |
-| `proof/Agentic_Clean_Up.thy`, `proof/Agentic_Sanitiser.thy`, `proof/Agentic_Credentials.thy` | The [proofs about the tool servers](#the-tool-servers) |
+| `proof/Agentic_Clean_Up.thy`, `proof/Agentic_Requests.thy`, `proof/Agentic_Server_Turns.thy` | The proofs about [what all tool servers share](#the-tool-servers): clean-ups, requests, and the main loop |
+| `proof/Agentic_Sanitiser.thy`, `proof/Agentic_Credentials.thy`, `proof/Agentic_Held_Code.thy`, `proof/Agentic_File_Store.thy`, `proof/Agentic_Remote.thy` | The proofs about each server’s own code. The last is about `remote.c`, which the networked tools share |
 | `c-include/` | Small versions of headers that the C parser cannot read |
 
 ## The list
@@ -107,17 +108,22 @@ The proofs found one difference from what we had assumed: `seL4_Yield` sets no r
 
 ## The tool servers
 
-A tool server that is not trusted is contained by its label, whatever its code does. The claims do depend on three pieces of server code. Each has a contract, proved from the C code.
+A tool server that is not trusted is contained by its label, whatever its code does. The claims do depend on some of the servers’ code. Each piece has a contract, proved from the C code.
 
 | Code | Contract | Theorems |
 | --- | --- | --- |
 | [`dispatch.c`](../../sandbox/tools/common/dispatch.c), which all servers share | A clean-up asks the tool to drop the messages or end the call of the client that it names, once, and of no other client. It reports success exactly if every step that was asked for exists and the tool says that it worked. The server’s records of the other clients stay as the tool left them. After a successful abort, no answer goes to that client: one that was due is not sent, and a later one is ignored | `clean_up`, `no_answer_after_abort` |
+| [`agentic_tool_dispatch`](../../sandbox/tools/common/dispatch.c), in the same file | A request is refused, and changes nothing, if it is not from a client, if its number is older than the last one, or if the client’s last call is held. A request with the number of the last one gets the same answer, and the tool is not asked again. Any other request goes to the tool once, and the other clients’ records stay as the tool left them | `request_answered`, `never_twice` |
+| [`main.c`](../../sandbox/tools/common/main.c), the program of every server | A server makes only the kernel calls in `server_may`: it waits at its own endpoint, and changes only the slots for its clients’ replies. A client is never told at once that its call is held. The monitor is told that a clean-up worked only if the tool said so for each step, and after an abort only if the client’s reply capability is deleted. Each turn of the loop ends, whatever the tool returns, if the tool’s functions do | `server_calls_listed`, `answers_sent`, `monitor_answered`, `signals_taken`, `turn_served`, `server_always_goes_on` |
 | [`sanitiser`](../../sandbox/tools/sanitiser/tool.c) | Only what the filter (`accepts`) passes is written to the page for output, exactly as it was checked. Each badge gets at most eight messages through, and none after a clean-up. A request changes nothing else but the reply | `sanitiser_handle`, `sanitiser_close`, `at_most_eight` |
 | [`credential-store`](../../sandbox/tools/credential-store/tool.c) | Data goes only to the buffer of the client that asked. The reply does not depend on the credentials or on how many clients wait. An abort ends the held call of that client and of no other | `credentials_handle`, `credentials_abort`, `reply_says_nothing` |
+| [`remote.c`](../../sandbox/network/src/remote.c), which the networked tools share | One client waits for the network at a time. After an abort that client does not wait, and its request is withdrawn. Whatever comes from the network later, and however much time passes, it gets no data and no answer until it calls again. An abort writes only to the page for requests | `remote_abort`, `nothing_after_abort`, `remote_start`, `remote_drain` |
+| [`code-exec`](../../sandbox/tools/code-exec/tool.c) | An abort drops every program that the server holds for that client, and sets its code to zero. The other clients’ programs stay as they are, and nothing outside the server’s own table changes | `run_abort`, `run_drain` |
+| [`file-store`](../../sandbox/tools/file-store/tool.c) | It keeps nothing for a client’s call, so a clean-up has nothing to drop | `file_clean_up` |
 
-`shared_take`, `shared_put`, `shared_wipe` and `shared_sink` prove what the last two rows use from `dispatch.c`: a copy goes to or from the buffer that the badge selects, and stays inside it. `shared_answer` and `shared_next_answer` are about calls that a server holds.
+`shared_take`, `shared_put`, `shared_wipe` and `shared_sink` prove what the servers’ own code uses from `dispatch.c`: a copy goes to or from the buffer that the badge selects, and stays inside it. `shared_answer` and `shared_next_answer` are about calls that a server holds.
 
-**The clean-up proof trusts no tool.** In `any_tool.c` each function of the tool may return anything and write anywhere, except to the table with the tool’s own functions. So the contract says what the shared code adds, and not that the tool dropped anything. For the sanitiser and `credential-store`, the other two proofs say what their functions do. For the rest, see [what a server that lies can do](../../docs/spec/proofs.md#servers-that-remember-and-sanitisers-that-count).
+**The clean-up proof trusts no tool.** In `any_tool.c` each function of the tool may return anything and write anywhere, except to the table with the tool’s own functions. So the contract says what the shared code adds, and not that the tool dropped anything. The proofs about each server’s own code say what its functions do. If a server has been taken over, see [what a server that lies can do](../../docs/spec/proofs.md#servers-that-remember-and-sanitisers-that-count).
 
 **The filter is stated, not judged.** `accepts` passes a text of 1 to 256 printable bytes in which no known secret starts. It also passes any single byte, because `AGENTIC_SANITISER_SEND` applies no rule to it. Whether these rules are enough cannot be proved, and [they can be avoided on purpose](../../docs/spec/sandbox.md#local-tool-protection-domains).
 
@@ -125,22 +131,27 @@ The theorems assume that:
 
 * the pointers that a function is given are valid, and the places they point to do not overlap each other, the stack or the server’s own tables (`placed`, `table`, `usable`)
 * badges are below 256, which `dispatch.c` checks before it calls a tool
-* the sanitiser’s counters start at 8 or less. They start at 0, and every request keeps this (`at_most_eight`).
+* the sanitiser’s counters start at 8 or less. They start at 0, and every request keeps this (`at_most_eight`)
+* `code-exec` holds no program of more than 512 bytes. It checks the length of each before it takes it
+* no other program writes to a server’s table of functions or to its records of the clients (`good`). They are in the server’s private memory
+* the tool leaves the number of the client’s last request alone, for `never_twice` only
+* a server that waits for the network has a page for requests. `agentic_remote_start` refuses if there is none.
 
 For `credential-store`, a client can still learn how many clients wait, by asking. The answer goes to its labelled buffer. This server is only in the sandbox image, which [`THM-17` does not cover](../../docs/spec/proofs.md#limits-of-the-confidentiality-theorem).
 
-These parts of the servers are only tested, by [`test_tools.py`](../../sandbox/tests/test_tools.py):
+These parts of the servers are not proved. [`test_tools.py`](../../sandbox/tests/test_tools.py) and [`test_outside.py`](../../sandbox/tests/test_outside.py) test them:
 
-* **`agentic_tool_dispatch`**, which passes each request to the tool and recognises one that is repeated. AutoCorres2 fails on the function that it calls, `request`.
-* **[`main.c`](../../sandbox/tools/common/main.c)**, which receives messages and answers the monitor.
-* **The set-up functions**, which record where the buffers and the page for output are.
+* **Closing a TLS connection.** In the images with TLS, the clean-up of a networked tool is `outside_abort`. It does what `remote.c` does and returns that answer, and then it may close the connection. That part calls a TLS library.
+* **What a server does with a request**, except for the sanitiser and `credential-store`. `code-exec` has an interpreter (`interpreter.c`), which the C parser does not take.
+* **Reading the mailbox twice.** `main.c` reads the monitor’s request again until its number is the same. In the proof, no other program writes to memory between two such reads, so this loop ends at once.
+* **The order of two writes.** The proof says what the mailbox holds after a turn, and not that `ok` is written before `answered`.
 
 ## What is tested, and not proved
 
 * **What the start tells the monitor fits a plan.** The theorem asks this of each call to the set-up functions in [`serve.h`](../../sandbox/monitor/include/agentic/serve.h) (`told`). `test_capdl_description.py` checks it for the description of every image: each number that `start.c` passes on names a slot with a capability of the right kind, and the spare slots start empty. For the image that runs an agent, Isabelle also checks that these numbers fit the description (`agent_layout_fits`).
 * **The proofs cover every function.** `proofs/tests/test_calls.py` compares the requests in the theorem with the functions in `platform.h` and `serve.h`, and checks that no other C file of the monitor, and no function that `start.c` calls, makes kernel calls without a proof.
 * **The proofs about the monitor and about the library are about the same functions.** The first read a small header of ours, and the second seL4’s code. `proofs/tests/test_calls.py` compares the types of each function’s arguments, and checks that every function has a theorem.
-* **The proofs notice a wrong call.** `make check-planted-calls` plants seventeen errors in the C code, such as a copy with the grant right, a call on the wrong slot or two arguments in each other’s registers, and requires a named lemma to fail for each. CI runs it with the proofs. Five more are in the code of the tool servers.
+* **The proofs notice a wrong call.** `make check-planted-calls` plants seventeen errors in the C code, such as a copy with the grant right, a call on the wrong slot or two arguments in each other’s registers, and requires a named lemma to fail for each. CI runs it with the proofs. Eleven more are in the code of the tool servers.
 
 ## What is not proved
 

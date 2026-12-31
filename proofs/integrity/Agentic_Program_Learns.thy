@@ -365,7 +365,7 @@ theorem domain_learns_witness:
   defines "g \<equiv> ((tc, agent_at_work), UserMode, None)"
   shows "pages_planned.pages_in_place example {Agent} example_use monitor_cnode 4 monitor_thread (\<lambda>_ :: unit. 1) (\<lambda>_. 9)
       (\<lambda>_. agent_thread) (\<lambda>_. Agent) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) (\<lambda>_. False) {(2, ())} g (\<lambda>_ _. 0)"
-    and "\<exists>g'. (g, g') \<in> sel4_memory.domain_steps example {Agent} (\<lambda>_ :: unit. agent_thread) (\<lambda>_. tool_page) {(2, ())} UNIV"
+    and "\<exists>g'. (g, g') \<in> sel4_memory.domain_steps example {Agent} (\<lambda>_ :: unit. agent_thread) UNIV"
     and "agent_thread \<noteq> idle_thread agent_at_work" and "program_regs g agent_thread = Some (user_regs_of tc)"
 proof -
   let ?wording = "\<lambda>f :: 12 word \<Rightarrow> 8 word. if f = (\<lambda>_. 0) then '''' else ''written''"
@@ -377,7 +377,7 @@ proof -
   note w = programs_witness(1)[of "''''" "\<lambda>_. ''''" tc, folded g_def] and moves = programs_witness(3)[of tc, folded g_def]
   have "ex.full_access (\<lambda>_ _. 0) Map.empty = (\<lambda>_ _. 0)" by (simp add: ex.full_access_def ex.store_rights_def fun_eq_iff)
   then show "ex.pages_in_place g (\<lambda>_ _. 0)" using w unfolding ex.shows_all_def by simp
-  obtain g' where "(g, g') \<in> ex.domain_steps {()}" using moves by fast
+  obtain g' where "(g, g') \<in> ex.domain_steps {()}" using moves unfolding ex.small_steps_def by fast
   then show "\<exists>g'. (g, g') \<in> ex.domain_steps UNIV" unfolding ex.domain_steps_def by fast
   have go: "may_go_on example {Agent} g" using domains_witness[of tc] unfolding g_def by blast
   then have run: "ct_running agent_at_work" and inv: "invs agent_at_work" unfolding g_def by (simp_all add: may_run_def)

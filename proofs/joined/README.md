@@ -53,7 +53,7 @@ What is assumed here:
 
 * **No domain has a grant when the monitor starts** (`start_covered`). The boot task gives none. `filled` then keeps every grant in a slot that `core.c` has counted, whatever is requested later.
 * **The numbers mean the same on both sides** (`same_numbers`). This states what a reader had to work out before: which number stands for which domain, tool, buffer and store. It is still a person who checks it for an image.
-* **A server writes only to its own buffers**, and each step meets `one_page` and `no_vcpu_active`, as in [`proofs/integrity/`](../integrity/README.md#what-a-domain-writes-to-shared-memory).
+* **A server writes only to its own buffers**, its requests to the kernel change at most one shared page each (`server_writes`), and no virtual processor is active (`no_vcpu_active`), as in [`proofs/integrity/`](../integrity/README.md#tool-servers). A step of a program may write to several shared pages. It is then several events, one for each page (`domain_step_events`, `server_step_events`).
 * **What a program is told is only recorded.** The theorem finds a program and an event for each step. The kernel state’s record of what programs have been told is then what the event says. So `programs_covered` is about what programs change, and not about what they learn. [The next section](#what-programs-learn-from-sel4) is about that.
 * **The programs depend on the run.** `sel4_confidentiality` compares two runs with the same programs and events. `programs_covered` finds them for one run, and does not say that a second run with other secrets would have the same ones. [Two whole runs](#two-whole-runs-with-different-secrets) are compared below, and there the programs and events can differ.
 
@@ -123,6 +123,7 @@ These are assumptions of `pair_covered`, besides [those for one run](#what-progr
 * **Entering the kernel leaves the domain’s own message buffer and devices as they were** (`own_kept`). seL4’s integrity theorem allows a change there, so it does not follow from it.
 * **Another party’s step spares a domain** only if the domain does not wait, and no other party owns its private memory or may write to it (`own_apart`).
 * **The conditions of [`same_next_step`](#what-programs-learn-from-sel4)**: `reads_mapped` and `wording_tells`.
+* **Each step of a program writes to at most one shared page** (`small_steps`). A step that writes to several is [a run of such steps](../integrity/README.md#what-a-domain-writes-to-shared-memory) in one run. That two runs can be split in the same way is part of the first item.
 * **Time is not in the model.** How long anything takes is not compared.
 
 ## How both libraries fit into one session

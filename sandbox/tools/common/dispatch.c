@@ -24,6 +24,17 @@ static struct agentic_tool_reply only_status(agentic_tool_status_t status)
     return r;
 }
 
+/* The same request as last time. */
+static bool is_repeated(const struct session *s, uint64_t number)
+{
+    return number != 0 && number == s->number;
+}
+
+static bool is_out_of_turn(const struct session *s, uint64_t number)
+{
+    return number <= s->number || s->state == HELD;
+}
+
 static struct agentic_tool_reply request(const struct agentic_tool *tool, uint64_t badge,
                                          uint64_t arg, uint64_t number)
 {
@@ -32,11 +43,11 @@ static struct agentic_tool_reply request(const struct agentic_tool *tool, uint64
     if (tool->handle == NULL) {
         return only_status(AGENTIC_TOOL_UNIMPLEMENTED);
     }
-    if (number != 0 && number == s->number) {
-        /* The same request again. Do not carry it out twice. */
+    if (is_repeated(s, number)) {
+        /* Do not carry it out twice. */
         return s->state == HELD ? only_status(AGENTIC_TOOL_HELD) : s->last;
     }
-    if (number <= s->number || s->state == HELD) {
+    if (is_out_of_turn(s, number)) {
         return only_status(AGENTIC_TOOL_REFUSED);
     }
     s->number = number;

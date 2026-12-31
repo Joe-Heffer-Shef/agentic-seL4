@@ -271,7 +271,7 @@ proof -
     then show ?thesis unfolding others_do_def sel4_memory_def quiet_def sel4_def by simp
   qed
   show "server_does x act \<subseteq> others_do" unfolding server_does_def by (clarsimp simp only: split_paired_all) (rule q)
-  show "domain_acts c \<subseteq> others_do" unfolding domain_acts_def domains_do_def domain_steps_def by (cases c) (auto intro: q)
+  show "domain_acts c \<subseteq> others_do" unfolding domain_acts_def domains_do_def small_steps_def domain_steps_def by (cases c) (auto intro: q)
   show "monitor_quiet \<subseteq> others_do" unfolding monitor_quiet_def others_do_def by blast
 qed
 
@@ -590,6 +590,125 @@ theorem server_step_covered:
     and "\<forall>y. set (d' y) \<subseteq> set (d y) \<union> (if y = x then received x (snd (fst g)) else {})"
   shows "((((g, m), h), d, t), (((g', m), h), d', t')) \<in> server_does x (Fills z (as_text (page_bytes (snd (fst g')) z)))"
   using assms unfolding server_does_def by simp
+
+text \<open>
+  The program of a server can write to several shared pages in one step too. \<open>server_writes x own\<close> are the steps of the server of the tool \<open>x\<close>
+  that write only to shared pages of objects in \<open>own\<close>. Each is a run of steps that write to one of these pages, or to none. A request of a server to the
+  kernel cannot be split like this, so that it changes at most one shared page is assumed.
+\<close>
+
+definition server_writes :: "32 word \<Rightarrow> (32 word \<Rightarrow> bool) \<Rightarrow> (('d, 't) sel4_served \<times> ('d, 't) sel4_served) set" where
+  "server_writes x own = {((((g, m), h), d, t), (((g', m'), h'), d', t')). m' = m \<and> h' = h \<and> (g, g') \<in> untrusted_step aag U
+     \<and> (ct_running (snd (fst g)) \<longrightarrow> pasObjectAbs aag (cur_thread (snd (fst g))) \<in> servers)
+     \<and> no_vcpu_active (arch_state (snd (fst g))) \<and> auth_ipc_buffers (snd (fst g')) = auth_ipc_buffers (snd (fst g))
+     \<and> (\<forall>y \<in> objects. page_bytes (snd (fst g')) y \<noteq> page_bytes (snd (fst g)) y \<longrightarrow> own y)
+     \<and> (fst (snd g) = KernelMode \<longrightarrow> one_page g g')
+     \<and> (\<forall>y. set (d' y) \<subseteq> set (d y) \<union> (if y = x then received x (snd (fst g)) else {}))}"
+
+definition server_fills :: "32 word \<Rightarrow> (32 word \<Rightarrow> bool) \<Rightarrow> (('d, 't) sel4_served \<times> ('d, 't) sel4_served) set" where
+  "server_fills x own = server_does x Rests \<union> \<Union>{server_does x (Fills z c) |z c. z \<in> objects \<and> own z}"
+
+lemma one_page_fills:
+  assumes "(g, g') \<in> untrusted_step aag U" "ct_running (snd (fst g)) \<longrightarrow> pasObjectAbs aag (cur_thread (snd (fst g))) \<in> servers"
+    and "no_vcpu_active (arch_state (snd (fst g)))" "auth_ipc_buffers (snd (fst g')) = auth_ipc_buffers (snd (fst g))"
+    and one: "one_page g g'" and own: "\<forall>y \<in> objects. page_bytes (snd (fst g')) y \<noteq> page_bytes (snd (fst g)) y \<longrightarrow> own y"
+    and "\<forall>y. set (d' y) \<subseteq> set (d y) \<union> (if y = x then received x (snd (fst g)) else {})"
+  shows "((((g, m), h), d, t), (((g', m), h), d', t')) \<in> server_fills x own"
+proof (cases "\<forall>y \<in> objects. page_bytes (snd (fst g')) y = page_bytes (snd (fst g)) y")
+  case True
+  then have "((((g, m), h), d, t), (((g', m), h), d', t')) \<in> server_does x Rests"
+    unfolding server_does_def using assms(1-4,7) by (simp only: mem_Collect_eq prod.case server_act.case handled.simps) blast
+  then show ?thesis unfolding server_fills_def by (rule UnI1)
+next
+  case False
+  then obtain z where z: "z \<in> objects" "page_bytes (snd (fst g')) z \<noteq> page_bytes (snd (fst g)) z" by blast
+  then have "\<forall>y \<in> objects - {z}. page_bytes (snd (fst g')) y = page_bytes (snd (fst g)) y" using one unfolding one_page_def by (metis DiffD1 DiffD2 singletonI)
+  note fills = server_step_covered[OF assms(1-4) this assms(7), of m h t t']
+  have "own z" using z own by blast
+  then have "server_does x (Fills z c) \<in> {server_does x (Fills z c) |z c. z \<in> objects \<and> own z}" for c using z(1) by blast
+  then show ?thesis unfolding server_fills_def by (intro UnI2 UnionI[OF _ fills])
+qed
+
+theorem server_step_in_pieces:
+  assumes step: "((((g, m), h), d, t), (((g', m'), h'), d', t')) \<in> server_writes x own" and here: "pages_in_place g access"
+  shows "((((g, m), h), d, t), (((g', m'), h'), d', t')) \<in> (server_fills x own)\<^sup>+"
+proof -
+  have same: "m' = m" "h' = h" and s: "(g, g') \<in> untrusted_step aag U"
+      "ct_running (snd (fst g)) \<longrightarrow> pasObjectAbs aag (cur_thread (snd (fst g))) \<in> servers"
+      "no_vcpu_active (arch_state (snd (fst g)))" "auth_ipc_buffers (snd (fst g')) = auth_ipc_buffers (snd (fst g))"
+    and own: "\<forall>y \<in> objects. page_bytes (snd (fst g')) y \<noteq> page_bytes (snd (fst g)) y \<longrightarrow> own y"
+    and kernel: "fst (snd g) = KernelMode \<longrightarrow> one_page g g'"
+    and desk: "\<forall>y. set (d' y) \<subseteq> set (d y) \<union> (if y = x then received x (snd (fst g)) else {})"
+    using step unfolding server_writes_def by auto
+  show ?thesis
+  proof (cases "one_page g g'")
+    case True
+    show ?thesis unfolding same by (rule r_into_trancl, rule one_page_fills[OF s True own desk])
+  next
+    case False
+    obtain tc st k e where g: "g = ((tc, st), k, e)" by (metis prod.exhaust)
+    obtain tc' st' k' e' where g': "g' = ((tc', st'), k', e')" by (metis prod.exhaust)
+    have go: "may_go_on aag U ((tc, st), k, e)" and ok: "placed st access" "invs st" using here unfolding pages_in_place_def g by (simp_all add: may_run_def)
+    have k: "k \<noteq> KernelMode" using kernel False unfolding g by auto
+    have idle: "one_page g g'" if "(r, st') \<in> fst (check_active_irq st)" for r
+      using use_valid[OF that irq_check_still, of "underlying_memory (machine_state st)"]
+      unfolding one_page_def g g' page_bytes_def by (simp add: Agentic_Domains.still_def)
+    then have run: "ct_running st" using outside_kernel[OF s(1)[unfolded g g'] k go] False by blast
+    then have mode: "k = UserMode" "e = None" using go k by (cases k; auto simp: ct_in_state_def pred_tcb_at_def obj_at_def)+
+    let ?ps = "\<lambda>x. range (\<lambda>i :: 12 word. page x + ucast i)" and ?I = "{y \<in> objects. page_bytes st' y \<noteq> page_bytes st y}"
+    let ?at = "\<lambda>g. (((g, m), h), d, t)"
+    have apart: "page y + ucast i \<notin> ?ps x" if "y \<in> objects" "x \<in> objects" "y \<noteq> x" for x y and i :: "12 word"
+      using pages_apart[OF ok that(1,2)] that(3) by blast
+    have piece: "(?at a, (((b, m), h), d'', t'')) \<in> server_fills x own" if "(a, b) \<in> untrusted_step aag U" "only_machine (snd (fst a)) (snd (fst b))"
+      "cur_thread (snd (fst a)) = cur_thread st" "arch_state (snd (fst a)) = arch_state st" "one_page a b"
+      "\<forall>y \<in> objects. page_bytes (snd (fst b)) y \<noteq> page_bytes (snd (fst a)) y \<longrightarrow> own y"
+      "\<forall>y. set (d'' y) \<subseteq> set (d y) \<union> (if y = x then received x (snd (fst a)) else {})" for a b d'' t''
+    proof (rule one_page_fills[OF that(1) _ _ _ that(5,6,7)])
+      show "ct_running (snd (fst a)) \<longrightarrow> pasObjectAbs aag (cur_thread (snd (fst a))) \<in> servers" using s(2) run that(3) unfolding g by simp
+      show "no_vcpu_active (arch_state (snd (fst a)))" using s(3) that(4) unfolding g by simp
+      have "kheap (snd (fst b)) = kheap (snd (fst a))" using that(2) unfolding only_machine_def by auto
+      then show "auth_ipc_buffers (snd (fst b)) = auth_ipc_buffers (snd (fst a))" by (simp add: buffer_of_thread get_tcb_def fun_eq_iff)
+    qed
+    have fin: "finite ?I" by simp
+    from program_step_in_pieces[OF s(1)[unfolded g g' mode] run fin, of ?ps] obtain u where
+      first: "(\<lambda>a b. ((a, b) \<in> untrusted_step aag U \<and> only_machine (snd (fst a)) (snd (fst b)) \<and> snd a = (UserMode, None)
+        \<and> cur_thread (snd (fst a)) = cur_thread st \<and> arch_state (snd (fst a)) = arch_state st \<and> ct_running (snd (fst a)))
+        \<and> (\<exists>i \<in> ?I. only_at (?ps i) a b))\<^sup>*\<^sup>* g u"
+      and last: "(u, g') \<in> untrusted_step aag U" "only_machine (snd (fst u)) (snd (fst g'))"
+        "cur_thread (snd (fst u)) = cur_thread st" "arch_state (snd (fst u)) = arch_state st"
+      and still: "only_machine st (snd (fst u))"
+      and new: "\<forall>a. underlying_memory (machine_state (snd (fst u))) a
+        = (if a \<in> \<Union>(?ps ` ?I) then underlying_memory (machine_state st') a else underlying_memory (machine_state st) a)"
+      unfolding g g' mode by auto
+    from first have a: "(?at g, ?at u) \<in> (server_fills x own)\<^sup>*"
+    proof (induction rule: rtranclp_induct)
+      case (step a b)
+      then obtain i where i: "i \<in> ?I" "only_at (?ps i) a b" by blast
+      have only: "page_bytes (snd (fst b)) y = page_bytes (snd (fst a)) y" if "y \<in> objects" "y \<noteq> i" for y
+        using apart[OF that(1) _ that(2)] i unfolding only_at_def page_bytes_def by (auto simp: fun_eq_iff)
+      have "(?at a, ?at b) \<in> server_fills x own"
+      proof (rule piece)
+        show "one_page a b" using only unfolding one_page_def by blast
+        show "\<forall>y \<in> objects. page_bytes (snd (fst b)) y \<noteq> page_bytes (snd (fst a)) y \<longrightarrow> own y" using only own i(1) unfolding g g' by auto
+      qed (use step.hyps(2) in simp_all)
+      then show ?case using step.IH by (rule rtrancl_into_rtrancl[rotated])
+    qed simp
+    have rest: "page_bytes (snd (fst g')) y = page_bytes (snd (fst u)) y" if y: "y \<in> objects" for y
+    proof (cases "y \<in> ?I")
+      case True
+      then show ?thesis using new unfolding g' page_bytes_def by (auto simp: fun_eq_iff)
+    next
+      case False
+      then have "page_bytes st' y = page_bytes st y" using y by simp
+      moreover have "page y + ucast i \<notin> \<Union>(?ps ` ?I)" for i :: "12 word" using apart[OF y] False by blast
+      ultimately show ?thesis using new unfolding g' page_bytes_def by (simp add: fun_eq_iff)
+    qed
+    have user: "queued (snd (fst u)) = queued st" by (intro ext) (rule machine_queued[OF still])
+    have b: "(?at u, (((g', m), h), d', t')) \<in> server_fills x own"
+      by (rule piece[OF last]) (use rest desk user in \<open>simp_all add: one_page_def received_def g\<close>)
+    show ?thesis unfolding same using a b by (rule rtrancl_into_trancl1)
+  qed
+qed
 
 section \<open>The sixth condition\<close>
 

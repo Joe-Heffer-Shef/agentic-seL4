@@ -73,6 +73,7 @@ void agentic_remote_start(uint64_t badge, uint64_t length, agentic_remote_accept
                           struct agentic_tool_reply *reply)
 {
     struct agentic_tool_link link = agentic_tool_link();
+    bool accepted;
 
     if (link.request == NULL || waiting != 0) {
         reply->status = AGENTIC_TOOL_FAILED;
@@ -82,7 +83,8 @@ void agentic_remote_start(uint64_t badge, uint64_t length, agentic_remote_accept
     if (length == 0 || length > AGENTIC_LINK_DATA || !agentic_tool_take(badge, staging, length)) {
         return;
     }
-    if (accept != NULL && !accept(staging, length)) {
+    AGENTIC_TOOL_CALLS(accept) accepted = accept == NULL || accept(staging, length);
+    if (!accepted) {
         return;
     }
     link.request->number = 0;
@@ -90,13 +92,14 @@ void agentic_remote_start(uint64_t badge, uint64_t length, agentic_remote_accept
         link.request->data[i] = staging[i];
     }
     link.request->length = (uint32_t)length;
-    if (++number == 0) {
+    number++;
+    if (number == 0) {
         number = 1;
     }
     link.request->number = number;
     waiting = badge;
     ticks = 0;
-    link.notify();
+    AGENTIC_TOOL_CALLS(notify) link.notify();
     reply->status = AGENTIC_TOOL_HELD;
 }
 
@@ -134,7 +137,11 @@ void agentic_remote_tick(void)
     struct agentic_tool_reply reply = {AGENTIC_TOOL_NO_ANSWER, 0, 0, 0};
     uint64_t badge = waiting;
 
-    if (waiting == 0 || link.seconds == 0 || ++ticks <= link.seconds) {
+    if (waiting == 0 || link.seconds == 0) {
+        return;
+    }
+    ticks++;
+    if (ticks <= link.seconds) {
         return;
     }
     link.request->number = 0;

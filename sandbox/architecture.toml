@@ -220,14 +220,16 @@ links = [
 
 [component.tools]
 files = [
+    "sandbox/tools/code-exec/interpreter.c",
+    "sandbox/tools/code-exec/interpreter.h",
     "sandbox/tools/code-exec/tool.c",
     "sandbox/tools/file-store/tool.c",
 ]
 uses = ["tool-protocol"]
-system = ["limits.h"]
-links = ["agentic_tool_*"]
+system = ["limits.h", "stddef.h", "stdint.h"]
+links = ["agentic_tool_*", "interpreter_run"]
 [component.tools.recursive]
-"sandbox/tools/code-exec/tool.c" = "the interpreter counts its depth and stops at MAX_DEPTH"
+"sandbox/tools/code-exec/interpreter.c" = "the interpreter counts its depth and stops at MAX_DEPTH"
 
 # --- The network domain ----------------------------------------------------
 

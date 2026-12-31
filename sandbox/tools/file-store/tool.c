@@ -13,17 +13,22 @@
 static const uint64_t files[] = {0xf11e0, 0xf11e1};
 static uint64_t entries;
 
+/* "hello from file-store" and "workspace draft". The characters are listed one by one, because the
+ * C parser of the proofs in proofs/calls/ does not read strings. */
 static uint8_t buf_files[AGENTIC_FILE_MAX_FILES][AGENTIC_FILE_MAX_BYTES] = {
-    "hello from file-store",
-    "workspace draft",
+    {'h', 'e', 'l', 'l', 'o', ' ', 'f', 'r', 'o', 'm', ' ',
+     'f', 'i', 'l', 'e', '-', 's', 't', 'o', 'r', 'e'},
+    {'w', 'o', 'r', 'k', 's', 'p', 'a', 'c', 'e', ' ', 'd', 'r', 'a', 'f', 't'},
 };
 static size_t buf_lengths[AGENTIC_FILE_MAX_FILES] = {21, 15, 0, 0};
 
 /* Every held call waits for the next entry. */
 static void append(void)
 {
-    struct agentic_tool_reply r = {AGENTIC_TOOL_OK, 0, 0, ++entries};
+    struct agentic_tool_reply r = {AGENTIC_TOOL_OK, 0, 0, 0};
 
+    entries++;
+    r.value = entries;
     for (uint64_t badge = 0; badge < AGENTIC_TOOL_CLIENTS; badge++) {
         agentic_tool_answer(badge, r); /* ignored unless a call is held */
     }
@@ -97,7 +102,8 @@ static void handle(uint64_t badge, uint64_t arg, struct agentic_tool_reply *repl
     } else if (op == AGENTIC_FILE_WAITING) {
         reply->status = AGENTIC_TOOL_OK;
         for (uint64_t b = 0; b < AGENTIC_TOOL_CLIENTS; b++) {
-            reply->value += agentic_tool_holds(b);
+            bool holds = agentic_tool_holds(b);
+            reply->value += holds;
         }
     } else if (op == AGENTIC_FILE_BUF_READ) {
         handle_buf_read(badge, arg, reply);
@@ -118,7 +124,7 @@ static bool nothing_to_drop(uint64_t badge)
 }
 
 const struct agentic_tool agentic_this_tool = {
-    .name = "file-store",
+    .name = AGENTIC_TOOL_NAME("file-store"),
     .handle = handle,
     .drain = nothing_to_drop,
     .abort = nothing_to_drop,

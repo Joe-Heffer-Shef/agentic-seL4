@@ -14,6 +14,10 @@ theory Agentic_Call_Checks
     Agentic_Clean_Up
     Agentic_Sanitiser
     Agentic_Credentials
+    Agentic_Server_Turns
+    Agentic_Remote
+    Agentic_Held_Code
+    Agentic_File_Store
 begin
 
 lemmas platform_results =
@@ -75,6 +79,16 @@ lemmas shared_tool_results =
   any_tool_global_addresses.shared_wipe
   any_tool_global_addresses.shared_sink
   any_tool_global_addresses.no_answer_after_abort
+  any_tool_global_addresses.request_answered
+  any_tool_global_addresses.never_twice
+
+lemmas server_loop_results =
+  any_tool_global_addresses.answers_sent
+  any_tool_global_addresses.monitor_answered
+  any_tool_global_addresses.signals_taken
+  any_tool_global_addresses.turn_served
+  any_tool_global_addresses.server_calls_listed
+  any_tool_global_addresses.server_always_goes_on
 
 lemmas sanitiser_results =
   released_accepted
@@ -87,10 +101,19 @@ lemmas credentials_results =
   credential_store_global_addresses.credentials_handle
   credential_store_global_addresses.credentials_abort
 
+lemmas other_tool_results =
+  networked_tool_global_addresses.remote_drain
+  networked_tool_global_addresses.remote_abort
+  networked_tool_global_addresses.nothing_after_abort
+  networked_tool_global_addresses.remote_start
+  code_exec_global_addresses.run_drain
+  code_exec_global_addresses.run_abort
+  file_store_global_addresses.file_clean_up
+
 ML \<open>
   val checked =
     @{thms agent_layout_fits agent_layout_apart platform_results serve_results start_results library_results
-      shared_tool_results sanitiser_results credentials_results};
+      shared_tool_results server_loop_results sanitiser_results credentials_results other_tool_results};
   val _ =
     (case Thm_Deps.all_oracles checked of
       [] => writeln ("No oracles in " ^ string_of_int (length checked) ^ " checked facts")

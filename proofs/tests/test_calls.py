@@ -112,34 +112,78 @@ def prototypes(source: str) -> dict[str, list[str]]:
 class ToolTests(unittest.TestCase):
     """The proofs about the tool servers are about the code that runs."""
 
-    # Each file that a proof reads, the server's code that it includes, and the theory with the proof.
+    # Each file that a proof reads, the servers' code that it includes, and the theories with the proof.
     READ = {
-        "any_tool.c": ("common/dispatch.c", "Agentic_Dispatch_C", "Agentic_Clean_Up"),
-        "sanitiser.c": ("sanitiser/tool.c", "Agentic_Sanitiser_C", "Agentic_Sanitiser"),
-        "credential_store.c": ("credential-store/tool.c", "Agentic_Credentials_C", "Agentic_Credentials"),
+        "any_tool.c": (
+            ("tools/common/dispatch.c", "tools/common/main.c"),
+            "Agentic_Dispatch_C",
+            ("Agentic_Clean_Up", "Agentic_Requests", "Agentic_Server_Turns"),
+        ),
+        "sanitiser.c": (("tools/sanitiser/tool.c",), "Agentic_Sanitiser_C", ("Agentic_Sanitiser",)),
+        "credential_store.c": (("tools/credential-store/tool.c",), "Agentic_Credentials_C", ("Agentic_Credentials",)),
+        "networked_tool.c": (("network/src/remote.c",), "Agentic_Remote_C", ("Agentic_Remote",)),
+        "code_exec.c": (("tools/code-exec/tool.c",), "Agentic_Code_Exec_C", ("Agentic_Held_Code",)),
+        "file_store.c": (("tools/file-store/tool.c",), "Agentic_File_Store_C", ("Agentic_File_Store",)),
     }
+    # The files that declare what the parser needs to know of code that is not there. The others only include.
+    DECLARES = {"any_tool.c", "networked_tool.c"}
 
     def test_each_proof_reads_the_servers_own_code(self):
         self.assertEqual({path.name for path in CALLS.glob("*.c")}, set(self.READ))
         for name, (code, reader, _) in self.READ.items():
             source = without_comments((CALLS / name).read_text(encoding="utf-8"))
-            self.assertEqual(re.findall(r'#include "([^"]+)"', source), [f"../../sandbox/tools/{code}"])
+            included = re.findall(r'#include "../../sandbox/([^"]+\.c)"', source)
+            self.assertEqual(included, list(code))
             self.assertIn(f'install_C_file "{name}"', theory(f"{reader}.thy"))
-            if name != "any_tool.c":  # which also declares a tool that may do anything
+            if name not in self.DECLARES:
                 self.assertEqual(len(source.split()), 2, "nothing else is in the file")
+
+    def stated(self, name: str) -> set[str]:
+        """The functions of badges that the theorems about a file are about."""
+        theorems = " ".join(
+            statement
+            for proof in self.READ[name][2]
+            for statement in re.findall(
+                r"^theorem .*?^(?:proof|  unfolding|  by)\b", theory(f"proof/{proof}.thy"), re.MULTILINE | re.DOTALL
+            )
+        )
+        return set(re.findall(r"\b(\w+)' badge\b", theorems))
 
     def test_every_function_of_a_server_with_a_proof_has_one(self):
         """The functions in a server's table are the ones that the monitor and its clients reach."""
         for name in ("sanitiser.c", "credential_store.c"):
-            code, reader, proof = self.READ[name]
-            source = (ROOT / "sandbox/tools" / code).read_text(encoding="utf-8")
-            table = source[source.index("agentic_this_tool = {") :]
-            reached = set(re.findall(r"\.(?!name)\w+ = (\w+)", table))
+            reached = self.reached(self.READ[name][0][0])
             self.assertIn("handle", reached)
-            stated = set(re.findall(r"\b(\w+)' badge\b", " ".join(
-                re.findall(r"^theorem \w+:.*?^(?:proof|  unfolding|  by)\b", theory(f"proof/{proof}.thy"), re.MULTILINE | re.DOTALL)
-            )))
-            self.assertEqual(reached - stated, set(), name)
+            self.assertEqual(set(reached.values()) - self.stated(name), set(), name)
+
+    @staticmethod
+    def reached(path: str) -> dict[str, str]:
+        source = (ROOT / "sandbox" / path).read_text(encoding="utf-8")
+        table = source[source.index("agentic_this_tool = {") :]
+        return dict(re.findall(r"\.(?!name)(\w+) = (\w+)", table))
+
+    def test_every_clean_up_has_a_proof(self):
+        """But for the tools that keep a TLS connection, whose clean-up also closes it."""
+        proved = set().union(*(self.stated(name) for name in self.READ))
+        without = {}
+        for path in sorted((ROOT / "sandbox/tools").rglob("*.c")):
+            if "agentic_this_tool = {" in path.read_text(encoding="utf-8"):
+                table = self.reached(str(path.relative_to(ROOT / "sandbox")))
+                missing = {table["drain"], table["abort"]} - proved
+                if missing:
+                    without[path.name] = missing
+        self.assertEqual(without, dict.fromkeys(("fetch.c", "provider.c", "smtp.c"), {"outside_abort"}))
+        outside = (ROOT / "sandbox/tools/tls/outside.c").read_text(encoding="utf-8")
+        body = re.search(r"^bool outside_abort\(.*?^\}", outside, re.MULTILINE | re.DOTALL)[0]
+        self.assertIn("bool ok = agentic_remote_abort(badge);", body)
+        self.assertIn("return ok;", body)
+
+    def test_the_interpreter_is_all_that_the_proof_leaves_out(self):
+        code_exec = (ROOT / "sandbox/tools/code-exec/tool.c").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'#include "([^"]+)"', code_exec), ["interpreter.h"])
+        interpreter = without_comments((ROOT / "sandbox/tools/code-exec/interpreter.c").read_text(encoding="utf-8"))
+        self.assertNotIn("held_pool", interpreter)
+        self.assertEqual(set(re.findall(r"\bagentic_tool_\w+(?=\()", interpreter)), {"agentic_tool_put"})
 
     def test_the_words_for_the_c_parser_change_nothing_when_compiled(self):
         header = (ROOT / "sandbox/tools/include/agentic/tool.h").read_text(encoding="utf-8")
