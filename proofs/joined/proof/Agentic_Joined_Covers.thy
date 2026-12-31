@@ -34,14 +34,16 @@ type_synonym ('e) world = "'e sel4_mem \<times> desk"
 
 text \<open>
   A step between two requests, without the record of what programs are told, which is not part of the machine. It is a step
-  of a domain, of the monitor's own thread, or of the server of a tool. A server writes only to its own buffers.
+  of a domain, of the monitor's own thread, or of the server of a tool. A server writes only to its own buffers. A program may write to
+  several shared pages in one step.
 \<close>
 
 definition program_steps :: "system \<Rightarrow> ('d world \<times> 'd world) set" where
   "program_steps i = {((((g, m), h), w), (((g', m'), h'), w')). (g, g') \<in> domain_steps UNIV \<and> m' = m \<and> h' = h \<and> w' = w}
     \<union> {((k, w), (k', w')). ((k, w, ()), (k', w', ())) \<in> monitor_quiet}
     \<union> {((k, w), (k', w')). \<exists>x \<in> tools. \<exists>act. ((k, w, ()), (k', w', ())) \<in> server_does x act
-        \<and> may_fill (\<lambda>y. y \<in> objects \<longrightarrow> c_fills (config_of i) (i_names i) (c_obj_name (i_names i) x) y) act}"
+        \<and> may_fill (\<lambda>y. y \<in> objects \<longrightarrow> c_fills (config_of i) (i_names i) (c_obj_name (i_names i) x) y) act}
+    \<union> {((k, w), (k', w')). \<exists>x \<in> tools. ((k, w, ()), (k', w', ())) \<in> server_writes x (c_fills (config_of i) (i_names i) (c_obj_name (i_names i) x))}"
 
 lemma told_free:
   "((k, w, ()), (k', w', ())) \<in> server_does x act \<longleftrightarrow> ((k, w, t), (k', w', t')) \<in> server_does x act"
@@ -208,7 +210,7 @@ proof -
 qed
 
 lemma domain_step_event:
-  assumes r: "get_to prog es c (((g, m), h), w, t)" and room: "in_reach (shown_of (c_plat c))" and step: "(g, g') \<in> domain_steps UNIV"
+  assumes r: "get_to prog es c (((g, m), h), w, t)" and room: "in_reach (shown_of (c_plat c))" and step: "(g, g') \<in> small_steps UNIV"
   shows "\<exists>prog' e c' t'. get_to prog' (es @ [e]) c' (((g', m), h), w, t') \<and> data_only c c'"
 proof -
   obtain s where s: "but_at (sanitisers i) (shown_of (c_plat c)) s" "kernel_shows sel4_served (((g, m), h), w, told_of c) s (told_of c)" using told_part_of(2)[OF r] by blast
@@ -277,6 +279,64 @@ lemma data_same:
   assumes "data_only c c'" shows "s_grants (shown_of (c_plat c')) = s_grants (shown_of (c_plat c))"
   using assms unfolding data_only_def shown_of_def by auto
 
+lemma still_in_reach: "data_only c c' \<Longrightarrow> in_reach (shown_of (c_plat c)) \<Longrightarrow> in_reach (shown_of (c_plat c'))"
+  unfolding in_reach_def by (simp add: data_same)
+
+text \<open>A step that writes to several pages is a run of steps that write to one page each, and so it is several events.\<close>
+
+lemma pages_shown:
+  assumes "get_to prog es c (((g, m), h), w, t)"
+  shows "\<exists>access. pages_in_place g access" and "hidden (snd (fst g))"
+proof -
+  obtain s where "kernel_shows sel4_served (((g, m), h), w, told_of c) s (told_of c)" using told_part_of(2)[OF assms] by blast
+  from shows_all_shown[OF this] show "\<exists>access. pages_in_place g access" "hidden (snd (fst g))"
+    unfolding shows_all_def shows_contents_def by auto
+qed
+
+lemma domain_step_events:
+  assumes r: "get_to prog es c (((g, m), h), w, t)" and room: "in_reach (shown_of (c_plat c))" and step: "(g, g') \<in> domain_steps UNIV"
+  shows "\<exists>prog' es' c' t'. get_to prog' (es @ es') c' (((g', m), h), w, t') \<and> in_reach (shown_of (c_plat c'))"
+proof -
+  obtain access where "pages_in_place g access" using pages_shown(1)[OF r] by blast
+  from domain_step_in_pieces[OF step this pages_shown(2)[OF r]] show ?thesis
+  proof (induction rule: rtrancl_induct)
+    case base
+    then show ?case using r room by (metis append_Nil2)
+  next
+    case (step a b)
+    obtain prog1 es1 c1 t1 where one: "get_to prog1 (es @ es1) c1 (((a, m), h), w, t1)" "in_reach (shown_of (c_plat c1))" using step.IH by blast
+    obtain prog' e c' t' where "get_to prog' ((es @ es1) @ [e]) c' (((b, m), h), w, t')" "data_only c1 c'"
+      using domain_step_event[OF one step.hyps(2)] by blast
+    then show ?case using still_in_reach[OF _ one(2)] unfolding append_assoc by blast
+  qed
+qed
+
+lemma server_step_events:
+  assumes r: "get_to prog es c (k, w, t)" and room: "in_reach (shown_of (c_plat c))" and x: "x \<in> tools"
+    and step: "((k, w, ()), (k', w', ())) \<in> server_writes x (c_fills (config_of i) (i_names i) (c_obj_name (i_names i) x))"
+  shows "\<exists>prog' es' c' t'. get_to prog' (es @ es') c' (k', w', t') \<and> in_reach (shown_of (c_plat c'))"
+proof -
+  let ?own = "c_fills (config_of i) (i_names i) (c_obj_name (i_names i) x)"
+  obtain g m h where k: "k = ((g, m), h)" by (metis prod.exhaust)
+  obtain g' m' h' where k': "k' = ((g', m'), h')" by (metis prod.exhaust)
+  obtain access where "pages_in_place g access" using pages_shown(1)[OF r[unfolded k]] by blast
+  from server_step_in_pieces[OF step[unfolded k k'] this] have "((k, w, ()), (k', w', ())) \<in> (server_fills x ?own)\<^sup>*" unfolding k k' by (rule trancl_into_rtrancl)
+  then show ?thesis
+  proof (induction "(k', w', ())" arbitrary: k' w' rule: rtrancl_induct)
+    case base
+    then show ?case using r room by (metis append_Nil2)
+  next
+    case (step a)
+    obtain k1 w1 where a: "a = (k1, w1, ())" by (metis prod.exhaust unit.exhaust)
+    obtain prog1 es1 c1 t1 where one: "get_to prog1 (es @ es1) c1 (k1, w1, t1)" "in_reach (shown_of (c_plat c1))" using step.hyps(3)[OF a] by blast
+    obtain act where act: "((k1, w1, ()), (k', w', ())) \<in> server_does x act" "may_fill (\<lambda>y. y \<in> objects \<longrightarrow> ?own y) act"
+      using step.hyps(2) unfolding a server_fills_def by auto
+    obtain prog' e c' t' where "get_to prog' ((es @ es1) @ [e]) c' (k', w', t')" "data_only c1 c'"
+      using server_step_event[OF one(1) x act] by blast
+    then show ?case using still_in_reach[OF _ one(2)] unfolding append_assoc by blast
+  qed
+qed
+
 text \<open>
   The main result. From any state that a run of \<open>sel4_confidentiality\<close> can reach, all steps that programs take on seL4 make the run longer.
   They end none, whatever the programs are.
@@ -293,13 +353,13 @@ next
   case (step kw k' w')
   obtain k1 w1 where kw: "kw = (k1, w1)" by (cases kw)
   obtain prog1 es1 c1 t1 where one: "get_to prog1 (es @ es1) c1 (k1, w1, t1)" "in_reach (shown_of (c_plat c1))" using step.hyps(3)[OF kw] by blast
-  have "\<exists>prog' es' c' t'. get_to prog' ((es @ es1) @ es') c' (k', w', t') \<and> data_only c1 c'"
+  have "\<exists>prog' es' c' t'. get_to prog' ((es @ es1) @ es') c' (k', w', t') \<and> in_reach (shown_of (c_plat c'))"
     using step.hyps(2) unfolding kw program_steps_def
   proof (elim UnE)
     assume "((k1, w1), (k', w')) \<in> {((((g, m), h), w), (((g', m'), h'), w')). (g, g') \<in> domain_steps UNIV \<and> m' = m \<and> h' = h \<and> w' = w}"
     then obtain g m h g' where s: "k1 = ((g, m), h)" "k' = ((g', m), h)" "w' = w1" "(g, g') \<in> domain_steps UNIV"
       by (cases k1; cases "fst k1"; cases k'; cases "fst k'") auto
-    show ?thesis unfolding s(2,3) using domain_step_event[OF one(1)[unfolded s(1)] one(2) s(4)] by blast
+    show ?thesis unfolding s(2,3) by (rule domain_step_events[OF one(1)[unfolded s(1)] one(2) s(4)])
   next
     assume "((k1, w1), (k', w')) \<in> {((k, w), (k', w')). ((k, w, ()), (k', w', ())) \<in> monitor_quiet}"
     then have "((k1, w1, ()), (k', w', ())) \<in> monitor_quiet" unfolding mem_Collect_eq prod.case .
@@ -307,18 +367,22 @@ next
     then have "((k1, w1, t1), (k', w', t1)) \<in> k_quiet (c_sel4 i q)" for q
       unfolding c_sel4_def on_c_def by (simp add: set_aside_fields) (simp add: sel4_served_def)
     from reached_quiet[OF c_sel4_follows one(1) this] have "get_to prog1 ((es @ es1) @ []) c1 (k', w', t1)" by simp
-    then show ?thesis using data_only_steps(1) by blast
+    then show ?thesis using one(2) by blast
   next
     assume "((k1, w1), (k', w')) \<in> {((k, w), (k', w')). \<exists>x \<in> tools. \<exists>act. ((k, w, ()), (k', w', ())) \<in> server_does x act
         \<and> may_fill (\<lambda>y. y \<in> objects \<longrightarrow> c_fills (config_of i) (i_names i) (c_obj_name (i_names i) x) y) act}"
     then obtain x act where s: "x \<in> tools" "((k1, w1, ()), (k', w', ())) \<in> server_does x act"
       "may_fill (\<lambda>y. y \<in> objects \<longrightarrow> c_fills (config_of i) (i_names i) (c_obj_name (i_names i) x) y) act"
       unfolding mem_Collect_eq prod.case by (elim bexE exE conjE)
-    from server_step_event[OF one(1) s] show ?thesis by blast
+    from server_step_event[OF one(1) s] show ?thesis using still_in_reach[OF _ one(2)] by blast
+  next
+    assume "((k1, w1), (k', w')) \<in> {((k, w), (k', w')). \<exists>x \<in> tools.
+        ((k, w, ()), (k', w', ())) \<in> server_writes x (c_fills (config_of i) (i_names i) (c_obj_name (i_names i) x))}"
+    then obtain x where s: "x \<in> tools" "((k1, w1, ()), (k', w', ())) \<in> server_writes x (c_fills (config_of i) (i_names i) (c_obj_name (i_names i) x))"
+      unfolding mem_Collect_eq prod.case by (elim bexE)
+    from server_step_events[OF one s] show ?thesis .
   qed
-  then obtain prog' es' c' t' where new: "get_to prog' ((es @ es1) @ es') c' (k', w', t')" "data_only c1 c'" by (elim exE conjE)
-  have "in_reach (shown_of (c_plat c'))" using one(2) unfolding in_reach_def data_same[OF new(2)] .
-  with new(1)[unfolded append_assoc] show ?case by (intro exI conjI)
+  then show ?case unfolding append_assoc by blast
 qed
 
 text \<open>The run can start in any state of seL4 that shows what the boot task promises, if no domain has a grant.\<close>

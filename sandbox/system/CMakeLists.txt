@@ -101,6 +101,7 @@ if(AGENTIC_TEST_SEED)
   add_compile_definitions(AGENTIC_TEST_SEED)
 endif()
 set(TOOL_RUNTIME ${SANDBOX}/tools/common/main.c ${SANDBOX}/tools/common/dispatch.c)
+set(code-exec_PARTS ${SANDBOX}/tools/code-exec/interpreter.c)
 
 # The networked tools share the client side of the link to the network domain. The sources that
 # each has of its own are different in the agent image, where they use TLS.
@@ -171,7 +172,7 @@ elseif(AGENTIC_SCENARIOS)
   add_process(tool ${SCENARIO}/tool.c ${TOOL_RUNTIME})
   # The project's own servers, for the scenarios that name them.
   foreach(tool sanitiser file-store credential-store code-exec)
-    add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${TOOL_RUNTIME})
+    add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${${tool}_PARTS} ${TOOL_RUNTIME})
   endforeach()
   foreach(tool ${NETWORKED_TOOLS})
     add_networked_process(${tool} tool.c)
@@ -181,7 +182,7 @@ else()
   add_process(agent ${SANDBOX}/agent/src/main.c)
 
   foreach(tool file-store sanitiser credential-store code-exec)
-    add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${TOOL_RUNTIME})
+    add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${${tool}_PARTS} ${TOOL_RUNTIME})
   endforeach()
 endif()
 

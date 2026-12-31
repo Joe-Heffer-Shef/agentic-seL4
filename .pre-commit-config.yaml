@@ -51,4 +51,4 @@ repos:
         entry: clang-tidy --quiet
         language: python
         additional_dependencies: [clang-tidy==18.1.8]
-        files: ^sandbox/(monitor/src/core|network/src/remote|agent/src/(loop|plan)|tests/(fake_platform|fuzz_tools|hook_platform)|tools/([^/]+/tool|common/(dispatch|stream)|email/(message|smtp)|llm-inference/(json|provider|request)|tls/(http|outside|writer)|web-fetch/(address|fetch)))\.c$
+        files: ^sandbox/(monitor/src/core|network/src/remote|agent/src/(loop|plan)|tests/(fake_platform|fuzz_tools|hook_platform)|tools/([^/]+/tool|code-exec/interpreter|common/(dispatch|stream)|email/(message|smtp)|llm-inference/(json|provider|request)|tls/(http|outside|writer)|web-fetch/(address|fetch)))\.c$

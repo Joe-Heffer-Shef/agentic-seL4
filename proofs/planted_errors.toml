@@ -1319,3 +1319,62 @@ file = "credential-store/tool.c"
 find = "deliver(badge, &count, sizeof count, reply);"
 replace = "deliver(badge, &count, sizeof count, reply); reply->value = count;"
 caught_by = "credentials_handle"
+
+[[calls]]
+id = "tool_repeat_carried_out"
+description = "A server carries out a request again when the client repeats it"
+file = "common/dispatch.c"
+find = "return number != 0 && number == s->number;"
+replace = "return false;"
+caught_by = "is_repeated_c"
+
+[[calls]]
+id = "tool_takes_old_request"
+description = "A server carries out a request that is older than the last one"
+file = "common/dispatch.c"
+find = "return number <= s->number || s->state == HELD;"
+replace = "return s->state == HELD;"
+caught_by = "is_out_of_turn_c"
+
+[[calls]]
+id = "tool_success_whatever_happened"
+description = "A server tells the monitor that a clean-up worked when it did not"
+file = "common/main.c"
+find = "box->ok = ok;"
+replace = "box->ok = true;"
+caught_by = "monitor_answered"
+
+[[calls]]
+id = "tool_answers_held_call"
+description = "A server answers a call at once although it holds it"
+file = "common/main.c"
+find = "if (reply.status == AGENTIC_TOOL_HELD) {"
+replace = "if (reply.status == AGENTIC_TOOL_REFUSED) {"
+caught_by = "turn_served"
+
+[[calls]]
+id = "remote_abort_keeps_waiting"
+description = "A networked tool goes on waiting for the answer to a call that was dropped"
+file = "remote.c"
+find = """
+        agentic_tool_link().request->number = 0;
+        waiting = 0;
+"""
+replace = """
+        agentic_tool_link().request->number = 0;
+"""
+caught_by = "remote_abort"
+
+[[calls]]
+id = "code_exec_drops_one"
+description = "code-exec looks at only the first place when it drops a client's code"
+file = "code-exec/tool.c"
+find = """
+    for (size_t i = 0; i < MAX_HELD_EXEC; i++) {
+        if (held_pool[i].active && held_pool[i].badge == badge) {
+"""
+replace = """
+    for (size_t i = 0; i < 1; i++) {
+        if (held_pool[i].active && held_pool[i].badge == badge) {
+"""
+caught_by = "run_abort"

@@ -22,7 +22,7 @@ CORE_H = "sandbox/monitor/include/agentic/core.h"
 SERVE = "sandbox/monitor/src/serve.c"
 PLATFORM = "sandbox/monitor/src/platform_sel4.c"
 FILE_STORE = "sandbox/tools/file-store/tool.c"
-CODE_EXEC = "sandbox/tools/code-exec/tool.c"
+CODE_EXEC = "sandbox/tools/code-exec/interpreter.c"
 
 
 def function(source: str) -> check_c.Function:

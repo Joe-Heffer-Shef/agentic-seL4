@@ -380,13 +380,17 @@ def prepare_calls(directory: Path, data: dict, calls: Path = CALLS, sandbox: Pat
         shutil.copytree(calls / "c-include", target / "c-include")
         shutil.copytree(calls / "libsel4", target / "libsel4")
         shutil.copytree(calls.parent / "refinement" / "c-include", target / "refinement" / "c-include")
-        for part in ("monitor/src", "monitor/include", "system/src", "system/include", "tools", "tests/kernel"):
+        for part in ("monitor/src", "monitor/include", "system/src", "system/include", "tools", "network/src", "tests/kernel"):
             shutil.copytree(sandbox / part, target / "sandbox" / part)
         for path in calls.glob("*.c"):
             source = path.read_text(encoding="utf-8").replace('"../../sandbox/', '"sandbox/')
             (target / path.name).write_text(source, encoding="utf-8")
         for file, edits in edits_by_file(entry).items() if entry else ():
-            places = {"libsel4.c": target / "libsel4", "start.c": target / "sandbox" / "system" / "src"}
+            places = {
+                "libsel4.c": target / "libsel4",
+                "start.c": target / "sandbox" / "system" / "src",
+                "remote.c": target / "sandbox" / "network" / "src",
+            }
             source = target / "sandbox" / ("tools" if "/" in file else "monitor/src")
             path = places.get(file, source) / file
             if not path.is_file():

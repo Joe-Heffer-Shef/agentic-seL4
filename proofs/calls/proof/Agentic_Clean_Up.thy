@@ -192,6 +192,11 @@ lemma write_next:
 lemma same_update: "f (t_hrs_' s) = g (t_hrs_' s) \<Longrightarrow> t_hrs_'_update f s = t_hrs_'_update g s"
   by (cases s) simp
 
+lemma mem_only:
+  "hrs_htd (F (t_hrs_' s)) = hrs_htd (t_hrs_' s) \<Longrightarrow>
+    t_hrs_'_update F s = t_hrs_'_update (hrs_mem_update (\<lambda>_. hrs_mem (F (t_hrs_' s)))) s"
+  by (rule same_update) (cases "F (t_hrs_' s)", cases "t_hrs_' s", simp add: hrs_mem_update_def hrs_mem_def hrs_htd_def)
+
 abbreviation written :: "8 word ptr \<Rightarrow> 8 word list \<Rightarrow> globals \<Rightarrow> globals" where
   "written p bs s \<equiv> t_hrs_'_update (hrs_mem_update (heap_update_list (ptr_val p) bs)) s"
 
@@ -338,10 +343,14 @@ theorem shared_next_answer:
   shows "agentic_tool_next_answer' out reply \<bullet> s \<lbrace>\<lambda>Res r t.
     if \<forall>b < 256. state_C (session s b) \<noteq> DUE then r = 0 \<and> t = s
     else r = 1 \<and> (\<exists>b < 256. state_C (session s b) = DUE \<and> h_val (mem t) out = b \<and> h_val (mem t) reply = last_C (session s b) \<and>
-      state_C (session t b) = ANSWERED \<and> (\<forall>b' < 256. b' \<noteq> b \<longrightarrow> session t b' = session s b'))\<rbrace>"
+      state_C (session t b) = ANSWERED \<and> (\<forall>b' < 256. b' \<noteq> b \<longrightarrow> session t b' = session s b')) \<and>
+      (\<exists>m. t = t_hrs_'_update (hrs_mem_update (\<lambda>_. m)) s \<and>
+        (\<forall>x. x \<notin> ptr_span sessions_' \<union> ptr_span out \<union> ptr_span reply \<longrightarrow> m x = mem s x))\<rbrace>"
 proof -
   define Q where "Q b e t \<longleftrightarrow> e = (1 :: 8 word) \<and> h_val (mem t) out = b \<and> h_val (mem t) reply = last_C (session s b) \<and>
-      state_C (session t b) = ANSWERED \<and> (\<forall>b' < 256. b' \<noteq> b \<longrightarrow> session t b' = session s b')" for b e t
+      state_C (session t b) = ANSWERED \<and> (\<forall>b' < 256. b' \<noteq> b \<longrightarrow> session t b' = session s b') \<and>
+      (\<exists>m. t = t_hrs_'_update (hrs_mem_update (\<lambda>_. m)) s \<and>
+        (\<forall>x. x \<notin> ptr_span sessions_' \<union> ptr_span out \<union> ptr_span reply \<longrightarrow> m x = mem s x))" for b e t
   have flipped: "ptr_span sessions_' \<inter> ptr_span out = {}" "ptr_span sessions_' \<inter> ptr_span reply = {}" "ptr_span reply \<inter> ptr_span out = {}"
     using apart by blast+
   have other: "h_val (heap_update q v m) p = h_val m p" if "ptr_span p \<inter> ptr_span q = {}"
@@ -356,7 +365,9 @@ proof -
     subgoal for b
       apply runs_to_vcg
       using apart flipped
-      apply (simp_all add: guards Q_def session_def hrs_mem_update h_val_heap_update fupdate_def other)
+       apply (simp_all add: guards Q_def session_def hrs_mem_update h_val_heap_update fupdate_def other)
+      apply (rule exI, rule conjI, rule mem_only)
+       apply (simp_all add: hrs_mem_update other_byte)
       done
     subgoal for r t
       by (auto simp: all_below[of ?pass] Q_def session_def split: if_splits)

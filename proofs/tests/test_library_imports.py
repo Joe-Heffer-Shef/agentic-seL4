@@ -225,7 +225,7 @@ class CallsTests(SessionTests, unittest.TestCase):
         (
             "proof/Agentic_Call_Checks.thy",
             "@{thms agent_layout_fits agent_layout_apart platform_results serve_results start_results library_results\n"
-            "      shared_tool_results sanitiser_results credentials_results}",
+            "      shared_tool_results server_loop_results sanitiser_results credentials_results other_tool_results}",
             "@{thms TrueI}",
             "does not check platform_makes_listed_calls for oracles",
         ),

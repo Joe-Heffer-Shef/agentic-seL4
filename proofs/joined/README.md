@@ -50,7 +50,7 @@ What is assumed here:
 
 * **No domain has a grant when the monitor starts** (`start_covered`). The boot task gives none. `filled` then keeps every grant in a slot that `core.c` has counted, whatever is requested later.
 * **The numbers mean the same on both sides** (`same_numbers`). This states what a reader had to work out before: which number stands for which domain, tool, buffer and store. It is still a person who checks it for an image.
-* **A server writes only to its own buffers**, and each step meets `one_page` and `no_vcpu_active`, as in [`proofs/integrity/`](../integrity/README.md#what-a-domain-writes-to-shared-memory).
+* **A server writes only to its own buffers**, its requests to the kernel change at most one shared page each (`server_writes`), and no virtual processor is active (`no_vcpu_active`), as in [`proofs/integrity/`](../integrity/README.md#tool-servers). A step of a program may write to several shared pages. It is then several events, one for each page (`domain_step_events`, `server_step_events`).
 * **What a program is told is only recorded.** The theorem finds a program and an event for each step. The kernel state’s record of what programs have been told is then what the event says. So `programs_covered` is about what programs change, and not about what they learn. [The next section](#what-programs-learn-from-sel4) is about that.
 * **The programs depend on the run.** `sel4_confidentiality` compares two runs with the same programs and events. `programs_covered` finds them for one run, and does not say that a second run with other secrets would have the same ones. [Why not](#why-two-whole-runs-are-not-compared) is explained below.
 

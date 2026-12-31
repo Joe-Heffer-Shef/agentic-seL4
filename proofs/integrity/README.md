@@ -322,13 +322,13 @@ These parts are not covered:
 | `domain_entry_calm` | No request to the kernel, and no fault, changes a page that holds no thread’s message buffer. The kernel writes to memory only when it passes on a message |
 | `domain_step_pages` | If a shared page changes, the domain’s own program wrote to it. The page is shared with that domain, and it may write there at that moment |
 | `domain_step_changes` | After the step, the state again shows all that the core knows of tools, messages and memory (`shows_all`), once the core’s record has changed as `domain_changes` allows for this domain |
-| `domain_run_changes` | The same over any number of such steps, by any of the domains |
-| `domains_do_all` | So each step of a domain is one of the events that [`programs_follow`](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) is about |
+| `domain_step_in_pieces` | One step of l4v’s model can write to every page that the program may write to. It is a run of steps that write to one shared page each |
+| `domain_run_changes` | So the change over any number of steps, by any of the domains, is one that a number of `domain_changes` make |
+| `domains_do_all` | Each step of a domain that writes to at most one shared page is one of the events that [`programs_follow`](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) is about |
 | `programs_witness` | The example state meets the conditions, and the agent can take a step from it. The agent has no access to the buffer there, so the example has no write in it |
 
 These parts are assumed:
 
-* **A step changes at most one shared page** (`one_page`). In l4v’s specification, one step of a program can write to every page that it may write to. The model has one action for each buffer or store. A processor writes a few bytes at a time, so a real program meets this. See [shared memory](../refinement/README.md#shared-memory).
 * **The core maps a buffer for writing only while the domain has a grant with that right** (`buffers_by_grant`). This is about the core’s own record, and not about seL4. The C proof keeps it: [its relation](../refinement/proof/Agentic_C_Relation.thy) between the table and the platform says that a domain’s access to a buffer is the rights of its live grants together (`c_memory_rights`), whenever the monitor waits for a request. [`proofs/joined/`](../joined/README.md#what-programs-do-on-sel4) now proves it for every state that a run can reach (`buffers_only_by_grant`). It is an assumption only of the theorems here.
 * **No address of a party leads to a shared page that is not shared with it** (`unshared`). This is part of what `memory_follows` says of a state. The monitor’s calls and the programs keep it, so it is an assumption about the start alone. The image’s description gives a party no other mapping of these pages.
 * **No domain has a virtual processor**, as above.
@@ -425,15 +425,17 @@ These are part of the definition of `sel4_memory`, and so are assumed of the rea
 | `served_messages_follow` | After any platform call, every message that waits in the kernel or lies on a server’s desk is one that the core knows of. That includes the call that asks a server to drop the messages of a client |
 | `served_changes_follow` | Each step between two calls changes what the state shows as its event says. The monitor’s own steps change nothing (`monitor_between_calls`), and a server’s steps do what `server_effect` in [`Agentic_Kernel_View.thy`](../theories/Agentic_Kernel_View.thy) says (`server_step_follows`). [`Agentic_C_Servers.thy`](../refinement/proof/Agentic_C_Servers.thy) turns this into `programs_follow` |
 | `server_step_covered` | Every step of a server that changes at most one shared page is one of those events. So a compromised server is covered too |
+| `server_step_in_pieces` | A step in which the server’s program writes to several of its buffers is a run of steps that change one page each |
 | `sel4_served_witness` | The example state meets the conditions, and the monitor suspends the agent from it. The example has no tool server |
 
 The condition is an inclusion: the core may list messages that are gone. A server can receive a call and answer it much later. The core has it listed as a call in progress all the time, so receiving it is no event.
 
 These are part of the definition of `sel4_served`, and so are assumed of the real system:
 
-* **When a server says that it has dropped a client’s calls, it has** (`dropped`). [`proofs/calls/`](../calls/README.md#the-tool-servers) proves what the shared code, the sanitiser and `credential-store` do. For the other servers it is tested. A server that lies still learns nothing new: see [servers that remember](../../docs/spec/proofs.md#servers-that-remember-and-sanitisers-that-count).
+* **When a server says that it has dropped a client’s calls, it has** (`dropped`). [`proofs/calls/`](../calls/README.md#the-tool-servers) proves it from the C code, for the shared code and for every server. For the images with TLS, the part that closes the connection is only tested. A server that lies still learns nothing new: see [servers that remember](../../docs/spec/proofs.md#servers-that-remember-and-sanitisers-that-count).
 * **No message with the client’s badge waits in the kernel when a server is asked** (`none_waits`). The core asks only after it has suspended the client, and a suspended thread waits for nothing.
 * **A server that cleans up writes to no shared page, and no agent runs meanwhile** (`serving_step`). The servers have a higher priority than the agents. For a server with a buffer this is a condition on its code.
+* **A server’s request to the kernel changes at most one shared page** (`server_writes`). The kernel writes to memory only when it passes on a message. For the requests of agents this is proved (`domain_entry_calm`).
 * **A server’s step moves no thread’s message buffer** (`auth_ipc_buffers`). No server has a capability to a thread, so none can ask the kernel for that.
 * **Once a server has handled a message with a badge, no other message with that badge waits** (`handled`). The core gives each badge to one domain, and each domain has one thread.
 * **What a program was told is what the event says.** This is the meaning of an event, and not a fact about seL4. What seL4 lets a program see is [above](#what-a-domain-can-do-between-requests).

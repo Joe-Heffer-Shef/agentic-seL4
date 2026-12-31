@@ -713,6 +713,7 @@ _CALL_CHECKS = "proof/Agentic_Call_Checks.thy"
 # The C parser acts on what follows "/**": DONT_TRANSLATE, for example, makes it skip a function's body.
 _C_SOURCES = (
     "sandbox/monitor",
+    "sandbox/network",
     "sandbox/system/include",
     "sandbox/system/src",
     "sandbox/tools",

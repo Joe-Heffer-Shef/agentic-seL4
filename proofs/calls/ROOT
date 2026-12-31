@@ -12,6 +12,9 @@ session Agentic_seL4_Platform_C = AutoCorres2_Main +
     Agentic_Dispatch_C
     Agentic_Sanitiser_C
     Agentic_Credentials_C
+    Agentic_Remote_C
+    Agentic_Code_Exec_C
+    Agentic_File_Store_C
 
 session Agentic_seL4_Kernel_Calls in proof = Agentic_seL4_Platform_C +
   description "The monitor's C code makes only the kernel calls on a stated list, seL4's library passes them on, and the tool servers keep their contracts."
@@ -22,6 +25,11 @@ session Agentic_seL4_Kernel_Calls in proof = Agentic_seL4_Platform_C +
     Agentic_Start_Calls
     Agentic_Library_Calls
     Agentic_Clean_Up
+    Agentic_Requests
+    Agentic_Server_Turns
     Agentic_Sanitiser
     Agentic_Credentials
+    Agentic_Remote
+    Agentic_Held_Code
+    Agentic_File_Store
     Agentic_Call_Checks

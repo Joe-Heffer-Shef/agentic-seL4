@@ -419,6 +419,119 @@ proof -
   qed
 qed
 
+section \<open>A step in pieces\<close>
+
+text \<open>
+  In l4v's machine one step of a program can write to every page that it may write to. \<open>with_new P s s'\<close> is the state \<open>s\<close> in which only
+  the addresses in \<open>P\<close> have their new contents, those of \<open>s'\<close>. A program can also get there, so it can write to one page after another
+  and end in the same state.
+\<close>
+
+definition with_new :: "obj_ref set \<Rightarrow> det_state \<Rightarrow> det_state \<Rightarrow> det_state" where
+  "with_new P s s' = s\<lparr>machine_state := machine_state s\<lparr>underlying_memory :=
+     (\<lambda>a. if a \<in> P then underlying_memory (machine_state s') a else underlying_memory (machine_state s) a)\<rparr>\<rparr>"
+
+definition reach_to_write :: "det_state \<Rightarrow> machine_word set" where
+  "reach_to_write s = {pa. \<exists>va. AARCH64.ptable_lift (cur_thread s) s va = Some pa \<and> AllowWrite \<in> AARCH64.ptable_rights (cur_thread s) s va}"
+
+definition wrote :: "det_state \<Rightarrow> (machine_word \<Rightarrow> 8 word option) \<Rightarrow> (machine_word \<Rightarrow> 8 word option) \<Rightarrow> det_state" where
+  "wrote s um ds = s\<lparr>machine_state := machine_state s\<lparr>underlying_memory :=
+       (\<lambda>a. case ((um |` reach_to_write s \<circ> AARCH64.addrFromPPtr) |` (- dom (device_state (machine_state s)))) a of
+          Some x \<Rightarrow> x | None \<Rightarrow> underlying_memory (machine_state s) a),
+     device_state := device_state (machine_state s)
+       ++ ((ds |` reach_to_write s \<circ> AARCH64.addrFromPPtr) |` dom (device_state (machine_state s)))\<rparr>\<rparr>"
+
+lemma program_wrote:
+  assumes "((e, tc'), s') \<in> fst (do_user_op uop tc s)"
+  shows "\<exists>um ds. s' = wrote s um ds"
+  using assms
+  by (auto simp: do_user_op_def in_monad select_def select_f_def do_machine_op_def user_memory_update_def device_memory_update_def
+      simpler_modify_def split_def wrote_def reach_to_write_def)
+
+lemma program_can_write:
+  "\<exists>uop. ((e, tc'), wrote s um ds) \<in> fst (do_user_op uop tc s)"
+  by (rule exI[of _ "\<lambda>_ _ _ _. ({(e, tc', um, ds)}, False)"])
+    (auto simp: do_user_op_def in_monad select_def select_f_def do_machine_op_def user_memory_update_def device_memory_update_def
+      simpler_modify_def split_def wrote_def reach_to_write_def)
+
+lemma with_new_same [simp]:
+  "kheap (with_new P s s') = kheap s" "arch_state (with_new P s s') = arch_state s" "cur_thread (with_new P s s') = cur_thread s"
+  "device_state (machine_state (with_new P s s')) = device_state (machine_state s)"
+  "underlying_memory (machine_state (with_new P s s')) a = (if a \<in> P then underlying_memory (machine_state s') a else underlying_memory (machine_state s) a)"
+  "ct_running (with_new P s s') = ct_running s" "with_new {} s s' = s"
+  by (simp_all add: with_new_def ct_in_state_def)
+
+lemma with_new_reach [simp]: "reach_to_write (with_new P s s') = reach_to_write s"
+  unfolding reach_to_write_def AARCH64.ptable_lift_def AARCH64.ptable_rights_def by (simp add: with_new_def)
+
+lemma next_piece:
+  assumes "s' = wrote s um ds"
+  shows "with_new (P \<union> Q) s s' = wrote (with_new P s s') (um |` {pa. AARCH64.ptrFromPAddr pa \<in> Q}) Map.empty"
+    and "s' = wrote (with_new P s s') um ds"
+  unfolding assms wrote_def with_new_reach with_new_same
+  by (auto simp: with_new_def restrict_map_def fun_eq_iff AARCH64.ptrFromPAddr_def AARCH64.addrFromPPtr_def intro!: abstract_state.equality machine_state.equality split: option.splits if_splits)
+
+text \<open>\<open>pieces\<close>: the program goes on for a moment, and only addresses in one set of \<open>\<P>\<close> change.\<close>
+
+definition only_at :: "obj_ref set \<Rightarrow> det_state global_state \<Rightarrow> det_state global_state \<Rightarrow> bool" where
+  "only_at P g g' \<longleftrightarrow> (\<forall>a. a \<notin> P \<longrightarrow> underlying_memory (machine_state (snd (fst g'))) a = underlying_memory (machine_state (snd (fst g))) a)"
+
+theorem program_step_in_pieces:
+  assumes step: "(((tc, s), UserMode, None), ((tc', s'), k', e')) \<in> untrusted_step aag U" and run: "ct_running s" and I: "finite I"
+  defines "piece \<equiv> \<lambda>g g'. (g, g') \<in> untrusted_step aag U \<and> only_machine (snd (fst g)) (snd (fst g')) \<and> snd g = (UserMode, None)
+      \<and> cur_thread (snd (fst g)) = cur_thread s \<and> arch_state (snd (fst g)) = arch_state s \<and> ct_running (snd (fst g))"
+  shows "\<exists>h. (\<lambda>g g'. piece g g' \<and> (\<exists>i \<in> I. only_at (ps i) g g'))\<^sup>*\<^sup>* ((tc, s), UserMode, None) h \<and> piece h ((tc', s'), k', e') \<and> only_machine s (snd (fst h))
+    \<and> (\<forall>a. underlying_memory (machine_state (snd (fst h))) a
+         = (if a \<in> \<Union>(ps ` I) then underlying_memory (machine_state s') a else underlying_memory (machine_state s) a))"
+proof -
+  obtain uop where st: "(((tc, s), UserMode, None), ((tc', s'), k', e')) \<in> Step (ADT_A uop) ()"
+    and u: "pasObjectAbs aag (cur_thread s) \<in> U" using step run by (auto simp: untrusted_step_def)
+  consider e where "((e, tc'), s') \<in> fst (do_user_op uop tc s)" "(k', e') = (case e of None \<Rightarrow> (UserMode, None) | Some ev \<Rightarrow> (KernelMode, Some ev))"
+    | r where "(r, s') \<in> fst (check_active_irq s)"
+    using st by (auto simp: ADT_A_def global_automaton_def do_user_op_A_def monad_to_transition_def check_active_irq_A_def split: option.splits)
+  then show ?thesis
+  proof cases
+    case (1 e)
+    obtain um ds where w: "s' = wrote s um ds" using program_wrote[OF 1(1)] by blast
+    have move: "(((tc, x), UserMode, None), ((t, y), (case f of None \<Rightarrow> (UserMode, None) | Some ev \<Rightarrow> (KernelMode, Some ev)))) \<in> untrusted_step aag U"
+      if y: "y = wrote x um' ds'" and x: "cur_thread x = cur_thread s" "ct_running x" for x y t um' ds' f
+    proof -
+      obtain uop' where "((f, t), y) \<in> fst (do_user_op uop' tc x)" using program_can_write[of f t x um' ds' tc] unfolding y by blast
+      then have "(((tc, x), UserMode, None), ((t, y), (case f of None \<Rightarrow> (UserMode, None) | Some ev \<Rightarrow> (KernelMode, Some ev)))) \<in> Step (ADT_A uop') ()"
+        by (auto simp: ADT_A_def global_automaton_def do_user_op_A_def monad_to_transition_def split: option.splits)
+      then show ?thesis using u x unfolding untrusted_step_def by auto
+    qed
+    have only: "only_machine x (wrote x um' ds')" for x um' ds' unfolding only_machine_def wrote_def by blast
+    have go: "piece ((tc, with_new P s s'), UserMode, None) ((t, y), (case f of None \<Rightarrow> (UserMode, None) | Some ev \<Rightarrow> (KernelMode, Some ev)))"
+      if "y = wrote (with_new P s s') um' ds'" for P y t um' ds' f
+      unfolding piece_def using move[OF that] only run unfolding that by simp
+    have steps: "(\<lambda>g g'. piece g g' \<and> (\<exists>i \<in> I. only_at (ps i) g g'))\<^sup>*\<^sup>* ((tc, s), UserMode, None) ((tc, with_new (\<Union>(ps ` J)) s s'), UserMode, None)"
+      if "J \<subseteq> I" for J
+      using finite_subset[OF that I] that
+    proof (induction J)
+      case (insert i J)
+      have new: "with_new (\<Union>(ps ` insert i J)) s s' = wrote (with_new (\<Union>(ps ` J)) s s') (um |` {pa. AARCH64.ptrFromPAddr pa \<in> ps i}) Map.empty"
+        using next_piece(1)[OF w, of "\<Union>(ps ` J)" "ps i"] by (simp add: Un_commute)
+      have "only_at (ps i) ((tc, with_new (\<Union>(ps ` J)) s s'), UserMode, None) ((tc, with_new (\<Union>(ps ` insert i J)) s s'), UserMode, None)"
+        unfolding only_at_def by simp
+      then show ?case using insert go[OF new, of tc None] by (auto intro: rtranclp.rtrancl_into_rtrancl)
+    qed simp
+    let ?h = "((tc, with_new (\<Union>(ps ` I)) s s'), UserMode, None)"
+    have last: "piece ?h ((tc', s'), k', e')"
+      using go[OF next_piece(2)[OF w], of "\<Union>(ps ` I)" tc' e] unfolding 1(2) .
+    have only_mem: "only_machine s (snd (fst ?h))" unfolding only_machine_def with_new_def by auto
+    have mem: "\<forall>a. underlying_memory (machine_state (snd (fst ?h))) a
+         = (if a \<in> \<Union>(ps ` I) then underlying_memory (machine_state s') a else underlying_memory (machine_state s) a)" by simp
+    from steps[OF subset_refl] last only_mem mem show ?thesis by blast
+  next
+    case 2
+    have "only_machine s s'" by (rule use_valid[OF 2 irq_only_machine]) (rule only_machine_refl)
+    moreover have "Agentic_Domains.still (underlying_memory (machine_state s)) s'" by (rule use_valid[OF 2 irq_check_still]) (simp add: Agentic_Domains.still_def)
+    ultimately show ?thesis
+      by (intro exI[of _ "((tc, s), UserMode, None)"]) (use step run in \<open>simp add: piece_def Agentic_Domains.still_def only_machine_refl\<close>)
+  qed
+qed
+
 context sel4_memory
 begin
 
@@ -467,7 +580,7 @@ theorem domain_step_pages:
     and vcpu: "no_vcpu_active (arch_state (snd (fst g)))" and d: "ct_running (snd (fst g)) \<Longrightarrow> cur_thread (snd (fst g)) = thread d"
   shows "hidden (snd (fst g'))"
     and "\<And>x. x \<in> objects \<Longrightarrow> page_bytes (snd (fst g')) x \<noteq> page_bytes (snd (fst g)) x
-      \<Longrightarrow> can_write access x d \<and> ct_running (snd (fst g)) \<and> only_machine (snd (fst g)) (snd (fst g'))"
+      \<Longrightarrow> can_write access x d \<and> ct_running (snd (fst g)) \<and> only_machine (snd (fst g)) (snd (fst g')) \<and> snd g = (UserMode, None)"
 proof -
   let ?me = "pasObjectAbs aag mt"
   obtain tc s k e tc' s' k' e' where g: "g = ((tc, s), k, e)" "g' = ((tc', s'), k', e')" by (metis prod.exhaust)
@@ -476,7 +589,7 @@ proof -
   have inv: "invs s" using go by (simp add: may_run_def)
   have calm: "calm aag ?me (page x + ucast i) (page_bytes s x i) s" if "x \<in> objects" for x i
     using hid that unfolding hidden_def calm_parts g by (simp add: page_bytes_def)
-  have "hidden s' \<and> (\<forall>x \<in> objects. page_bytes s' x \<noteq> page_bytes s x \<longrightarrow> can_write access x d \<and> ct_running s \<and> only_machine s s')"
+  have "hidden s' \<and> (\<forall>x \<in> objects. page_bytes s' x \<noteq> page_bytes s x \<longrightarrow> can_write access x d \<and> ct_running s \<and> only_machine s s' \<and> (k, e) = (UserMode, None))"
   proof (cases "k = KernelMode")
     case True
     obtain ev where ev: "e = Some ev" using go True by auto
@@ -509,11 +622,13 @@ proof -
     then have h: "kheap s' = kheap s" unfolding only_machine_def by auto
     then have "auth_ipc_buffers s' = auth_ipc_buffers s" by (simp add: buffer_of_thread get_tcb_def fun_eq_iff)
     then have "hidden s'" using hid h unfolding hidden_def own_mappings_def g by simp
-    then show ?thesis using w m by blast
+    moreover have "(k, e) = (UserMode, None)" if "ct_running s"
+      using go False that by (cases k) (auto simp: ct_in_state_def st_tcb_at_def obj_at_def)
+    ultimately show ?thesis using w m by blast
   qed
   then show "hidden (snd (fst g'))"
     and "\<And>x. x \<in> objects \<Longrightarrow> page_bytes (snd (fst g')) x \<noteq> page_bytes (snd (fst g)) x
-      \<Longrightarrow> can_write access x d \<and> ct_running (snd (fst g)) \<and> only_machine (snd (fst g)) (snd (fst g'))" by (simp_all add: g)
+      \<Longrightarrow> can_write access x d \<and> ct_running (snd (fst g)) \<and> only_machine (snd (fst g)) (snd (fst g')) \<and> snd g = (UserMode, None)" by (simp_all add: g)
 qed
 
 end
@@ -538,7 +653,7 @@ definition buffers_by_grant :: "32 word shown \<Rightarrow> 'd \<Rightarrow> boo
   "buffers_by_grant k d \<longleftrightarrow> (\<forall>x. (x, d) \<in> shared \<and> x \<notin> stores \<and> s_access k x (num d) AND 2 \<noteq> 0
      \<longrightarrow> (\<exists>sl r b. (d, sl) \<in> keys \<and> s_grants k (num d) sl = Some (x, r, b) \<and> r AND 2 \<noteq> 0))"
 
-text \<open>\<open>one_page g g'\<close>: at most one shared page changes. Each action of a program is one step (see the README).\<close>
+text \<open>\<open>one_page g g'\<close>: at most one shared page changes. An action in the C proof changes at most one.\<close>
 
 definition one_page :: "det_state global_state \<Rightarrow> det_state global_state \<Rightarrow> bool" where
   "one_page g g' \<longleftrightarrow> (\<exists>x. \<forall>y \<in> objects. y \<noteq> x \<longrightarrow> page_bytes (snd (fst g')) y = page_bytes (snd (fst g)) y)"
@@ -624,16 +739,82 @@ lemma domain_changes_same:
   using assms by (cases, simp_all)+
 
 text \<open>
-  \<open>domain_steps D\<close>: the steps with one of the domains in \<open>D\<close> on the processor, or with no thread that can run. The two
-  other conditions are assumptions about each step.
+  \<open>domain_steps D\<close>: the steps with one of the domains in \<open>D\<close> on the processor, or with no thread that can run. That no virtual
+  processor is active is an assumption about each step. \<open>small_steps D\<close> are those that change at most one shared page.
 \<close>
 
 definition domain_steps :: "'d set \<Rightarrow> (det_state global_state \<times> det_state global_state) set" where
-  "domain_steps D = {(g, g') \<in> untrusted_step aag U. no_vcpu_active (arch_state (snd (fst g))) \<and> one_page g g'
+  "domain_steps D = {(g, g') \<in> untrusted_step aag U. no_vcpu_active (arch_state (snd (fst g)))
      \<and> (\<exists>d \<in> D. ct_running (snd (fst g)) \<longrightarrow> cur_thread (snd (fst g)) = thread d)}"
 
-corollary domain_run_changes:
-  assumes one: "inj_on ep tools" and dist: "inj thread" and run: "(g, g') \<in> (domain_steps D)\<^sup>*"
+definition small_steps :: "'d set \<Rightarrow> (det_state global_state \<times> det_state global_state) set" where
+  "small_steps D = {(g, g') \<in> domain_steps D. one_page g g'}"
+
+lemma pages_apart:
+  assumes "placed s access" "invs s" "x \<in> objects" "y \<in> objects" "page x + ucast (i :: 12 word) = page y + ucast (j :: 12 word)"
+  shows "x = y"
+proof -
+  have start: "(page z + ucast k) && ~~ mask pageBits = page z" if z: "z \<in> objects" for z and k :: "12 word"
+  proof -
+    obtain d where d: "(z, d) \<in> shared" using z unfolding objects_def by force
+    have "is_aligned (page z) pageBits" by (rule mem.frame_aligned[OF assms(2)]) (use assms(1) d in \<open>auto simp: placed_def\<close>)
+    moreover have "(ucast k :: 64 word) < 2 ^ pageBits" by (rule order_less_le_trans[OF ucast_less]) (simp_all add: pageBits_def)
+    ultimately show ?thesis by (rule is_aligned_add_helper[THEN conjunct2])
+  qed
+  have "page x = page y" using start[OF assms(3), of i] start[OF assms(4), of j] assms(5) by metis
+  then show ?thesis using assms(3,4) own_page unfolding objects_def by force
+qed
+
+text \<open>
+  A program that writes to several shared pages in one step could also have written to one after the other. So a step of a domain is a run
+  of small steps, and to look at one page at a time leaves out nothing that a program can do.
+\<close>
+
+theorem domain_step_in_pieces:
+  assumes step: "(g, g') \<in> domain_steps D" and here: "pages_in_place g access" and hid: "hidden (snd (fst g))"
+  shows "(g, g') \<in> (small_steps D)\<^sup>*"
+proof (cases "one_page g g'")
+  case True
+  then show ?thesis using step unfolding small_steps_def by blast
+next
+  case False
+  obtain d where s: "(g, g') \<in> untrusted_step aag U" "no_vcpu_active (arch_state (snd (fst g)))" and d: "d \<in> D"
+    and cur: "ct_running (snd (fst g)) \<Longrightarrow> cur_thread (snd (fst g)) = thread d" using step unfolding domain_steps_def by blast
+  obtain x where "x \<in> objects" "page_bytes (snd (fst g')) x \<noteq> page_bytes (snd (fst g)) x" using False unfolding one_page_def by blast
+  from domain_step_pages(2)[OF s(1) here hid s(2) cur this] have run: "ct_running (snd (fst g))" and mode: "snd g = (UserMode, None)" by blast+
+  obtain tc st where g: "g = ((tc, st), UserMode, None)" using mode by (cases g) auto
+  obtain tc' st' k' e' where g': "g' = ((tc', st'), k', e')" by (metis prod.exhaust)
+  have ok: "placed st access" "invs st" using here unfolding pages_in_place_def g by (simp_all add: may_run_def)
+  let ?ps = "\<lambda>x. range (\<lambda>i :: 12 word. page x + ucast i)"
+  have one: "one_page h h'" if "only_at (?ps x) h h'" "x \<in> objects" for x h h'
+  proof -
+    have "page y + ucast i \<notin> ?ps x" if "y \<in> objects" "y \<noteq> x" for y and i :: "12 word"
+      using pages_apart[OF ok that(1) \<open>x \<in> objects\<close>] that(2) by blast
+    then show ?thesis unfolding one_page_def using that(1) unfolding only_at_def page_bytes_def by (intro exI[of _ x]) blast
+  qed
+  have small: "(h, h') \<in> small_steps D" if "(h, h') \<in> untrusted_step aag U" "cur_thread (snd (fst h)) = cur_thread st" "arch_state (snd (fst h)) = arch_state st" "one_page h h'" for h h'
+    using that s(2) cur run d unfolding small_steps_def domain_steps_def g by auto
+  have fin: "finite objects" by simp
+  from program_step_in_pieces[OF s(1)[unfolded g g'] _ fin, of ?ps] run obtain h where
+    first: "(\<lambda>g g'. ((g, g') \<in> untrusted_step aag U \<and> only_machine (snd (fst g)) (snd (fst g')) \<and> snd g = (UserMode, None)
+      \<and> cur_thread (snd (fst g)) = cur_thread st \<and> arch_state (snd (fst g)) = arch_state st \<and> ct_running (snd (fst g)))
+      \<and> (\<exists>i \<in> objects. only_at (?ps i) g g'))\<^sup>*\<^sup>* g h"
+    and last: "(h, g') \<in> untrusted_step aag U" "cur_thread (snd (fst h)) = cur_thread st" "arch_state (snd (fst h)) = arch_state st"
+    and same: "\<forall>a. underlying_memory (machine_state (snd (fst h))) a
+      = (if a \<in> \<Union>(?ps ` objects) then underlying_memory (machine_state st') a else underlying_memory (machine_state st) a)"
+    unfolding g g' by auto
+  from first have "(g, h) \<in> (small_steps D)\<^sup>*"
+  proof (induction rule: rtranclp_induct)
+    case (step y z)
+    then have "(y, z) \<in> small_steps D" using small one by blast
+    then show ?case using step.IH by (rule rtrancl_into_rtrancl[rotated])
+  qed simp
+  moreover have "one_page h g'" unfolding one_page_def g' page_bytes_def using same by (auto simp: fun_eq_iff)
+  ultimately show ?thesis using small[OF last] by (blast intro: rtrancl_into_rtrancl)
+qed
+
+lemma small_run_changes:
+  assumes one: "inj_on ep tools" and dist: "inj thread" and run: "(g, g') \<in> (small_steps D)\<^sup>*"
     and shown: "shows_all named said ((g, middle), held) k" and buffers: "\<forall>d \<in> D. buffers_by_grant k d"
   shows "\<exists>k'. shows_all named said ((g', middle), held) k'
      \<and> (\<lambda>k k'. \<exists>d \<in> D. domain_changes (sel4_rules (\<lambda>x. x \<in> objects)) (num d) (named d) k k')\<^sup>*\<^sup>* k k'"
@@ -645,7 +826,7 @@ proof -
     then obtain k1 where k1: "shows_all named said ((h, middle), held) k1" "?to\<^sup>*\<^sup>* k k1" "\<forall>d \<in> D. buffers_by_grant k1 d" by blast
     obtain d where s: "(h, h') \<in> untrusted_step aag U" "no_vcpu_active (arch_state (snd (fst h)))" "one_page h h'" and d: "d \<in> D"
       and cur: "ct_running (snd (fst h)) \<Longrightarrow> cur_thread (snd (fst h)) = thread d"
-      using step.hyps(2) unfolding domain_steps_def by blast
+      using step.hyps(2) unfolding small_steps_def domain_steps_def by blast
     obtain k2 where k2: "shows_all named said ((h', middle), held) k2" "domain_changes (sel4_rules (\<lambda>x. x \<in> objects)) (num d) (named d) k1 k2"
       using domain_step_changes[OF one s(1,2) cur dist k1(1) bspec[OF k1(3) d] s(3)] by blast
     have "?to\<^sup>*\<^sup>* k k2" using k1(2) k2(2) d by (blast intro: rtranclp.rtrancl_into_rtrancl)
@@ -655,24 +836,40 @@ proof -
   then show ?thesis by blast
 qed
 
+corollary domain_run_changes:
+  assumes one: "inj_on ep tools" and dist: "inj thread" and run: "(g, g') \<in> (domain_steps D)\<^sup>*"
+    and shown: "shows_all named said ((g, middle), held) k" and buffers: "\<forall>d \<in> D. buffers_by_grant k d"
+  shows "\<exists>k'. shows_all named said ((g', middle), held) k'
+     \<and> (\<lambda>k k'. \<exists>d \<in> D. domain_changes (sel4_rules (\<lambda>x. x \<in> objects)) (num d) (named d) k k')\<^sup>*\<^sup>* k k'"
+proof -
+  have "(g, g') \<in> (small_steps D)\<^sup>*" using run
+  proof (induction rule: rtrancl_induct)
+    case (step h h')
+    obtain k1 where "shows_all named said ((h, middle), held) k1" using small_run_changes[OF one dist step.IH shown buffers] by blast
+    then have "pages_in_place h (full_access (s_access k1) held)" "hidden (snd (fst h))" unfolding shows_all_def shows_contents_def by simp_all
+    from domain_step_in_pieces[OF step.hyps(2) this] show ?case using step.IH by simp
+  qed simp
+  from small_run_changes[OF one dist this shown buffers] show ?thesis .
+qed
+
 text \<open>
   For the last condition of the joined theorem. An event of a domain is a change of what the core knows, from \<open>k\<close> to \<open>k'\<close>.
-  \<open>domains_do\<close> gives the steps in which a domain makes that change. With \<open>domains_do_all\<close>, every step of a domain is one of them.
+  \<open>domains_do\<close> gives the steps in which a domain makes that change. With \<open>domains_do_all\<close>, every small step of a domain is one of them.
 \<close>
 
 definition domains_do :: "'d set \<Rightarrow> ('d \<Rightarrow> string) \<Rightarrow> ((register \<Rightarrow> machine_word) \<Rightarrow> string) \<Rightarrow> 32 word shown \<times> 32 word shown
     \<Rightarrow> ('d sel4_mem \<times> 'd sel4_mem) set" where
   "domains_do D named said = (\<lambda>(k, k'). {(((g, middle), held), ((g', middle'), held')). middle' = middle \<and> held' = held
-     \<and> (g, g') \<in> domain_steps D \<and> shows_all named said ((g', middle), held) k'
+     \<and> (g, g') \<in> small_steps D \<and> shows_all named said ((g', middle), held) k'
      \<and> (\<exists>d \<in> D. domain_changes (sel4_rules (\<lambda>x. x \<in> objects)) (num d) (named d) k k')})"
 
 theorem domains_do_all:
-  assumes "inj_on ep tools" "inj thread" "(g, g') \<in> domain_steps D" "shows_all named said ((g, middle), held) k" "\<forall>d \<in> D. buffers_by_grant k d"
+  assumes "inj_on ep tools" "inj thread" "(g, g') \<in> small_steps D" "shows_all named said ((g, middle), held) k" "\<forall>d \<in> D. buffers_by_grant k d"
   shows "\<exists>k'. (((g, middle), held), ((g', middle), held)) \<in> domains_do D named said (k, k')"
 proof -
   obtain d where s: "(g, g') \<in> untrusted_step aag U" "no_vcpu_active (arch_state (snd (fst g)))" "one_page g g'" and d: "d \<in> D"
     and cur: "ct_running (snd (fst g)) \<Longrightarrow> cur_thread (snd (fst g)) = thread d"
-    using assms(3) unfolding domain_steps_def by blast
+    using assms(3) unfolding small_steps_def domain_steps_def by blast
   from domain_step_changes[OF assms(1) s(1,2) cur assms(2,4) bspec[OF assms(5) d] s(3)] show ?thesis
     unfolding domains_do_def using assms(3) d by auto
 qed
@@ -704,7 +901,7 @@ theorem programs_witness:
       (\<lambda>_. 1) (\<lambda>_. 9) (\<lambda>_. Agent) (\<lambda>_ _. 8) (\<lambda>_ _. 0x40000000) (\<lambda>_. tool_page) (\<lambda>_. False) {(2, ())}
       {1} wording (\<lambda>_. name) said ((g, Map.empty), Map.empty) k"
     and "sel4_memory.buffers_by_grant 1 (\<lambda>_ :: unit. 1) {(2, ())} {1} k ()"
-    and "\<exists>g'. (g, g') \<in> sel4_memory.domain_steps example {Agent} (\<lambda>_ :: unit. agent_thread) (\<lambda>_. tool_page) {(2, ())} {()}"
+    and "\<exists>g'. (g, g') \<in> sel4_memory.small_steps example {Agent} (\<lambda>_ :: unit. agent_thread) (\<lambda>_. tool_page) {(2, ())} {()}"
     and "inj_on (\<lambda>_ :: 32 word. tool_endpoint) {0}" and "inj (\<lambda>_ :: unit. agent_thread)"
 proof -
   let ?c = "Suspend 3"
@@ -756,7 +953,7 @@ proof -
   qed
   moreover have "ex.one_page g g'" for g' unfolding ex.one_page_def ex.objects_def by auto
   moreover have "no_vcpu_active (arch_state (snd (fst g)))" unfolding g_def by (rule domain_changes_witness(3))
-  ultimately show "\<exists>g'. (g, g') \<in> ex.domain_steps {()}" unfolding ex.domain_steps_def by (auto simp: g_def)
+  ultimately show "\<exists>g'. (g, g') \<in> ex.small_steps {()}" unfolding ex.small_steps_def ex.domain_steps_def by (auto simp: g_def)
 qed
 
 end
