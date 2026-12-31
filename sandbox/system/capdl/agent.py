@@ -27,7 +27,8 @@ TASK_FIELDS = (("brief.flags", "Q"), ("brief.prompt", "2600s"), ("brief.second",
 def fields(tasks: int) -> list[tuple[str, str]]:
     return [("magic", "16s"), ("request_seconds", "8s"),
             *((f"task[{task}].{name}", form) for task in range(tasks) for name, form in TASK_FIELDS),
-            ("may_fetch", "1000s"), ("may_email", "500s"), ("policy", f"{384 * tasks}s"),
+            ("may_fetch", "1000s"), ("may_email", "500s"), ("rules.policy", f"{384 * tasks}s"),
+            ("rules.seconds", "I"),
             ("provider", "3720s"), ("web", "3080s"), ("mail", "3592s")]
 
 
@@ -40,6 +41,8 @@ def _setup(tasks: int) -> tuple[dict[str, Setup], bytes, list[str]]:
     for brief in (f"task[{task}].brief" for task in range(tasks)):
         parts[brief] = Setup(parts[f"{brief}.flags"].offset, sum(
             part.length for name, part in parts.items() if name.startswith(f"{brief}.")))
+    parts["rules"] = Setup(parts["rules.policy"].offset,
+                           parts["rules.policy"].length + parts["rules.seconds"].length)
     checks = [f"offsetof(struct task_setup, {name}) == {part.offset}" for name, part in parts.items()]
     checks.append(f'sizeof(TASK_MAGIC) == {len(MAGIC) + 1}')
     start = MAGIC.ljust(parts["request_seconds"].offset, b"\0") + SECONDS
@@ -74,14 +77,25 @@ def _objects(c: Constants) -> dict[int, Monitored]:
     }
 
 
-def _load_agent(system: System, pd: int, name: str, priority: int, reports: Object) -> None:
+def _load_agent(system: System, pd: int, name: str, reports: Object) -> None:
     c = system.c
     commands = Object("endpoint", f"{name} commands")
-    domain = system.domain(pd, name, "agent-loop", priority, fault=reports)
+    domain = system.domain(pd, name, "agent-loop", c.PRIORITY_AGENT, fault=reports)
     domain.stack_pages = AGENT_STACK_PAGES
     domain.cspace.put(c.SLOT_REPORTS, Cap(reports, SEND, c.BADGE_REPORT(pd)))
     domain.cspace.put(c.SLOT_COMMANDS, Cap(commands, RECEIVE))
     system.domains[c.TASK_PD_SUPERVISOR].cspace.put(c.SLOT_COMMANDS_TO(pd), Cap(commands, SEND))
+
+
+def _load_probe(system: System, reports: Object) -> None:
+    """It has the priority of the agents, so none of them can keep it from its turn."""
+    c, signal = system.c, Object("notification", "probe turns")
+    domain = system.domain(c.TASK_PD_PROBE, "probe", "agent-loop", c.PRIORITY_AGENT, fault=reports)
+    domain.stack_pages = AGENT_STACK_PAGES
+    domain.cspace.put(c.SLOT_REPORTS, Cap(reports, SEND, c.BADGE_REPORT(c.TASK_PD_PROBE)))
+    domain.cspace.put(c.SLOT_COMMANDS, Cap(signal, RECEIVE))
+    system.domains[c.TASK_PD_SUPERVISOR].cspace.put(c.SLOT_COMMANDS_TO(c.TASK_PD_PROBE),
+                                                    Cap(signal, SEND, c.TASK_BADGE_PROBE))
 
 
 def agents(c: Constants) -> list[int]:
@@ -135,6 +149,7 @@ def _load_services(system: System, parts: dict[str, Setup], reports: Object) -> 
         system.seed(c.TASK_PD_RANDOM, server, service)
     system.clock(c.TASK_PD_CLOCK, "clock", reports)
     system.ticks(c.TASK_PD_NETWORK, c.TASK_PD_CLOCK)
+    system.tick(c.TASK_PD_SUPERVISOR, c.TASK_PD_CLOCK)
     for server, service in links:
         system.link(server, c.TASK_PD_NETWORK, service)
         system.limit(server, c.TASK_PD_CLOCK, service, parts["request_seconds"])
@@ -157,11 +172,11 @@ def describe(platform: str, prints: bool) -> System:
     supervisor = system.domain(c.TASK_PD_SUPERVISOR, "supervisor", "supervisor-task", c.PRIORITY_SUPERVISOR)
     supervisor.cspace.put(c.SLOT_CONTROL, Cap(system.control, CALL, 1))
     supervisor.cspace.put(c.SLOT_REPORTS, Cap(reports, RECEIVE))
-    supervisor.map(c.ALLOWED_VADDR, Cap(Object("frame", "policy", parts["policy"]), READ))
+    supervisor.map(c.ALLOWED_VADDR, Cap(Object("frame", "policy", parts["rules"]), READ))
     for number, agent in enumerate(agents(c), 1):
-        _load_agent(system, agent, f"agent {number}", c.PRIORITY_AGENT, reports)
+        _load_agent(system, agent, f"agent {number}", reports)
         system.accept_grants(agent)
-    _load_agent(system, c.TASK_PD_PROBE, "probe", c.PRIORITY_AGENT - 1, reports)
+    _load_probe(system, reports)
     _load_tools(system, reports)
 
     _load_stores(system, parts)

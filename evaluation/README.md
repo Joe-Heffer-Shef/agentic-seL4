@@ -70,6 +70,7 @@ With no arguments, `make sandbox-agent` also runs `several_tasks.py`. In each ca
 | The second task’s policy names the first agent, which `policy.py` would never write | The second agent gets no work, and the third task is done |
 | The first agent does not get its brief, and faults | The second task is done |
 | Two hostile agents send a message once their result has been shown | The message counts for the task of the agent that sent it. The next task shows none |
+| Three hostile agents: one never reports, one computes for ever, and one stops listening after its result | Each runs out of time, after 8 seconds in this case. Two more tasks are done while two of these agents still compute |
 
 ### Servers that stop or are false
 

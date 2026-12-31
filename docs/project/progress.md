@@ -35,7 +35,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including tools with many other grants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 5940 non-blank lines in 56 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 5997 non-blank lines in 56 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -257,7 +257,7 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/random/src/random.c` | 48 |
 | `sandbox/random/src/test_seed.h` | 40 |
 | `sandbox/supervisor/src/main.c` | 677 |
-| `sandbox/supervisor/src/task.c` | 357 |
+| `sandbox/supervisor/src/task.c` | 398 |
 | `sandbox/system/include/agentic/capdl_finish.h` | 11 |
 | `sandbox/system/include/agentic/clock.h` | 78 |
 | `sandbox/system/include/agentic/console.h` | 22 |
@@ -265,8 +265,8 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/system/include/agentic/random.h` | 75 |
 | `sandbox/system/include/agentic/snapshot.h` | 30 |
 | `sandbox/system/include/agentic/start.h` | 52 |
-| `sandbox/system/include/agentic/system.h` | 149 |
-| `sandbox/system/include/agentic/task.h` | 142 |
+| `sandbox/system/include/agentic/system.h` | 151 |
+| `sandbox/system/include/agentic/task.h` | 156 |
 | `sandbox/system/include/agentic/uart.h` | 128 |
 | `sandbox/system/src/capdl_finish.c` | 37 |
 | `sandbox/system/src/console.c` | 34 |

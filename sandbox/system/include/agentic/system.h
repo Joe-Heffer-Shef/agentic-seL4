@@ -35,8 +35,6 @@ enum {
 /* The tool servers have AGENTIC_PRIORITY_TOOL (agentic/serve.h). */
 #define PRIORITY_SUPERVISOR (AGENTIC_PRIORITY_TOOL + 1)
 #define PRIORITY_AGENT (AGENTIC_PRIORITY_TOOL - 1)
-/* Below every domain that can block, for one that never does. */
-#define PRIORITY_POLL (AGENTIC_PRIORITY_TOOL - 3)
 
 /* Objects. Each carries a fixed label. It is empty for every tool here, since none
  * returns labelled data in a reply: credential-store delivers secrets solely
@@ -128,6 +126,7 @@ enum {
 #define CLOCK_SLOT_EVENTS NETWORK_SLOT_EVENTS
 #define CLOCK_SLOT_TICK(service) NETWORK_SLOT_WAKE(service)
 #define CLOCK_SLOT_TICK_NETWORK CLOCK_SLOT_TICK(AGENTIC_LINK_SERVICES)
+#define CLOCK_SLOT_TICK_SUPERVISOR CLOCK_SLOT_TICK(AGENTIC_LINK_SERVICES + 1)
 
 /* The CSpace of the domain for random numbers. */
 #define RANDOM_SLOT_EVENTS NETWORK_SLOT_EVENTS
@@ -145,6 +144,9 @@ enum {
  * capability, so a fault report shows only which domain it came from. */
 #define BADGE_REPORT(pd) (1u + 2u * (pd))
 #define BADGE_FAULT(pd) (2u + 2u * (pd))
+/* The clock's signal to the supervisor, once a second. It arrives like a report, but from
+ * a domain number that the monitor does not allow (AGENTIC_MAX_PDS). */
+#define BADGE_TICK BADGE_REPORT(64)
 
 /* Commands to a scripted agent: label, then up to three message registers. The
  * report has the command as its label and the result in the first register. */

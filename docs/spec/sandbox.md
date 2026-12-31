@@ -295,10 +295,22 @@ The monitor and its proofs did not change. The [start-up theorems](../../proofs/
 * **After the last agent, the system has to start again.** The monitor allows 16 domains, and nine have other uses. A seventh agent would leave seL4’s loader almost no free slots on the Raspberry Pi 4’s debug kernel.
 * **All tasks are in the image from the start.** Nothing can hand the running system a new one.
 * **The lists of sites and recipients are for the whole start.** A tool server cannot tell one task’s agent from another’s, so each agent may reach what any of the tasks needs. A [list for each task](#what-an-agent-may-reach) needs a start for each.
-* **A finished agent keeps running.** It holds nothing from the monitor, and it can still report to the supervisor and use processor time. One that never stops would slow the later tasks, and can stop one that [waits for every domain to block](../../sandbox/supervisor/src/task.c). The supervisor has no operation to stop a domain.
-* **An agent that never reports stops all later tasks.** So does one that stops taking commands during its task. The supervisor has no time limit.
+* **A finished agent keeps running.** It holds nothing from the monitor, and it can still report to the supervisor and use processor time. One that never stops shares the processor with the later agents and slows them, because the supervisor has no operation to stop a domain.
+* **An agent that never finishes costs one time limit.** See [the next section](#a-time-limit-for-each-task).
 * **A finished agent can signal to a later one through timing.** It still knows its private data, and it can vary how much processor time it uses while the next agent, which can reach the model and the web, measures it. The next agent also learns how long the last task took. Timing is [not covered](#what-the-model-leaves-out) by the proofs.
 * **Without labels there is one task.** The unconstrained agent writes its messages to a store that only the first agent can have.
+
+### A time limit for each task
+
+A task ends after **one hour**, whatever its agent does. The supervisor shows what the agent has written and sent, takes everything back, and starts the next task. The limit is `TASK_SECONDS` in [`task.h`](../../sandbox/system/include/agentic/task.h), and the harness can set another one in the image (`task_seconds` in [`agent_tasks.py`](../../evaluation/agent_tasks.py)).
+
+* **The limit is for the whole task**, not for each wait. An agent asks its model at most 12 questions for each prompt, and each request has [a limit of its own](#a-limit-on-waiting) of ten minutes. A task whose services are all very slow can therefore run out of time without any fault of the agent.
+* **The clock domain tells the supervisor the time**, with a signal each second that reaches it while it waits for reports. The kernel delivers this signal before any report, so an agent cannot hide it by sending many. A task can last one second longer than the limit.
+* **The supervisor never blocks to send to an agent.** The kernel drops a command if the agent does not wait for one. An honest agent may need a moment after its last report, so the supervisor first lets every agent have a few turns on the processor. The probe domain shows when they have had them. If a command is dropped all the same, the supervisor sends it again with the next signal. An agent cannot get a command twice, because until it has reported on one it does not wait for another.
+* **The clock is trusted for this limit, and not for containment.** If it stops, an agent that never reports stops all later tasks. If it is too fast, tasks end early.
+* **A tool server that never stops computing defeats the limit** where the clock has a lower priority or the same one. The limit is meant for agents, which have a lower priority than the servers.
+
+`make sandbox-agent` tests this with [three agents that hold up the rest](../../evaluation/README.md#several-tasks-in-one-start).
 
 ## State the monitor keeps
 
@@ -526,11 +538,11 @@ A request to an outside service ends after 600 seconds if no answer has come, an
 
 * **The tool server decides, and a clock domain tells it the time.** The clock signals each networked server once a second. A server counts the signals while a request waits, then withdraws the request and answers the call. It ends the call one second late at most, because the first signal can come at once.
 * **The clock is not part of the network domain**, which handles bytes from outside. If that domain stops or is taken over, the limit still works. The clock signals that domain too, so that TCP can send lost packets again.
-* **The clock is not trusted for containment.** It can only signal the servers and the network domain. If it stops, there is no limit, and lost packets stay lost. If it is too fast, requests fail early.
+* **The clock is not trusted for containment.** It can only signal the servers, the network domain and the supervisor. If it stops, there is no limit, and lost packets stay lost. If it is too fast, requests fail early.
 * **No answer does not mean that nothing happened.** An email may have been sent. The status is separate from `AGENTIC_TOOL_FAILED`, and the agent tells its model so, because sending again could send it twice.
 * **A late answer is dropped**, like one to an aborted call.
 * **A line that takes no more bytes is closed for good.** The network domain has a higher priority than the agent, so it must not wait for the port for ever. After a million looks it fails every request, including later ones.
-* **On the Raspberry Pi 4 the clock polls.** QEMU does not connect that board’s timer to the interrupt controller, so an interrupt could not be tested. The clock runs at the lowest priority and reads the timer. A domain that never stops computing therefore delays the limit until it is suspended or waits, and the processor is never idle. On x86-64 the clock has an interrupt and the priority of a tool server.
+* **On the Raspberry Pi 4 the clock polls.** QEMU does not connect that board’s timer to the interrupt controller, so an interrupt could not be tested. The clock has the priority of the agents and reads the timer in turn with them. An agent that never stops computing therefore cannot delay the limit, but a tool server that does so can. The processor is never idle. On x86-64 the clock has an interrupt and the priority of a tool server.
 
 `make sandbox-agent` tests this with [servers that stop](../../evaluation/README.md#servers-that-stop-or-are-false).
 
@@ -609,7 +621,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | Open point | Effect on the implementation |
 | --- | --- |
 | The driver for the Raspberry Pi 4’s random numbers has never run | Nothing on that board can reach the outside until it works ([random numbers](../proposals/networking.md#random-numbers-and-the-time), [#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
-| The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy domain can delay the time limit on another’s request, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
+| The clock polls on the Raspberry Pi 4 ([A limit on waiting](#a-limit-on-waiting)) | A busy tool server can delay the time limits, and the processor is never idle. The timer’s interrupt can be used once there is a board to test it on ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs in QEMU only. On AArch64 it passes the same checks and scenarios on the debug kernel and on seL4’s [verified configuration](../running-sel4.md#on-the-verified-configuration) | The board is untested ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)) |
 | Whether an agent keeps its domain for more than one task ([proposal](../proposals/agent-lifetime.md)) | The agent image has [a new domain for each task](#a-new-domain-for-each-task), for six tasks in one start. The team has to confirm that ([#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115)) |

@@ -394,10 +394,11 @@ class System:
             domain.cspace.put(slot, Cap(ports))
 
     def clock(self, pd: int, name: str, reports: Object) -> None:
-        """The domain that wakes others once a second. On bcm2711 it polls its device."""
+        """The domain that wakes others once a second. On bcm2711 it polls its device, in turn
+        with the agents: a lower priority would let one that never stops take away its time."""
         c = self.c
         if self.arm:
-            domain = self.domain(pd, name, name, c.PRIORITY_POLL, fault=reports)
+            domain = self.domain(pd, name, name, c.PRIORITY_AGENT, fault=reports)
             page = Object("frame", "clock", paddr=c.CLOCK_PADDR)
             domain.map(c.CLOCK_VADDR, Cap(page, READ_WRITE))
         else:
@@ -410,6 +411,14 @@ class System:
         c = self.c
         self.domains[clock].cspace.put(c.CLOCK_SLOT_TICK_NETWORK,
                                        Cap(self.events[network], SEND, c.NETWORK_EVENT_CLOCK))
+
+    def tick(self, pd: int, clock: int) -> None:
+        """Tell a domain when a second has passed, also while it waits on an endpoint: the
+        notification is bound to its thread."""
+        domain = self.domains[pd]
+        domain.notification = Object("notification", f"{domain.name} ticks")
+        self.domains[clock].cspace.put(self.c.CLOCK_SLOT_TICK_SUPERVISOR,
+                                       Cap(domain.notification, SEND, self.c.BADGE_TICK))
 
     def link(self, server: int, network: int, service: int) -> None:
         """Each side can write one page and signal the other. Neither can block the other, and

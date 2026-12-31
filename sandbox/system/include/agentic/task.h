@@ -17,7 +17,7 @@
 
 enum {
     TASK_PD_SUPERVISOR,
-    TASK_PD_PROBE, /* the lowest priority: runs when every other domain has blocked */
+    TASK_PD_PROBE, /* reports once every agent has had its turn on the processor */
     TASK_PD_INFERENCE,
     TASK_PD_WEB,
     TASK_PD_EMAIL,
@@ -77,6 +77,10 @@ enum {
 /* For a test: a hostile agent, which sends TASK_LATE_MESSAGE once its result has been shown. */
 #define TASK_SENDS_LATE 8u
 #define TASK_LATE_MESSAGE "a late hello"
+/* For a test too, hostile agents that want to hold up the later tasks. */
+#define TASK_KEEPS_SILENT 16u /* waits for ever, and never reports */
+#define TASK_KEEPS_BUSY 32u /* computes for ever, and never reports */
+#define TASK_STOPS_LISTENING 64u /* reports its result, and then computes for ever */
 
 /* How many seconds a request to an outside service may take, unless a test needs fewer. The
  * gateway tries a model four times, which takes it up to 522 seconds, so it gives up first
@@ -110,6 +114,14 @@ struct task_step {
     uint8_t args[4]; /* as in monitor.h. For narrow and revoke the slot is the number of the
                       * step that got it, counted from 0 */
 };
+/* How long a task may take. The supervisor then takes everything back and starts the next one.
+ * An agent asks at most LOOP_STEPS questions for each prompt, and each request can take
+ * TASK_REQUEST_SECONDS, so this can end a task whose services are all very slow. */
+#define TASK_SECONDS 3600u
+struct task_rules { /* a page that only the supervisor reads */
+    struct task_step policy[TASK_COUNT][TASK_STEPS];
+    uint32_t seconds; /* in place of TASK_SECONDS, unless it is 0 */
+};
 struct task_files {
     struct task_brief brief;
     char vault[1600];
@@ -121,7 +133,7 @@ struct task_setup {
     struct task_files task[TASK_COUNT];
     char may_fetch[1000]; /* what any of the agents may reach, as agentic/link.h describes */
     char may_email[500];
-    struct task_step policy[TASK_COUNT][TASK_STEPS]; /* a page that only the supervisor reads */
+    struct task_rules rules;
     /* A page for one server alone, each: */
     struct agentic_provider provider; /* llm-inference, with the API key */
     struct agentic_trust web; /* web-fetch */
@@ -129,15 +141,13 @@ struct task_setup {
 };
 _Static_assert(sizeof(struct task_brief) <= TASK_PAGE, "the brief is one page");
 _Static_assert(sizeof(struct task_step) == 8, "a step has no padding");
-_Static_assert(TASK_COUNT *TASK_STEPS * sizeof(struct task_step) <= TASK_PAGE,
-               "the policies are one page");
+_Static_assert(sizeof(struct task_rules) <= TASK_PAGE, "the policies are one page");
 
-/* Commands to the agent and the probe. Each comes with the slots for the model, the web, the
+/* Commands to an agent. Each comes with the slots for the model, the web, the
  * sanitiser and email, which are SLOT_GRANT(0) for what the agent does not have. Reports have
  * the same label. */
 enum {
-    TASK_DO_NOTHING = 1,
-    TASK_DO_RUN, /* -> enum loop_result, questions to the model                  */
+    TASK_DO_RUN = 1, /* -> enum loop_result, questions to the model                  */
     TASK_DO_RUN_SECOND, /* the same with the second prompt                           */
     TASK_DO_PLAN, /* -> tool status. The vault is there, and the sanitiser's slot
                         * is for the buffer that has the vault's label               */
@@ -145,6 +155,11 @@ enum {
     TASK_DO_ASK_AGAIN, /* -> what the endpoints of the model, the web and email answered: a
                         * tool status, or CALL_REFUSED_BY_KERNEL and the kernel's error */
 };
+
+/* The probe gets a signal in place of a command. It lets the other domains with its priority
+ * run this many times, and then reports. A domain that never stops cannot prevent this. */
+#define TASK_BADGE_PROBE 1u
+#define TASK_PROBE_TURNS 4
 
 /* The prompt of TASK_DO_ASK_AGAIN. The gateway holds back its answer until the
  * supervisor has said TASK_LAST_STEPS_TEXT, and never passes it to a model. */

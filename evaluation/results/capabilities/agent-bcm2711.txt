@@ -12,7 +12,7 @@ monitor
 supervisor
   slot 8: endpoint received by the monitor: send, reply, badge 1
   slot 9: endpoint received by supervisor: receive
-  slot 17: endpoint received by probe: send
+  slot 17: notification received by probe: send, badge 1
   slot 25: endpoint received by agent 1: send
   slot 26: endpoint received by agent 2: send
   slot 27: endpoint received by agent 3: send
@@ -25,7 +25,7 @@ supervisor
 probe
   slot 2: endpoint received by supervisor: send, reply, badge 4
   slot 9: endpoint received by supervisor: send, badge 3
-  slot 10: endpoint received by probe: receive
+  slot 10: notification received by probe: receive
 
 llm-inference
   slot 0: endpoint received by supervisor: send, reply, badge 6
@@ -95,6 +95,7 @@ clock
   slot 13: notification received by no domain that is listed: send, badge 1024
   slot 14: notification received by no domain that is listed: send, badge 1024
   slot 15: notification received by network: send, badge 16
+  slot 16: notification received by no domain that is listed: send, badge 129
   page 0x60600000: RW, device registers at 0xfe003000
 
 random

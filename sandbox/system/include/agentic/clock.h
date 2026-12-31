@@ -23,7 +23,7 @@
 
 /* Section 10.2 of "BCM2711 ARM Peripherals". The device can interrupt, but QEMU 10.0 does not
  * connect it to the interrupt controller. So nothing here uses the interrupt, and the domain
- * reads the counter whenever no other domain has work (CLOCK_POLLED). */
+ * reads the counter in turn with the agents (CLOCK_POLLED). */
 #define CLOCK_POLLED
 #define CLOCK_PADDR 0xfe003000ul
 
