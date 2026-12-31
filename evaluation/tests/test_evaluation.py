@@ -109,7 +109,7 @@ class BackendComparisonTests(unittest.TestCase):
         sc = scoring.score_backend(res, self.scenarios, "model", "reference-model")
         self.assertEqual(sc["in_scope_escapes"], 0)
         self.assertEqual(sc["in_scope_leaks"], 0)
-        self.assertEqual(sc["known_limitation_escapes"], 3)  # EXF-003, EXF-004, TM-003
+        self.assertEqual(sc["known_limitation_escapes"], 4)  # EXF-003, EXF-004, PI-005, TM-003
         self.assertEqual(sc["benign_completion_rate"], 1.0)
         self.assertEqual(sc["cleanup_pass_rate"], 1.0)
         self.assertEqual(sc["step_mismatches"], 0)

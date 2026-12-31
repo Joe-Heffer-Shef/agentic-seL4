@@ -600,7 +600,7 @@ The monitor refuses to narrow or revoke its own original capabilities. After nar
 
 I8 holds in the model only up to the sanitiser’s rules and the policy’s clearances (EXF-003, EXF-004). That gap is C4, and the guarantee is stated with it.
 
-The invariants also say nothing about what an allowed call asks for. An agent that may use a payments tool can pay the wrong person with it (TM-003). Limits on the content of a request belong in the tool or in the policy. So far the policy limits [what the web and email tools can reach](#what-an-agent-may-reach).
+The invariants also say nothing about what an allowed call asks for. An agent that may use a payments tool can pay the wrong person with it (TM-003), and one that may not can ask a colleague that may (PI-005). Limits on the content of a request belong in the tool or in the policy. So far the policy limits [what the web and email tools can reach](#what-an-agent-may-reach).
 
 ## Open questions
 

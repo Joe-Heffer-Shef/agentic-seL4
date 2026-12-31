@@ -24,23 +24,35 @@ The Agentic-seL4 research project aims to extend seL4 so that AI agents can be g
 <!-- `make progress` writes what is between these two comments. -->
 <!-- headline -->
 [![0/10 success criteria met. 5 in progress · proposed criteria](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/criteria.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
-[![6/6 kernel conditions proved. Confidentiality needs all of them](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/kernel.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
+[![6/6 kernel conditions proved. Under stated assumptions](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/kernel.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
 [![0/8 expert reviews done. Of definitions and assumptions](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/reviews.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
-[![21/24 of our own attacks contained. seL4 in QEMU · 3 known limits](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/containment.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
+[![24/28 of our own attacks contained. seL4 in QEMU · 4 known limits](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/containment.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
 [![81–82% of AI agent runs did the task. 91–98% without the policy](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/usefulness.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
 [![0/3 real-world tests done. Hardware, outsiders, containers](https://raw.githubusercontent.com/Joe-Heffer-Shef/agentic-seL4/main/docs/project/badges/trials.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/blob/main/docs/project/progress.md#at-a-glance)
 
 | Question | Now | What limits it |
 | --- | --- | --- |
 | How close is it to finished? | 0/10 success criteria met, 5 in progress | The criteria are proposals. The project team has not agreed what “finished” means ([#124](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/124)) |
-| Is it proved from the policy down to seL4? | 6/6 conditions on the kernel are proved of seL4’s specification, under assumptions of their own. 0 are still assumed. 18/18 planned theorems are proved, with 0 gaps (`sorry`) and 0 added axioms | The theorem count covers only what was planned, and grows with the plan. Confidentiality for the C code and the kernel together needs every condition. Timing is not covered, and the compiler and hardware are trusted |
+| Is it proved from the policy down to seL4? | 6/6 conditions on the kernel are proved of seL4’s specification, under assumptions of their own. 18/18 planned theorems are proved, with 0 gaps (`sorry`) and 0 added axioms | The theorem count covers only what was planned, and grows with the plan. What seL4 tells a program is proved for single steps, and not yet for two whole runs with different secrets ([#145](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/145)). Some tool server code is only tested ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)). The team has still to approve the approach to the kernel proofs ([#90](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/90)). Timing is not covered, and the loader, compiler and hardware are trusted |
 | Have experts checked it? | 0/8 reviews done | Isabelle checks the proofs. Only a person can check that the definitions and assumptions say what we mean |
-| Does it contain a hostile agent? | 21/24 (88%) of our own test attacks contained on seL4. 3 got through: 3 by documented limits, 0 unexpected | The project wrote the attacks, so they show that known cases work and not that unknown ones would. They ran in QEMU |
+| Does it contain a hostile agent? | 24/28 (86%) of our own test attacks contained on seL4. 4 got through: 4 by documented limits, 0 unexpected | The project wrote the attacks, so they show that known cases work and not that unknown ones would. They ran in QEMU |
 | Can an AI agent still do its work? | Tasks done by real models on seL4. claude-haiku-5.5: 132/160 (82%) of runs, against 145/160 (91%) without the policy; qwen4-35b-a3b: 130/160 (81%) of runs, against 156/160 (98%) without the policy | The tasks are few and short, the project wrote them, and the models are small |
-| Does it hold up in real conditions? | 0/3 tests done: run on a real board, with latency and overhead measured (open); attack by people outside the project (open); an attack that beats a container and fails on seL4 (open) | Until these are done, there are no performance figures, and no evidence that it stops attacks that containers do not |
+| Does it hold up in real conditions? | 0/3 tests done: run on a real board, with latency and overhead measured (open); attack by people outside the project (open); an attack that beats a container and fails on seL4 (open) | An image for the Raspberry Pi 4 is ready, but has not run on the board. Until these are done, there are no performance figures, and no evidence that it stops attacks that containers do not |
 
 **Full marks would not mean that the research problem is solved.** They would mean that this design has a reviewed proof, under stated assumptions, and has survived the tests listed here. They would not rule out timing leaks, faults in the hardware, or attacks that nobody has tried.
 <!-- /headline -->
+
+### What is left
+
+The biggest pieces of work, largest first (as of 31 December 2026):
+
+1. **Expert review.** Nobody outside the project has checked that the definitions and assumptions behind the proofs say what we mean. There are eight reviews to do ([#78](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/78), [#92](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/92) and [#100](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/100) to [#105](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/105)), and only people can do them.
+2. **Secrecy over whole runs.** The confidentiality theorem compares two runs with different secrets, but it assumes that seL4 tells each program only what our model says. That is proved for single steps, and not yet for two whole runs ([#145](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/145)).
+3. **Real hardware.** The sandbox has run only in an emulator. It has to boot on a Raspberry Pi 4 before we can measure how fast revocation is and what the sandbox costs ([#56](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/56)).
+4. **Attacks from outside.** The project chose every attack so far. People outside it have to try, and so do attacks that are known to beat containers ([#57](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/57)).
+5. **Remaining assumptions.** Some tool server code is tested but not proved ([#122](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/122)). The [full list](docs/spec/proofs.md#everything-that-is-still-assumed) also has what will stay on trust, such as the compiler and the hardware.
+
+The project team also has to decide what “finished” means ([#124](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/124)), whether the approach to the kernel proofs is right ([#90](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/90)), and whether each task gets a new agent ([#115](https://github.com/Joe-Heffer-Shef/agentic-seL4/issues/115)). Work on upstream l4v, on reuse by other groups, and on measuring how much AI helped with the proofs has not reached a result yet.
 
 ## Documentation and learning path
 
