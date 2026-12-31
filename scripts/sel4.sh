@@ -458,6 +458,8 @@ cmd_sandbox_check() {
 run_agent_tests() {
     log "the agent's tasks"
     python3 "$REPO_ROOT/evaluation/run_agent.py"
+    log "several tasks in one start"
+    python3 "$REPO_ROOT/evaluation/several_tasks.py"
     log "a gateway that stops"
     python3 "$REPO_ROOT/evaluation/gateway_stops.py"
     log "an agent that a web page has taken over"

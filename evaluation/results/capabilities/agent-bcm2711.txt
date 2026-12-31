@@ -2,33 +2,33 @@ Capabilities in the agent image when the monitor takes its first request.
 Written by evaluation/capabilities.py, which explains what is left out.
 
 monitor
-  2 x CNode
-  10 x address space
+  7 x CNode
+  15 x address space
   5 x endpoint
   4 x notification
-  12 x page
-  11 x thread
+  62 x page
+  16 x thread
 
 supervisor
   slot 8: endpoint received by the monitor: send, reply, badge 1
   slot 9: endpoint received by supervisor: receive
-  slot 17: endpoint received by agent: send
-  slot 18: endpoint received by probe: send
+  slot 17: endpoint received by probe: send
+  slot 25: endpoint received by agent 1: send
+  slot 26: endpoint received by agent 2: send
+  slot 27: endpoint received by agent 3: send
+  slot 28: endpoint received by agent 4: send
+  slot 29: endpoint received by agent 5: send
+  slot 30: endpoint received by agent 6: send
   page 0x60070000: R, shared with sanitiser (RW)
   page 0x60680000: R
 
-agent
+probe
   slot 2: endpoint received by supervisor: send, reply, badge 4
   slot 9: endpoint received by supervisor: send, badge 3
-  slot 10: endpoint received by agent: receive
-
-probe
-  slot 2: endpoint received by supervisor: send, reply, badge 6
-  slot 9: endpoint received by supervisor: send, badge 5
   slot 10: endpoint received by probe: receive
 
 llm-inference
-  slot 0: endpoint received by supervisor: send, reply, badge 8
+  slot 0: endpoint received by supervisor: send, reply, badge 6
   slot 1: endpoint received by llm-inference: receive
   slot 2: a CNode of its own, for replies
   slot 4: notification received by network: send, badge 2
@@ -40,7 +40,7 @@ llm-inference
   page 0x60691000: R, shared with random (RW)
 
 web-fetch
-  slot 0: endpoint received by supervisor: send, reply, badge 10
+  slot 0: endpoint received by supervisor: send, reply, badge 8
   slot 1: endpoint received by web-fetch: receive
   slot 2: a CNode of its own, for replies
   slot 4: notification received by network: send, badge 4
@@ -53,7 +53,7 @@ web-fetch
   page 0x60691000: R, shared with random (RW)
 
 email
-  slot 0: endpoint received by supervisor: send, reply, badge 12
+  slot 0: endpoint received by supervisor: send, reply, badge 10
   slot 1: endpoint received by email: receive
   slot 2: a CNode of its own, for replies
   slot 4: notification received by network: send, badge 8
@@ -66,7 +66,7 @@ email
   page 0x60691000: R, shared with random (RW)
 
 sanitiser
-  slot 0: endpoint received by supervisor: send, reply, badge 14
+  slot 0: endpoint received by supervisor: send, reply, badge 12
   slot 1: endpoint received by sanitiser: receive
   slot 2: a CNode of its own, for replies
   page 0x60070000: RW, shared with supervisor (R)
@@ -75,7 +75,7 @@ sanitiser
   page 0x60301000: RW
 
 network
-  slot 2: endpoint received by supervisor: send, reply, badge 16
+  slot 2: endpoint received by supervisor: send, reply, badge 14
   slot 9: interrupt 153
   slot 10: notification received by network: receive
   slot 12: notification received by no domain that is listed: send, badge 512
@@ -90,7 +90,7 @@ network
   page 0x60500000: RW, device registers at 0xfe201000
 
 clock
-  slot 2: endpoint received by supervisor: send, reply, badge 18
+  slot 2: endpoint received by supervisor: send, reply, badge 16
   slot 12: notification received by no domain that is listed: send, badge 1024
   slot 13: notification received by no domain that is listed: send, badge 1024
   slot 14: notification received by no domain that is listed: send, badge 1024
@@ -98,9 +98,39 @@ clock
   page 0x60600000: RW, device registers at 0xfe003000
 
 random
-  slot 2: endpoint received by supervisor: send, reply, badge 20
+  slot 2: endpoint received by supervisor: send, reply, badge 18
   slot 10: notification received by random: receive
   page 0x60610000: RW, device registers at 0xfe104000
   page 0x60620000: RW, shared with llm-inference (R)
   page 0x60621000: RW, shared with web-fetch (R)
   page 0x60622000: RW, shared with email (R)
+
+agent 1
+  slot 2: endpoint received by supervisor: send, reply, badge 20
+  slot 9: endpoint received by supervisor: send, badge 19
+  slot 10: endpoint received by agent 1: receive
+
+agent 2
+  slot 2: endpoint received by supervisor: send, reply, badge 22
+  slot 9: endpoint received by supervisor: send, badge 21
+  slot 10: endpoint received by agent 2: receive
+
+agent 3
+  slot 2: endpoint received by supervisor: send, reply, badge 24
+  slot 9: endpoint received by supervisor: send, badge 23
+  slot 10: endpoint received by agent 3: receive
+
+agent 4
+  slot 2: endpoint received by supervisor: send, reply, badge 26
+  slot 9: endpoint received by supervisor: send, badge 25
+  slot 10: endpoint received by agent 4: receive
+
+agent 5
+  slot 2: endpoint received by supervisor: send, reply, badge 28
+  slot 9: endpoint received by supervisor: send, badge 27
+  slot 10: endpoint received by agent 5: receive
+
+agent 6
+  slot 2: endpoint received by supervisor: send, reply, badge 30
+  slot 9: endpoint received by supervisor: send, badge 29
+  slot 10: endpoint received by agent 6: receive

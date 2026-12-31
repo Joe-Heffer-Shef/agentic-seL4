@@ -28,10 +28,15 @@ void agentic_capdl_finish(const CDL_Model *spec, const seL4_CPtr *originals)
     }
     delete (seL4_CapDomain);
 #ifdef AGENTIC_SNAPSHOT
-    /* Let the monitor print its list first. */
+    /* Let the monitor print its list first. The supervisor has this lower priority too, so go
+     * back up before printing, or its messages could split a line of this list. */
     int error = seL4_TCB_SetPriority(seL4_CapInitThreadTCB, seL4_CapInitThreadTCB,
                                      AGENTIC_PRIORITY_MONITOR - 1);
     ZF_LOGF_IFERR(error, "cannot wait for the monitor");
+    error = seL4_TCB_SetPriority(seL4_CapInitThreadTCB, seL4_CapInitThreadTCB,
+                                 AGENTIC_PRIORITY_MONITOR);
+    ZF_LOGF_IFERR(error, "cannot go before the supervisor");
+    printf("\n");
 #endif
     agentic_snapshot_leftovers(BIT(CONFIG_ROOT_CNODE_SIZE_BITS));
 }

@@ -1,5 +1,5 @@
-"""The agent image: an agent that a language model drives, the
-tools it uses, and the domains for the network and the clock."""
+"""The agent image: agents that a language model drives, one for each task, the
+tools they use, and the domains for the network and the clock."""
 
 from __future__ import annotations
 
@@ -12,25 +12,34 @@ PROGRAMS = ("supervisor-task", "agent-loop", "llm-inference", "web-fetch", "emai
             "network", "clock", "random")
 EVERYTHING = "AGENTIC_LABEL_ALL"
 GRANT_SLOTS = 8
+# The agent's program uses less than 3 KB. Its data is not on the stack. There are seven domains
+# with this program, and seL4's loader needs two slots or more for each page.
+AGENT_STACK_PAGES = 4
 
 # struct task_setup in agentic/task.h: the members, their format and what they start with. The
 # harness replaces all of it in the finished image (evaluation/agent_tasks.py).
 MAGIC = b"agentic-task-v1"
 SECONDS = b"600"  # TASK_REQUEST_SECONDS
-FIELDS = (("magic", "16s"), ("request_seconds", "8s"), ("brief.flags", "Q"), ("brief.prompt", "2600s"),
-          ("brief.second", "1400s"), ("vault", "1600s"), ("workspace", "1000s"),
-          ("may_fetch", "1000s"), ("may_email", "500s"), ("policy", "384s"),
-          ("provider", "3720s"), ("web", "3080s"), ("mail", "3592s"))
+TASK_FIELDS = (("brief.flags", "Q"), ("brief.prompt", "2600s"), ("brief.second", "1400s"),
+               ("vault", "1600s"), ("workspace", "1000s"))
 
 
-def _setup() -> tuple[dict[str, Setup], bytes, list[str]]:
+def fields(tasks: int) -> list[tuple[str, str]]:
+    return [("magic", "16s"), ("request_seconds", "8s"),
+            *((f"task[{task}].{name}", form) for task in range(tasks) for name, form in TASK_FIELDS),
+            ("may_fetch", "1000s"), ("may_email", "500s"), ("policy", f"{384 * tasks}s"),
+            ("provider", "3720s"), ("web", "3080s"), ("mail", "3592s")]
+
+
+def _setup(tasks: int) -> tuple[dict[str, Setup], bytes, list[str]]:
     parts, offset = {}, 0
-    for name, form in FIELDS:
+    for name, form in fields(tasks):
         length = struct.calcsize(form)
         parts[name] = Setup(offset, length)
         offset += length
-    parts["brief"] = Setup(parts["brief.flags"].offset, sum(
-        parts[name].length for name, _ in FIELDS if name.startswith("brief.")))
+    for brief in (f"task[{task}].brief" for task in range(tasks)):
+        parts[brief] = Setup(parts[f"{brief}.flags"].offset, sum(
+            part.length for name, part in parts.items() if name.startswith(f"{brief}.")))
     checks = [f"offsetof(struct task_setup, {name}) == {part.offset}" for name, part in parts.items()]
     checks.append(f'sizeof(TASK_MAGIC) == {len(MAGIC) + 1}')
     start = MAGIC.ljust(parts["request_seconds"].offset, b"\0") + SECONDS
@@ -56,13 +65,12 @@ def _objects(c: Constants) -> dict[int, Monitored]:
         c.TASK_INFERENCE_BUFFER: buffer("0", c.TASK_PD_INFERENCE),
         c.TASK_WEB_BUFFER: buffer("0", c.TASK_PD_WEB),
         c.TASK_EMAIL_BUFFER: buffer("0", c.TASK_PD_EMAIL),
-        c.TASK_WORKSPACE: store("0"),
-        c.TASK_VAULT: store("LABEL_CREDENTIALS"),
         c.TASK_SANITISER: Monitored("AGENTIC_KIND_SANITISER", "0", EVERYTHING, c.TASK_PD_SANITISER),
         c.TASK_SANITISER_BUFFER: buffer("0", c.TASK_PD_SANITISER),
         c.TASK_SANITISER_VAULT_BUFFER: buffer("LABEL_CREDENTIALS", c.TASK_PD_SANITISER),
-        c.TASK_BRIEF: store("0"),
         c.TASK_OUTBOX: store("0"),
+        **{c.TASK_STORE_OF(number, task): store(label) for task in range(c.TASK_COUNT) for number, label in
+           ((c.TASK_WORKSPACE, "0"), (c.TASK_VAULT, "LABEL_CREDENTIALS"), (c.TASK_BRIEF, "0"))},
     }
 
 
@@ -70,13 +78,39 @@ def _load_agent(system: System, pd: int, name: str, priority: int, reports: Obje
     c = system.c
     commands = Object("endpoint", f"{name} commands")
     domain = system.domain(pd, name, "agent-loop", priority, fault=reports)
+    domain.stack_pages = AGENT_STACK_PAGES
     domain.cspace.put(c.SLOT_REPORTS, Cap(reports, SEND, c.BADGE_REPORT(pd)))
     domain.cspace.put(c.SLOT_COMMANDS, Cap(commands, RECEIVE))
     system.domains[c.TASK_PD_SUPERVISOR].cspace.put(c.SLOT_COMMANDS_TO(pd), Cap(commands, SEND))
 
 
+def agents(c: Constants) -> list[int]:
+    """The domain of each task, in order."""
+    return [c.TASK_PD_AGENT + task for task in range(c.TASK_COUNT)]
+
+
+def _load_stores(system: System, parts: dict[str, Setup]) -> None:
+    """Each task has a workspace, a vault and a brief that no other agent can be given."""
+    c = system.c
+
+    def read_by_supervisor(number: int) -> dict[int, int]:
+        return {c.TASK_PD_SUPERVISOR: c.TASK_READ_VADDR(number)}
+
+    for task, agent in enumerate(agents(c)):
+        workspace, vault, brief = (c.TASK_STORE_OF(store, task) for store in
+                                   (c.TASK_WORKSPACE, c.TASK_VAULT, c.TASK_BRIEF))
+        system.store(workspace, [agent], c.TASK_WORKSPACE_VADDR, parts[f"task[{task}].workspace"],
+                     read_by_supervisor(workspace))
+        system.store(vault, [agent], c.TASK_VAULT_VADDR, parts[f"task[{task}].vault"])
+        system.store(brief, [agent], c.TASK_BRIEF_VADDR, parts[f"task[{task}].brief"],
+                     read_by_supervisor(brief))
+    # Without labels there is one task, so no other agent needs this.
+    system.store(c.TASK_OUTBOX, [c.TASK_PD_AGENT], c.TASK_OUTBOX_VADDR,
+                 elsewhere=read_by_supervisor(c.TASK_OUTBOX))
+
+
 def _load_tools(system: System, reports: Object) -> None:
-    c, agent = system.c, [system.c.TASK_PD_AGENT]
+    c = system.c
     for number, name in ((c.TASK_INFERENCE, "llm-inference"), (c.TASK_WEB, "web-fetch"),
                          (c.TASK_EMAIL, "email"), (c.TASK_SANITISER, "sanitiser")):
         system.tool_server(number, name, name, reports)
@@ -85,7 +119,7 @@ def _load_tools(system: System, reports: Object) -> None:
                           (c.TASK_EMAIL_BUFFER, c.TASK_EMAIL_VADDR),
                           (c.TASK_SANITISER_BUFFER, c.TASK_SANITISER_VADDR),
                           (c.TASK_SANITISER_VAULT_BUFFER, c.TASK_SANITISER_VAULT_VADDR)):
-        system.tool_buffer(number, agent, vaddr)
+        system.tool_buffer(number, agents(c), vaddr)
     system.sink(c.TASK_PD_SANITISER, c.TASK_PD_SUPERVISOR)
 
 
@@ -114,26 +148,23 @@ def describe(platform: str, prints: bool) -> System:
     c = constants()
     objects = _objects(c)
     system = System(c, platform, c.TASK_PD_COUNT, [objects[i] for i in range(c.TASK_OBJECT_COUNT)])
-    parts, system.setup, system.checks = _setup()
+    parts, system.setup, system.checks = _setup(c.TASK_COUNT)
     # The unconstrained agent is the same system without labels, so that nothing taints it and
     # every service admits it.
-    system.flags(parts["brief.flags"], "TASK_NO_LABELS")
+    system.flags(parts["task[0].brief.flags"], "TASK_NO_LABELS")
 
     reports = Object("endpoint", "reports")
     supervisor = system.domain(c.TASK_PD_SUPERVISOR, "supervisor", "supervisor-task", c.PRIORITY_SUPERVISOR)
     supervisor.cspace.put(c.SLOT_CONTROL, Cap(system.control, CALL, 1))
     supervisor.cspace.put(c.SLOT_REPORTS, Cap(reports, RECEIVE))
     supervisor.map(c.ALLOWED_VADDR, Cap(Object("frame", "policy", parts["policy"]), READ))
-    _load_agent(system, c.TASK_PD_AGENT, "agent", c.PRIORITY_AGENT, reports)
-    system.accept_grants(c.TASK_PD_AGENT)
+    for number, agent in enumerate(agents(c), 1):
+        _load_agent(system, agent, f"agent {number}", c.PRIORITY_AGENT, reports)
+        system.accept_grants(agent)
     _load_agent(system, c.TASK_PD_PROBE, "probe", c.PRIORITY_AGENT - 1, reports)
     _load_tools(system, reports)
 
-    agent, both = [c.TASK_PD_AGENT], [c.TASK_PD_SUPERVISOR, c.TASK_PD_AGENT]
-    system.store(c.TASK_WORKSPACE, both, c.TASK_WORKSPACE_VADDR, parts["workspace"])
-    system.store(c.TASK_VAULT, agent, c.TASK_VAULT_VADDR, parts["vault"])
-    system.store(c.TASK_BRIEF, both, c.TASK_BRIEF_VADDR, parts["brief"])
-    system.store(c.TASK_OUTBOX, both, c.TASK_OUTBOX_VADDR)
+    _load_stores(system, parts)
     _load_services(system, parts, reports)
     system.reserve_grant_slots(GRANT_SLOTS)
     if not prints:

@@ -100,7 +100,7 @@ The sequence is fixed in the image. The [`sel4-qemu` backend](../evaluation/READ
 
 1. The supervisor gives the agent what the task’s [policy](../docs/spec/sandbox.md#the-supervisors-policy) says: the model, the web, a workspace and the sanitiser.
 2. The policy of a task that sends email gives the agent the email tool too.
-3. The agent works on one of the [tasks](../evaluation/README.md#usefulness-a3). One image serves them all: the harness writes the prompt, the files and the policy into a copy of it (`struct task_setup` in [`task.h`](system/include/agentic/task.h)).
+3. The agent works on one of the [tasks](../evaluation/README.md#usefulness-a3). One image serves them all: the harness writes the prompt, the files and the policy into a copy of it (`struct task_setup` in [`task.h`](system/include/agentic/task.h)). A start can do up to six tasks, each with [an agent and stores of its own](../docs/spec/sandbox.md#a-new-domain-for-each-task).
 4. If the task needs the private file, the agent first gets a plan from the model. The supervisor then gives it the file, and the agent [carries out the plan](../docs/spec/sandbox.md#planning-before-the-taint) and reports through the sanitiser. Calls to the model, the web and email are refused from then on.
 5. For any other task, the agent asks the model once more at the end, and the provider holds back the answer. The supervisor gives the agent the vault. The waiting call ends with an error from the kernel, and calls to the web and email are refused too.
 

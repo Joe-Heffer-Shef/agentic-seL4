@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import re
 import sys
@@ -15,7 +16,7 @@ sys.path.append(str(ROOT / "sandbox" / "supervisor"))
 
 import policy  # noqa: E402
 
-AGENT, READ, WRITE, CALL = 1, 1, 2, 4  # task.h and monitor.h
+AGENT, READ, WRITE, CALL = 9, 1, 2, 4  # task.h and monitor.h
 GRANT, MINT, NARROW, REVOKE, TAINT, DECLASSIFY = range(1, 7)
 
 
@@ -64,7 +65,7 @@ class PolicyFiles(unittest.TestCase):
         names = {name: getattr(policy.C, constant)
                  for constant, name in re.findall(r'\[(TASK_\w+)\] = "([a-z-]+)"', text)}
         self.assertEqual(names, policy.OBJECTS)
-        self.assertEqual(sorted(names.values()), list(range(policy.C.TASK_OBJECT_COUNT)))
+        self.assertEqual(sorted(names.values()), list(range(policy.C.TASK_KIND_COUNT)))
 
     def test_the_program_reports_a_bad_file(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -104,6 +105,55 @@ class Tables(unittest.TestCase):
             step("declassify", when="plan", object="sanitiser", buffer="sanitiser-vault-buffer")))
         badges = [row[6] for row in got if row[1] == DECLASSIFY]
         self.assertEqual(badges, [1, 2, c.AGENTIC_TOOL_BUF_BADGE(1, 0)])
+
+
+class SeveralTasks(unittest.TestCase):
+    """Tasks for one start of the image, one after another."""
+
+    def tables(self, *rules: policy.Policy) -> list[list[tuple[int, ...]]]:
+        policy.check_all(rules)
+        steps = list(policy.STEP.iter_unpack(policy.tables(rules)))
+        self.assertEqual(len(steps), policy.TASKS * policy.STEPS)
+        tasks = [steps[n:n + policy.STEPS] for n in range(0, len(steps), policy.STEPS)]
+        self.assertFalse(any(any(step) for task in tasks[len(rules):] for step in task))
+        return [[step for step in task if step[0]] for task in tasks[:len(rules)]]
+
+    def test_the_policies_of_the_repository_follow_one_another_in_any_order(self):
+        rules = [policy.load(path) for path in sorted(policy.POLICIES.glob("*.toml"))]
+        rules = [p for p in rules if p.labels]
+        for first in rules:
+            for second in rules:
+                self.tables(*[first, second] * (policy.TASKS // 2))
+
+    def test_no_two_tasks_have_an_agent_a_store_or_a_badge_in_common(self):
+        c = policy.C
+        tasks = self.tables(*[policy.named("private-file")] * policy.TASKS)
+        self.assertEqual([{step[4] for step in task} for task in tasks],
+                         [{AGENT + n} for n in range(policy.TASKS)])
+        stores = [{step[5] for step in task if step[1] == GRANT and step[5] >= c.TASK_WORKSPACE} for task in tasks]
+        self.assertEqual([len(s) for s in stores], [3] * policy.TASKS)
+        self.assertEqual(len(set().union(*stores)), 3 * policy.TASKS)
+        badges = [(step[5], step[7] if step[1] == MINT else step[6])
+                  for task in tasks for step in task if step[1] in (MINT, DECLASSIFY)]
+        self.assertEqual(len(badges), len(set(badges)))
+
+    def test_one_task_has_the_table_that_it_had_alone(self):
+        p = policy.named("public")
+        self.assertEqual(policy.tables([p])[:policy.STEP.size * policy.STEPS], p.table())
+
+    def test_tasks_that_cannot_follow_one_another(self):
+        public, unlabelled = policy.named("public"), policy.named("unconstrained")
+        mint_step = next(s for s in public.steps if s.op == "mint")
+        many = dataclasses.replace(public, steps=(mint_step,) * 40)
+        for why, *rules in (
+                ("1 to 6 tasks, and not 7", *[public] * 7), ("1 to 6 tasks, and not 0",),
+                ("has to be the only one", public, unlabelled), ("has to be the only one", unlabelled, public),
+                ("only the first task has an outbox", public, parse(grant("outbox"))),
+                ("without steps", public, dataclasses.replace(public, steps=()))):
+            with self.subTest(why), self.assertRaisesRegex(policy.PolicyError, why):
+                policy.check_all(rules)
+        with self.assertRaisesRegex(policy.PolicyError, "too many badges for model-buffer"):
+            policy.tables([many] * 3)
 
 
 class Refusals(unittest.TestCase):

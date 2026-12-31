@@ -25,7 +25,7 @@ endif()
 find_package(capdl REQUIRED)
 # The loader wants this many free slots, whatever the specification needs. The default,
 # 4096, is more than the kernel's root CNode has. Only a debug build checks.
-set(CapDLLoaderMaxObjects 1536 CACHE STRING "" FORCE)
+set(CapDLLoaderMaxObjects 2048 CACHE STRING "" FORCE)
 # A program's code and data can meet in one page, and a page can take a part of the setup.
 set(CapDLLoaderFillsPerFrame 4 CACHE STRING "" FORCE)
 capdl_import_project()

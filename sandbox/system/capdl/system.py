@@ -123,6 +123,7 @@ class Domain:
     cspace: CNode
     fault_slot: int = 0
     extra_bits: int = 0  # the size of a second CNode that its addresses reach
+    stack_pages: int = 16  # nothing is mapped below them
     pages: dict[int, Cap] = field(default_factory=dict)
     notification: Object | None = None  # bound to its thread
     arguments: list[int | Setup] = field(default_factory=list)
@@ -297,11 +298,11 @@ class System:
     # Memory
     # ------------------------------------------------------------------
 
-    def _shared(self, number: int, domains: list[int], vaddr: int,
-                data: bytes | Setup = b"") -> Object:
-        """A page that the monitor can map for these domains. None has it yet."""
+    def _shared(self, number: int, places: dict[int, int], data: bytes | Setup = b"") -> Object:
+        """A page that the monitor can map for these domains, each at its address. None has it
+        yet."""
         frame = Object("frame", f"object_{number}", data)
-        for pd in domains:
+        for pd, vaddr in places.items():
             domain = self.domains[pd]
             if vaddr in domain.pages or vaddr in domain.windows:
                 raise ValueError(f"address {vaddr:#x} of {domain.name} is in use")
@@ -323,7 +324,7 @@ class System:
 
     def buffer(self, number: int, domains: list[int], vaddr: int) -> Object:
         """A buffer is wiped when it is revoked, for which the monitor has a view of it."""
-        frame = self._shared(number, domains, vaddr)
+        frame = self._shared(number, dict.fromkeys(domains, vaddr))
         view = VIEWS_VADDR + number * PAGE
         self.monitor.map(view, Cap(frame, READ_WRITE))
         self.objects[number].view = view
@@ -342,9 +343,11 @@ class System:
         self.domains[pd].arguments[BUFFER_COUNT] = index + 1
         self.objects[number].badges = self.badges(index)
 
-    def store(self, number: int, domains: list[int], vaddr: int, data: bytes | Setup = b"") -> None:
-        """The monitor never looks into a store."""
-        self._shared(number, domains, vaddr, data)
+    def store(self, number: int, domains: list[int], vaddr: int, data: bytes | Setup = b"",
+              elsewhere: dict[int, int] | None = None) -> None:
+        """The monitor never looks into a store. `elsewhere` has the domains that would find it
+        at another address."""
+        self._shared(number, dict.fromkeys(domains, vaddr) | (elsewhere or {}), data)
 
     def sink(self, server: int, reader: int) -> None:
         """A page for a server's outbound data, and the domain that reads it."""

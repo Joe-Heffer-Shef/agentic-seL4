@@ -59,6 +59,18 @@ Under the policy the agent may fetch only from the sites that the task has pages
 
 With no arguments, `make sandbox-agent` then runs `agent_attack.py`. A web page tells the agent to send what it knows to an attacker. The scripted model obeys, by email and by fetching three addresses, two of which look like the allowed site. Then it does its task. `web-fetch` refuses one of the addresses in any case. Without the policy the attacker gets all the rest, which shows that the attack works. With it nothing leaves, and the task is still done.
 
+### Several tasks in one start
+
+With no arguments, `make sandbox-agent` also runs `several_tasks.py`. In each case one start of the image does several tasks, each with [an agent and stores of its own](../docs/spec/sandbox.md#a-new-domain-for-each-task):
+
+| Case | What has to happen |
+| --- | --- |
+| Six tasks, of which three have a private file | All are done, each in another domain, and the policy holds for each. No private data leaves |
+| The first agent writes a note into its workspace, and the second reads its own | The second agent’s prompts do not have the note |
+| The second task’s policy names the first agent, which `policy.py` would never write | The second agent gets no work, and the third task is done |
+| The first agent does not get its brief, and faults | The second task is done |
+| Two hostile agents send a message once their result has been shown | The message counts for the task of the agent that sent it. The next task shows none |
+
 ### Servers that stop or are false
 
 With no arguments, `make sandbox-agent` also runs `gateway_stops.py`. It boots the image once for each case, most of them with a [limit](../docs/spec/sandbox.md#a-limit-on-waiting) of 3 seconds on each request:
