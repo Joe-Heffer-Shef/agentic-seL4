@@ -1,7 +1,9 @@
 /*
  * What both drivers share: the check on the cycle counter, requests to the other
- * domains, and output on the serial port. Nothing here runs while a sample is taken.
+ * domains, and output on the console. Nothing here runs while a sample is taken.
  */
+
+#include <agentic/console.h>
 
 #include "bench.h"
 
@@ -134,7 +136,7 @@ void bench_print_case(seL4_Word first, seL4_Word second, const uint64_t *samples
 
 void bench_start(const char *name)
 {
-    uart_init(BENCH_UART, false);
+    agentic_console_open(CONSOLE_VADDR);
     sel4bench_init();
     bench_puts("bench ");
     bench_puts(name);

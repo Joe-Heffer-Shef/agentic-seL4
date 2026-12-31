@@ -22,7 +22,9 @@
 # capabilities tutorial probes for empty slots on purpose). Nor is a fault at
 # address 0, which is how ipc's client threads end; see is_thread_exit.
 #
-# Usage: check_run.py <build-dir> [--start] [--timeout S] [--settle S]
+# With --log it judges output that was saved from a real board instead.
+#
+# Usage: check_run.py <build-dir> [--start] [--timeout S] [--settle S] [--log FILE]
 # Exit status 0 means pass; anything else is a failure.
 
 import argparse
@@ -156,6 +158,20 @@ class Simulation:
         os.close(self.master)
 
 
+class SavedOutput:
+    """What a terminal program saved from a board's serial line."""
+
+    def __init__(self, path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            self.text = ANSI.sub("", f.read())
+
+    def read(self, seconds):
+        return False
+
+    def stop(self):
+        pass
+
+
 def report(ok, message, tut):
     print()
     if ok:
@@ -168,7 +184,7 @@ def report(ok, message, tut):
     return 1
 
 
-def run(build_dir, start, timeout, settle):
+def run(build_dir, start, timeout, settle, log=None):
     finish_text, start_text = completion_texts(os.path.join(build_dir, "check"))
     completion = start_text if start else finish_text
     # As upstream: each line is a regular expression, matched in order, and
@@ -177,7 +193,7 @@ def run(build_dir, start, timeout, settle):
     tut = os.path.basename(os.path.normpath(build_dir)).removesuffix("_build")
     state = "starting" if start else "finish"
 
-    sim = Simulation(build_dir)
+    sim = SavedOutput(log) if log else Simulation(build_dir)
     try:
         pos = 0
         index = 0
@@ -228,10 +244,12 @@ def main():
     parser.add_argument("--settle", type=float,
                         default=float(os.environ.get("SEL4_CHECK_SETTLE", "5")),
                         help="seconds to keep reading after the finish text (default 5)")
+    parser.add_argument("--log", metavar="FILE",
+                        help="judge this saved output of a board instead of booting QEMU")
     args = parser.parse_args()
     if not os.path.isfile(os.path.join(args.build_dir, "check")):
         sys.exit(f"error: no generated check script in {args.build_dir}")
-    return run(args.build_dir, args.start, args.timeout, args.settle)
+    return run(args.build_dir, args.start, args.timeout, args.settle, args.log)
 
 
 if __name__ == "__main__":

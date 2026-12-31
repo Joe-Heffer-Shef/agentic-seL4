@@ -109,6 +109,8 @@ later "check fails on ZF_LOGF_IF" 1 run_fake cond
 later "check fails on an unhandled fault" 1 run_fake fault
 later "check allows a thread returning to address 0" 0 run_fake thread_exit
 later "check fails when the expected output never appears" 1 run_fake silent
+printf 'board\r\nTutorial output\r\n' > "$FAKE/board.log"
+later "check --log fails on a saved run without the expected output" 1 run_fake pass --log "$FAKE/board.log"
 later "check --start accepts the failing starting state" 0 run_fake cond --start
 
 # Errors must come from die(), not from bash itself (e.g. "unbound variable").

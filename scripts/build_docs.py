@@ -42,6 +42,7 @@ DOC_SOURCES: dict[str, str] = {
     "docs/concepts.md": "docs/concepts.md",
     "docs/capabilities-and-cdt.md": "docs/capabilities-and-cdt.md",
     "docs/running-sel4.md": "docs/running-sel4.md",
+    "docs/raspberry-pi.md": "docs/raspberry-pi.md",
     "docs/related-work.md": "docs/related-work.md",
     "docs/resources.md": "docs/resources.md",
     "docs/literature/README.md": "docs/literature/index.md",
