@@ -148,7 +148,7 @@ lemma state_shown:
     and "x \<in> objects \<Longrightarrow> plat_contents (c_plat c) x = as_text (page_bytes (snd (fst g)) x)"
 proof -
   obtain r where r: "but_at (sanitisers i) (shown_of (c_plat c)) r" "kernel_shows sel4_served (((g, m), h), w, t) r (told_of c)"
-    using assms unfolding stands_def c_sel4_def on_c_parts set_aside_shows by blast
+    using assms unfolding stands_def c_sel4_def on_c_parts set_aside_shows looking_parts by blast
   have parts: "Agentic_Kernel_View.memory_part sel4_served (((g, m), h), w, t) r (told_of c)" "contents_part sel4_served (((g, m), h), w, t) r (told_of c)"
     using r(2) unfolding kernel_shows_def by blast+
   note same = but_at_same[OF r(1)]
@@ -156,6 +156,85 @@ proof -
     using parts(1) unfolding served_parts fst_conv memory_part_shown same(2,3) by (simp_all add: shown_of_def)
   show "plat_contents (c_plat c) x = as_text (page_bytes (snd (fst g)) x)" if "x \<in> objects"
     using parts(2) that same(4) unfolding contents_part_def sel4_served_def sel4_memory_def shows_contents_def by (simp add: shown_of_def)
+qed
+
+text \<open>
+  Two states of the C monitor on seL4. Whoever may look at \<open>L\<close> finds the same buffers and stores in both. The taint of a domain is within \<open>L\<close>. Then each
+  shared page that the domain can read has the same contents in both.
+\<close>
+
+lemma reads_alike:
+  assumes numbers: "same_numbers i"
+    and stands: "stands (c_sel4 i prog) (((g, m), h), w, t) c"
+    and rel: "c_rel (config_of i) (i_names i) (i_mon i) (i_pds i) (i_count i) c y" "c_rel (config_of i) (i_names i) (i_mon i) (i_pds i) (i_count i) c' y'"
+    and view: "c_view (config_of i) (i_names i) (i_mon i) c L = c_view (config_of i) (i_names i) (i_mon i) c' L"
+    and taint: "c_taint (i_names i) (i_mon i) c (named d) \<subseteq> L"
+    and slots: "filled (i_mon i) c" and mapped: "reads_mapped (shown_of (c_plat c)) d"
+    and can: "can_read (full_access (plat_access (c_plat c)) h) x d"
+  shows "plat_contents (c_plat c) x = plat_contents (c_plat c') x"
+proof -
+  note first = state_shown[OF stands]
+  have cnt: "i_pds i \<le> pd_cnt (c_mem c) (i_mon i)" "i_count i \<le> obj_cnt (c_mem c) (i_mon i)" "i_count i \<le> obj_cnt (c_mem c') (i_mon i)"
+    using rel unfolding c_rel_def by blast+
+  have n: "num d < i_pds i" "c_pd_name (i_names i) (num d) = named d" using numbers unfolding same_numbers_def by blast+
+  have pd: "num d < pd_cnt (c_mem c) (i_mon i)" using n(1) cnt(1) by simp
+  have pd16: "num d < 16" by (rule c_relD[OF rel(1)]) (use pd in simp)
+  have x: "(x, d) \<in> shared" "full_access (plat_access (c_plat c)) h x d \<noteq> 0" using can unfolding can_read_def by blast+
+  have at: "x < i_count i" "x \<in> objects" using numbers x(1) unfolding same_numbers_def objects_def by (auto intro: rev_image_eqI)
+  obtain sl r b where grant: "plat_caps (c_plat c) (num d) sl = Some (x, r, b)" "r AND 1 \<noteq> 0" "1 \<le> sl" "sl \<le> slots_C (get_c_pd (c_mem c) (i_mon i) (num d))"
+    and mem: "is_mem (config_of i) (c_obj_name (i_names i) x)"
+  proof (cases "x \<in> stores")
+    case True
+    have "\<exists>sl r. h (d, sl) = Some (x, r) \<and> (r AND 1 \<noteq> 0 \<or> r AND 2 \<noteq> 0)"
+    proof (rule ccontr)
+      assume "\<not> ?thesis"
+      then have "\<not> (\<exists>sl r. h (d, sl) = Some (x, r) \<and> r AND 1 \<noteq> 0)" "\<not> (\<exists>sl r. h (d, sl) = Some (x, r) \<and> r AND 2 \<noteq> 0)" by blast+
+      then have "store_rights h x d = 0" unfolding store_rights_def by (simp only: if_False) simp
+      then show False using x(2) True unfolding full_access_def by simp
+    qed
+    then obtain sl r where h: "h (d, sl) = Some (x, r)" and some: "r AND 1 \<noteq> 0 \<or> r AND 2 \<noteq> 0" by blast
+    have r: "r \<noteq> 0" using some by auto
+    then obtain r0 b where g: "plat_caps (c_plat c) (num d) sl = Some (x, r0, b)" "r = r0 AND 3"
+      using first(1) h unfolding held_as_def by (auto split: option.splits if_splits)
+    have r1: "r0 AND 1 \<noteq> 0" using mapped g(1) r[unfolded g(2)] True unfolding reads_mapped_def by (simp add: shown_of_def) blast
+    have "1 \<le> sl \<and> sl \<le> slots_C (get_c_pd (c_mem c) (i_mon i) (num d))"
+      using slots g(1) pd16 unfolding filled_def by blast
+    moreover have "is_mem (config_of i) (c_obj_name (i_names i) x)" using numbers x(1) True unfolding same_numbers_def is_mem_def by auto
+    ultimately show ?thesis using that g(1) r1 by blast
+  next
+    case False
+    have a: "plat_access (c_plat c) x (num d) AND 1 \<noteq> 0" using mapped x False unfolding reads_mapped_def full_access_def by (simp add: shown_of_def)
+    have k: "g_kind (config_of i) (c_obj_name (i_names i) x) = Some Buffer" "g_server (config_of i) (c_obj_name (i_names i) x) \<noteq> Some (c_pd_name (i_names i) (num d))"
+      using numbers x(1) False unfolding same_numbers_def by auto
+    have "x < obj_cnt (c_mem c) (i_mon i)" using at(1) cnt(2) by simp
+    from read_by_grant[OF rel(1) pd this k a] that k(1) show ?thesis unfolding is_mem_def by blast
+  qed
+  have "g_label (config_of i) (c_obj_name (i_names i) x) \<subseteq> L" using read_within_taint[OF rel(1) pd grant mem] taint unfolding n(2) by blast
+  from low_contents[OF rel _ _ view this] show ?thesis using at(1) cnt(2,3) by simp
+qed
+
+lemma same_sight_in_view:
+  assumes numbers: "same_numbers i" and letters: "wording_tells d (snd (fst g)) (snd (fst g'))"
+    and stands: "stands (c_sel4 i prog) (((g, m), h), w, t) c" "stands (c_sel4 i prog') (((g', m'), h'), w', t') c'"
+    and rel: "c_rel (config_of i) (i_names i) (i_mon i) (i_pds i) (i_count i) c y" "c_rel (config_of i) (i_names i) (i_mon i) (i_pds i) (i_count i) c' y'"
+    and view: "c_view (config_of i) (i_names i) (i_mon i) c L = c_view (config_of i) (i_names i) (i_mon i) c' L"
+    and taint: "c_taint (i_names i) (i_mon i) c (named d) \<subseteq> L"
+    and slots: "filled (i_mon i) c" and mapped: "reads_mapped (shown_of (c_plat c)) d"
+    and own: "own_same d (snd (fst g)) (snd (fst g'))"
+  shows "same_sight (snd (fst g)) (snd (fst g'))"
+proof -
+  note first = state_shown[OF stands(1)] and second = state_shown[OF stands(2)]
+  have inv: "invs (snd (fst g))"
+    using first(2) unfolding pages_in_place_def by (cases g; cases "fst g"; cases "snd g") (auto simp: may_run_def)
+  have placed: "placed (snd (fst g)) (full_access (plat_access (c_plat c)) h)" using first(2) unfolding pages_in_place_def by blast
+  show ?thesis
+  proof (rule looks_the_same[OF placed inv own])
+    fix x assume can: "can_read (full_access (plat_access (c_plat c)) h) x d"
+    then have x: "(x, d) \<in> shared" unfolding can_read_def by blast
+    then have at: "x \<in> objects" unfolding objects_def by (auto intro: rev_image_eqI)
+    show "page_bytes (snd (fst g)) x = page_bytes (snd (fst g')) x"
+      using reads_alike[OF numbers stands(1) rel view taint slots mapped can] first(3)[OF at] second(3)[OF at] letters x unfolding wording_tells_def by simp
+  qed
 qed
 
 text \<open>
@@ -179,57 +258,11 @@ theorem same_sight_in_both:
   shows "same_sight (snd (fst g)) (snd (fst g'))"
 proof -
   note same = sel4_confidentiality[OF tight fits runs low released]
-  note first = state_shown[OF conjunct1[OF same]] and second = state_shown[OF conjunct1[OF conjunct2[OF same]]]
   have view: "c_view (config_of i) (i_names i) (i_mon i) c L = c_view (config_of i) (i_names i) (i_mon i) c' L"
     using same unfolding c_low_def by simp
   note rel = c_run_rel[OF fits(1) conjunct2[OF real_run_stands[OF c_sel4_follows runs(1) fits(1)]]]
     and rel' = c_run_rel[OF fits(2) conjunct2[OF real_run_stands[OF c_sel4_follows runs(2) fits(2)]]]
-  have cnt: "i_pds i \<le> pd_cnt (c_mem c) (i_mon i)" "i_count i \<le> obj_cnt (c_mem c) (i_mon i)" "i_count i \<le> obj_cnt (c_mem c') (i_mon i)"
-    using rel rel' unfolding c_rel_def by blast+
-  have n: "num d < i_pds i" "c_pd_name (i_names i) (num d) = named d" using numbers unfolding same_numbers_def by blast+
-  have pd: "num d < pd_cnt (c_mem c) (i_mon i)" using n(1) cnt(1) by simp
-  have pd16: "num d < 16" by (rule c_relD[OF rel]) (use pd in simp)
-  have inv: "invs (snd (fst g))" 
-    using first(2) unfolding pages_in_place_def by (cases g; cases "fst g"; cases "snd g") (auto simp: may_run_def)
-  have placed: "placed (snd (fst g)) (full_access (plat_access (c_plat c)) h)" using first(2) unfolding pages_in_place_def by blast
-  show ?thesis
-  proof (rule looks_the_same[OF placed inv own])
-    fix x assume "can_read (full_access (plat_access (c_plat c)) h) x d"
-    then have x: "(x, d) \<in> shared" "full_access (plat_access (c_plat c)) h x d \<noteq> 0" unfolding can_read_def by blast+
-    have at: "x < i_count i" "x \<in> objects" using numbers x(1) unfolding same_numbers_def objects_def by (auto intro: rev_image_eqI)
-    obtain sl r b where grant: "plat_caps (c_plat c) (num d) sl = Some (x, r, b)" "r AND 1 \<noteq> 0" "1 \<le> sl" "sl \<le> slots_C (get_c_pd (c_mem c) (i_mon i) (num d))"
-      and mem: "is_mem (config_of i) (c_obj_name (i_names i) x)"
-    proof (cases "x \<in> stores")
-      case True
-      have "\<exists>sl r. h (d, sl) = Some (x, r) \<and> (r AND 1 \<noteq> 0 \<or> r AND 2 \<noteq> 0)"
-      proof (rule ccontr)
-        assume "\<not> ?thesis"
-        then have "\<not> (\<exists>sl r. h (d, sl) = Some (x, r) \<and> r AND 1 \<noteq> 0)" "\<not> (\<exists>sl r. h (d, sl) = Some (x, r) \<and> r AND 2 \<noteq> 0)" by blast+
-        then have "store_rights h x d = 0" unfolding store_rights_def by (simp only: if_False) simp
-        then show False using x(2) True unfolding full_access_def by simp
-      qed
-      then obtain sl r where h: "h (d, sl) = Some (x, r)" and some: "r AND 1 \<noteq> 0 \<or> r AND 2 \<noteq> 0" by blast
-      have r: "r \<noteq> 0" using some by auto
-      then obtain r0 b where g: "plat_caps (c_plat c) (num d) sl = Some (x, r0, b)" "r = r0 AND 3"
-        using first(1) h unfolding held_as_def by (auto split: option.splits if_splits)
-      have r1: "r0 AND 1 \<noteq> 0" using mapped g(1) r[unfolded g(2)] True unfolding reads_mapped_def by (simp add: shown_of_def) blast
-      have "1 \<le> sl \<and> sl \<le> slots_C (get_c_pd (c_mem c) (i_mon i) (num d))"
-        using slots g(1) pd16 unfolding filled_def by blast
-      moreover have "is_mem (config_of i) (c_obj_name (i_names i) x)" using numbers x(1) True unfolding same_numbers_def is_mem_def by auto
-      ultimately show ?thesis using that g(1) r1 by blast
-    next
-      case False
-      have a: "plat_access (c_plat c) x (num d) AND 1 \<noteq> 0" using mapped x False unfolding reads_mapped_def full_access_def by (simp add: shown_of_def)
-      have k: "g_kind (config_of i) (c_obj_name (i_names i) x) = Some Buffer" "g_server (config_of i) (c_obj_name (i_names i) x) \<noteq> Some (c_pd_name (i_names i) (num d))"
-        using numbers x(1) False unfolding same_numbers_def by auto
-      have "x < obj_cnt (c_mem c) (i_mon i)" using at(1) cnt(2) by simp
-      from read_by_grant[OF rel pd this k a] that k(1) show ?thesis unfolding is_mem_def by blast
-    qed
-    have "g_label (config_of i) (c_obj_name (i_names i) x) \<subseteq> L" using read_within_taint[OF rel pd grant mem] taint unfolding n(2) by blast
-    from low_contents[OF rel rel' _ _ view this] have "plat_contents (c_plat c) x = plat_contents (c_plat c') x" using at(1) cnt(2,3) by simp
-    then show "page_bytes (snd (fst g)) x = page_bytes (snd (fst g')) x" 
-      using first(3)[OF at(2)] second(3)[OF at(2)] letters x(1) unfolding wording_tells_def by simp
-  qed
+  show ?thesis by (rule same_sight_in_view[OF numbers letters conjunct1[OF same] conjunct1[OF conjunct2[OF same]] rel rel' view taint slots mapped own])
 qed
 
 text \<open>So whatever the program does next in one run, it can do in the other too. It writes the same, and it finds the same again after that.\<close>
