@@ -91,8 +91,8 @@ lemma acts_event:
 proof -
   have "((k, w, told_of c), (k', w', told_of c')) \<in> k_acts sel4_served (r, told_of c, r', told_of c')"
     using assms(5) unfolding sel4_served_def by auto
-  then have "((k, w, told_of c), (k', w', told_of c')) \<in> k_acts (set_aside (sanitisers i) sel4_served) (shown_of (c_plat c), told_of c, shown_of (c_plat c'), told_of c')"
-    unfolding set_aside_acts using assms(2-4) by blast
+  then have "((k, w, told_of c), (k', w', told_of c')) \<in> k_acts (set_aside (sanitisers i) looking) (shown_of (c_plat c), told_of c, shown_of (c_plat c'), told_of c')"
+    unfolding set_aside_acts looking_acts looking_parts using assms(2-4) by blast
   then show ?thesis using assms(1) unfolding c_sel4_def on_c_def by auto
 qed
 
@@ -105,9 +105,9 @@ lemma told_part_of:
   assumes "get_to prog es c (k, w, t)" shows "t = told_of c"
     and "\<exists>r. but_at (sanitisers i) (shown_of (c_plat c)) r \<and> kernel_shows sel4_served (k, w, told_of c) r (told_of c)"
 proof -
-  have "kernel_shows (set_aside (sanitisers i) sel4_served) (k, w, t) (shown_of (c_plat c)) (told_of c)"
+  have "kernel_shows (set_aside (sanitisers i) looking) (k, w, t) (shown_of (c_plat c)) (told_of c)"
     using state_of(1)[OF assms] unfolding stands_def c_sel4_def on_c_parts .
-  then obtain r where r: "but_at (sanitisers i) (shown_of (c_plat c)) r" "kernel_shows sel4_served (k, w, t) r (told_of c)" unfolding set_aside_shows by blast
+  then obtain r where r: "but_at (sanitisers i) (shown_of (c_plat c)) r" "kernel_shows sel4_served (k, w, t) r (told_of c)" unfolding set_aside_shows looking_parts by blast
   then have "told_part sel4_served (k, w, t) r (told_of c)" unfolding kernel_shows_def by blast
   then show t: "t = told_of c" unfolding served_parts by simp
   show "\<exists>r. but_at (sanitisers i) (shown_of (c_plat c)) r \<and> kernel_shows sel4_served (k, w, told_of c) r (told_of c)" using r unfolding t by blast
@@ -365,7 +365,7 @@ next
     then have "((k1, w1, ()), (k', w', ())) \<in> monitor_quiet" unfolding mem_Collect_eq prod.case .
     then have "((k1, w1, t1), (k', w', t1)) \<in> monitor_quiet" by (rule iffD1[OF told_free(2)])
     then have "((k1, w1, t1), (k', w', t1)) \<in> k_quiet (c_sel4 i q)" for q
-      unfolding c_sel4_def on_c_def by (simp add: set_aside_fields) (simp add: sel4_served_def)
+      unfolding c_sel4_def on_c_def by (simp add: set_aside_fields looking_fields) (simp add: sel4_served_def)
     from reached_quiet[OF c_sel4_follows one(1) this] have "get_to prog1 ((es @ es1) @ []) c1 (k', w', t1)" by simp
     then show ?thesis using one(2) by blast
   next
@@ -392,7 +392,7 @@ theorem start_covered:
   shows "get_to prog [] a k \<and> in_reach (shown_of (c_plat a))"
 proof
   have "stands (c_sel4 i q) k a" for q
-    unfolding stands_def c_sel4_def on_c_parts set_aside_shows using assms(3) but_at_refl by blast
+    unfolding stands_def c_sel4_def on_c_parts set_aside_shows looking_parts using assms(3) but_at_refl by blast
   then show "get_to prog [] a k" by (rule reached_start[OF assms(1,2)])
 qed (simp add: in_reach_def assms(2))
 
@@ -407,7 +407,7 @@ theorem request_covered:
   shows "get_to prog (es @ [Ask q]) c' k'"
 proof (rule reached_request[OF c_sel4_follows r _ works fit])
   have "k_runs (c_sel4 i q') cs = k_runs sel4_served cs" for q' cs
-    by (induction cs) (simp_all add: c_sel4_def on_c_def set_aside_fields)
+    by (induction cs) (simp_all add: c_sel4_def on_c_def set_aside_fields looking_fields)
   then show "real_step i (c_sel4 i q') q' (Ask q) (c, k) (c', k')" for q'
     using step unfolding real_step_def cstep_def by (simp add: by_monitor_def)
 qed

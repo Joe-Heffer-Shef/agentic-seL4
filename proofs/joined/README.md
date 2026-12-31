@@ -16,6 +16,8 @@ This runs `make check-integrity` first, which takes up to an hour the first time
 | `proof/Agentic_Joined_Covers.thy` | [The theorem covers whatever programs do](#what-programs-do-on-sel4) |
 | `proof/Agentic_Joined_Example.thy` | An example that meets every hypothesis |
 | `proof/Agentic_Joined_Learning.thy` | [What programs learn from seL4](#what-programs-learn-from-sel4) |
+| `proof/Agentic_Joined_Pairs.thy`, `proof/Agentic_Joined_Runs.thy` | Lemmas about a step of two runs: for the C monitor, and then for seL4 |
+| `proof/Agentic_Whole_Runs.thy`, `proof/Agentic_Whole_Runs_Example.thy` | [Two whole runs with different secrets](#two-whole-runs-with-different-secrets), and an example |
 | `prepare.py` | Makes the copy of AutoCorres2 that can be loaded beside l4v |
 | `ROOT` | The two sessions. `proofs/library_imports.py` fixes their text |
 
@@ -28,6 +30,7 @@ This runs `make check-integrity` first, which takes up to an hour the first time
 | `sel4_confidentiality_nonvacuous` | Its hypotheses can hold: the C monitor has set up a table with a buffer and a sanitiser, and seL4 is in a state that shows it. In this run the agent takes one step, and the event that covers it is part of the run |
 | `programs_covered`, `request_covered` | [Whatever programs do](#what-programs-do-on-sel4), it is part of a run that `sel4_confidentiality` is about |
 | `same_next_step` | [What a program finds in memory](#what-programs-learn-from-sel4) is the same in two runs with different secrets, so its next step can be the same too |
+| `pair_covered` | [Two whole runs with different secrets](#two-whole-runs-with-different-secrets) look the same to an observer who may not learn the secrets, if the steps of the programs that the observer may see match |
 
 `sel4_confidentiality` is not a registered theorem. What it assumes is in [the list for `THM-18`](../../docs/spec/proofs.md#everything-that-is-still-assumed).
 
@@ -52,7 +55,7 @@ What is assumed here:
 * **The numbers mean the same on both sides** (`same_numbers`). This states what a reader had to work out before: which number stands for which domain, tool, buffer and store. It is still a person who checks it for an image.
 * **A server writes only to its own buffers**, its requests to the kernel change at most one shared page each (`server_writes`), and no virtual processor is active (`no_vcpu_active`), as in [`proofs/integrity/`](../integrity/README.md#tool-servers). A step of a program may write to several shared pages. It is then several events, one for each page (`domain_step_events`, `server_step_events`).
 * **What a program is told is only recorded.** The theorem finds a program and an event for each step. The kernel state’s record of what programs have been told is then what the event says. So `programs_covered` is about what programs change, and not about what they learn. [The next section](#what-programs-learn-from-sel4) is about that.
-* **The programs depend on the run.** `sel4_confidentiality` compares two runs with the same programs and events. `programs_covered` finds them for one run, and does not say that a second run with other secrets would have the same ones. [Why not](#why-two-whole-runs-are-not-compared) is explained below.
+* **The programs depend on the run.** `sel4_confidentiality` compares two runs with the same programs and events. `programs_covered` finds them for one run, and does not say that a second run with other secrets would have the same ones. [Two whole runs](#two-whole-runs-with-different-secrets) are compared below, and there the programs and events can differ.
 
 ## What programs learn from seL4
 
@@ -74,15 +77,54 @@ What `same_next_step` assumes, besides the hypotheses of `sel4_confidentiality`:
 * **The core’s wording for the contents of a page loses nothing** (`wording_tells`). The C proof knows a page’s contents as a string. If two pages with different bytes had the same string, the theorem could not tell them apart.
 * **Every grant is in a slot that the core has counted** (`filled`), and **the numbers mean the same on both sides** (`same_numbers`). `programs_covered` keeps the first.
 
-### Why two whole runs are not compared
+## Two whole runs with different secrets
 
-The theorem we would like says: for any two runs of real programs on seL4 with different secrets, an observer sees the same. `same_next_step` is one step of its proof. These parts are missing, and we don’t claim the theorem without them:
+`Agentic_Whole_Runs.thy` compares two whole runs of the C monitor on seL4. They start with different secrets, and take any number of steps. The theorem says when an observer who may see only the label L finds the same in both.
 
-* **The schedule.** seL4 decides who runs from the state of every thread. A thread with a secret can wait or not wait, and so change whose turn comes next. In both runs the schedule would have to be assumed the same, as `THM-17` does. seL4’s own confidentiality theorem avoids this with fixed time slices, which our image does not use.
-* **What the monitor does to a waiting thread.** Suspending and resuming a domain can make its thread repeat a request. The event for this step does not record that the program could notice.
-* **The kernel’s answers in two runs.** `domain_learns` lists the possible answers in one run. For two runs, the slots and the waiting messages of the domain would have to be shown the same first.
-* **One model program for both runs.** `programs_covered` builds a program from what happened in one run. The same one would have to fit both.
-* **The registers when the processor looks for an interrupt.** [l4v’s model](../integrity/README.md#a-gap-in-the-model-of-interrupts) lets them change to anything, so in that model a program could be told a secret at that moment. No theorem about whole runs can hold until l4v’s definition is corrected, or the correction is assumed.
+`sel4_confidentiality` gives both runs the same programs and the same list of events. Real programs with different secrets do different things, and do them at different times. So here the two runs can differ in their programs, in their events and in their schedule. Only what happens within L has to match.
+
+| Theorem | What is proved |
+| --- | --- |
+| `pair_starts` | Two runs can start as a pair (`pair`) in any two states that show what the boot task promises |
+| `pair_covered` | After any number of steps (`pair_step`) the two runs are still a pair |
+| `pair_request` | They still are after both monitors carry out the same request of the supervisor |
+| `pair_same` | In a pair, an observer at L sees the same (`c_low`). Each domain within L also has the same registers, address space and private memory in both runs, except for the domains in the set `W` |
+| `pair_nonvacuous` | The assumptions can hold together. In the example, two runs start with different secrets, and the program of a domain within L then runs in both |
+
+`W` holds the domains that may have been told something that the other run has not told them yet, such as an answer that has arrived in one run only. A domain leaves `W` when it again has the same to itself in both runs.
+
+### The steps of a pair
+
+| Rule | Step | What it needs |
+| --- | --- | --- |
+| `first`, `second` | One run takes a step, and the other stays as it is. The step can be of any domain, any server or the monitor’s own thread | A domain or a server within L changes no text on a shared page in such a step, and the server handles no message. A domain within L that the step may have told something joins `W` |
+| `compute` | The same program of a domain within L runs in both, until it stops for the kernel | The domain is not in `W`. What the program does depends only on what it finds (`settled_program`). Its place in the code and its floating-point registers are the same |
+| `request` | A domain within L enters the kernel in both, with the same event, and does not wait for a message | The domain is not in `W`. It has the same capabilities and the same message buffer in both (`holds_same`) |
+| `serve` | The server of a tool within L does the same in both | |
+| `settle` | A domain leaves `W` | It has the same to itself in both |
+
+A domain that is not within L can do anything in one run alone. That is the point of the theorem: whatever a program with a secret does, and whenever it does it, the pair stays a pair.
+
+### The kernel’s answers
+
+The rule `request` joins the kernel’s answers to the runs. `domain_learns` lists the answers that the kernel can give in one run. [`same_request_alike`](../integrity/README.md#the-same-answer-in-two-runs) shows that the domain’s own registers, capabilities and message buffer decide which one it gives. So a domain that asks the same in both runs is told the same, and the answer can carry no secret.
+
+In the model, reading memory is an event of its own. On seL4 a program reads while it computes, and no separate step exists. The kernel in `c_sel4` can therefore also stay as it is while such an event happens (`looking`). It still meets all six conditions.
+
+### What is assumed about two runs
+
+These are assumptions of `pair_covered`, besides [those for one run](#what-programs-do-on-sel4):
+
+* **The steps within L match.** The theorem is about two runs whose steps can be put together by the rules above. It does not prove that this is possible for every two runs. seL4 decides who runs from the state of every thread, so a thread with a secret can change whose turn comes next, or keep a domain within L from running at all. We do not rule out this channel. seL4’s own confidentiality theorem avoids it with fixed time slices, which our image does not use.
+* **A domain that waits is compared again only after `settle`.** A message or an answer from a server puts the domain in `W`. No theorem says that the message leaves the same registers in both runs, so this has to be known before the domain leaves `W`.
+* **The monitor’s own steps leave the domains within L alone**, or those domains join `W`. After a request, `W` is chosen again, because suspending and resuming can make a waiting thread repeat what it asked.
+* **The registers stay when the processor looks for an interrupt.** [l4v’s model](../integrity/README.md#a-gap-in-the-model-of-interrupts) lets them change to anything. A domain within L that is interrupted therefore joins `W`, and only leaves it if its registers are the same.
+* **A domain’s capabilities and message buffer are the same when it asks** (`holds_same`). The core gives a domain within L the same grants in both runs, but nothing derives `holds_same` from this yet.
+* **Entering the kernel leaves the domain’s own message buffer and devices as they were** (`own_kept`). seL4’s integrity theorem allows a change there, so it does not follow from it.
+* **Another party’s step spares a domain** only if the domain does not wait, and no other party owns its private memory or may write to it (`own_apart`).
+* **The conditions of [`same_next_step`](#what-programs-learn-from-sel4)**: `reads_mapped` and `wording_tells`.
+* **Each step of a program writes to at most one shared page** (`small_steps`). A step that writes to several is [a run of such steps](../integrity/README.md#what-a-domain-writes-to-shared-memory) in one run. That two runs can be split in the same way is part of the first item.
+* **Time is not in the model.** How long anything takes is not compared.
 
 ## How both libraries fit into one session
 
