@@ -4,9 +4,11 @@
     SEL4_PLAT=bcm2711 make sandbox-bench       # build both, and a dry run of each in QEMU
     benchmarks/sandbox/run_sel4.py revoke --serial /dev/ttyUSB0 \\
         --hardware "Raspberry Pi 4B 1 GB, 1.5 GHz fixed" [--reset-command CMD]
+    benchmarks/sandbox/run_sel4.py revoke --log FILE --hardware "..."
 
 With --serial, a Raspberry Pi 4 runs the image. Loading it is up to the board's boot
-loader. The command, if given, restarts the board once this is listening. Results go to
+loader. The command, if given, restarts the board once this is listening. With --log,
+a terminal program has saved the output of such a run in a file. Results go to
 benchmarks/results/, and need review before they are committed.
 
 QEMU does not model the time that anything takes. A dry run shows that the image, its
@@ -133,10 +135,10 @@ def lines_from(fd: int, timeout: float) -> Iterator[str]:
 
 @contextmanager
 def qemu(image: Path) -> Iterator[int]:
-    # As qemu_command in evaluation/sel4_qemu.py, without the kernel's console.
+    # The second port is the console, as in sandbox/system/simulate_bcm2711.py.
     command = ["qemu-system-aarch64", "-machine", "raspi4b", "-global", "arm_gic.has-security-extensions=on",
-               "-m", "2G", "-display", "none", "-monitor", "none", "-no-reboot", "-serial", "stdio",
-               "-serial", "null", "-kernel", str(image)]
+               "-m", "2G", "-display", "none", "-monitor", "none", "-no-reboot", "-serial", "null",
+               "-serial", "stdio", "-kernel", str(image)]
     try:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
     except FileNotFoundError as e:
@@ -169,6 +171,15 @@ def serial_port(device: str, reset_command: str | None) -> Iterator[int]:
         raise RunFailed(f"the reset command failed: {e}") from e
     finally:
         os.close(fd)
+
+
+@contextmanager
+def saved_output(log: Path) -> Iterator[int]:
+    try:
+        with log.open("rb") as f:
+            yield f.fileno()
+    except OSError as e:
+        raise RunFailed(f"cannot read {log}: {e}") from e
 
 
 # -- Results -----------------------------------------------------------------
@@ -217,7 +228,8 @@ def main() -> int:
     parser.add_argument("benchmark", nargs="*", metavar="benchmark",
                         help=f"{' or '.join(BENCHMARKS)} (default: both)")
     parser.add_argument("--serial", metavar="DEVICE", help="the board's serial port; default: run in QEMU")
-    parser.add_argument("--hardware", help="with --serial: the board, its memory and its fixed clock speed")
+    parser.add_argument("--log", type=Path, metavar="FILE", help="output of the board that was saved before")
+    parser.add_argument("--hardware", help="with --serial or --log: the board, its memory and its fixed clock speed")
     parser.add_argument("--reset-command", help="with --serial: a shell command that restarts the board")
     parser.add_argument("--timeout", type=float, default=60, help="longest silence in seconds (default: 60)")
     parser.add_argument("--output", type=Path, help="directory for the results")
@@ -225,18 +237,22 @@ def main() -> int:
     names = args.benchmark or list(BENCHMARKS)
     if unknown := set(names) - set(BENCHMARKS):
         parser.error(f"unknown benchmark: {', '.join(sorted(unknown))}")
-    if args.serial and (len(names) != 1 or not args.hardware):
-        parser.error("--serial needs one benchmark, the one that the board boots, and --hardware")
-    if not args.serial and (args.hardware or args.reset_command):
-        parser.error("--hardware and --reset-command are for --serial")
+    board = bool(args.serial or args.log)
+    if args.serial and args.log:
+        parser.error("use only one of --serial and --log")
+    if board and (len(names) != 1 or not args.hardware):
+        parser.error("--serial and --log need one benchmark, the one that the board boots, and --hardware")
+    if not board and args.hardware or not args.serial and args.reset_command:
+        parser.error("--hardware is for --serial and --log, and --reset-command for --serial")
 
     failed = False
     for name in names:
         try:
             commit, configuration = describe_build(build_dir(name))
-            about = {"backend": "sel4-hw" if args.serial else results.DRY_RUN, "date": date.today().isoformat(),
+            about = {"backend": "sel4-hw" if board else results.DRY_RUN, "date": date.today().isoformat(),
                      "commit": commit, "hardware": args.hardware or "QEMU raspi4b", "configuration": configuration}
             source = (serial_port(args.serial, args.reset_command) if args.serial
+                      else saved_output(args.log) if args.log
                       else qemu(build_dir(name) / IMAGE))
             with source as fd:
                 output = parse(name, lines_from(fd, args.timeout))
@@ -244,7 +260,7 @@ def main() -> int:
             print(f"error: {name}: {e}", file=sys.stderr)
             failed = True
             continue
-        directory = args.output or (results.RESULTS if args.serial else REPO / "workspace" / "bench")
+        directory = args.output or (results.RESULTS if board else REPO / "workspace" / "bench")
         failed = save(as_result(name, output, about), directory) != 0 or failed
     return 1 if failed else 0
 

@@ -404,8 +404,8 @@ files = [
     "benchmarks/sandbox/sel4/revoke.c",
     "benchmarks/sandbox/sel4/tool.c",
 ]
-uses = ["monitor-core", "tool-protocol", "system-description", "serial-port"]
-system = ["stdbool.h", "stdint.h", "sel4/sel4.h", "sel4bench/sel4bench.h"]
+uses = ["monitor-core", "tool-protocol", "system-description", "console"]
+system = ["stdbool.h", "stdint.h", "stdio.h", "sel4/sel4.h", "sel4bench/sel4bench.h"]
 kernel = ["seL4_Call", "seL4_GetMR", "seL4_MessageInfo_*", "seL4_Recv", "seL4_Send", "seL4_SetMR", "seL4_Yield"]
 
 # Stands in for seL4 under platform_sel4.c and start.c, for test_platform.py.

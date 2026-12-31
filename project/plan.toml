@@ -11,7 +11,7 @@
 
 [project]
 name = "Agentic-seL4"
-updated = "2026-12-29"
+updated = "2026-12-31"
 
 [[strand]]
 id = "sandbox"
@@ -104,7 +104,7 @@ title = "Runtime tainting, revocation and sanitised declassification work end to
 objectives = ["O2", "O3"]
 metrics = ["F1", "F3", "P1"]
 status = "in-progress"
-note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, persistent stores, tool endpoints and the four local tools (file-store, credential-store, sanitiser, code-exec); all 38 scenarios have a result on sel4-qemu, with no escape beyond the known limitations. Scenarios run each of the four local tools, and the three networked ones (llm-inference, web-fetch, email) with a stand-in for the network domain."
+note = "Specified and tested in the reference model. The C policy core is proved to match it, if every platform call works (THM-11). All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, persistent stores, tool endpoints and the four local tools (file-store, credential-store, sanitiser, code-exec); all 38 scenarios have a result on sel4-qemu, with no escape beyond the known limitations. Scenarios run each of the four local tools, and the three networked ones (llm-inference, web-fetch, email) with a stand-in for the network domain. Not met yet: revocation latency has not been measured, which needs the Raspberry Pi 4 (#56)."
 
 [[criterion]]
 id = "S3"
@@ -133,7 +133,7 @@ title = "A machine-checked confidentiality theorem covers dynamic tainting, revo
 objectives = ["O6", "O7", "O8", "O9"]
 metrics = ["V1", "V2", "V5", "V7", "V8"]
 status = "in-progress"
-note = "THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. THM-18 joins it with the kernel, for any kernel that meets six conditions. All six are proved of seL4’s specification, if the TLB and caches work and the tool servers keep their part of a clean-up. Not met yet: the two proofs share definitions but no session, so no machine checks the join (#123). THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100, #101)."
+note = "THM-09 is the confidentiality theorem, and THM-17 proves it for the monitor’s C policy code. THM-18 joins it with the kernel, for any kernel that meets six conditions. All six are proved of seL4’s specification, if the TLB and caches work and the tool servers keep their part of a clean-up, and Isabelle checks that the two proofs fit together (proofs/joined). Every step that programs take on seL4 is covered by a run of the theorem. Not met yet: what seL4 tells a program is proved for single steps, and not for two whole runs with different secrets (#145). The approach to the kernel proofs is provisional (#90). THM-17 covers the agent image, but not the sandbox image because of credential-store. Experts have still to review the definitions and assumptions (#78, #92, #100 to #103)."
 
 [[criterion]]
 id = "S7"

@@ -105,6 +105,7 @@ nav:
       - Core concepts: docs/concepts.md
       - Capabilities and the CDT: docs/capabilities-and-cdt.md
       - Running seL4: docs/running-sel4.md
+      - Raspberry Pi 4: docs/raspberry-pi.md
       - Tutorials: tutorials/index.md
   - Sandbox:
       - sandbox/index.md
@@ -132,6 +133,7 @@ nav:
       - Proof skeleton: proofs/theories/skeleton/index.md
       - Bounded-deducibility security: proofs/afp/index.md
       - seL4’s integrity theorem: proofs/integrity/index.md
+      - The C proofs and seL4 together: proofs/joined/index.md
       - Refinement to C: proofs/refinement/index.md
       - The monitor’s kernel calls: proofs/calls/index.md
       - HPC workflows: hpc/index.md

@@ -1,0 +1,19 @@
+# For the Raspberry Pi 4 (docs/raspberry-pi.md). Exactly one line that starts with "kernel="
+# chooses the program. To change it, put a # in front of one and take it away from another.
+
+kernel=check.img
+#kernel=sandbox.img
+#kernel=verified.img
+#kernel=revoke.img
+#kernel=tool-call.img
+
+# The console on pins 8 and 10, at 115200 baud.
+enable_uart=1
+
+# Where seL4's images are linked.
+arm_64bit=1
+kernel_address=0x10000000
+
+# For the benchmarks (revoke.img and tool-call.img) only: a fixed 1.5 GHz.
+#arm_boost=0
+#force_turbo=1

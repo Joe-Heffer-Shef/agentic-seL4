@@ -109,6 +109,8 @@ later "check fails on ZF_LOGF_IF" 1 run_fake cond
 later "check fails on an unhandled fault" 1 run_fake fault
 later "check allows a thread returning to address 0" 0 run_fake thread_exit
 later "check fails when the expected output never appears" 1 run_fake silent
+printf 'board\r\nTutorial output\r\n' > "$FAKE/board.log"
+later "check --log fails on a saved run without the expected output" 1 run_fake pass --log "$FAKE/board.log"
 later "check --start accepts the failing starting state" 0 run_fake cond --start
 
 # Errors must come from die(), not from bash itself (e.g. "unbound variable").
@@ -145,7 +147,7 @@ expect "unreadable SEL4_CA_BUNDLE is rejected" 1 docker_args SEL4_CA_BUNDLE="$FA
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|lint-c|scenarios|container-probes|evaluate|progress|audit-proofs|check-proofs|crosscheck-proofs|check-skeleton|check-afp|check-refinement|check-calls|check-integrity|check-unifier|check-planted|check-planted-c|check-planted-calls|statements|agents|docs|docs-serve|check-citations|references' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|lint-c|scenarios|container-probes|evaluate|progress|audit-proofs|check-proofs|crosscheck-proofs|check-skeleton|check-afp|check-refinement|check-calls|check-integrity|check-joined|check-unifier|check-planted|check-planted-c|check-planted-calls|statements|agents|docs|docs-serve|check-citations|references' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -160,6 +162,7 @@ expect "isabelle.sh afp rejects extra args" 1 "$ROOT/scripts/isabelle.sh" afp ex
 expect "isabelle.sh calls rejects extra args" 1 "$ROOT/scripts/isabelle.sh" calls extra
 expect "isabelle.sh planted-calls rejects extra args" 1 "$ROOT/scripts/isabelle.sh" planted-calls 1/2
 expect "isabelle.sh integrity rejects extra args" 1 "$ROOT/scripts/isabelle.sh" integrity extra
+expect "isabelle.sh joined rejects extra args" 1 "$ROOT/scripts/isabelle.sh" joined extra
 expect "isabelle.sh crosscheck rejects extra args" 1 "$ROOT/scripts/isabelle.sh" crosscheck extra
 
 # With a stub isabelle: a build fails if Isabelle reports a dependency that the

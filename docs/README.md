@@ -50,6 +50,7 @@ For the research literature behind the design, see [Related work](related-work.m
 | See what a compromised network driver or tool could do, or where TLS and the API key belong | [Networking, TLS and the API key](proposals/networking.md) |
 | Decide whether an agent keeps running across tasks | [How long an agent’s domain should last](proposals/agent-lifetime.md) |
 | Measure the prover on lemmas its model has not seen | [Held-out benchmark protocol](proposals/holdout-protocol.md) |
+| Start seL4 on a Raspberry Pi 4 | [The first boot on a Raspberry Pi 4](raspberry-pi.md) |
 | Choose or set up hardware for performance figures | [Performance hardware proposal](proposals/performance-hardware.md) |
 | Write a new agent-escape scenario | [Agent-escape evaluation](../evaluation/README.md#scenario-format) |
 | Inspect or change the monitor’s C interface | [`sandbox/monitor/include/agentic/monitor.h`](../sandbox/monitor/include/agentic/monitor.h) and [Sandbox specification](spec/sandbox.md) |

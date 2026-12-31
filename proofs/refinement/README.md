@@ -45,6 +45,7 @@ The theories in `proof/` build on each other in this order:
 | `Agentic_C_Outside.thy` | [What agents, tool servers and seL4 are assumed to do](#between-requests), and a proof that the model takes the same step |
 | `Agentic_C_Domains.thy` | [What a domain can change](#between-requests), in the words of the proof about seL4 |
 | `Agentic_C_Servers.thy` | The same for a tool server, and how the sixth condition of `THM-18` [follows from what a kernel shows](#with-the-kernel) |
+| `Agentic_C_Covers.thy` | A run can be [made longer](#with-the-kernel) by any change that a domain or a server may make |
 | `Agentic_C_Runs.thy` | Whole runs of the C monitor, and a proof that it meets the assumptions of `Agentic_Refinement.thy` |
 | `Agentic_C_Example.thy` | A small system and what its runs do, for the witnesses and counterexamples |
 | `Agentic_C_Refinement.thy` | [The three theorems](#the-main-theorems), which join all of the above, with their witnesses |
@@ -347,6 +348,8 @@ Each theorem has a witness (`…_nonvacuous`), a run that meets its assumptions.
 ### With the kernel
 
 `kernel_confidentiality` (`THM-18`) is `THM-17` for runs in which the C monitor and a kernel move together. It takes any kernel that meets the six conditions in [`Agentic_Kernel_View.thy`](../theories/Agentic_Kernel_View.thy) and `Agentic_C_Kernel.thy`, in place of the assumption that platform calls do what `Agentic_C_Plat.thy` says. It adds that the kernel’s state shows what the C proof says of it at the end of each run. [The specification](../../docs/spec/proofs.md#the-c-monitor-and-the-kernel-together-thm-18) says which conditions are proved of seL4, and lists everything that is still assumed. `programs_follow_from_changes` reduces the sixth condition to `changes_follow`, which speaks only of what the kernel shows, so that the l4v session can prove it.
+
+`Agentic_C_Covers.thy` is about the other direction: which steps of a kernel are part of such a run. For every change that `domain_changes` or `server_effect` allows, `reached_domain` and `reached_server` make the run longer by one event with that change. They choose the next action of the program, which leaves the run so far as it was, because a program’s action depends on what its domain has seen. [`proofs/joined/`](../joined/README.md#what-programs-do-on-sel4) uses this for seL4. It needs two facts about the C code: the kernel holds no grant outside the slots that `core.c` has counted (`filled`), and a domain that may write to a buffer has a grant for it (`written_by_grant`).
 
 `Agentic_C_Calls.thy` connects the two descriptions of the platform. It proves that each function in `Agentic_C_Plat.thy` has the effect that `plat_effect` gives its call (`shown_of_calls`), and `Agentic_C_Outcomes.thy` proves that, if no call fails, a request changes the platform as some list of calls would (`fixed`).
 

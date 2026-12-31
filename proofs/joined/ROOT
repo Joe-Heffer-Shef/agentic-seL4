@@ -1,0 +1,25 @@
+(* The only sessions that may import both l4v and AutoCorres2. docs/spec/proofs.md has the
+   conditions. AutoCorres2 comes from the copy that prepare.py makes. *)
+
+session Agentic_seL4_Both_Sides = Agentic_seL4_Integrity +
+  description "The C proofs, checked again beside the proofs about seL4."
+  options [timeout = 7200]
+  sessions
+    Simpl
+    AutoCorres2
+    AutoCorres2_Main
+    Agentic_seL4_C_Core
+    Agentic_seL4_C_Base
+    Agentic_seL4_Refinement
+  theories
+    Agentic_Both_Sides
+
+session Agentic_seL4_Joined in proof = Agentic_seL4_Both_Sides +
+  description "Confidentiality for the C monitor on seL4's abstract specification."
+  options [timeout = 1200]
+  theories
+    Agentic_Set_Aside
+    Agentic_Joined
+    Agentic_Joined_Covers
+    Agentic_Joined_Example
+    Agentic_Joined_Learning

@@ -24,9 +24,9 @@ jobs:
             parts: refinement
           - name: Agentic_seL4_Kernel_Calls
             parts: calls
-          # Includes l4v's own proofs, up to seL4's integrity theorem.
-          - name: Agentic_seL4_Integrity and l4v
-            parts: integrity
+          # Includes Agentic_seL4_Integrity and l4v's own proofs, up to seL4's integrity theorem.
+          - name: Agentic_seL4_Joined and l4v
+            parts: joined
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:

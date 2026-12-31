@@ -32,7 +32,8 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`, `make check-planted-c`, `make check-planted-calls`) | Working |
 | [`theories/skeleton/`](theories/skeleton/README.md) | Theorems that are stated before they are proved | Empty at present |
 | [`afp/`](afp/README.md) | `THM-09` and the run bound of `THM-08` as instances of the AFP’s bounded-deducibility security | Working; the only session that imports it |
-| [`integrity/`](integrity/README.md) | seL4’s own integrity theorem, applied to the policy in `Agentic_Integrity_Policy.thy` | Working; the only session that imports l4v; CI checks it each night, as part of `make check-unifier` |
+| [`integrity/`](integrity/README.md) | seL4’s own integrity theorem, applied to the policy in `Agentic_Integrity_Policy.thy` | Working; imports l4v; CI checks it each night, as part of `make check-unifier` |
+| [`joined/`](joined/README.md) | The C proofs and the proofs about seL4 in one session, so `THM-18` holds with seL4 as the kernel | Working; CI checks it each night, as part of `make check-unifier` |
 | [`refinement/`](refinement/README.md) | Proofs about the monitor’s C code, abstracted by AutoCorres2 (`THM-11`, `THM-16`, `THM-17`, `THM-18`), with checks like those of `Agentic_Checks.thy` | Proved from [stated assumptions](refinement/README.md#the-main-theorems) |
 | [`calls/`](calls/README.md) | Which kernel calls the monitor’s C code makes, from the code as AutoCorres2 reads it, that seL4’s library passes them on, and what the code of the trusted tool servers does. Not a registered theorem | Proved for any requests; [what is only tested](calls/README.md#what-is-tested-and-not-proved) |
 | `unifier/` | Isabelle with later soundness fixes to its kernel, and a type check on what the kernel takes from the unifier ([why](../docs/spec/proofs.md#soundness-bugs-in-isabelle2025-2)) | Working; CI checks the proofs with it each night |
@@ -67,6 +68,7 @@ make check-refinement               # check the C refinement proofs, which need 
 make check-calls                    # check which kernel calls the monitor’s C code makes (calls/README.md)
 make check-planted-calls            # plant errors in that code (about 20 minutes)
 make check-integrity                # check what seL4’s integrity theorem says of the sandbox, which needs l4v (integrity/README.md)
+make check-joined                   # check that the C proofs and the proofs about seL4 fit together (joined/README.md)
 make check-unifier                  # check all of these again in an Isabelle with later soundness fixes to its kernel (needs Docker, slow)
 python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals
 python3 -m proofs.prover watch <theory> # check a theory each time it changes, with its imports in saved heaps

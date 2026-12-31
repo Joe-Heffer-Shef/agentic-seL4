@@ -60,6 +60,8 @@ Commands:
                             List every capability and shared page in the sandbox and
                             agent images, and compare the lists with the recorded ones.
                             See evaluation/capabilities.py
+  board-card                Build the images for a Raspberry Pi 4 and fill workspace/pi4-card/
+                            with the files for its SD card. See docs/raspberry-pi.md
   clean [<tut>]             Remove generated tutorial and build directories
 
 Environment:
@@ -520,6 +522,58 @@ cmd_sandbox_capabilities() {
     python3 "$REPO_ROOT/evaluation/capabilities.py" "$@"
 }
 
+# The hardware test, which needs neither seL4 nor its build system.
+build_board_check() {
+    local source="$REPO_ROOT/experiments/board-check" image="$1" elf
+    shift
+    elf="$(mktemp)"
+    aarch64-linux-gnu-gcc -O2 -Wall -Wextra -Werror -std=gnu11 -ffreestanding -fno-stack-protector \
+        -fPIE -static-pie -nostdlib -mgeneral-regs-only -mstrict-align -mcpu=cortex-a72 \
+        -DCONFIG_PLAT_BCM2711 "$@" -I"$source/include" -I"$REPO_ROOT/sandbox/system/include" \
+        -I"$REPO_ROOT/sandbox/tools/include" -I"$REPO_ROOT/sandbox/monitor/include" \
+        -T "$source/link.ld" -Wl,--build-id=none -Wl,--no-warn-rwx-segments \
+        "$source/start.S" "$source/check.c" -o "$elf"
+    aarch64-linux-gnu-objcopy -O binary "$elf" "$image"
+    rm "$elf"
+}
+
+# The Raspberry Pi's own firmware, release 1.20260915.
+FIRMWARE_URL="https://raw.githubusercontent.com/raspberrypi/firmware/6f0881cba8bea8ec24956a5718714730e9936ec5/boot"
+FIRMWARE_SHA256="560ead37044d849325755d3684ac1f74654b3ce6450604a42df6dd832cda9ede  start4.elf
+d181d5055daebac22513d6904fa9ce21d1e99b852cc391af095ade6f0b45c400  fixup4.dat
+75761b73c284e26623e4d1624bff13e67bce2ae620880efd81d6571a3739fcfb  bcm2711-rpi-4-b.dtb
+c7283ff51f863d93a275c66e3b4cb08021a5dd4d8c1e7acc47d872fbe52d3d6b  LICENCE.broadcom"
+
+cmd_board_card() {
+    local card="$SEL4_WORKSPACE/pi4-card" image=images/capdl-loader-image-arm-bcm2711 name
+    no_more_args "$@"
+    [ "$SEL4_PLAT" = bcm2711 ] || die "board-card needs SEL4_PLAT=bcm2711"
+    # No agent image: its random numbers are fixed (AGENT_OPTIONS), and it can hold a key.
+    SEL4_KERNEL=debug
+    build_image sandbox
+    SEL4_KERNEL=verified
+    build_image sandbox
+    cmd_sandbox_bench revoke tool-call
+    rm -rf "$card"
+    mkdir -p "$card"
+    build_board_check "$card/check.img"
+    cp "$SEL4_WORKSPACE/sandbox-bcm2711_build/$image" "$card/sandbox.img"
+    cp "$SEL4_WORKSPACE/sandbox-bcm2711-verified_build/$image" "$card/verified.img"
+    for name in revoke tool-call; do
+        cp "$SEL4_WORKSPACE/sandbox-bench-$name-bcm2711-verified_build/$image" "$card/$name.img"
+    done
+    cp "$REPO_ROOT/experiments/board-check/config.txt" "$card/"
+    cp "$SEL4_WORKSPACE/sandbox-bench-revoke-bcm2711-verified_build/commit" "$card/commit.txt"
+    (
+        cd "$card"
+        while read -r _ name; do
+            curl -fsSL --retry 3 -o "$name" "$FIRMWARE_URL/$name"
+        done <<<"$FIRMWARE_SHA256"
+        sha256sum --check --quiet <<<"$FIRMWARE_SHA256"
+    ) || die "the firmware is not the expected one"
+    log "copy the files in workspace/pi4-card/ to an SD card (docs/raspberry-pi.md)"
+}
+
 cmd_clean() {
     if [ $# -gt 1 ]; then die "unexpected argument: $2"; fi
     if [ -n "${1:-}" ]; then
@@ -544,7 +598,7 @@ main() {
     local cmd="${1:-help}"
     case "$cmd" in
         help | -h | --help) usage; return 0 ;;
-        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-probes | sandbox-agent | sandbox-bench | sandbox-capabilities | clean) ;;
+        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-probes | sandbox-agent | sandbox-bench | sandbox-capabilities | board-card | clean) ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac
 

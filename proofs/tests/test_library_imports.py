@@ -1,4 +1,4 @@
-"""Tests of the audit of proofs/afp/, proofs/integrity/ and proofs/calls/: python3 -m unittest discover -s proofs/tests."""
+"""Tests of the audit of proofs/afp/, proofs/integrity/, proofs/joined/ and proofs/calls/: python3 -m unittest discover -s proofs/tests."""
 
 from __future__ import annotations
 
@@ -178,6 +178,27 @@ class IntegrityTests(SessionTests, unittest.TestCase):
             '"../calls/Agentic_Agent_Layout"',
             '"../calls/Agentic_Platform_C"',
             "may import only",
+        ),
+    )
+
+
+class JoinedTests(SessionTests, unittest.TestCase):
+    name = "joined"
+    changes = (
+        ("ROOT", "timeout = 7200", "timeout = 7200, skip_proofs", "differs from the session"),
+        ("ROOT", "= Agentic_seL4_Integrity +", "= Refine +", "differs"),
+        ("Agentic_Both_Sides.thy", "Agentic_seL4_Refinement.Agentic_C_Covers", "Agentic_seL4_Refinement.Agentic_C_Kernel", "may import only"),
+        (
+            "proof/Agentic_Joined.thy",
+            "  by (rule kernel_confidentiality[OF c_sel4_follows assms])",
+            "  sorry",
+            "'sorry' is not allowed",
+        ),
+        (
+            "proof/Agentic_Joined.thy",
+            "theorem sel4_confidentiality:",
+            "axiomatization where x: False\ntheorem sel4_confidentiality:",
+            "axiomatization",
         ),
     )
 

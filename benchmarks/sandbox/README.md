@@ -22,14 +22,16 @@ This builds two images and boots each in QEMU, which takes a few seconds once th
 
 ## On the board
 
-1. Commit everything, then build with the command above. The results name the commit that the image was built from, and `results.py` refuses one with other changes.
-2. Fix the clock speed, and have the boot loader load `images/capdl-loader-image-arm-bcm2711` from `workspace/sandbox-bench-revoke-bcm2711-verified_build/` or `workspace/sandbox-bench-tool-call-bcm2711-verified_build/`.
-3. Start the reader, then the board. The output is on the first serial port (GPIO 14 and 15), at 115200 baud:
+1. Commit everything, then build with `SEL4_PLAT=bcm2711 make board-card`. The results name the commit that the image was built from, and `results.py` refuses one with other changes.
+2. Prepare the card as in [the first boot](../../docs/raspberry-pi.md). In its `config.txt`, choose `kernel=revoke.img` or `kernel=tool-call.img`, and remove the `#` from the two lines that fix the clock speed.
+3. Start the reader, then the board. The output is on the console (GPIO 14 and 15), at 115200 baud:
 
    ```sh
    benchmarks/sandbox/run_sel4.py revoke --serial /dev/ttyUSB0 \
        --hardware "Raspberry Pi 4B 1 GB, 1.5 GHz fixed"
    ```
+
+   If a terminal program has saved the output in a file, use `--log FILE` in place of `--serial`.
 
 4. Start Linux on the same board, at the same clock speed, for the baselines. gVisor needs [setting up](../../evaluation/baselines/README.md#boundary-probes) first. Use the same text for `--hardware`, since `results.py` compares only runs where it is equal:
 
@@ -43,7 +45,7 @@ This builds two images and boots each in QEMU, which takes a few seconds once th
 5. Run the [Firecracker test](#firecracker) on the same Linux, with the same text for `--hardware`.
 6. Run `python3 benchmarks/sandbox/results.py`, commit the files, and add a `[[measurement]]` for each headline figure.
 
-If the image prints nothing, the first serial port may need its pins set. The [hardware proposal](../../docs/proposals/performance-hardware.md#next-steps) lists that as untested.
+The images print on the console because the board has the pins of only one serial port on its header at a time, and seL4’s boot loader stops if that is not the console.
 
 ## Memory
 
