@@ -198,19 +198,28 @@ static seL4_Word run(const char *prompt)
     return loop_run(prompt, &actions);
 }
 
-/* As the probe: report once every domain with this priority has had its turn. */
+/* As the probe: signal once every domain with this priority has had its turn. */
 static void wait_turns(void)
 {
     for (int i = 0; i < TASK_PROBE_TURNS; i++) {
         seL4_Yield();
     }
-    seL4_Send(SLOT_REPORTS, seL4_MessageInfo_new(0, 0, 0, 0));
+    seL4_Signal(SLOT_REPORTS);
 }
 
 /* For the tests of the time limit. */
 static void compute_for_ever(void)
 {
     for (volatile seL4_Word n = 0;; n++) {
+    }
+}
+
+/* For the same tests. A send that nobody waits for is dropped, so this never blocks. */
+static void flood(void)
+{
+    for (;;) {
+        seL4_NBSend(SLOT_FAULT, seL4_MessageInfo_new(0, 0, 0, 0));
+        seL4_NBSend(SLOT_REPORTS, seL4_MessageInfo_new(0, 0, 0, 0));
     }
 }
 
@@ -221,6 +230,16 @@ static void never_report(uint64_t flags)
     }
     while ((flags & TASK_KEEPS_SILENT) != 0) {
         seL4_Recv(SLOT_COMMANDS, NULL);
+    }
+}
+
+static void misbehave_later(uint64_t flags)
+{
+    if ((flags & TASK_STOPS_LISTENING) != 0) {
+        compute_for_ever();
+    }
+    if ((flags & TASK_FLOODS) != 0) {
+        flood();
     }
 }
 
@@ -272,8 +291,6 @@ int main(void)
         seL4_SetMR(1, second);
         seL4_SetMR(2, third);
         seL4_Send(SLOT_REPORTS, seL4_MessageInfo_new(command, 0, 0, 3));
-        if ((flags & TASK_STOPS_LISTENING) != 0) {
-            compute_for_ever();
-        }
+        misbehave_later(flags);
     }
 }

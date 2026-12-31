@@ -354,10 +354,12 @@ kernel = [
     "seL4_GetMR",
     "seL4_MessageInfo_*",
     "seL4_NBSend",
+    "seL4_NBRecv",
     "seL4_Recv",
     "seL4_Send",
     "seL4_SetMR",
     "seL4_Signal",
+    "seL4_Wait",
 ]
 tcb = true
 

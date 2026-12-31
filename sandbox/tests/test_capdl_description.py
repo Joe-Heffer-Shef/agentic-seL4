@@ -119,7 +119,7 @@ class AgentDescription(unittest.TestCase):
         stores = {n for n, o in enumerate(system.objects) if o.kind == "AGENTIC_KIND_STORE"}
         self.assertEqual(stores, {c.TASK_OUTBOX, *range(c.TASK_WORKSPACE, c.TASK_OBJECT_COUNT)})
 
-    def test_agents_share_no_page_and_no_endpoint_to_receive_on(self):
+    def test_agents_share_nothing(self):
         system = agent.describe("pc99", prints=True)
         own = [system.domains[pd] for pd in agent.agents(system.c)]
         for one in own:
@@ -128,9 +128,8 @@ class AgentDescription(unittest.TestCase):
                     continue
                 self.assertFalse({cap.to for cap in one.pages.values()} & {cap.to for cap in other.pages.values()})
                 both = {cap.to for cap in one.cspace.slots.values()} & {cap.to for cap in other.cspace.slots.values()}
-                # They can all send to the supervisor, and only the supervisor receives there.
-                self.assertEqual({thing.name for thing in both}, {"reports"})
-                self.assertFalse([cap for cap in one.cspace.slots.values() if cap.to in both and "R" in cap.rights])
+                # Not even an endpoint to the supervisor, which could then not choose whom it hears.
+                self.assertFalse(both)
 
     def test_on_arm_the_devices_are_pages(self):
         system = agent.describe("bcm2711", prints=False)

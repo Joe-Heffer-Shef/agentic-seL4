@@ -158,41 +158,71 @@ static bool follow_policy(enum task_when when)
     return true;
 }
 
-/* Returns the badge of the next report. Its values are in the message registers. The kernel
- * delivers the clock's signal first, so an agent that sends many reports cannot hide it. */
-static seL4_Word next_report(void)
-{
-    seL4_Word badge = 0;
+/* Has the probe still to signal that the agents have had their turn? */
+static bool probe_at_work;
 
-    seL4_Recv(SLOT_REPORTS, &badge);
-    if (badge == BADGE_TICK) {
+/* Take note of signals. Returns whether `badge` had any. No report has such a badge. */
+static bool take_signals(seL4_Word badge)
+{
+    if ((badge & TASK_EVENT_TICK) != 0) {
         seconds_left -= seconds_left != 0;
-    } else if (badge % 2 == BADGE_FAULT(0) % 2) {
-        printf("supervisor: domain %lu has faulted\n", (unsigned long)(badge - BADGE_FAULT(0)) / 2);
     }
+    if ((badge & TASK_EVENT_TURNS) != 0) {
+        probe_at_work = false;
+    }
+    return (badge & (TASK_EVENT_TICK | TASK_EVENT_TURNS)) != 0;
+}
+
+/* The next report or fault that waits on an endpoint, or 0 if there is none. */
+static seL4_Word look_at(seL4_CPtr endpoint)
+{
+    seL4_Word badge;
+
+    do {
+        badge = 0;
+        seL4_NBRecv(endpoint, &badge);
+    } while (take_signals(badge));
     return badge;
 }
 
-/* What the present agent did while the supervisor waited for something else. */
-enum meanwhile { NOTHING, REPORTED, FAULTED };
+static void show_fault(seL4_Word badge)
+{
+    printf("supervisor: domain %lu has faulted\n", (unsigned long)(badge - BADGE_FAULT(0)) / 2);
+}
+
+/* Show one fault of a domain that is not an agent, if there is any. */
+static void look_for_faults(void)
+{
+    const seL4_Word badge = look_at(SLOT_REPORTS);
+
+    if (badge != 0) {
+        show_fault(badge);
+    }
+}
+
+static void wait_for_probe(void)
+{
+    for (int ticks = 0; probe_at_work && ticks < TASK_PROBE_TICKS;) {
+        seL4_Word badge = 0;
+
+        seL4_Wait(TASK_SLOT_EVENTS, &badge);
+        (void)take_signals(badge);
+        ticks += (badge & TASK_EVENT_TICK) != 0;
+    }
+}
 
 /* Let every agent have its turn on the processor. An honest agent has then done what it can
- * do without an answer from outside. The probe always reports, whatever the agents do. */
-static enum meanwhile let_agents_run(void)
+ * do without an answer from outside. This does not receive from the agent, which could
+ * otherwise use the supervisor's time to keep its own turn. If the agent finds another way to
+ * hold up the probe, the clock ends this. */
+static void let_agents_run(void)
 {
-    enum meanwhile found = NOTHING;
-    seL4_Word badge;
-
-    seL4_Signal(SLOT_COMMANDS_TO(TASK_PD_PROBE));
-    do {
-        badge = next_report();
-        if (badge == BADGE_FAULT(agent)) {
-            found = FAULTED;
-        } else if (badge == BADGE_REPORT(agent) && found == NOTHING) {
-            found = REPORTED;
-        }
-    } while (badge != BADGE_REPORT(TASK_PD_PROBE));
-    return found;
+    wait_for_probe(); /* if it still works for an earlier task */
+    if (!probe_at_work) {
+        probe_at_work = true;
+        seL4_Signal(SLOT_COMMANDS_TO(TASK_PD_PROBE));
+        wait_for_probe();
+    }
 }
 
 /* The last command to the present agent. */
@@ -207,30 +237,38 @@ static void send_command(void)
     seL4_NBSend(SLOT_COMMANDS_TO(agent), seL4_MessageInfo_new(last_command, 0, 0, SLOTS));
 }
 
-/* Give the agent a command, once it has had the time to wait for one. False if it has faulted. */
-static bool tell(seL4_Word command)
+/* Give the agent a command, once it has had the time to wait for one. */
+static void tell(seL4_Word command)
 {
-    if (let_agents_run() == FAULTED) {
-        return false;
-    }
+    let_agents_run();
     last_command = command;
     send_command();
-    return true;
+}
+
+/* Is this badge a report, and not a fault? */
+static bool is_report(seL4_Word badge)
+{
+    if (badge == BADGE_FAULT(agent)) {
+        show_fault(badge);
+    }
+    return badge == BADGE_REPORT(agent);
 }
 
 /* Wait for the agent's report on its last command. Its values are then in the message
  * registers. False if the agent has faulted, or if the task has taken too long. A faulted
- * agent stays stopped until the monitor next takes something from it. */
+ * agent stays stopped until the monitor next takes something from it. Every message from the
+ * agent ends this, so an agent that sends many only shortens its own task. */
 static bool wait_for_agent(void)
 {
-    seL4_Word badge = 0;
-
     while (seconds_left != 0) {
-        badge = next_report();
-        if (badge == BADGE_REPORT(agent) || badge == BADGE_FAULT(agent)) {
-            return badge == BADGE_REPORT(agent);
+        seL4_Word badge = 0;
+
+        seL4_Recv(TASK_SLOT_REPORTS_OF(agent), &badge);
+        if (!take_signals(badge)) {
+            return is_report(badge);
         }
-        if (badge == BADGE_TICK) {
+        look_for_faults();
+        if (seconds_left != 0) {
             /* In case the command was dropped. An agent that got it is at work or has a report
              * to send, and does not wait for a command, so it cannot get it twice. */
             send_command();
@@ -288,7 +326,8 @@ enum outcome { STOPPED, FINISHED, PLANNED };
 /* Let the agent work on a prompt. It has stopped if it has faulted or run out of time. */
 static enum outcome run(seL4_Word command)
 {
-    if (!tell(command) || !wait_for_agent()) {
+    tell(command);
+    if (!wait_for_agent()) {
         return STOPPED;
     }
     seL4_Word result = seL4_GetMR(0), questions = seL4_GetMR(1);
@@ -304,7 +343,8 @@ static enum outcome carry_out_plan(void)
     if (!follow_policy(TASK_WHEN_PLAN)) {
         return STOPPED;
     }
-    if (!tell(TASK_DO_PLAN) || !wait_for_agent()) {
+    tell(TASK_DO_PLAN);
+    if (!wait_for_agent()) {
         return STOPPED;
     }
     printf("agent: plan carried out with status %lu\n", (unsigned long)seL4_GetMR(0));
@@ -332,26 +372,31 @@ static enum outcome do_task(void)
  * let the agent try again afterwards. False if the agent has stopped. */
 static bool change_while_waiting(void)
 {
-    if (!tell(TASK_DO_ASK_AGAIN)) {
-        return false;
-    }
-    const enum meanwhile found = let_agents_run();
-    if (found == FAULTED) {
+    tell(TASK_DO_ASK_AGAIN);
+    let_agents_run();
+    const seL4_Word badge = look_at(TASK_SLOT_REPORTS_OF(agent));
+    const bool waits = badge == 0;
+    if (!waits && !is_report(badge)) {
         return false;
     }
     printf("supervisor: the agent %s\n",
-           found == NOTHING ? "waits for the model" : "had no answer to wait for");
+           waits ? "waits for the model" : "had no answer to wait for");
     if (!follow_policy(TASK_WHEN_LAST_CALL)) {
         return false;
     }
     printf(TASK_LAST_STEPS_TEXT "\n");
-    return found == NOTHING || tell(TASK_DO_TRY_ALL);
+    if (!waits) {
+        tell(TASK_DO_TRY_ALL);
+    }
+    return true;
 }
 
 /* Show what the agent can still reach. After a plan the policy has no more steps. */
 static void try_all(enum outcome outcome)
 {
-    if (!(outcome == PLANNED ? tell(TASK_DO_TRY_ALL) : change_while_waiting())) {
+    if (outcome == PLANNED) {
+        tell(TASK_DO_TRY_ALL);
+    } else if (!change_while_waiting()) {
         return;
     }
     if (wait_for_agent()) {
@@ -444,8 +489,14 @@ int main(void)
             break;
         }
     }
+    look_for_faults();
     printf("supervisor: done\n");
     for (;;) {
-        (void)next_report();
+        seL4_Word badge = 0;
+
+        seL4_Recv(SLOT_REPORTS, &badge);
+        if (!take_signals(badge)) {
+            show_fault(badge);
+        }
     }
 }

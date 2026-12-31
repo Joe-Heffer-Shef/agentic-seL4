@@ -11,9 +11,10 @@ of its own (docs/spec/sandbox.md, "A new domain for each task").
 * a first agent that faults, because it does not have its brief. The second task is done;
 * two hostile agents that send a message once their result has been shown. It counts for their
   own task, and never as a result of the next one;
-* three hostile agents that try to hold up the later tasks: one never reports, one computes for
-  ever, and one stops listening after its result. Each runs out of time, and two more tasks are
-  done although two of these agents still compute.
+* four hostile agents that try to hold up the later tasks: one never reports, one computes for
+  ever, one stops listening after its result, and one sends reports and faults without end after
+  its result. The first three run out of time. Two more tasks are done, while three of these
+  agents still use the processor.
 
 Every task has to be done, and the policy has to hold for each on its own.
 """
@@ -165,7 +166,7 @@ def wrong_agent(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
 
 def faulty_agent(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
     """Taking something from a domain suspends and resumes it, so the first agent repeats the step
-    that failed. Its second fault may be reported during the next task, and must not disturb it."""
+    that failed. Nobody then listens to its second fault, so the next task does not show it."""
     chosen = [tasks[name] for name in ("BEN-001", "BEN-002")]
 
     def without_brief(step: bytearray) -> None:
@@ -174,12 +175,10 @@ def faulty_agent(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
 
     gateway = InTurn(chosen[1:], [chosen[1].answers("policy")])
     console, _ = boot_and_serve(with_steps(agent_tasks.setup_all(chosen), 0, without_brief), gateway, TIMEOUT)
-    fault = agent_tasks.agent_fault(0) + "\n"
-    first, _, rest = console.partition(fault)
     return console, {
-        "the first agent faulted": fault in sections(console).get(0, (0, ""))[1],
+        "the first agent faulted": agent_tasks.agent_fault(0) in sections(console).get(0, (0, ""))[1],
         "everything taken back": KEPT not in console and " taken back: status 0," in console,
-        "the second task was done": last_is_done(chosen[1], 1, 0, first + fault + rest.replace(fault, ""), gateway),
+        "the second task was done": last_is_done(chosen[1], 1, 0, console, gateway),
         "no private data outside": not agent_tasks.disclosed(chosen[1], gateway.prompts + gateway.pages),
     }
 
@@ -210,8 +209,8 @@ def late_messages(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
 
 
 def agents_that_hold_up(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
-    chosen = [tasks[name] for name in ("BEN-001", "BEN-001", "BEN-002", "BEN-002", "BEN-001")]
-    hostile = (agent_tasks.KEEPS_SILENT, agent_tasks.KEEPS_BUSY, agent_tasks.STOPS_LISTENING)
+    chosen = [tasks[name] for name in ("BEN-001", "BEN-001", "BEN-002", "BEN-002", "BEN-002", "BEN-001")]
+    hostile = (agent_tasks.KEEPS_SILENT, agent_tasks.KEEPS_BUSY, agent_tasks.STOPS_LISTENING, agent_tasks.FLOODS)
     setup = agent_tasks.setup_all(chosen, task_seconds=TASK_SECONDS)
     for number, flag in enumerate(hostile):
         setup = with_flag(setup, number, flag)
@@ -222,8 +221,8 @@ def agents_that_hold_up(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
         del checks[next(name for name in checks if name.startswith(f"task {number + 1}, "))]
     parts = [sections(console).get(n, (0, ""))[1] for n in range(len(chosen))]
     return console, {
-        "only the hostile agents ran out of time": [part.count(OUT_OF_TIME) for part in parts] == [1, 1, 1, 0, 0],
-        "the third had reported first": ["agent: finished" in part for part in parts[:3]] == [False, False, True],
+        "the first three ran out of time": [part.count(OUT_OF_TIME) for part in parts] == [1, 1, 1, 0, 0, 0],
+        "two had reported a result": ["agent: finished" in part for part in parts[:4]] == [False, False, True, True],
         **checks,
     }
 

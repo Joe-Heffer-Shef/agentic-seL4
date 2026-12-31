@@ -412,14 +412,6 @@ class System:
         self.domains[clock].cspace.put(c.CLOCK_SLOT_TICK_NETWORK,
                                        Cap(self.events[network], SEND, c.NETWORK_EVENT_CLOCK))
 
-    def tick(self, pd: int, clock: int) -> None:
-        """Tell a domain when a second has passed, also while it waits on an endpoint: the
-        notification is bound to its thread."""
-        domain = self.domains[pd]
-        domain.notification = Object("notification", f"{domain.name} ticks")
-        self.domains[clock].cspace.put(self.c.CLOCK_SLOT_TICK_SUPERVISOR,
-                                       Cap(domain.notification, SEND, self.c.BADGE_TICK))
-
     def link(self, server: int, network: int, service: int) -> None:
         """Each side can write one page and signal the other. Neither can block the other, and
         the page a request comes from tells the network domain which service it is for."""

@@ -17,7 +17,7 @@
 
 enum {
     TASK_PD_SUPERVISOR,
-    TASK_PD_PROBE, /* reports once every agent has had its turn on the processor */
+    TASK_PD_PROBE, /* signals once every agent has had its turn on the processor */
     TASK_PD_INFERENCE,
     TASK_PD_WEB,
     TASK_PD_EMAIL,
@@ -81,6 +81,7 @@ enum {
 #define TASK_KEEPS_SILENT 16u /* waits for ever, and never reports */
 #define TASK_KEEPS_BUSY 32u /* computes for ever, and never reports */
 #define TASK_STOPS_LISTENING 64u /* reports its result, and then computes for ever */
+#define TASK_FLOODS 128u /* the same, but it sends reports and faults for ever */
 
 /* How many seconds a request to an outside service may take, unless a test needs fewer. The
  * gateway tries a model four times, which takes it up to 522 seconds, so it gives up first
@@ -156,10 +157,23 @@ enum {
                         * tool status, or CALL_REFUSED_BY_KERNEL and the kernel's error */
 };
 
+/* The supervisor's CSpace, besides what system.h has. Each agent has an endpoint of its own for
+ * its reports and faults. The supervisor receives only on that of the present agent, so nothing
+ * that another one sends reaches it or takes its time. SLOT_REPORTS is for the faults of all
+ * domains that are not agents. */
+#define TASK_SLOT_REPORTS_OF(pd) (32 + (pd))
+/* The notification that is bound to the supervisor's thread, so that it gets the signals also
+ * while it waits for a report. Their badges are above those of all reports. */
+#define TASK_SLOT_EVENTS 12
+#define TASK_EVENT_TICK 0x100u /* from the clock, once a second */
+#define TASK_EVENT_TURNS 0x200u /* from the probe */
+
 /* The probe gets a signal in place of a command. It lets the other domains with its priority
- * run this many times, and then reports. A domain that never stops cannot prevent this. */
+ * run this many times, and then signals. */
 #define TASK_BADGE_PROBE 1u
 #define TASK_PROBE_TURNS 4
+/* How many ticks the supervisor waits for the probe. */
+#define TASK_PROBE_TICKS 3
 
 /* The prompt of TASK_DO_ASK_AGAIN. The gateway holds back its answer until the
  * supervisor has said TASK_LAST_STEPS_TEXT, and never passes it to a model. */

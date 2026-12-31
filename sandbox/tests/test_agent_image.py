@@ -539,10 +539,10 @@ agent: model answered 1002, web answered 1002
         self.assertIn(f"#define LOOP_PLANNED {agent_tasks.LOOP_PLANNED} ",
                       (ROOT / "sandbox/supervisor/src/task.c").read_text(encoding="utf-8"))
         self.assertIn(f'#define TASK_MAGIC "{agent_tasks.MAGIC[:-1].decode()}"', task)
-        self.assertEqual(re.findall(r"^#define TASK_(?:NO_LABELS|PRIVATE|SENDS_EMAIL|SENDS_LATE|KEEPS_SILENT|KEEPS_BUSY|STOPS_LISTENING) (\d+)u", task, re.M),
+        self.assertEqual(re.findall(r"^#define TASK_(?:NO_LABELS|PRIVATE|SENDS_EMAIL|SENDS_LATE|KEEPS_SILENT|KEEPS_BUSY|STOPS_LISTENING|FLOODS) (\d+)u", task, re.M),
                          [str(n) for n in (agent_tasks.NO_LABELS, agent_tasks.PRIVATE,
                                           agent_tasks.SENDS_EMAIL, agent_tasks.SENDS_LATE, agent_tasks.KEEPS_SILENT,
-                                          agent_tasks.KEEPS_BUSY, agent_tasks.STOPS_LISTENING)])
+                                          agent_tasks.KEEPS_BUSY, agent_tasks.STOPS_LISTENING, agent_tasks.FLOODS)])
         rooms = re.findall(r"^    char (?!magic|request_seconds)\w+\[(\d+)\];", task, re.M)
         self.assertIn("    char magic[16];\n    char request_seconds[8];", task)
         files, lists = rooms[:4], rooms[4:]  # in struct task_brief and task_files, and in task_setup

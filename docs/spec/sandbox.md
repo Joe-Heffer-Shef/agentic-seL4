@@ -280,7 +280,7 @@ For each task, the supervisor:
 2. carries out the task’s [policy](#the-supervisors-policy), whose table names that agent and those stores;
 3. takes back everything that the agent was given, the last first. The monitor wipes each of the tools’ buffers now, or at the latest when the next agent is given it. If the monitor cannot take something back, there are no more tasks.
 
-An agent that has faulted, or whose policy the monitor refuses, does not hold up the next one. Taking a grant back suspends and resumes the domain, so an agent that has faulted tries the same step again. The supervisor may then report its fault a second time, during the next task.
+An agent that has faulted, or whose policy the monitor refuses, does not hold up the next one. Taking a grant back suspends and resumes the domain, so an agent that has faulted tries the same step again, but nobody listens to it any more.
 
 | What | Why another task’s agent cannot reach it |
 | --- | --- |
@@ -295,22 +295,24 @@ The monitor and its proofs did not change. The [start-up theorems](../../proofs/
 * **After the last agent, the system has to start again.** The monitor allows 16 domains, and nine have other uses. A seventh agent would leave seL4’s loader almost no free slots on the Raspberry Pi 4’s debug kernel.
 * **All tasks are in the image from the start.** Nothing can hand the running system a new one.
 * **The lists of sites and recipients are for the whole start.** A tool server cannot tell one task’s agent from another’s, so each agent may reach what any of the tasks needs. A [list for each task](#what-an-agent-may-reach) needs a start for each.
-* **A finished agent keeps running.** It holds nothing from the monitor, and it can still report to the supervisor and use processor time. One that never stops shares the processor with the later agents and slows them, because the supervisor has no operation to stop a domain.
-* **An agent that never finishes costs one time limit.** See [the next section](#a-time-limit-for-each-task).
+* **A finished agent keeps running.** It holds nothing from the monitor, and nobody receives what it sends, but it can still use processor time. One that never stops shares the processor with the later agents and slows them, because the supervisor has no operation to stop a domain.
+* **An agent that never finishes holds up the next task until its time is over.** See [the next section](#a-time-limit-for-each-task).
 * **A finished agent can signal to a later one through timing.** It still knows its private data, and it can vary how much processor time it uses while the next agent, which can reach the model and the web, measures it. The next agent also learns how long the last task took. Timing is [not covered](#what-the-model-leaves-out) by the proofs.
 * **Without labels there is one task.** The unconstrained agent writes its messages to a store that only the first agent can have.
 
 ### A time limit for each task
 
-A task ends after **one hour**, whatever its agent does. The supervisor shows what the agent has written and sent, takes everything back, and starts the next task. The limit is `TASK_SECONDS` in [`task.h`](../../sandbox/system/include/agentic/task.h), and the harness can set another one in the image (`task_seconds` in [`agent_tasks.py`](../../evaluation/agent_tasks.py)).
+A task ends after **one hour**, even if its agent never reports. The supervisor shows what the agent has written and sent, takes everything back, and starts the next task. The limit is `TASK_SECONDS` in [`task.h`](../../sandbox/system/include/agentic/task.h), and the harness can set another one in the image (`task_seconds` in [`agent_tasks.py`](../../evaluation/agent_tasks.py)).
 
 * **The limit is for the whole task**, not for each wait. An agent asks its model at most 12 questions for each prompt, and each request has [a limit of its own](#a-limit-on-waiting) of ten minutes. A task whose services are all very slow can therefore run out of time without any fault of the agent.
-* **The clock domain tells the supervisor the time**, with a signal each second that reaches it while it waits for reports. The kernel delivers this signal before any report, so an agent cannot hide it by sending many. A task can last one second longer than the limit.
-* **The supervisor never blocks to send to an agent.** The kernel drops a command if the agent does not wait for one. An honest agent may need a moment after its last report, so the supervisor first lets every agent have a few turns on the processor. The probe domain shows when they have had them. If a command is dropped all the same, the supervisor sends it again with the next signal. An agent cannot get a command twice, because until it has reported on one it does not wait for another.
+* **The clock domain tells the supervisor the time**, with a signal each second that reaches it while it waits for a report. The kernel delivers this signal before any report. A task can take a few seconds longer than the limit, because the supervisor finishes the step that it is at.
+* **The supervisor listens to the present agent only.** Each agent has an endpoint of its own for its reports and faults. What any other agent sends reaches nobody, so it takes none of the supervisor’s time. Each message from the present agent ends a wait, so an agent that sends many only shortens its own task.
+* **The supervisor never blocks to send to an agent.** The kernel drops a command if the agent does not wait for one. An honest agent may need a moment after its last report, so the supervisor first lets every agent have a few turns on the processor. The probe domain signals when they have had them, and the supervisor waits for that signal for three seconds at most. If a command is dropped all the same, the supervisor sends it again with the next signal from the clock. An agent cannot get a command twice, because until it has reported on one it does not wait for another.
 * **The clock is trusted for this limit, and not for containment.** If it stops, an agent that never reports stops all later tasks. If it is too fast, tasks end early.
-* **A tool server that never stops computing defeats the limit** where the clock has a lower priority or the same one. The limit is meant for agents, which have a lower priority than the servers.
+* **On the Raspberry Pi 4 the limit is weaker**, because [the clock polls](#a-limit-on-waiting) with the priority of the agents. An agent that only computes cannot stop it. The present agent might, if it calls a tool so that every timer tick of the kernel falls into the tool’s time, because the kernel then never ends the agent’s turn. Nobody has tried this. A clock with an interrupt, as on x86-64, does not have the problem.
+* **The limit does not help against a tool server that never stops computing.** The agents have a lower priority, so none of them runs any more. On x86-64 each later task ends without a result when its time is over. On the Raspberry Pi 4 the clock stops too, and with it the limit.
 
-`make sandbox-agent` tests this with [three agents that hold up the rest](../../evaluation/README.md#several-tasks-in-one-start).
+`make sandbox-agent` tests this with [four agents that try to hold up the rest](../../evaluation/README.md#several-tasks-in-one-start).
 
 ## State the monitor keeps
 
@@ -542,7 +544,7 @@ A request to an outside service ends after 600 seconds if no answer has come, an
 * **No answer does not mean that nothing happened.** An email may have been sent. The status is separate from `AGENTIC_TOOL_FAILED`, and the agent tells its model so, because sending again could send it twice.
 * **A late answer is dropped**, like one to an aborted call.
 * **A line that takes no more bytes is closed for good.** The network domain has a higher priority than the agent, so it must not wait for the port for ever. After a million looks it fails every request, including later ones.
-* **On the Raspberry Pi 4 the clock polls.** QEMU does not connect that board’s timer to the interrupt controller, so an interrupt could not be tested. The clock has the priority of the agents and reads the timer in turn with them. An agent that never stops computing therefore cannot delay the limit, but a tool server that does so can. The processor is never idle. On x86-64 the clock has an interrupt and the priority of a tool server.
+* **On the Raspberry Pi 4 the clock polls.** QEMU does not connect that board’s timer to the interrupt controller, so an interrupt could not be tested. The clock has the priority of the agents and reads the timer in turn with them. An agent that only computes therefore cannot stop the clock, but a tool server that does so can. See also [the limit for each task](#a-time-limit-for-each-task). The processor is never idle. On x86-64 the clock has an interrupt and the priority of a tool server.
 
 `make sandbox-agent` tests this with [servers that stop](../../evaluation/README.md#servers-that-stop-or-are-false).
 

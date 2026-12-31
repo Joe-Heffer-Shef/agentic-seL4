@@ -6,7 +6,7 @@ from __future__ import annotations
 import struct
 
 from c_constants import Constants
-from system import CALL, READ, RECEIVE, SEND, Cap, Monitored, Object, Setup, System, constants
+from system import CALL, READ, RECEIVE, SEND, Cap, Domain, Monitored, Object, Setup, System, constants
 
 PROGRAMS = ("supervisor-task", "agent-loop", "llm-inference", "web-fetch", "email", "sanitiser",
             "network", "clock", "random")
@@ -77,22 +77,36 @@ def _objects(c: Constants) -> dict[int, Monitored]:
     }
 
 
-def _load_agent(system: System, pd: int, name: str, reports: Object) -> None:
-    c = system.c
-    commands = Object("endpoint", f"{name} commands")
+def _load_agent(system: System, pd: int, name: str) -> None:
+    """Each agent has endpoints of its own, so the supervisor chooses whom it listens to."""
+    c, supervisor = system.c, system.domains[system.c.TASK_PD_SUPERVISOR]
+    commands, reports = Object("endpoint", f"{name} commands"), Object("endpoint", f"{name} reports")
     domain = system.domain(pd, name, "agent-loop", c.PRIORITY_AGENT, fault=reports)
     domain.stack_pages = AGENT_STACK_PAGES
     domain.cspace.put(c.SLOT_REPORTS, Cap(reports, SEND, c.BADGE_REPORT(pd)))
     domain.cspace.put(c.SLOT_COMMANDS, Cap(commands, RECEIVE))
-    system.domains[c.TASK_PD_SUPERVISOR].cspace.put(c.SLOT_COMMANDS_TO(pd), Cap(commands, SEND))
+    supervisor.cspace.put(c.SLOT_COMMANDS_TO(pd), Cap(commands, SEND))
+    supervisor.cspace.put(c.TASK_SLOT_REPORTS_OF(pd), Cap(reports, RECEIVE))
 
 
-def _load_probe(system: System, reports: Object) -> None:
-    """It has the priority of the agents, so none of them can keep it from its turn."""
+def _load_supervisor(system: System, policy: Setup, faults: Object) -> Domain:
+    c = system.c
+    supervisor = system.domain(c.TASK_PD_SUPERVISOR, "supervisor", "supervisor-task", c.PRIORITY_SUPERVISOR)
+    supervisor.cspace.put(c.SLOT_CONTROL, Cap(system.control, CALL, 1))
+    supervisor.cspace.put(c.SLOT_REPORTS, Cap(faults, RECEIVE))
+    supervisor.notification = Object("notification", "supervisor events")
+    supervisor.cspace.put(c.TASK_SLOT_EVENTS, Cap(supervisor.notification, RECEIVE))
+    supervisor.map(c.ALLOWED_VADDR, Cap(Object("frame", "policy", policy), READ))
+    return supervisor
+
+
+def _load_probe(system: System, faults: Object) -> None:
+    """It has the priority of the agents, so one that computes for ever cannot keep it from its turn."""
     c, signal = system.c, Object("notification", "probe turns")
-    domain = system.domain(c.TASK_PD_PROBE, "probe", "agent-loop", c.PRIORITY_AGENT, fault=reports)
+    domain = system.domain(c.TASK_PD_PROBE, "probe", "agent-loop", c.PRIORITY_AGENT, fault=faults)
     domain.stack_pages = AGENT_STACK_PAGES
-    domain.cspace.put(c.SLOT_REPORTS, Cap(reports, SEND, c.BADGE_REPORT(c.TASK_PD_PROBE)))
+    events = system.domains[c.TASK_PD_SUPERVISOR].notification
+    domain.cspace.put(c.SLOT_REPORTS, Cap(events, SEND, c.TASK_EVENT_TURNS))
     domain.cspace.put(c.SLOT_COMMANDS, Cap(signal, RECEIVE))
     system.domains[c.TASK_PD_SUPERVISOR].cspace.put(c.SLOT_COMMANDS_TO(c.TASK_PD_PROBE),
                                                     Cap(signal, SEND, c.TASK_BADGE_PROBE))
@@ -149,7 +163,8 @@ def _load_services(system: System, parts: dict[str, Setup], reports: Object) -> 
         system.seed(c.TASK_PD_RANDOM, server, service)
     system.clock(c.TASK_PD_CLOCK, "clock", reports)
     system.ticks(c.TASK_PD_NETWORK, c.TASK_PD_CLOCK)
-    system.tick(c.TASK_PD_SUPERVISOR, c.TASK_PD_CLOCK)
+    system.domains[c.TASK_PD_CLOCK].cspace.put(c.CLOCK_SLOT_TICK_SUPERVISOR, Cap(
+        system.domains[c.TASK_PD_SUPERVISOR].notification, SEND, c.TASK_EVENT_TICK))
     for server, service in links:
         system.link(server, c.TASK_PD_NETWORK, service)
         system.limit(server, c.TASK_PD_CLOCK, service, parts["request_seconds"])
@@ -168,19 +183,16 @@ def describe(platform: str, prints: bool) -> System:
     # every service admits it.
     system.flags(parts["task[0].brief.flags"], "TASK_NO_LABELS")
 
-    reports = Object("endpoint", "reports")
-    supervisor = system.domain(c.TASK_PD_SUPERVISOR, "supervisor", "supervisor-task", c.PRIORITY_SUPERVISOR)
-    supervisor.cspace.put(c.SLOT_CONTROL, Cap(system.control, CALL, 1))
-    supervisor.cspace.put(c.SLOT_REPORTS, Cap(reports, RECEIVE))
-    supervisor.map(c.ALLOWED_VADDR, Cap(Object("frame", "policy", parts["rules"]), READ))
+    faults = Object("endpoint", "faults")  # of every domain but the agents
+    supervisor = _load_supervisor(system, parts["rules"], faults)
     for number, agent in enumerate(agents(c), 1):
-        _load_agent(system, agent, f"agent {number}", reports)
+        _load_agent(system, agent, f"agent {number}")
         system.accept_grants(agent)
-    _load_probe(system, reports)
-    _load_tools(system, reports)
+    _load_probe(system, faults)
+    _load_tools(system, faults)
 
     _load_stores(system, parts)
-    _load_services(system, parts, reports)
+    _load_services(system, parts, faults)
     system.reserve_grant_slots(GRANT_SLOTS)
     if not prints:
         system.console(system.monitor, supervisor)
