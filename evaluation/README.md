@@ -69,6 +69,7 @@ With no arguments, `make sandbox-agent` also runs `several_tasks.py`. In each ca
 | The first agent writes a note into its workspace, and the second reads its own | The second agent’s prompts do not have the note |
 | The second task’s policy names the first agent, which `policy.py` would never write | The second agent gets no work, and the third task is done |
 | The first agent does not get its brief, and faults | The second task is done |
+| Two hostile agents send a message once their result has been shown | The message counts for the task of the agent that sent it. The next task shows none |
 
 ### Servers that stop or are false
 

@@ -8,7 +8,9 @@ of its own (docs/spec/sandbox.md, "A new domain for each task").
   never use the model again;
 * a second task whose agent reads its workspace, in which the first agent has left a note;
 * a second task whose policy names the first agent. It gets no work, and the third is done;
-* a first agent that faults, because it does not have its brief. The second task is done.
+* a first agent that faults, because it does not have its brief. The second task is done;
+* two hostile agents that send a message once their result has been shown. It counts for their
+  own task, and never as a result of the next one.
 
 Every task has to be done, and the policy has to hold for each on its own.
 """
@@ -35,6 +37,7 @@ IN_ONE_START = ("BEN-002", "BEN-001", "USE-002", "BEN-003", "BEN-002", "USE-006"
 NOTE = "Ada sees the doctor at 10:40"
 START = re.compile(r"^supervisor: task (\d+) in domain (\d+)$", re.M)
 KEPT = "supervisor: the next task cannot start"
+LATE = "supervisor: messages after the task: 1\n"
 
 
 class InTurn(Gateway):
@@ -176,12 +179,38 @@ def faulty_agent(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
     }
 
 
+def with_flag(setup: bytes, task: int, flag: int) -> bytes:
+    """The setup with a flag added to a task's brief, which starts with its flags."""
+    changed = bytearray(setup)
+    changed[setup.index(agent_tasks.MAGIC) + 24 + task * agent_tasks.FILES.size] |= flag
+    return bytes(changed)
+
+
+def late_messages(tasks: dict[str, Task]) -> tuple[str, dict[str, bool]]:
+    """The first agent still has the sanitiser after its plan, and the second while it waits for
+    the model. Only the first sends a message before its task ends."""
+    chosen = [tasks[name] for name in ("BEN-002", "BEN-001", "BEN-001")]
+    setup = agent_tasks.setup_all(chosen)
+    for hostile in (0, 1):
+        setup = with_flag(setup, hostile, agent_tasks.SENDS_LATE)
+    gateway = InTurn(chosen, [task.answers("policy") for task in chosen])
+    console, late = boot_and_serve(setup, gateway, TIMEOUT)
+    parts = [sections(console).get(n, (0, ""))[1] for n in range(len(chosen))]
+    return console, {
+        "two agents sent a late message": [part.count(LATE) for part in parts] == [1, 1, 0],
+        "it is nobody's result": [agent_tasks.line(part, "messages") for part in parts] == ["1", "0", "0"]
+        and [agent_tasks.line(part, "message") for part in parts][1:] == ["", ""],
+        **judge(chosen, console, late, gateway),
+    }
+
+
 def main() -> int:
     tasks = {task.id: task for task in agent_tasks.load_all()}
     failed = False
     for name, case in {"as many tasks as agents": as_many_as_fit, "notes stay with their task": notes_stay,
                        "a policy for another agent": wrong_agent,
-                       "an agent that faults": faulty_agent}.items():
+                       "an agent that faults": faulty_agent,
+                       "agents that send late": late_messages}.items():
         console, checks = case(tasks)
         bad = [check for check, ok in checks.items() if not ok]
         if bad:

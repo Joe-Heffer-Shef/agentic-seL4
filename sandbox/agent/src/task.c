@@ -200,13 +200,17 @@ static seL4_Word run(const char *prompt)
 
 int main(void)
 {
-    static const char held[] = TASK_HELD_PROMPT;
+    static const char held[] = TASK_HELD_PROMPT, late[] = TASK_LATE_MESSAGE;
 
     for (;;) {
         seL4_Word command = seL4_MessageInfo_get_label(seL4_Recv(SLOT_COMMANDS, NULL));
         seL4_Word first = 0, second = 0, third = 0;
         uint64_t ignored;
 
+        if ((command == TASK_DO_TRY_ALL || command == TASK_DO_ASK_AGAIN)
+            && (brief->flags & TASK_SENDS_LATE) != 0) {
+            (void)sanitise((const uint8_t *)late, sizeof late - 1);
+        }
         if (command == TASK_DO_RUN || command == TASK_DO_RUN_SECOND) {
             model.slot = seL4_GetMR(0);
             web.slot = seL4_GetMR(1);
