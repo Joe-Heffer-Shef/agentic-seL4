@@ -436,7 +436,7 @@ def headline_badges(ctx: Context) -> dict[str, tuple[str, str]]:
             f"{met}/{len(criteria)}", "success criteria met", f"{started} in progress · proposed criteria"),
         "kernel": (
             [[(proved / conditions, badges.GOOD)]],
-            f"{proved}/{conditions}", "kernel conditions proved", "Confidentiality needs all of them"),
+            f"{proved}/{conditions}", "kernel conditions proved", "Under stated assumptions"),
         "reviews": (
             [[(reviewed / reviews, badges.GOOD)]],
             f"{reviewed}/{reviews}", "expert reviews done", "Of definitions and assumptions"),
@@ -467,10 +467,12 @@ def headline_table(ctx: Context) -> list[str]:
          f"The criteria are proposals. The project team has not agreed what “finished” means ({_issue(124)})"],
         ["Is it proved from the policy down to seL4?",
          f"{proved}/{conditions} conditions on the kernel are proved of seL4’s specification, under assumptions of their own. "
-         f"{conditions - proved} are still assumed. {auto_theorems(ctx).split(' (')[0].replace(' proved', ' planned theorems are proved')}, "
+         f"{f'{conditions - proved} are still assumed. ' if proved < conditions else ''}{auto_theorems(ctx).split(' (')[0].replace(' proved', ' planned theorems are proved')}, "
          f"with {len(pa.sorries)} gaps (`sorry`) and {len(pa.axioms)} added axioms",
-         "The theorem count covers only what was planned, and grows with the plan. Confidentiality for the C code and the "
-         "kernel together needs every condition. Timing is not covered, and the compiler and hardware are trusted"],
+         "The theorem count covers only what was planned, and grows with the plan. What seL4 tells a program is proved for "
+         f"single steps, and not yet for two whole runs with different secrets ({_issue(145)}). Some tool server code is only "
+         f"tested ({_issue(122)}). The team has still to approve the approach to the kernel proofs ({_issue(90)}). "
+         "Timing is not covered, and the loader, compiler and hardware are trusted"],
         ["Have experts checked it?", f"{'{}/{}'.format(*_checks(plan, 'review'))} reviews done",
          "Isabelle checks the proofs. Only a person can check that the definitions and assumptions say what we mean"],
         ["Does it contain a hostile agent?",
@@ -482,6 +484,7 @@ def headline_table(ctx: Context) -> list[str]:
         ["Does it hold up in real conditions?",
          f"{'{}/{}'.format(*_checks(plan, 'trial'))} tests done: "
          + "; ".join(f"{c['title'][0].lower()}{c['title'][1:]} ({c['status']})" for c in plan["outside_check"] if c["kind"] == "trial"),
+         "An image for the Raspberry Pi 4 is ready, but has not run on the board. "
          "Until these are done, there are no performance figures, and no evidence that it stops attacks that containers do not"],
     ]) + ["", FULL_MARKS]
 
