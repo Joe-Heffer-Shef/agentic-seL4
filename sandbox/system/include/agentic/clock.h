@@ -46,13 +46,16 @@ static inline void clock_init(seL4_Word clock)
 }
 
 /* Has a second passed since the last? If the domain could not run for several, this is true
- * once for each. */
+ * only once for all of them. Otherwise an agent that has kept the clock from running would
+ * shorten the time of the next task. */
 static inline bool clock_passed(seL4_Word clock)
 {
-    if (clock_count(clock) - clock_second < CLOCK_SECOND) {
+    const uint32_t passed = clock_count(clock) - clock_second;
+
+    if (passed < CLOCK_SECOND) {
         return false;
     }
-    clock_second += CLOCK_SECOND;
+    clock_second += passed - passed % CLOCK_SECOND;
     return true;
 }
 
